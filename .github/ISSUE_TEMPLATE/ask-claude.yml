@@ -1,0 +1,12 @@
+name: Ask Claude
+description: Give Claude a task — it will reply here and open a PR if code is needed.
+title: "@claude: "
+labels: [claude]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What should Claude do?
+      description: Describe the task, bug or question. Be specific about files and the result you want.
+    validations:
+      required: true
