@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+/** Checks that the preview runs on across cuts, that looking ahead changes no picture, and that long slideshows fit into a phone's memory. Run: node tests/e2e/smooth.mjs */
+import { check, chromium, clips, finish, serve } from './lib.mjs';
+
+const c = clips(), s = await serve(), browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), page = await browser.newPage();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(e.message));
+// a phone with little memory; and every decoded photo is counted until it is closed
+await page.addInitScript(() => {
+  Object.defineProperty(navigator, 'deviceMemory', { value: 2 });
+  window.photos = { now: 0, most: 0, reads: 0 };
+  const make = window.createImageBitmap.bind(window), shut = ImageBitmap.prototype.close, size = (b) => b.width * b.height * 4;
+  window.createImageBitmap = async (...a) => { const b = await make(...a); photos.now += size(b); photos.most = Math.max(photos.most, photos.now); if (a[0] instanceof Blob) photos.reads++; return b; };
+  ImageBitmap.prototype.close = function () { photos.now -= size(this); shut.call(this); };
+});
+await page.goto(`${s.url}/tests/e2e/engine.html`);
+await page.waitForFunction(() => window.K, null, { timeout: 60000 });
+await page.evaluate(async (list) => {
+  window.A = {};
+  for (const [n, t, b] of list) A[n.split('.')[0]] = (await K.assets.importFile(K.file(b, n, t))).id;
+  window.count = (r) => { let n = 0; for (let b = 0; b < 8; b++) if (r.px[(Math.round((630 / 720) * r.h) * r.w + Math.round(((70 + b * 60) / 1280) * r.w)) * 4] > 128) n |= 1 << b; return n; };
+  window.wait = (ms) => new Promise((r) => setTimeout(r, ms));
+}, [['count.mp4', 'video/mp4'], ['photo.jpg', 'image/jpeg']].map(([n, t]) => [n, t, c.b64(n)]));
+
+/* ---- across cuts */
+const cuts = await page.evaluate(async () => {
+  const { model: m, ops, player } = K, from = [4.2, 0.4, 3, 1.6, 5, 2.3];
+  let p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), from.map((x, i) => m.newMedia(A.count, 0.8, { id: 'c' + i, in: x })), 0);
+  player.setBox(320, 180); player.setProject(p); await wait(1500);
+  const log = [];
+  player.onFrame = () => { if (player.playing.value) { const t = player.time.value, r = player.comp.pixels(p, t, player.frames.provider, {}, 320); log.push([t, count(r)]); } };
+  await player.play(0);
+  for (const end = performance.now() + 15000; player.playing.value && performance.now() < end;) await wait(50);
+  player.onFrame = undefined;
+  return from.slice(1).map((x, i) => {
+    const at = 0.8 * (i + 1), seen = log.filter(([t]) => t >= at && t < at + 0.75), off = seen.map(([t, n]) => [t - at, (x + t - at) * 30 - n]);
+    const right = off.find(([, d]) => Math.abs(d) < 6), k = seen.findIndex(([, n], j) => j && n !== seen[0][1]);
+    return { right: right ? Math.round(right[0] * 1000) : 9999, moves: k < 0 ? 9999 : Math.round((seen[k][0] - at) * 1000), off: +(off.at(-1)?.[1] ?? 99).toFixed(1) };
+  });
+});
+check(cuts.every((x) => x.right < 200), 'after a cut the next clip is there at once', cuts.map((x) => `${x.right} ms`).join(', '));
+check(cuts.every((x) => x.moves < 350), 'and it is already moving', cuts.map((x) => `${x.moves} ms`).join(', '));
+check(cuts.every((x) => Math.abs(x.off) < 6), 'and stays with the clock', cuts.map((x) => x.off).join(' '));
+
+/* ---- what is made ready before looks the same as what is not */
+const ahead = await page.evaluate(async () => {
+  const { model: m, ops, data, fonts, player } = K, Comp = player.comp.constructor, out = [];
+  await fonts.loadFonts([{ id: 'manjari', weight: 700 }, { id: 'manjari', weight: 400 }]);
+  const pick = (l, n) => Array.from({ length: n }, (_, i) => l[Math.floor(((i + 0.5) * l.length) / n)].id), photo = (o) => m.newMedia(A.photo, 2, { fit: 'fill', ...o });
+  const make = (main, layers = []) => layers.reduce((p, l) => ops.addLayer(p, l), ops.insertMain(m.newProject({ w: 640, h: 360 }), main, 0));
+  const tests = [
+    ...pick(data.EFFECTS, 8).map((id) => ['effect ' + id, make([photo({ fx: [{ id, amt: 1, speed: 1 }] })]), 0.7]),
+    ...pick(data.TRANSITIONS, 8).map((id) => ['transition ' + id, make([photo({ trans: { id, dur: 1 } }), m.newMedia('color:#3355aa', 2)]), 1.4]),
+    ...pick(data.FILTERS, 4).map((id) => ['filter ' + id, make([photo({ filter: { id, amt: 1 } })]), 0.7]),
+    ...pick(data.SCENES, 3).map((id) => ['scene ' + id, make([m.newMedia('scene:' + id, 2)]), 0.7]),
+    ...pick(data.TEXT_ANIMS, 5).map((id) => ['words ' + id, make([photo()], [m.newText('എന്റെ കേരളം', 0, 2, { anim: { in: { id, dur: 1 } } })]), 0.5]),
+    ...pick(data.STICKERS, 3).map((id) => ['sticker ' + id, make([photo()], [m.newSticker(id, 0, 2)]), 0.7]),
+  ];
+  const draw = (comp, p, t) => comp.pixels(p, t, player.frames.provider, { lut: K.assets.lutOf }, 320), on = () => { const x = new Comp(document.createElement('canvas')); x.resize(640, 360); return x; }, a = on(), b = on();
+  for (const [name, p, t] of tests) {
+    for (let k = 0; k < 40 && !a.render(p, t, player.frames.provider, { lut: K.assets.lutOf }); k++) await wait(30);
+    let r = false; for (let k = 0; k < 40 && !r; k++) { r = b.rehearse(p, t, player.frames.later, { lut: K.assets.lutOf }); if (!r) await wait(30); }
+    let steps = 0; while (b.work() && steps < 500) steps++;
+    const first = b.render(p, t, player.frames.provider, { lut: K.assets.lutOf, lazy: true }), x = draw(a, p, t).px, y = draw(b, p, t).px;
+    let d = 0; for (let i = 0; i < x.length; i++) d = Math.max(d, Math.abs(x[i] - y[i]));
+    if (!r || !first || d > 2 || steps >= 500) out.push(`${name}: ${r ? '' : 'not ready '}${first ? '' : 'something was missing '}${d}`);
+  }
+  a.dispose(); b.dispose();
+  return { n: tests.length, out };
+});
+check(!ahead.out.length, `${ahead.n} pictures that were made ready before look like those that were not`, ahead.out.join(', '));
+
+/* ---- a long slideshow of large photos */
+const slides = await page.evaluate(async () => {
+  const { model: m, ops, assets, ExportFrames, player } = K, cv = document.createElement('canvas'), g = cv.getContext('2d'), ids = [];
+  cv.width = 4000; cv.height = 3000;
+  for (let i = 0; i < 26; i++) { g.fillStyle = `hsl(${i * 14} 60% 40%)`; g.fillRect(0, 0, 4000, 3000); g.fillStyle = '#fff'; g.fillRect(i * 150, 1400, 150, 200); ids.push((await assets.importFile(new File([await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.8))], `${i}.jpg`, { type: 'image/jpeg' }))).id); }
+  const kept = photos.now;
+  const p = ops.insertMain(m.newProject({ w: 1080, h: 1920, fps: 10 }), ids.map((id) => m.newMedia(id, 0.4, { fit: 'fill' })), 0), comp = new player.comp.constructor(document.createElement('canvas'));
+  comp.resize(1080, 1920); photos.most = photos.now; photos.reads = 0;
+  const f = new ExportFrames(p, 10, 0, 0.4 * 26, [1080, 1920]), bad = [];
+  await f.stills();
+  for (let k = 0; k < 104; k++) {
+    const t = k / 10, i = Math.floor(k / 4 + 1e-6); await f.prepare(t);
+    const ok = comp.render(p, t, f.provider, { fine: true });
+    if (k % 4 === 1) { const r = comp.pixels(p, t, f.provider, {}, 96), q = (Math.floor(r.h * 0.2) * r.w + (r.w >> 1)) * 4, [R, G, B] = r.px.slice(q, q + 3), max = Math.max(R, G, B), min = Math.min(R, G, B), hue = ((max === R ? (G - B) / (max - min) : max === G ? 2 + (B - R) / (max - min) : 4 + (R - G) / (max - min)) * 60 + 360) % 360, d = Math.abs(((hue - i * 14 + 540) % 360) - 180); if (!ok || d > 8) bad.push(`${i}: ${Math.round(hue)}`); }
+  }
+  f.close(); comp.dispose();
+  // a wall of photos on the screen, each of them small
+  photos.most = photos.now;
+  const wall = ops.settle(m.newProject({ w: 1080, h: 1920 }), { ...m.newProject({ w: 1080, h: 1920 }), layers: ids.slice(0, 25).map((id, i) => ({ ...m.newMedia(id, 3, { id: 'w' + i, fit: 'fill', frame: [0.2, 0.2] }), start: 0, lane: i, tf: { ...m.TF0, x: (i % 5) * 0.2 - 0.4, y: Math.floor(i / 5) * 0.2 - 0.4 } })) });
+  player.setBox(360, 640); player.setProject(wall); player.seek(1);
+  for (let k = 0; k < 100 && !player.comp.render(wall, 1, player.frames.provider, {}); k++) await wait(60);
+  const full = player.comp.render(wall, 1, player.frames.provider, {}); await wait(2500); const before = photos.reads; player.redraw(); await wait(1500);
+  return { kept, most: photos.most, reads: photos.reads, again: photos.reads - before, bad, full };
+});
+const MB = (n) => `${Math.round(n / 1e6)} MB`;
+check(slides.kept < 150e6, 'photos that were just added take no more room than a small phone has', MB(slides.kept));
+check(!slides.bad.length, 'every photo of a long slideshow is in the film, in its place', slides.bad.join(' '));
+check(slides.most < 300e6, 'and they are never all in memory', MB(slides.most));
+check(slides.full && slides.again === 0, 'a wall of 25 photos stands still and is read once', `${slides.reads} read, ${slides.again} again`);
+
+check(!errors.filter((e) => !/GL Driver/.test(e)).length, 'no errors on the way', errors.slice(0, 3).join('\n'));
+await browser.close(); await s.close();
+finish();

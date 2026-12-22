@@ -42,6 +42,14 @@ export function footage(dir) {
     ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=1', '-f', 'lavfi', '-i', 'smptebars=s=640x360:r=30:d=1.4', '-f', 'lavfi', '-i', 'mandelbrot=s=640x360:r=30', '-filter_complex', '[2]trim=duration=1[m];[0][1][m]concat=n=3', ...x264, at('cuts.mp4'));
   }
 }
+/** The frame counter as a file that is hard to search through: filmed sideways, and with a single picture that can be jumped to. */
+export function heavy(dir) {
+  const at = (n) => join(dir, n);
+  if (!existsSync(at('heavy.mov'))) {
+    ff('-i', at('count.mp4'), '-vf', 'transpose=2', '-c:v', 'libx264', '-g', '999', '-keyint_min', '999', '-sc_threshold', '0', '-bf', '2', '-pix_fmt', 'yuv420p', '-c:a', 'copy', at('heavy-flat.mp4'));
+    ff('-display_rotation', '-90', '-i', at('heavy-flat.mp4'), '-c', 'copy', at('heavy.mov'));
+  }
+}
 export const probe = (file, ...a) => execFileSync('ffprobe', ['-v', 'error', '-of', 'json', ...a, file]).toString();
 /** Frame `n` of a file as raw RGB. */
 export const rgb = (file, t, w, h) => execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', `scale=${w}:${h}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e8 });

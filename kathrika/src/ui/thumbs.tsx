@@ -16,7 +16,7 @@ let snapNo = 0;
 const provider: FrameProvider = (m, srcT, p): FrameIn | null => {
   const s = snaps.get(m.asset);
   if (s) return { key: m.asset, w: s.width, h: s.height, src: s, ver: 1 };
-  const still = stillFrame(p, m, srcT, wake);
+  const still = stillFrame(p, m, srcT, wake, 1024);
   if (still !== undefined) return still;
   const a = assetOf(m.asset), st = stripOf(m.asset);
   if (!a) return null;

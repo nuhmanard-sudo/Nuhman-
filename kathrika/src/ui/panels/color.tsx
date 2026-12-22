@@ -127,9 +127,9 @@ function Luts({ host, shot }: { host: Host | null; shot(): { px: Uint8Array; w: 
     if (!f) return;
     try {
       const a = await importFile(f), src = shot();
-      await ensureBitmap(a.id);
-      const b = bitmapOf(a.id, () => {});
-      if (!b || !src) return;
+      await ensureBitmap(a.id, 512);
+      const b = bitmapOf(a.id, () => {}, 512);
+      if (!b?.src || !src) return;
       const c = document.createElement('canvas'), k = 180 / Math.max(b.w, b.h);
       c.width = Math.max(1, Math.round(b.w * k)); c.height = Math.max(1, Math.round(b.h * k));
       const g = c.getContext('2d')!;

@@ -14,7 +14,7 @@ export interface Step { t: number; x: number; y: number; k: number }
 export async function followOn(p: Project, hide: ReadonlySet<Id>, box: { x: number; y: number; w: number; h: number }, from: number, to: number, { on, stop }: Job): Promise<{ steps: Step[]; lost: boolean }> {
   const SIDE = 400, k = SIDE / Math.max(p.w, p.h), comp = new Compositor(document.createElement('canvas'));
   comp.resize(Math.round(p.w * k), Math.round(p.h * k));
-  const fps = Math.min(30, p.fps), n = Math.max(2, Math.round((to - from) * fps)), frames = new ExportFrames(p, fps, from, to), found: (Found & { t: number })[] = [];
+  const fps = Math.min(30, p.fps), n = Math.max(2, Math.round((to - from) * fps)), frames = new ExportFrames(p, fps, from, to, [p.w * k, p.h * k]), found: (Found & { t: number })[] = [];
   let f: Follower | null = null, W = 1, H = 1, bad = 0, lost = false, last = performance.now();
   try {
     await frames.stills();

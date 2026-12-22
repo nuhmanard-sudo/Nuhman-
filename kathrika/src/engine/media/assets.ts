@@ -32,7 +32,9 @@ export type Look = Pick<MediaItem, 'filter' | 'fx' | 'crop'>;
 export const assets = signal<ReadonlyMap<Id, Asset>>(new Map());
 const blobs = new Map<Id, Blob>();
 const urls = new Map<Id, string>();
-const bitmaps = new Map<Id, ImageBitmap | HTMLImageElement>();
+/** A decoded photo of one size. */
+interface Pic { src: ImageBitmap | HTMLImageElement; w: number; h: number; used: number }
+const pics = new Map<Id, Map<number, Pic>>();
 const luts = new Map<Id, LutData>();
 const loops = new Map<Id, Loop>();
 
@@ -136,20 +138,16 @@ export async function deleteAsset(id: Id) {
   assets.value = m;
   const u = urls.get(id);
   if (u) URL.revokeObjectURL(u);
-  for (const c of [urls, blobs, bitmaps, luts, loops, strips]) c.delete(id);
-  await Promise.all([db.del('assets', id), db.del('blobs', id)]).catch(() => {});
+  for (const c of [urls, blobs, pics, gone, luts, loops, strips]) c.delete(id);
+  await Promise.all([db.del('assets', id), db.del('blobs', id), db.del('blobs', 'light:' + id)]).catch(() => {});
 }
 
 const MAX_SIDE = 4096;
-async function decodeImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
+async function decodeImage(file: Blob, side = MAX_SIDE): Promise<ImageBitmap | HTMLImageElement> {
   if (file.type !== 'image/svg+xml') {
     try {
       const b = await createImageBitmap(file, { imageOrientation: 'from-image' });
-      const k = MAX_SIDE / Math.max(b.width, b.height);
-      if (k >= 1) return b;
-      const small = await createImageBitmap(b, { resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: 'high' });
-      b.close();
-      return small;
+      return await smaller(b, side);
     } catch { /* Safari decodes some formats only through <img> */ }
   }
   const img = new Image();
@@ -158,15 +156,22 @@ async function decodeImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> 
   if (!img.naturalWidth) throw new Error('image');
   return img;
 }
+async function smaller(b: ImageBitmap, side: number): Promise<ImageBitmap> {
+  const k = side / Math.max(b.width, b.height);
+  if (k >= 1) return b;
+  const s = await createImageBitmap(b, { resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: 'high' });
+  b.close();
+  return s;
+}
 const sizeOf = (b: ImageBitmap | HTMLImageElement) => ('naturalWidth' in b ? [b.naturalWidth, b.naturalHeight] : [b.width, b.height]);
 
 async function probeImage(id: Id, file: Blob, name: string): Promise<Partial<Asset>> {
   let b: ImageBitmap | HTMLImageElement;
   try { b = await decodeImage(file); } catch { throw new ImportError(/\.hei[cf]$/i.test(name) || /hei[cf]/.test(file.type) ? 'heic' : 'unreadable', name); }
-  bitmaps.set(id, b);
-  const [w, h] = sizeOf(b), l = await readLoop(file);
+  const [w, h] = sizeOf(b), l = await readLoop(file), thumb = cover(b, w, h);
   if (l) loops.set(id, l);
-  return { w, h, thumb: cover(b, w, h), loop: l?.dur };
+  keepPic(id, LIVE_SIDE, 'close' in b ? await smaller(b, LIVE_SIDE) : b);
+  return { w, h, thumb, loop: l?.dur };
 }
 
 function cover(src: CanvasImageSource, w: number, h: number, size = 200): string {
@@ -250,34 +255,72 @@ async function probeAudio(id: Id, file: Blob): Promise<Partial<Asset>> {
 
 /* ------------------------------------------------------------------ pictures and tables */
 
-const loading = new Set<string>();
-/** Decoded still, or null while it loads. `ready` runs when it arrives. */
-export function bitmapOf(id: Id, ready: () => void): { src: ImageBitmap | HTMLImageElement; w: number; h: number } | null {
-  const b = bitmaps.get(id);
-  if (b) { const [w, h] = sizeOf(b); return { src: b, w, h }; }
-  if (!loading.has(id)) {
-    loading.add(id);
-    blobOf(id).then(decodeImage).then((x) => { bitmaps.set(id, x); ready(); }, () => {}).finally(() => loading.delete(id));
+const loading = new Map<string, Promise<void>>();
+/** The longest side a photo is decoded with. The large sizes are only for finished films. */
+const SIDES = [512, 1024, 1448, 2048, 2896, MAX_SIDE];
+/** Enough for the preview. */
+export const LIVE_SIDE = 2048;
+/** Room for decoded photos. In full size one takes 48 MB, so a phone could not hold those of a whole project. */
+const ROOM = Math.max(120e6, Math.min(420e6, ((globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 4) * 60e6));
+
+/** Photos that a film needs now or in a moment while it is being made. All others may go when room is needed. */
+export const held = new Set<Id>();
+
+/** Sizes of photos that had to make room. The graphics chip may still have them. */
+const gone = new Map<Id, { w: number; h: number }>();
+
+function keepPic(id: Id, side: number, src: Pic['src']) {
+  const now = performance.now(), [w, h] = sizeOf(src), of = pics.get(id) ?? new Map<number, Pic>();
+  if (Math.max(w, h) < side) side = MAX_SIDE; // all there is
+  pics.set(id, of.set(side, { src, w, h, used: now }));
+  let sum = 0;
+  const all = [...pics].flatMap(([i, m]) => [...m].map(([s, p]) => { sum += p.w * p.h * 4; return { i, s, p }; })).sort((a, b) => a.p.used - b.p.used);
+  for (const { i, s, p } of all) {
+    if (sum < ROOM || (!held.size && now - p.used < 1500)) break; // on the screen, what was there a moment ago stays in any case
+    if (held.has(i)) continue;
+    sum -= p.w * p.h * 4;
+    pics.get(i)!.delete(s);
+    gone.set(i, { w: p.w, h: p.h });
+    if ('close' in p.src) p.src.close();
   }
-  return null;
 }
-export async function ensureBitmap(id: Id) {
-  if (!bitmaps.has(id)) bitmaps.set(id, await decodeImage(await blobOf(id)));
-  if (assetOf(id)?.loop && !loops.has(id)) { const l = await readLoop(await blobOf(id)); if (l) loops.set(id, l); }
+/** The smallest one kept that is as large as asked for. */
+function picOf(id: Id, side: number): Pic | undefined {
+  const of = pics.get(id);
+  let best: Pic | undefined;
+  if (of) for (const [s, p] of of) if (s >= side && (!best || p.w < best.w)) best = p;
+  if (best) best.used = performance.now();
+  return best;
+}
+/** Decodes a photo so that its longer side has about as many points as asked for. */
+export async function ensureBitmap(id: Id, side = LIVE_SIDE): Promise<void> {
+  side = SIDES.find((s) => s >= side) ?? MAX_SIDE;
+  const a = assetOf(id), key = `${id}|${side}`;
+  if (a?.loop && !loops.has(id)) { const l = await readLoop(await blobOf(id)); if (l) loops.set(id, l); }
+  if (picOf(id, side)) return;
+  let job = loading.get(key);
+  if (!job) loading.set(key, (job = blobOf(id).then((b) => decodeImage(b, side)).then((x) => keepPic(id, side, x)).finally(() => loading.delete(key))));
+  return job;
+}
+/** Decoded still, or null while it loads. `ready` runs when it arrives. Until then a smaller one may do, or what the graphics chip still has: `short` tells. */
+export function bitmapOf(id: Id, ready: () => void, side = LIVE_SIDE): { src?: ImageBitmap | HTMLImageElement; w: number; h: number; short?: boolean } | null {
+  side = SIDES.find((s) => s >= side) ?? MAX_SIDE;
+  const p = picOf(id, side);
+  if (p) return p;
+  if (!loading.has(`${id}|${side}`)) ensureBitmap(id, side).then(ready, () => {});
+  const less = [...(pics.get(id)?.values() ?? [])].sort((a, b) => b.w - a.w)[0] ?? gone.get(id);
+  return less ? { ...less, short: true } : null;
 }
 /** A picture that moves, or null while it loads. */
 export function loopOf(id: Id, ready: () => void): Loop | null {
   const l = loops.get(id), key = 'loop:' + id;
-  if (!l && !loading.has(key)) { loading.add(key); ensureBitmap(id).then(() => { if (loops.has(id)) { loading.delete(key); ready(); } }, () => {}); }
+  if (!l && !loading.has(key)) loading.set(key, ensureBitmap(id).then(() => { if (loops.has(id)) { loading.delete(key); ready(); } }, () => {}));
   return l ?? null;
 }
 
 export function lutOf(id: Id): LutData | undefined {
   const l = luts.get(id);
-  if (!l && !loading.has(id)) {
-    loading.add(id);
-    blobOf(id).then((b) => b.text()).then((t) => { luts.set(id, parseCube(t)); assets.value = new Map(assets.peek()); }, () => {}).finally(() => loading.delete(id));
-  }
+  if (!l && !loading.has(id)) loading.set(id, blobOf(id).then((b) => b.text()).then((t) => { luts.set(id, parseCube(t)); assets.value = new Map(assets.peek()); }, () => {}).finally(() => loading.delete(id)));
   return l;
 }
 export async function ensureLut(id: Id) { if (!luts.has(id)) luts.set(id, parseCube(await (await blobOf(id)).text())); }

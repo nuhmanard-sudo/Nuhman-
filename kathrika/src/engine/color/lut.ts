@@ -231,13 +231,14 @@ export interface Grade { adj?: Adjust; filter?: { r: Recipe; amt: number }; lut?
 export const hasPointwise = (a: Recipe | undefined): boolean =>
   !!a && Object.entries(a).some(([k, v]) => v && !['sharp', 'clar', 'dehaze', 'vig', 'grain', 'glow'].includes(k) && (typeof v !== 'object' || Object.keys(v).length > 0));
 
-export function bake(g: Grade, n = LUT_N): Uint16Array {
+/** Works out a table in small steps, so that it can be done while something is playing. */
+export function* baking(g: Grade, n = LUT_N): Generator<void, Uint16Array, void> {
   const out = new Uint16Array(n * n * n * 4);
   const pre = g.adj ? steps(g.adj) : [], fil = g.filter ? steps(g.filter.r) : [];
   const c = new Float32Array(3), k = new Float32Array(3);
   const one = half(1);
   let o = 0;
-  for (let b = 0; b < n; b++) for (let gg = 0; gg < n; gg++) for (let r = 0; r < n; r++) {
+  for (let b = 0; b < n; b++, yield) for (let gg = 0; gg < n; gg++) for (let r = 0; r < n; r++) {
     c[0] = r / (n - 1); c[1] = gg / (n - 1); c[2] = b / (n - 1);
     for (const f of pre) f(c);
     if (g.filter) {
@@ -254,6 +255,8 @@ export function bake(g: Grade, n = LUT_N): Uint16Array {
   }
   return out;
 }
+export function bake(g: Grade, n = LUT_N): Uint16Array { return finish(baking(g, n)); }
+export function finish<T>(job: Generator<void, T, void>): T { for (;;) { const r = job.next(); if (r.done) return r.value; } }
 
 /** Colour of a single pixel after grading. Used for swatches and tests. */
 export function gradeColor(g: Grade, rgb: [number, number, number]): [number, number, number] {

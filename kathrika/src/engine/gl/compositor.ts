@@ -7,7 +7,7 @@ import {
 import { Gl, type Target, type Tex, type Uniform } from './gl';
 import { BG_FS, DOWN_FS, fxSource, prepSource, QUAD_FS, QUAD_VS, sceneSource, transSource, UP_FS } from './shaders';
 import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
-import { bake, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
+import { baking, finish, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
 import { buildSprite, type Cell, type Sprite } from '../text/sprite';
 import { drawArt } from '../art';
@@ -28,6 +28,8 @@ export interface FrameIn {
   rot?: 0 | 1 | 2 | 3;
   /** Still pictures get mipmaps for clean downscaling. */
   still?: boolean;
+  /** Share of its full size that `src` really has, when a photo was read smaller. */
+  real?: number;
   scene?: { id: string; t: number; seed: number; colors?: string[] };
   /** A combined clip: its own timeline, at time `t`. */
   sub?: { p: Project; t: number };
@@ -103,6 +105,8 @@ export class Compositor {
   fresh = true;
   private texs = new Map<string, Tex>();
   private luts = new Map<string, { tex: WebGLTexture; used: number }>();
+  /** Colour tables for later that are worked on bit by bit. */
+  private baking = new Map<string, { job: Generator<void, Uint16Array, void>; n: number }>();
   private sprites = new Map<string, { s: Sprite; used: number }>();
   private layouts = new Map<string, Layout>();
   private stick: HTMLCanvasElement | null = null;
@@ -115,7 +119,7 @@ export class Compositor {
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, opts?: WebGLContextAttributes) {
     this.g = new Gl(canvas, opts);
-    this.g.onRestore = () => { this.texs.clear(); this.luts.clear(); this.sprites.clear(); this.white = null; };
+    this.g.onRestore = () => { this.texs.clear(); this.luts.clear(); this.baking.clear(); this.sprites.clear(); this.white = null; };
   }
 
   resize(w: number, h: number) {
@@ -132,6 +136,25 @@ export class Compositor {
     this.g.release(pic);
     this.sweep();
     return this.ok;
+  }
+
+  /** Goes through a picture that comes later without drawing it, so that its shaders, words, photos and colour tables are there in time. False when something is still loading. */
+  rehearse(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): boolean {
+    this.g.dry = true;
+    try { return !!this.compose(p, t, frames, o) && this.ok; } catch { return true; /* comes up again when it is drawn */ } finally { this.g.dry = false; }
+  }
+
+  /** Spends a few milliseconds on what `rehearse` left to be done. False when there was nothing. */
+  work(ms = 3): boolean {
+    const end = performance.now() + ms;
+    for (const [key, { job, n }] of this.baking) {
+      for (;;) {
+        const r = job.next();
+        if (r.done) { this.baking.delete(key); if (!this.luts.has(key)) this.luts.set(key, { tex: this.g.lut3d(undefined, n, r.value), used: this.g.frame }); return true; }
+        if (performance.now() > end) return true;
+      }
+    }
+    return this.g.finish();
   }
 
   /** Same picture, kept off screen. The caller releases it. */
@@ -223,16 +246,22 @@ export class Compositor {
   /* ---------------------------------------------------------------- media */
 
   /** Uploads the picture if it changed. Null for scenes. */
+  /** Bytes of clips and photos taken in since the last time some were let go. */
+  private taken = 0;
   private texture(f: FrameIn, mip = !!f.still): WebGLTexture | null {
+    if (this.g.dry && !(f.still && f.src)) return this.g.nothing;
     if (f.exact === false) this.ok = false;
-    if (!f.src) return null;
     const old = this.texs.get(f.key);
     if (old && old.ver === f.ver && old.w === f.w) { old.used = this.g.frame; return old.tex; }
+    if (!f.src) return null;
     let into = old;
     if (old && f.mix !== undefined && !f.then) { into = this.texs.get(f.key + '~'); this.texs.set(f.key + '~', old); } // the picture before this one is still needed
     try {
       const t = this.g.upload(into, f.src, f.w, f.h, f.ver ?? 0, mip);
       this.texs.set(f.key, t);
+      const bytes = f.w * f.h * (f.real ?? 1) ** 2 * (mip ? 5.3 : 4);
+      if (!into) this.taken += bytes;
+      t.bytes = bytes;
       return t.tex;
     } catch {
       this.ok = false;
@@ -262,12 +291,12 @@ export class Compositor {
     const box = mediaBox(c, sw, sh, W, H);
     const show = tfAt(c, local).scale;
     const step = show <= 0.3 ? 0.3 : show <= 0.55 ? 0.55 : show <= 1.02 ? 1 : show <= 1.5 ? 1.5 : 2;
-    const cap = f.scene || f.sub ? 1 : Math.max(0.05, box.cw / box.w);
+    const real = (box.cw / box.w) * (f.real ?? 1), cap = f.scene || f.sub ? 1 : Math.max(0.05, real);
     const q = Math.min(step, Math.max(cap, 0.25), (Math.max(W, H) * 1.6) / Math.max(box.w, box.h));
     const lw = Math.max(2, Math.round(box.w * q)), lh = Math.max(2, Math.round(box.h * q));
 
     // points of the file for each point of the canvas
-    const dense = f.scene || f.sub ? 1 : box.cw / box.w / show, mip = f.still || (this.o.fine && dense > 2.1);
+    const dense = f.scene || f.sub ? 1 : real / show, mip = f.still || (this.o.fine && dense > 2.1);
 
     let tex = this.texture(f, mip), sceneT: Target | null = null, tex2: WebGLTexture | undefined, mix = 0;
     if (f.scene || f.sub) {
@@ -335,7 +364,10 @@ export class Compositor {
     const key = `${n}|${hasPointwise(c.adj) ? oid(c.adj) : 0}|${f ? `${f.id}:${c.filter!.amt}` : ''}|${user ? `${oid(user)}:${c.lut!.amt}` : ''}`;
     let l = this.luts.get(key);
     if (!l) {
-      l = { tex: this.g.lut3d(undefined, n, bake({ adj: c.adj, filter: f ? { r: f.r, amt: c.filter!.amt } : undefined, lut: user ? { data: user, amt: c.lut!.amt } : undefined }, n)), used: 0 };
+      const job = this.baking.get(key)?.job ?? baking({ adj: c.adj, filter: f ? { r: f.r, amt: c.filter!.amt } : undefined, lut: user ? { data: user, amt: c.lut!.amt } : undefined }, n);
+      if (this.g.dry) { this.baking.set(key, { job, n }); return { tex: this.g.nothing, n }; }
+      this.baking.delete(key);
+      l = { tex: this.g.lut3d(undefined, n, finish(job)), used: 0 };
       this.luts.set(key, l);
     }
     l.used = this.g.frame;
@@ -650,6 +682,7 @@ export class Compositor {
   }
 
   private solid(): WebGLTexture {
+    if (this.g.dry) return this.g.nothing;
     if (!this.white) { this.white = this.g.target(4, 4); this.g.clear(this.white, [1, 1, 1, 1]); }
     return this.white.tex;
   }
@@ -666,7 +699,7 @@ export class Compositor {
     const key = `stk:${item.id}`;
     const ver = `${item.sticker}|${oid(art)}|${item.text ?? ''}|${item.color ?? ''}|${px}|${tick}|${art ? 0 : fontVersion.value}`;
     let tex = this.texs.get(key);
-    if (!tex || tex.ver !== ver) {
+    if (!tex || (tex.ver !== ver && !this.g.dry)) {
       const cv = (this.stick ??= document.createElement('canvas'));
       cv.width = Math.max(1, Math.round(px * ar)); cv.height = Math.round(px);
       const c = cv.getContext('2d')!;
@@ -691,11 +724,18 @@ export class Compositor {
   /** Frees textures that have not been drawn for a while. */
   private sweep() {
     const now = this.g.frame;
-    if (now % 40) return;
+    if (now % 40 && this.taken < 100e6) return;
+    this.taken = 0;
     const { gl } = this.g;
-    for (const [k, e] of this.sprites) if (now - e.used > 90) this.sprites.delete(k);
-    for (const [k, t] of this.texs) if (now - t.used > 150) { gl.deleteTexture(t.tex); this.texs.delete(k); }
-    if (this.luts.size > 10) for (const [k, l] of this.luts) if (now - l.used > 30) { gl.deleteTexture(l.tex); this.luts.delete(k); }
+    const drop = (k: string, t: Tex) => { gl.deleteTexture(t.tex); this.texs.delete(k); if (k.startsWith('txt:')) this.sprites.delete(k.slice(4)); };
+    // words and stickers may have been made for later, so they stay as long as there is room; clips and photos are large and go soon
+    const small: [string, Tex][] = [], large: [string, Tex][] = [];
+    for (const [k, t] of this.texs) if (/^(txt|stk):/.test(k)) small.push([k, t]); else if (now - t.used > 150) drop(k, t); else large.push([k, t]);
+    let room = 160e6;
+    for (const [k, t] of large.sort((a, b) => b[1].used - a[1].used)) if ((room -= t.bytes ?? 0) < 0 && now - t.used > 4) drop(k, t);
+    room = 64e6;
+    for (const [k, t] of small.sort((a, b) => b[1].used - a[1].used)) if ((room -= t.w * t.h * 4) < 0 && now - t.used > 90) drop(k, t);
+    if (this.luts.size > 32) for (const [k, l] of this.luts) if (now - l.used > 90) { gl.deleteTexture(l.tex); this.luts.delete(k); }
   }
 
   /** Forgets a picture, for example when its file was replaced. */

@@ -1,14 +1,17 @@
 /** Exact frames for export, decoded in order. Falls back to seeking a <video> when the browser cannot decode the file directly. */
 import { VideoSampleSink, type VideoSample } from 'mediabunny';
-import { covers, every, inner, shown, srcTime, type Background, type Id, type MediaItem, type Project } from '../model';
+import { covers, every, inner, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
-import { assetOf, blobOf, ensureBitmap, ensureLut, openInput, seekTo, videoElement } from './assets';
+import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, seekTo, videoElement } from './assets';
 import { stillFrame } from './live';
+import { route, Sides } from './sides';
 import { needsWatching, readings, watchClip } from './watch';
 import { within } from '../stop';
 
 /** Asked for a moment later than the frame begins, so rounding never picks the one before. */
 const SLIP = 2e-4;
+/** Photos are read this long before they are seen, in seconds of the film. */
+const SOON = 0.7;
 
 /** Numbers every picture ever read, so a newly opened reader is never mistaken for an earlier one of the same clip. */
 let serial = 0;
@@ -77,35 +80,39 @@ async function elementReader(m: MediaItem): Promise<Reader> {
   };
 }
 
-/** The combined clips around a picture and the picture itself, from the timeline inwards. */
-function route(p: Project, id: Id): MediaItem[] | null {
-  for (const m of [...p.main, ...p.layers]) {
-    if (m.kind !== 'media') continue;
-    if (m.id === id) return [m];
-    const r = m.sub && id.startsWith(m.id + '/') ? route(inner(m), id) : null;
-    if (r) return [m, ...r];
-  }
-  return null;
-}
 /** Time in the file at time `t` of the timeline, or null when the picture is not on screen. */
 const through = (r: MediaItem[], t: number): number | null => { for (const m of r) { if (!covers(m, t)) return null; t = srcTime(m, t - m.start); } return t; };
+
+/** A photo as the background, the way the compositor asks for it. */
+const behind = (asset: Id): MediaItem => ({ kind: 'media', id: 'bg', asset, start: 0, dur: 1e9, lane: 0, in: 0, speed: 1, keepPitch: true, vol: 0, fit: 'fill', tf: TF0 });
 
 export class ExportFrames {
   private readers = new Map<Id, Reader>();
   private failed = new Set<Id>();
+  private sides: Sides;
+  /** Photos that are needed all the time, and those that are kept for now. */
+  private always: Id[] = [];
+  private kept = new Set<Id>();
   /** Files that could not be read at all, by name. */
   readonly missing = new Set<string>();
-  constructor(private p: Project, private fps: number, private from: number, private to: number) {}
+  /** `size` is that of the finished picture, which photos are read for. */
+  constructor(private p: Project, private fps: number, private from: number, private to: number, size: [w: number, h: number] = [p.w, p.h]) { this.sides = new Sides(p, size, 1.25); }
 
   readonly provider: FrameProvider = (m, srcT, p) => {
-    const s = stillFrame(p, m, srcT, () => {});
+    const s = stillFrame(p, m, srcT, () => {}, assetOf(m.asset)?.kind === 'image' ? this.sides.of(m) : 0);
     if (s !== undefined) return s;
     const r = this.readers.get(m.id), f = r?.frame();
     if (f && (m.steady || m.flicker)) Object.assign(f, readings(m, r!.at()));
     return f ?? null;
   };
 
-  /** Loads everything that is not a video. */
+  private async photo(m: MediaItem) {
+    if (this.failed.has(m.asset)) return;
+    try { return await ensureBitmap(m.asset, this.sides.of(m)); } catch { this.sides.most(m, LIVE_SIDE); }
+    try { await ensureBitmap(m.asset); } catch { this.failed.add(m.asset); this.missing.add(assetOf(m.asset)?.name ?? m.asset); }
+  }
+
+  /** Loads what is needed all the time. Photos come when it is their turn: those of a long slideshow would not fit into a phone's memory together. */
   async stills() {
     const need = new Set<Id>(), luts = new Set<Id>(), shaky: MediaItem[] = [];
     const back = (b: Background | undefined) => { if (b?.t === 'image') need.add(b.asset); };
@@ -114,18 +121,25 @@ export class ExportFrames {
       back(q.bg);
       if ('lut' in m && m.lut) luts.add(m.lut.asset);
       if (m.kind !== 'media') return;
-      back(m.bg);
-      if (assetOf(m.asset)?.kind === 'image') need.add(m.asset);
+      if (m.sub) back(m.bg);
       if (needsWatching(m)) shaky.push(m);
     });
+    this.always = [...need];
+    this.keep([]);
     const job = { on: () => {}, stop: new AbortController().signal };
     for (const m of shaky) await watchClip(m, job).catch(() => {}); // normally known already
-    await Promise.all([...[...need].map((id) => ensureBitmap(id).catch(() => this.missing.add(assetOf(id)?.name ?? id))), ...[...luts].map((id) => ensureLut(id).catch(() => {}))]);
+    await Promise.all([...[...need].map((id) => this.photo(behind(id))), ...[...luts].map((id) => ensureLut(id).catch(() => {}))]);
   }
+
+  private keep(soon: Id[]) { for (const id of this.kept) held.delete(id); this.kept = new Set([...this.always, ...soon]); for (const id of this.kept) held.add(id); }
 
   /** Decodes what is visible at time t. */
   async prepare(t: number) {
-    const vids = shown(this.p, t).filter((s) => assetOf(s.m.asset)?.kind === 'video'), on = new Set(vids.map((s) => s.m.id));
+    const near = shown(this.p, t, SOON), now = near.filter((s) => !s.wait), vids = now.filter((s) => assetOf(s.m.asset)?.kind === 'video'), on = new Set(vids.map((s) => s.m.id));
+    const photos = (l: typeof near) => l.flatMap(({ m }) => [...(assetOf(m.asset)?.kind === 'image' ? [m] : []), ...(m.bg?.t === 'image' ? [behind(m.bg.asset)] : [])]), soon = photos(near);
+    this.keep(soon.map((m) => m.asset));
+    await Promise.all(photos(now).map((m) => this.photo(m)));
+    for (const m of soon) void this.photo(m);
     for (const [id, r] of this.readers) if (!on.has(id)) { r.close(); this.readers.delete(id); }
     await Promise.all(vids.filter((s) => !this.failed.has(s.m.id)).map(async ({ m, at: local }) => {
       let r = this.readers.get(m.id);
@@ -146,5 +160,5 @@ export class ExportFrames {
       }
     }));
   }
-  close() { for (const r of this.readers.values()) r.close(); this.readers.clear(); }
+  close() { for (const r of this.readers.values()) r.close(); this.readers.clear(); this.always = []; this.keep([]); }
 }

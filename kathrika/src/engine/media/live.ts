@@ -1,8 +1,10 @@
 /** Pictures for the live preview: plays and seeks real <video> elements and hands their frames to the compositor. */
 import { clamp, inner, shown, speedNow, srcTime, type Id, type MediaItem, type Project, type Shown } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
-import { assetOf, bitmapOf, loopOf, stripOf, urlOf } from './assets';
+import { assetOf, bitmapOf, LIVE_SIDE, loopOf, stripOf } from './assets';
+import { playUrl } from './light';
 import { picAt } from './loops';
+import { Sides } from './sides';
 import { readings } from './watch';
 
 interface Slot {
@@ -17,11 +19,19 @@ interface Slot {
   used: number; broken: boolean;
   /** Too fast to be played: goes from picture to picture. `seen` is the last one that was drawn. */
   hop?: boolean; seen?: number;
+  /** When it was told to play, until its first picture comes. */
+  asked?: number;
+  /** Plays the small copy. */
+  light?: boolean;
+  /** What was shown last. It stays on the screen while the element changes to another copy of the same video. */
+  last?: FrameIn;
 }
 
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const MAX = IOS ? 4 : 6;
 const LEAD = 1.4;
+/** A clip that comes next runs this long before it is seen, so that it is in full motion at the cut. */
+const RUN = 0.25; // rather a picture ahead than one behind: what comes before the cut may be another scene
 type VF = HTMLVideoElement & { requestVideoFrameCallback?(f: (now: number, meta: { mediaTime: number }) => void): number };
 
 let host: HTMLElement | null = null;
@@ -43,8 +53,8 @@ function swatch(c: string): HTMLCanvasElement {
   return s;
 }
 
-/** Stills, colours, scenes and combined clips need no decoding and look the same in preview and export. */
-export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: number, ready: () => void): FrameIn | null | undefined {
+/** Stills, colours, scenes and combined clips need no decoding and look the same in preview and export. `side` is how large a photo has to be. */
+export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: number, ready: () => void, side = LIVE_SIDE): FrameIn | null | undefined {
   if (m.sub) return { key: m.asset, w: m.sub.w, h: m.sub.h, sub: { p: inner(m), t: srcT } };
   if (m.asset.startsWith('scene:')) {
     const [id, q] = m.asset.slice(6).split('?');
@@ -55,7 +65,7 @@ export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: numb
   if (m.asset.startsWith('color:')) return { key: m.asset, w: p.w, h: p.h, src: swatch(m.asset.slice(6)), ver: 1 };
   const a = assetOf(m.asset), l = a?.loop ? loopOf(m.asset, ready) : null;
   if (l) { const n = picAt(l, srcT); return { key: 'g:' + m.id, w: a!.w, h: a!.h, src: l.pic(n, m.id), ver: `${m.asset}:${n}` }; }
-  if (a?.kind === 'image') { const b = bitmapOf(m.asset, ready); return b && { key: m.asset, w: b.w, h: b.h, src: b.src, ver: 1, still: true }; }
+  if (a?.kind === 'image') { const b = bitmapOf(m.asset, ready, side); return b && { key: `${m.asset}|${b.w}`, w: a.w, h: a.h, real: b.w / a.w, src: b.src, ver: 1, still: true, exact: !b.short }; }
   return a?.kind === 'video' ? undefined : null;
 }
 
@@ -63,22 +73,31 @@ export class LiveFrames {
   private slots: Slot[] = [];
   private tick = 0;
   private playing = false;
+  /** Seconds from telling a video to play until its first picture comes. Learnt from every start. */
+  private lag = 0.09;
   constructor(private redraw: () => void) {}
 
+  /** Points of the preview when it is drawn in full. Photos are read for this size. */
+  size: readonly [w: number, h: number] = [760, 1350];
+  private sides: Sides | null = null;
+  private side(m: MediaItem): number { return this.sides && assetOf(m.asset)?.kind === 'image' ? Math.min(LIVE_SIDE, this.sides.of(m)) : LIVE_SIDE; }
+
   readonly provider: FrameProvider = (m, srcT, p) => {
-    const still = stillFrame(p, m, srcT, this.redraw);
+    const still = stillFrame(p, m, srcT, this.redraw, this.side(m));
     if (still !== undefined) return still;
     const a = assetOf(m.asset);
     if (!a) return null;
     const s = this.slots.find((x) => x.item === m.id);
     if (s && !s.fresh && (s.el.readyState >= 2 || (s.hop && s.seen === s.ver))) {
       s.seen = s.ver;
-      const f: FrameIn = { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, src: s.el, ver: `${s.asset}:${s.ver}`, exact: !s.seeking };
+      const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h };
+      s.last = f; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = !s.seeking;
       if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
       // the coming picture is already here, so the fade runs one picture behind
       if (m.smooth && this.playing && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
       return f;
     }
+    if (s?.fresh && s.last?.key === 'v:' + m.id) return { ...s.last, src: undefined, exact: false };
     // a small frame from the timeline strip beats a black flash while the real one loads
     const st = stripOf(m.asset);
     if (st) {
@@ -88,21 +107,38 @@ export class LiveFrames {
     return { key: 'none', w: a.w, h: a.h, exact: false };
   };
 
+  /** Stands in for `provider` when a later picture is only gone through: tells what a clip will look like without playing it. */
+  readonly later: FrameProvider = (m, srcT, p) => {
+    const a = assetOf(m.asset);
+    if (a?.loop && !m.sub) return loopOf(m.asset, () => {}) && { key: 'g:' + m.id, w: a.w, h: a.h };
+    const still = stillFrame(p, m, srcT, () => {}, this.side(m));
+    if (still !== undefined) return still;
+    if (!a) return null;
+    const s = this.slots.find((x) => x.item === m.id), f: FrameIn = { key: 'v:' + m.id, w: a.w, h: a.h, ...(s?.light && s.el.videoWidth && { real: s.el.videoWidth / a.w }) };
+    if (m.steady || m.flicker) Object.assign(f, readings(m, srcT));
+    if (m.smooth) { f.mix = 0.5; f.then = { key: '', src: null as unknown as TexImageSource, ver: 0 }; }
+    return f;
+  };
+
   /** Lines the video elements up with the timeline. Call before every draw. */
   sync(p: Project, t: number, playing: boolean) {
     this.tick++;
     this.playing = playing;
+    if (this.sides?.p !== p || this.sides.size !== this.size) this.sides = new Sides(p, this.size);
+    if (!playing && this.old.size) { for (const s of this.slots) if (this.old.has(s.asset)) this.load(s); this.old.clear(); }
     const all = shown(p, t, LEAD).filter((s) => assetOf(s.m.asset)?.kind === 'video'), now = all.filter((s) => !s.wait), ids = new Set(now.map((s) => s.m.id));
     for (const { m, at, k } of now) {
       const s = this.slot(m, srcTime(m, at), ids, true);
       if (s) this.drive(s, m, at, k, playing);
     }
-    for (const { m, wait } of all.filter((s) => s.wait).sort((a, b) => a.wait - b.wait)) {
+    for (const { m, wait, k } of all.filter((s) => s.wait).sort((a, b) => a.wait - b.wait)) {
       // the second half of a split clip carries on in the element that is already playing
       const carry = now.find((n: Shown) => n.m.asset === m.asset && Math.abs((n.m.dur - n.at) / n.k - wait) < 0.05 && Math.abs(srcTime(n.m, n.m.dur) - m.in) < 0.06);
       if (carry) continue;
       const s = this.slot(m, m.in, ids, false);
-      if (s) { if (!s.el.paused) s.el.pause(); this.seek(s, m.in); }
+      if (!s) continue;
+      const v = speedNow(m, 0) * k, run = v > 16 ? 0 : Math.min(m.in, RUN * v);
+      if (playing && v <= 16 && wait <= run / v + this.lag + 0.04) { this.rate(s, v); this.start(s); } else { if (!s.el.paused) s.el.pause(); this.seek(s, m.in - run); }
     }
     for (const s of this.slots) if (s.used !== this.tick && !s.el.paused) s.el.pause();
   }
@@ -119,6 +155,8 @@ export class LiveFrames {
 
   /** Phones only let videos start inside a tap, so every element is started once from there. */
   prime() {
+    // an iPhone that saves power only plays those that were started from a tap once
+    if (IOS) while (this.slots.length < MAX) this.create();
     for (const s of this.slots) if (s.el.paused && !s.broken) s.el.play().then(() => { if (s.used !== this.tick) s.el.pause(); }, () => {});
   }
 
@@ -134,17 +172,29 @@ export class LiveFrames {
         s ??= free.sort((a, b) => a.used - b.used)[0];
         if (!s && must) s = this.slots.find((x) => !now.has(x.item));
         if (!s) return null;
-        s.item = m.id; s.fresh = true; s.next = null;
+        s.item = m.id; s.fresh = true; s.next = null; s.last = undefined;
         if (s.asset !== m.asset) {
           s.asset = m.asset; s.seeking = false; s.broken = false; s.at = undefined;
-          const { el } = s, want = m.asset, slot = s;
-          urlOf(m.asset).then((u) => { if (slot.asset === want) { el.src = u; el.load(); } }, () => { slot.broken = true; });
+          this.load(s);
         }
       }
     }
     s.used = this.tick;
     return s;
   }
+
+  private load(s: Slot) {
+    const { el, asset } = s;
+    playUrl(asset).then(({ url, light }) => {
+      if (s.asset !== asset || (s.light === light && el.src === url)) return;
+      s.light = light; s.seeking = false; s.fresh = true; s.broken = false;
+      el.src = url; el.load();
+      this.redraw();
+    }, () => { s.broken = true; });
+  }
+  /** Another copy of this video is to be played from now on. While something plays, nothing changes. */
+  renew(id: Id) { this.old.add(id); this.redraw(); }
+  private old = new Set<Id>();
 
   private create(): Slot {
     const el = document.createElement('video') as VF;
@@ -153,8 +203,13 @@ export class LiveFrames {
     el.style.cssText = 'width:2px;height:2px;position:absolute';
     const s: Slot = { el, asset: '', item: '', ver: 0, seeking: false, next: null, fresh: true, used: 0, broken: false };
     const news = () => { s.ver++; if (el.paused) this.redraw(); };
-    if (el.requestVideoFrameCallback) { const loop = (_: number, meta?: { mediaTime: number }) => { s.at = meta?.mediaTime; news(); el.requestVideoFrameCallback!(loop); }; el.requestVideoFrameCallback(loop); }
-    else el.addEventListener('timeupdate', news);
+    const loop = (_: number, meta?: { mediaTime: number }) => {
+      s.at = meta?.mediaTime;
+      if (s.asked && !el.paused) { const d = (performance.now() - s.asked) / 1000; s.asked = 0; if (d < 0.6) this.lag += (clamp(d, 0.02, 0.3) - this.lag) * 0.3; }
+      news();
+      el.requestVideoFrameCallback!(loop);
+    };
+    if (el.requestVideoFrameCallback) el.requestVideoFrameCallback(loop); else el.addEventListener('timeupdate', news);
     el.addEventListener('seeked', () => {
       s.seeking = false;
       if (s.next != null) { const n = s.next; s.next = null; if (Math.abs(n - el.currentTime) > 0.012) return this.seek(s, n); }
@@ -193,10 +248,14 @@ export class LiveFrames {
     if (s.fresh || Math.abs(off) > 0.28 * Math.max(1, sp)) { if (!s.seeking) this.seek(s, at + (s.fresh ? 0 : 0.04 * sp)); }
     // small drifts are caught up by running slightly faster or slower
     const nudge = Math.abs(off) > 0.045 * Math.max(1, sp) ? clamp(-off * 1.2, -0.18, 0.18) : 0;
-    const rate = Math.round(clamp(sp * (1 + nudge), 0.0625, 16) * 50) / 50;
-    if (Math.abs(el.playbackRate - rate) > 0.015) { try { el.playbackRate = rate; } catch { /* outside what this browser allows */ } }
-    if (el.paused && !el.ended) el.play().catch(() => {});
+    this.rate(s, sp * (1 + nudge));
+    this.start(s);
   }
+  private rate({ el }: Slot, v: number) {
+    const rate = Math.round(clamp(v, 0.0625, 16) * 50) / 50;
+    if (Math.abs(el.playbackRate - rate) > 0.015) { try { el.playbackRate = rate; } catch { /* outside what this browser allows */ } }
+  }
+  private start(s: Slot) { if (s.el.paused && !s.el.ended) { s.asked = s.seeking || s.el.readyState < 3 ? 0 : performance.now(); s.el.play().catch(() => {}); } }
 
   pauseAll() { for (const s of this.slots) if (!s.el.paused) s.el.pause(); }
   dispose() { for (const s of this.slots) { s.el.pause(); s.el.removeAttribute('src'); s.el.load(); s.el.remove(); } this.slots = []; }

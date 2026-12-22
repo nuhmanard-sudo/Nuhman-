@@ -5,12 +5,15 @@ import { clamp, duration, type Project } from './model';
 import { Compositor, type RenderOpts } from './gl/compositor';
 import { LiveFrames } from './media/live';
 import { lutOf } from './media/assets';
+import { lightened } from './media/light';
 import { fontVersion } from './text/fonts';
 import { watched } from './media/watch';
 import { pcmVersion, SR } from './audio/pcm';
 import { mix, prepareSounds, sameSounds, sounds, soundsReady } from './audio/mix';
+import { moments, Pace, type Moment } from './ahead';
 
-const CHUNK = Math.round(SR * 0.4), AHEAD = 1.1;
+/** Sound is mixed in pieces of this many samples: at once as far as `SOON` seconds from now, then a piece with every picture until `AHEAD` is reached. */
+const CHUNK = Math.round(SR * 0.15), SOON = 0.4, AHEAD = 1.3;
 
 export class Player {
   readonly time = signal(0);
@@ -39,7 +42,10 @@ export class Player {
   private sent = 0;
   private list: ReturnType<typeof sounds> = [];
   private retry = 0;
-  private quality = 1; private slow = 0; private lastDraw = 0;
+  private pace = new Pace(); private drawn = 0;
+  /** What has been made ready for later, and when to look again if something was still missing. */
+  private ready = new Map<Moment, number>();
+  private resting = 0;
   private box = { w: 360, h: 640 };
   private off: (() => void)[] = [];
 
@@ -47,7 +53,7 @@ export class Player {
   constructor(canvas: HTMLCanvasElement, private fixed: { size?: [number, number] } = {}) {
     this.comp = new Compositor(canvas);
     this.frames = new LiveFrames(() => this.redraw());
-    this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
+    this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), lightened.subscribe((x) => { if (x) this.frames.renew(x.id); }), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
     document.addEventListener('visibilitychange', this.hidden);
   }
   private hidden = () => { if (document.hidden) this.pause(); else this.redraw(); };
@@ -68,6 +74,7 @@ export class Player {
       this.check();
       if (this.playing.peek()) this.reschedule();
     }
+    this.ready.clear();
     this.redraw();
   }
   get project() { return this.p; }
@@ -84,12 +91,13 @@ export class Player {
   setBox(w: number, h: number) { this.box = { w, h }; this.resize(); this.redraw(); }
   private resize() {
     const p = this.p;
-    if (this.fixed.size) return this.comp.resize(...this.fixed.size);
+    if (this.fixed.size) { this.frames.size = this.fixed.size; return this.comp.resize(...this.fixed.size); }
     if (!p) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const fit = Math.min(this.box.w / p.w, this.box.h / p.h) * dpr;
     const short = Math.min(p.w, p.h) * fit;
-    const k = fit * Math.min(1, 760 / short) * (this.playing.peek() ? this.quality : 1);
+    const full = fit * Math.min(1, 760 / short), k = full * (this.playing.peek() ? this.pace.k : 1), [w, h] = this.frames.size;
+    if (Math.abs(w - p.w * full) > 1 || Math.abs(h - p.h * full) > 1) this.frames.size = [p.w * full, p.h * full];
     this.comp.resize(Math.max(64, p.w * k), Math.max(64, p.h * k));
   }
 
@@ -102,7 +110,10 @@ export class Player {
     if (from >= end - 0.03) from = 0;
     this.playing.value = true;
     this.time.value = from;
-    this.slow = 0;
+    clearTimeout(this.resting);
+    this.pace.begin();
+    this.ready.clear();
+    this.resize();
     this.frames.sync(p, from, true);
     this.frames.prime();
     this.wake();
@@ -164,9 +175,9 @@ export class Player {
   private feed() {
     const { ctx, out, p } = this;
     if (!ctx || !out || !p || !this.audioClock) return;
-    const total = Math.round((this.until ?? duration(p)) * SR);
-    const upto = Math.min(total, Math.round((this.t0 + (ctx.currentTime - this.c0) + AHEAD) * SR));
-    while (this.sent < upto) {
+    const total = Math.round((this.until ?? duration(p)) * SR), heard = this.t0 + (ctx.currentTime - this.c0);
+    const soon = Math.round((heard + SOON) * SR), upto = Math.min(total, Math.round((heard + AHEAD) * SR));
+    for (let first = true; this.sent < upto && (first || this.sent < soon); first = false) {
       const n = Math.min(CHUNK, total - this.sent);
       const at = this.c0 + this.sent / SR - this.t0;
       const [l, r] = mix(this.list, this.sent, n);
@@ -196,6 +207,8 @@ export class Player {
     const p = this.p;
     if (!this.playing.peek() || !p) return;
     this.raf = requestAnimationFrame(this.step);
+    const now = performance.now(), gap = now - this.drawn;
+    if (gap < 10) return; // sixty pictures a second are plenty, on screens that show twice as many too
     const end = this.until ?? duration(p);
     const t = this.now();
     if (t >= end) {
@@ -204,19 +217,36 @@ export class Player {
       this.pause();
       return;
     }
+    this.drawn = now;
     this.time.value = t;
     this.feed();
+    if (this.pace.add(gap)) this.resize(); // before drawing, because it empties the canvas
     this.draw(t, true);
-    this.pace();
+    this.prepare(t, 1.8);
   };
 
-  /** Lowers the preview resolution on phones that cannot keep up. */
-  private pace() {
-    const now = performance.now(), gap = now - this.lastDraw;
-    this.lastDraw = now;
-    if (gap > 500) return;
-    this.slow = clamp(this.slow + (gap > 44 ? 1 : gap < 28 ? -0.4 : 0), 0, 30);
-    if (this.slow >= 24 && this.quality > 0.45) { this.quality = Math.max(0.45, this.quality * 0.78); this.slow = 0; this.resize(); }
+  /** Makes one thing ready that comes on screen within `far` seconds. False when there is nothing left to do. */
+  private prepare(t: number, far: number): boolean {
+    const p = this.p, now = performance.now();
+    if (!p || this.comp.g.lost) return false;
+    if (this.comp.work()) return true;
+    let left = false;
+    for (const m of moments(p)) {
+      if (m.at > t + far) break;
+      const again = this.ready.get(m) ?? 0;
+      if (m.look <= t || again === Infinity) continue;
+      left = true;
+      if (again > now) continue;
+      this.ready.set(m, this.comp.rehearse(p, m.look, this.frames.later, { lut: lutOf, ...this.opts }) ? Infinity : now + 150);
+      return true;
+    }
+    return left;
+  }
+
+  /** While nothing else happens, the next seconds are made ready, so that playing starts without a halt. */
+  private rest(wait = 350) {
+    clearTimeout(this.resting);
+    this.resting = window.setTimeout(() => { if (!this.playing.peek() && !document.hidden && this.prepare(this.shownTime(), 5)) this.rest(30); }, wait);
   }
 
   pause() {
@@ -273,10 +303,11 @@ export class Player {
     if (!p) return;
     this.frames.sync(p, t, playing);
     let ok = false;
-    try { ok = this.comp.render(p, t, this.frames.provider, { lut: lutOf, ...this.opts }); } catch (e) { console.error(e); ok = true; }
+    try { ok = this.comp.render(p, t, this.frames.provider, { lut: lutOf, lazy: playing, ...this.opts }); } catch (e) { console.error(e); ok = true; }
     this.onFrame?.();
     clearTimeout(this.retry);
     if (!ok && !playing) this.retry = window.setTimeout(this.redraw, 90);
+    if (!playing) this.rest();
   }
 
   dispose() {
@@ -284,6 +315,7 @@ export class Player {
     this.off.forEach((f) => f());
     document.removeEventListener('visibilitychange', this.hidden);
     clearTimeout(this.retry);
+    clearTimeout(this.resting);
     this.frames.dispose();
     this.comp.dispose();
     void this.ctx?.close().catch(() => {});

@@ -78,13 +78,13 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
   const ways = o.kind === 'gif' ? [] : await waysFor(w, h, o.fps, bitrate, o.hevc);
   if (o.kind === 'video' && !ways.length) return record(p, o, w, h, bitrate, from, to, on, stop);
 
-  const shot = o.cover && o.kind === 'video' && !from ? coverShot(p) : null, front = shot && new ExportFrames(shot.p, o.fps, shot.at, shot.at + 1 / o.fps);
+  const shot = o.cover && o.kind === 'video' && !from ? coverShot(p) : null, front = shot && new ExportFrames(shot.p, o.fps, shot.at, shot.at + 1 / o.fps, [w, h]);
   await loadFonts([...fontsIn(p), ...(shot ? fontsIn(shot.p) : [])]);
   const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
   comp.resize(w, h);
   // a browser may quietly give a canvas fewer points than it was asked for
   if (comp.g.gl.drawingBufferWidth < w || comp.g.gl.drawingBufferHeight < h) { comp.dispose(); throw new Error('gpu-size'); }
-  const frames = new ExportFrames(p, o.fps, from, to);
+  const frames = new ExportFrames(p, o.fps, from, to, [w, h]);
   const n = Math.max(1, Math.round(len * o.fps));
   let began = performance.now(), paused = began;
   /** Draws frame i at full quality. */
@@ -234,7 +234,7 @@ export async function exportFrame(p: Project, t: number, short: number, textOnly
   const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
   comp.resize(w, h);
   const end = duration(p), at = Math.min(t, Math.max(0, end - 0.5 / p.fps));
-  const frames = new ExportFrames(q, p.fps, at, at + 1 / p.fps);
+  const frames = new ExportFrames(q, p.fps, at, at + 1 / p.fps, [w, h]);
   try {
     await frames.stills();
     await frames.prepare(at);

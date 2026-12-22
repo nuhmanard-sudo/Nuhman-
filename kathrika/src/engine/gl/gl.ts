@@ -5,7 +5,7 @@
  */
 
 export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer | null; w: number; h: number; id: number }
-export interface Tex { tex: WebGLTexture; w: number; h: number; ver: number | string; mip?: boolean; used: number }
+export interface Tex { tex: WebGLTexture; w: number; h: number; ver: number | string; mip?: boolean; used: number; /** What it takes on the graphics chip, for clips and photos. */ bytes?: number }
 export type Uniform = number | boolean | readonly number[] | Float32Array | WebGLTexture | null | undefined;
 type Setter = (v: Uniform, unit: { n: number }) => void;
 export interface Prog {
@@ -31,8 +31,12 @@ export class Gl {
   readonly maxTex: number;
   lost = false;
   frame = 0;
+  /** Nothing is drawn. Programs are handed to the driver, and words and tables become textures, so that all of it is there when it is needed. */
+  dry = false;
   private progs = new Map<string, Prog>();
   private making = new Map<string, Made>();
+  /** Tells whether a program is ready without waiting for it. */
+  private done: { COMPLETION_STATUS_KHR: number } | null = null;
   private free: Target[] = [];
   private made = 0;
   private steps: Step[] = [];
@@ -40,6 +44,7 @@ export class Gl {
   private torn = false;
   /** What the canvas shows, as the list of everything that went into it. */
   private shown: unknown[] | null = null;
+  private readonly blank: Prog = { p: null as unknown as WebGLProgram, set: new Map(), full: false, own: false };
   private readonly screen: Target = { tex: null as unknown as WebGLTexture, fbo: null, w: 1, h: 1, id: 0 };
   /** Goes up whenever a texture gets another picture. */
   private stamps = new WeakMap<object, number>();
@@ -69,7 +74,7 @@ export class Gl {
     this.free = [];
     this.steps = [];
     this.shown = null;
-    gl.getExtension('KHR_parallel_shader_compile');
+    this.done = gl.getExtension('KHR_parallel_shader_compile') as typeof this.done;
     this.quad = gl.createVertexArray()!;
     gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -107,10 +112,31 @@ export class Gl {
     return true;
   }
 
+  /**
+   * Finishes one program that was handed over earlier. Many drivers do the last part of their work at the first drawing, so one is made where nobody sees it.
+   * False when nothing is waiting.
+   */
+  finish(): boolean {
+    const { gl } = this;
+    for (const [key, m] of this.making) {
+      if (this.done && !gl.getProgramParameter(m.p, this.done.COMPLETION_STATUS_KHR)) continue;
+      const prog = this.program(key, () => '', ''), to = this.target(4, 4), { steps } = this;
+      this.steps = [];
+      // plain first, as most are drawn; what is placed on the canvas is laid over what is there
+      this.draw(prog, to, {}, prog.full ? 'none' : 'over');
+      this.run();
+      this.steps = steps;
+      this.release(to);
+      return true;
+    }
+    return this.making.size > 0;
+  }
+
   /** Compiles on first use. `fs` is only read when the key is new. */
   program(key: string, fs: () => string, vs: string = VS): Prog {
     const hit = this.progs.get(key);
     if (hit) return hit;
+    if (this.dry) { this.warm(key, fs, vs); return this.blank; }
     const { gl } = this, { p, shaders, full, own } = this.making.get(key) ?? this.make(fs(), vs);
     this.making.delete(key);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
@@ -155,6 +181,9 @@ export class Gl {
     }
   }
 
+  /** A texture without anything in it. */
+  get nothing(): WebGLTexture { return this.empty; }
+
   /** Starts a new picture. */
   begin() {
     this.frame++;
@@ -164,8 +193,8 @@ export class Gl {
   }
 
   /** Asks for one quad in `to`. Nothing happens before `show`, `run` or `read`. */
-  draw(prog: Prog, to: Target, u: Record<string, Uniform>, blend: 'none' | 'over' = 'none') { this.steps.push({ prog, to, u, over: blend === 'over' }); }
-  clear(to: Target, c: readonly number[] = [0, 0, 0, 0]) { this.steps.push({ prog: null, to, u: {}, c, over: false }); }
+  draw(prog: Prog, to: Target, u: Record<string, Uniform>, blend: 'none' | 'over' = 'none') { if (!this.dry) this.steps.push({ prog, to, u, over: blend === 'over' }); }
+  clear(to: Target, c: readonly number[] = [0, 0, 0, 0]) { if (!this.dry) this.steps.push({ prog: null, to, u: {}, c, over: false }); }
   copy(from: Target, to: Target) { this.draw(this.program('copy', () => COPY), to, { uTex: from.tex }); }
 
   /** Carries out everything asked for so far. */
@@ -251,6 +280,7 @@ export class Gl {
   target(w: number, h: number): Target {
     w = Math.max(1, Math.min(this.maxTex, Math.round(w)));
     h = Math.max(1, Math.min(this.maxTex, Math.round(h)));
+    if (this.dry) return { tex: this.empty, fbo: null, w, h, id: 0 };
     const i = this.free.findIndex((t) => t.w === w && t.h === h);
     if (i >= 0) return this.free.splice(i, 1)[0];
     const { gl } = this;
@@ -266,7 +296,7 @@ export class Gl {
   }
 
   release(...ts: (Target | null | undefined)[]) {
-    for (const t of ts) if (t && !this.free.includes(t)) this.free.push(t);
+    for (const t of ts) if (t?.id && !this.free.includes(t)) this.free.push(t);
   }
 
   private params(mip: boolean) {

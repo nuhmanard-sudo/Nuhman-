@@ -310,7 +310,7 @@ function Film({ i, w, h, x }: { i: MediaItem; w: number; h: number; x: number })
     c.fillStyle = '#34343a'; c.fillRect(from, 0, to - from, h);
     if (i.asset.startsWith('color:')) { c.fillStyle = i.asset.slice(6); c.fillRect(from, 0, to - from, h); return; }
     const cover = (src: CanvasImageSource, sw: number, sh: number, dx: number, dw: number) => { const s = Math.max(dw / sw, h / sh); c.save(); c.beginPath(); c.rect(dx, 0, dw + 0.5, h); c.clip(); c.drawImage(src, dx + dw / 2 - (sw * s) / 2, h / 2 - (sh * s) / 2, sw * s, sh * s); c.restore(); };
-    if (a?.kind === 'image') { const b = bitmapOf(i.asset, () => { stripVersion.value++; }); if (b) { const tw = clamp((h * b.w) / b.h, h * 0.6, h * 1.8); for (let q = Math.floor(from / tw); q * tw < to; q++) cover(b.src, b.w, b.h, q * tw, tw); } return; }
+    if (a?.kind === 'image') { const b = bitmapOf(i.asset, () => { stripVersion.value++; }, 512), src = b?.src; if (b && src) { const tw = clamp((h * b.w) / b.h, h * 0.6, h * 1.8); for (let q = Math.floor(from / tw); q * tw < to; q++) cover(src, b.w, b.h, q * tw, tw); } return; }
     if (a?.kind === 'scene') { const s = sceneTile(i.asset); if (s) { const tw = h * 0.8; for (let q = Math.floor(from / tw); q * tw < to; q++) cover(s, s.width, s.height, q * tw, tw); } return; }
     if (i.sub) { const tw = clamp((h * i.sub.w) / i.sub.h, h * 0.56, h * 1.7); for (let q = Math.floor(from / tw); q * tw < to; q++) { const f = subTile(i, srcTime(i, clamp(((q + 0.5) * tw) / k, 0, i.dur)), v); if (f) cover(f, f.width, f.height, q * tw, tw); } return; }
     const st = stripOf(i.asset);
