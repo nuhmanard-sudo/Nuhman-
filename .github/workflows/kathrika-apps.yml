@@ -1,0 +1,151 @@
+name: Kathrika apps
+
+# Checks the editor in kathrika/ and builds test versions of the Android and the iPhone app.
+# Nothing is signed for a store or published here: kathrika/docs/PACKAGING.md tells how to do that.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'kathrika/**'
+      - '.github/workflows/kathrika-apps.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch takes the place of a run that is still going.
+concurrency:
+  group: kathrika-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CAP_TELEMETRY_DISABLED: 1
+
+defaults:
+  run:
+    working-directory: kathrika
+
+jobs:
+  web:
+    name: Check and build the editor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kathrika-web
+          path: kathrika/dist
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android app
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          # Capacitor's own Gradle files come with npm, so the lock file counts too.
+          cache-dependency-path: |
+            kathrika/android/**/*.gradle
+            kathrika/android/gradle.properties
+            kathrika/android/gradle/wrapper/gradle-wrapper.properties
+            kathrika/package-lock.json
+      # Android makes up a key for test apps. Keeping it lets a newer test app replace the one on the phone.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.android/debug.keystore
+          key: kathrika-test-key
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: kathrika-web
+          path: kathrika/dist
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: kathrika/android
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk Kathrika-test.apk
+      # Not zipped, so that it can be downloaded and opened on the phone itself.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: kathrika/Kathrika-test.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iPhone app (for the simulator)
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: kathrika-web
+          path: kathrika/dist
+      - run: npx cap sync ios
+      - name: Build without signing
+        working-directory: kathrika/ios/App
+        run: >
+          xcodebuild build -quiet
+          -project App.xcodeproj -scheme App -configuration Debug
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO
+      - run: ditto -c -k --keepParent ios/App/build/Build/Products/Debug-iphonesimulator/App.app Kathrika-simulator.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          path: kathrika/Kathrika-simulator.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      # Only when the workflow is started by hand: does the app open on a simulated iPhone?
+      - name: Picture from a simulated iPhone
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          phone=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$phone" app.kathrika.editor
+          sleep 30
+          xcrun simctl io "$phone" screenshot Kathrika-iphone.png
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          path: kathrika/Kathrika-iphone.png
+          archive: false
+          retention-days: 14
