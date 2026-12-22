@@ -127,7 +127,7 @@ const u = {
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
   films: true,
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong. */
-  why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc' | tail -40 || true"); },
+  why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
 };
 async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); aim(); }
 

@@ -1,6 +1,7 @@
 /** The phone's camera: opening it, asking what it can do, and getting proper files out of it. */
 import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { blobTarget } from '../export/blobTarget';
+import { levelOf } from '../export/ways';
 
 export interface Camera {
   stream: MediaStream;
@@ -9,6 +10,10 @@ export interface Camera {
   sound: boolean;
   zoom?: { min: number; max: number; step: number };
   torch: boolean;
+  /** What a recorder is asked to write, the likeliest to work first. */
+  kinds: string[];
+  filming?: boolean;
+  endTrial?(): void;
 }
 type Caps = MediaTrackCapabilities & { zoom?: { min: number; max: number; step?: number }; torch?: boolean };
 type Session = Navigator & { audioSession?: { type: string } };
@@ -28,7 +33,9 @@ export async function openCamera(front: boolean, short: number): Promise<Camera>
     stream = await navigator.mediaDevices.getUserMedia({ video }); sound = false;
   }
   const track = stream.getVideoTracks()[0], caps = (track.getCapabilities?.() ?? {}) as Caps, z = caps.zoom;
-  return { stream, sound, front: track.getSettings().facingMode ? track.getSettings().facingMode === 'user' : front, torch: !!caps.torch, zoom: z && z.max > z.min ? { min: z.min, max: Math.min(z.max, 10), step: z.step || 0.1 } : undefined };
+  const c: Camera = { stream, sound, front: track.getSettings().facingMode ? track.getSettings().facingMode === 'user' : front, torch: !!caps.torch, zoom: z && z.max > z.min ? { min: z.min, max: Math.min(z.max, 10), step: z.step || 0.1 } : undefined, kinds: await kindsFor(stream) };
+  if (!/Apple/.test(navigator.vendor)) void prove(c); // iPhones do what they say
+  return c;
 }
 export function closeCamera(c: Camera | null) {
   c?.stream.getTracks().forEach((t) => t.stop());
@@ -37,19 +44,81 @@ export function closeCamera(c: Camera | null) {
 }
 export const setLens = (c: Camera, o: { zoom?: number; torch?: boolean }) => c.stream.getVideoTracks()[0].applyConstraints({ advanced: [o as MediaTrackConstraintSet] }).then(() => true, () => false);
 
-/** H.264 first: phones have a chip for it, so nothing stutters. */
-const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+/** What a recorder can be asked to write. H.264 first: phones have a chip for it, so nothing stutters. `avc` is the profile that this chip has to know. */
+const KINDS: readonly { type: string; avc?: string }[] = [
+  { type: 'video/mp4;codecs=avc1.640028,mp4a.40.2', avc: '6400' }, { type: 'video/mp4;codecs=avc1.4D0028,mp4a.40.2', avc: '4d00' }, { type: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', avc: '42e0' },
+  { type: 'video/mp4;codecs=avc1.42E01E,opus', avc: '42e0' }, { type: 'video/mp4' }, { type: 'video/webm;codecs=h264,opus', avc: '42e0' }, { type: 'video/webm;codecs=vp9,opus' }, { type: 'video/webm;codecs=vp8,opus' }, { type: 'video/webm' },
+];
+/** The kind that has written a film on this phone before. */
+let proven = '';
 
-/** Starts filming. `stop` gives the finished file. */
+/** The size of the picture and the bits a second for it. */
+function measure(stream: MediaStream): [w: number, h: number, bits: number] {
+  const { width: w = 1280, height: h = 720 } = stream.getVideoTracks()[0].getSettings();
+  return [w, h, Math.round(Math.max(5e6, w * h * 6.5))];
+}
+const recorder = (stream: MediaStream, mimeType: string) => new MediaRecorder(stream, { mimeType, videoBitsPerSecond: measure(stream)[2], audioBitsPerSecond: 160000 });
+
+/** The kinds of film for this picture, the likeliest first. A browser says yes to kinds of H.264 that the phone's chip does not know, and then writes nothing. */
+async function kindsFor(stream: MediaStream): Promise<string[]> {
+  const list = KINDS.filter((k) => MediaRecorder.isTypeSupported(k.type)), [width, height, bitrate] = measure(stream), level = levelOf(width, height, 30, bitrate);
+  const no = typeof VideoEncoder === 'undefined' ? [] : await Promise.all(list.map((k) => !!k.avc && VideoEncoder.isConfigSupported({ codec: `avc1.${k.avc}${level}`, width, height, bitrate, framerate: 30 }).then((r) => !r.supported, () => true)));
+  return [...list.filter((_, i) => !no[i]), ...list.filter((_, i) => no[i])].map((k) => k.type).sort((x, y) => +(y === proven) - +(x === proven));
+}
+/** Films a moment that nobody sees until something has been written, so that the first real recording is not the one that fails. */
+async function prove(c: Camera) {
+  while (c.kinds.length > 1 && c.kinds[0] !== proven && !c.filming) {
+    const type = c.kinds[0];
+    const good = await new Promise<boolean>((say) => {
+      let r: MediaRecorder;
+      try { r = recorder(c.stream, type); } catch { return say(false); }
+      const end = (v: boolean) => { clearTimeout(late); c.endTrial = undefined; r.ondataavailable = r.onerror = null; try { r.stop(); } catch { /* it has stopped by itself */ } say(v); };
+      const late = setTimeout(() => end(false), 4000);
+      r.ondataavailable = (e) => { if (e.data.size) end(true); };
+      r.onerror = () => end(false);
+      c.endTrial = () => end(false);
+      try { r.start(400); } catch { end(false); }
+    });
+    if (good) proven = type;
+    else if (!c.filming && c.stream.active) c.kinds = c.kinds.slice(1);
+    else return;
+  }
+}
+
+/** Starts filming. `stop` gives the finished file. When nothing at all comes from the recorder, the next kind of film takes over. */
 export function film(c: Camera): { stop(): Promise<Blob>; drop(): void } {
-  const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t)), s = c.stream.getVideoTracks()[0].getSettings(), px = (s.width ?? 1280) * (s.height ?? 720);
-  const rec = new MediaRecorder(c.stream, { mimeType: type, videoBitsPerSecond: Math.round(Math.max(5e6, px * 6.5)), audioBitsPerSecond: 160000 }), parts: Blob[] = [];
-  rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-  rec.start(1000);
-  const file = () => new Blob(parts, { type: (rec.mimeType || type || 'video/webm').split(';')[0] });
+  let rec: MediaRecorder | undefined, parts: Blob[] = [], watch = 0, ended: (() => void) | undefined;
+  const start = () => {
+    clearTimeout(watch);
+    for (;;) {
+      const type = c.kinds[0], mine: Blob[] = [];
+      try {
+        const r = recorder(c.stream, type), next = () => { if (r !== rec || mine.length || ended || c.kinds.length < 2) return; console.warn('nothing was filmed as', type); c.kinds = c.kinds.slice(1); r.onstop = null; try { r.stop(); } catch { /* it has stopped by itself */ } start(); };
+        r.ondataavailable = (e) => { if (e.data.size) mine.push(e.data); };
+        r.onerror = next;
+        r.onstop = () => { if (r === rec) ended?.(); };
+        r.start(1000);
+        rec = r; parts = mine; watch = window.setTimeout(next, 3500);
+        return;
+      } catch (e) { if (c.kinds.length < 2) throw e; c.kinds = c.kinds.slice(1); }
+    }
+  };
+  c.filming = true;
+  c.endTrial?.();
+  start();
   return {
-    stop: () => new Promise((ok) => { const end = () => void mend(file()).then(ok); rec.onstop = end; if (rec.state === 'inactive') end(); else rec.stop(); }),
-    drop: () => { rec.onstop = null; try { rec.stop(); } catch { /* already stopped */ } },
+    stop: () => new Promise((ok, no) => {
+      ended = () => {
+        c.filming = false;
+        const type = rec!.mimeType || c.kinds[0];
+        if (parts.length) { proven = c.kinds[0]; void mend(new Blob(parts, { type: type.split(';')[0] })).then(ok, no); return; }
+        if (c.kinds.length > 1) c.kinds = c.kinds.slice(1); // the next recording is not lost as well
+        no(new Error(`nothing was filmed as ${type}`));
+      };
+      clearTimeout(watch);
+      if (rec!.state === 'inactive') ended(); else rec!.stop();
+    }),
+    drop: () => { c.filming = false; clearTimeout(watch); rec!.onstop = null; try { rec!.stop(); } catch { /* already stopped */ } },
   };
 }
 

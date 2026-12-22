@@ -1,3 +1,7 @@
+import { readable } from '@/platform';
+import { t } from './i18n';
+import { busy } from './state';
+
 /** Asks for files. Must run inside a tap. With `camera`, phones open their camera instead of the gallery. */
 export function chooseFiles(accept: string, multiple = true, camera = false): Promise<File[]> {
   return new Promise((ok) => {
@@ -7,7 +11,7 @@ export function chooseFiles(accept: string, multiple = true, camera = false): Pr
     i.style.cssText = 'position:fixed;left:-99px;opacity:0';
     document.body.append(i);
     const end = (f: File[]) => { i.remove(); ok(f); };
-    i.onchange = () => end([...(i.files ?? [])]);
+    i.onchange = () => void readable([...(i.files ?? [])], () => { busy.value = { text: t('importing') }; }).then((f) => { busy.value = null; end(f); });
     i.addEventListener('cancel', () => end([]));
     i.click();
   });

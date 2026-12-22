@@ -60,6 +60,22 @@ const PICKED = async () => {
   const shown = await timed(new Promise((ok, no) => { v.onloadeddata = () => ok('a picture'); v.onerror = () => no(new Error(v.error?.message)); v.src = URL.createObjectURL(f); }));
   return { says, name: f.name, type: f.type, size: f.size, read, shown };
 };
+/** In the page, with the camera open: how much a recorder writes in two seconds, for each kind of film that it says yes to. */
+const FILMS = async () => {
+  const s = document.querySelector('.cam video')?.srcObject, out = { picture: s?.getVideoTracks()[0]?.getSettings() };
+  for (const type of ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus']) {
+    if (!s || !MediaRecorder.isTypeSupported(type)) { out[type] = 'no'; continue; }
+    out[type] = await new Promise((say) => {
+      let size = 0;
+      try {
+        const r = new MediaRecorder(s, { mimeType: type });
+        r.ondataavailable = (e) => { size += e.data.size; }; r.onerror = (e) => say(`${e.error?.name}: ${e.error?.message}`.slice(0, 120)); r.onstop = () => say(`${size} bytes`);
+        r.start(500); setTimeout(() => { if (r.state !== 'inactive') r.stop(); }, 2000); setTimeout(() => say('no answer'), 6000);
+      } catch (e) { say(String(e).slice(0, 120)); }
+    });
+  }
+  return out;
+};
 const count = (sel) => document.querySelectorAll(sel).length;
 const there = (sel) => !!document.querySelector(sel);
 /** In the page: what can be seen, in words, and how long the page takes to answer and to draw. */
@@ -119,7 +135,7 @@ export async function use(u) {
       await u.shot('not-opened');
       console.log('     the phone gave:', JSON.stringify(await u.run(PICKED))); if (u.why) console.log(u.why());
       await home(); await open('.ed', '.quick button', 'Text video'); // the other things can be tried without it
-    }
+    } else console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message)));
     await sleep(1500); await u.shot('editor'); await seen('the editor');
   });
 
@@ -190,7 +206,9 @@ export async function use(u) {
       return void await seen('the camera');
     }
     await u.tap('.cam-go'); await sleep(3500); await u.tap('.cam-go');
-    check(await u.until(there, '.cam-ok:not([disabled])', 30000).catch(() => false), 'and films'); await u.shot('filmed');
+    const filmed = await u.until(there, '.cam-ok:not([disabled])', 30000).catch(() => false);
+    if (!filmed) console.log('     what it can film:', JSON.stringify(await u.run(FILMS).catch((e) => e.message)));
+    check(filmed, 'and films'); await u.shot('filmed');
     await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');
   });
   await home();

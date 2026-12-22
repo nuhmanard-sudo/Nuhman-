@@ -122,6 +122,7 @@ public class MainActivity extends BridgeActivity {
     /**
      * Android's file picker only knows kinds of files, not endings. For an ending it has never heard of (.cube, .lrc) it would grey out the very files
      * that are wanted, or none would be left to ask for, which closes the app. Then all files are offered, and the page checks what it gets.
+     * What was chosen is also kept for the page to ask for: see chosen() in KathrikaPlugin.
      */
     private static class FilePicker extends BridgeWebChromeClient {
 
@@ -130,7 +131,11 @@ public class MainActivity extends BridgeActivity {
         }
 
         @Override
-        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> answer, FileChooserParams asked) {
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> page, FileChooserParams asked) {
+            ValueCallback<Uri[]> answer = (files) -> {
+                KathrikaPlugin.chose(files);
+                page.onReceiveValue(files);
+            };
             for (String kind : asked.getAcceptTypes()) {
                 if (kind.startsWith(".") && MimeTypeMap.getSingleton().getMimeTypeFromExtension(kind.substring(1)) == null) return super.onShowFileChooser(view, answer, new AllFiles(asked));
             }

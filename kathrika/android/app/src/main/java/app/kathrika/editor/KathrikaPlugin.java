@@ -38,6 +38,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +64,8 @@ public class KathrikaPlugin extends Plugin {
     private final Map<String, File> made = new ConcurrentHashMap<>();
     /** What another app has handed over and the page has not asked for yet. */
     private final List<Uri> handed = new ArrayList<>();
+    /** What was chosen last in the phone's own picker. */
+    private static volatile Uri[] chosen = {};
 
     private interface Job {
         void run() throws Exception;
@@ -268,22 +271,36 @@ public class KathrikaPlugin extends Plugin {
                 list = new ArrayList<>(handed);
                 handed.clear();
             }
-            ContentResolver phone = getContext().getContentResolver();
-            JSArray files = new JSArray();
-            for (Uri uri : list) {
-                String name = null, type = null;
-                try {
-                    type = phone.getType(uri);
-                    try (Cursor c = phone.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
-                        if (c != null && c.moveToFirst()) name = c.getString(0);
-                    }
-                } catch (RuntimeException e) {
-                    // Some apps tell neither. The page finds out from the file itself what it is.
-                }
-                files.put(new JSObject().put("url", uri.toString()).put("name", name == null ? "" : name).put("type", type == null ? "" : type));
-            }
-            call.resolve(new JSObject().put("files", files));
+            call.resolve(new JSObject().put("files", about(list)));
         });
+    }
+
+    static void chose(Uri[] files) {
+        chosen = files == null ? new Uri[0] : files;
+    }
+
+    /** Some web views cannot read what they get from the phone's photo picker. The app can, so the page asks for the addresses of those files. */
+    @PluginMethod
+    public void chosen(PluginCall call) {
+        work(call, () -> call.resolve(new JSObject().put("files", about(Arrays.asList(chosen)))));
+    }
+
+    private JSArray about(List<Uri> list) {
+        ContentResolver phone = getContext().getContentResolver();
+        JSArray files = new JSArray();
+        for (Uri uri : list) {
+            String name = null, type = null;
+            try {
+                type = phone.getType(uri);
+                try (Cursor c = phone.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+                    if (c != null && c.moveToFirst()) name = c.getString(0);
+                }
+            } catch (RuntimeException e) {
+                // Some apps tell neither. The page finds out from the file itself what it is.
+            }
+            files.put(new JSObject().put("url", uri.toString()).put("name", name == null ? "" : name).put("type", type == null ? "" : type));
+        }
+        return files;
     }
 
     /** Keeps the screen on while a long video is made. */

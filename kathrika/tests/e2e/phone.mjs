@@ -178,6 +178,21 @@ FLOWS.camera = async () => {
   const x = await at(0.2), y = await at(take.dur - 0.3), d = x.reduce((n, v, i) => n + Math.abs(v - y[i]), 0) / x.length;
   check(d > 0.3 && x.some((v, i) => i % 4 < 3 && v > 40), 'and can be jumped in', d.toFixed(2));
   await u.shot('in-the-editor');
+  // a phone that says yes to kinds of film and then cannot write them: one gives an error, the next one nothing at all
+  await u.home();
+  await page.evaluate(() => {
+    const Real = MediaRecorder; window.asked = [];
+    window.MediaRecorder = class extends Real {
+      constructor(s, o) { super(s, o); if (!window.asked.includes(o.mimeType)) window.asked.push(o.mimeType); this.turn = window.asked.indexOf(o.mimeType); }
+      set ondataavailable(f) { super.ondataavailable = this.turn < 2 ? null : f; }
+      set onerror(f) { super.onerror = f; if (!this.turn && f) setTimeout(() => f(new Event('error')), 60); }
+    };
+  });
+  await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])');
+  await page.locator('.cam-go').click(); await u.wait(6200); await page.locator('.cam-go').click();
+  await page.waitForSelector('.cam-ok:not([disabled])', { timeout: 30000 }); await page.locator('.cam-ok').click(); await page.waitForSelector('.ed .it.m');
+  const third = (await u.project()).main[0], kinds = await page.evaluate(() => window.asked);
+  check(kinds.length === 3 && third.dur > 1, 'a recorder that writes nothing is replaced while filming', `${third.dur.toFixed(1)} s, ${kinds.join(' > ')}`);
   return u;
 };
 
@@ -332,8 +347,10 @@ FLOWS.given = async () => {
       window.give = (...l) => { waiting.push(...l.map(([name, type]) => ({ url: at(name), name, type }))); heard.forEach((f) => f()); };
       window.Capacitor = {
         isNativePlatform: () => true, getPlatform: () => os, convertFileSrc: (x) => location.origin + x.replace('content:/', '/_capacitor_content_').replace('file://', '/_capacitor_file_'),
-        Plugins: { Kathrika: { tick: none, awake: none, leave: none, given: async () => ({ files: waiting.splice(0) }), addListener: (e, f) => { if (e === 'given') heard.push(f); } } },
+        Plugins: { Kathrika: { tick: none, awake: none, leave: none, given: async () => ({ files: waiting.splice(0) }), ...(os === 'android' && { chosen: async () => ({ files: [{ url: at('my clip.mp4'), name: '17.mp4', type: 'video/mp4' }] }) }), addListener: (e, f) => { if (e === 'given') heard.push(f); } } },
       };
+      const slice = Blob.prototype.slice;
+      Blob.prototype.slice = function (...a) { return this.name === '17.mp4' && this.size < 99 ? { arrayBuffer: () => Promise.reject(new DOMException('no', 'NotReadableError')) } : slice.apply(this, a); };
       if (!sessionStorage.once) { sessionStorage.once = 1; window.give(['my clip.mp4', 'video/mp4'], ['photo.jpg', 'image/jpeg']); }
     }, os);
     await page.goto(s.url + '/'); await page.waitForSelector('.ed .it.m', { timeout: 30000 }); await u.wait(500); await u.shot(os);
@@ -345,6 +362,11 @@ FLOWS.given = async () => {
     check(p.audio.length === 1 && await u.S((S) => S.panel.value?.id) === 'captions', `${os}: a song shared while another video is open becomes a lyric video`);
     check(await page.locator('.toast').textContent().then((x) => /gone\.mp4/.test(x), () => false), `${os}: a file that cannot be read is named`);
     await u.none(); await u.back(); check(await page.locator('.draft').count() === 2, `${os}: both are in the drafts`);
+    if (os === 'android') {
+      await u.files([{ name: '17.mp4', mimeType: 'video/mp4', buffer: Buffer.from('cannot be read') }], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); p = await u.project();
+      const got = await page.evaluate(async (id) => (await (await import('/src/engine/media/assets.ts')).blobOf(id)).size, p.main[0].asset);
+      check(got === files['my clip.mp4'].length && near(p.main[0].dur, 6, 0.1), `${os}: a chosen file that the web view cannot read is read by the app`, `${got} bytes`);
+    }
     all.push(...u.errors.filter((e) => !/404/.test(e)));
   }
   return { errors: all, name: 'given', ctx: u.ctx };
