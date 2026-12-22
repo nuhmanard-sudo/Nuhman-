@@ -1,5 +1,6 @@
 /** Preview transport. The sound card's clock leads and the picture follows it, so lips stay in sync. */
 import { signal } from '@preact/signals';
+import { STILL_AT } from './collage';
 import { clamp, duration, type Project } from './model';
 import { Compositor, type RenderOpts } from './gl/compositor';
 import { LiveFrames } from './media/live';
@@ -57,7 +58,8 @@ export class Player {
     this.p = p;
     if (!p) return this.pause();
     const end = duration(p);
-    if (this.time.peek() > end) this.time.value = end;
+    if (p.photo) this.time.value = STILL_AT;
+    else if (this.time.peek() > end) this.time.value = end;
     this.resize();
     const list = sounds(p);
     // most edits do not touch sound, and restarting it for them would be heard
@@ -95,7 +97,7 @@ export class Player {
 
   async play(from = this.time.peek()) {
     const p = this.p;
-    if (!p || this.playing.peek()) return;
+    if (!p || p.photo || this.playing.peek()) return;
     const end = this.until ?? duration(p);
     if (from >= end - 0.03) from = 0;
     this.playing.value = true;
@@ -233,7 +235,7 @@ export class Player {
     const p = this.p;
     if (!p) return;
     this.pause();
-    this.time.value = clamp(t, 0, Math.max(0, duration(p)));
+    this.time.value = p.photo ? STILL_AT : clamp(t, 0, Math.max(0, duration(p)));
     this.redraw();
   }
 

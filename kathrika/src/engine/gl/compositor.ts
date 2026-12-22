@@ -70,10 +70,13 @@ export function mediaBox(item: MediaItem, sw: number, sh: number, W: number, H: 
   const c = item.crop, f = item.frame;
   let cw = sw * (c?.w ?? 1), ch = sh * (c?.h ?? 1);
   if (c && c.turn % 2) [cw, ch] = [ch, cw];
-  if (f) { const w = f[0] * W, h = f[1] * H, k = Math.max(w / cw, h / ch); return { w, h, cw: w / k, ch: h / k }; }
+  if (f) { const w = f[0] * W, h = f[1] * H, k = Math.max(w / cw, h / ch) * (item.pan?.z ?? 1); return { w, h, cw: w / k, ch: h / k }; }
   const k = (item.fit === 'fill' ? Math.max : Math.min)(W / cw, H / ch);
   return { w: cw * k, h: ch * k, cw, ch };
 }
+
+/** A direction in the picture as shown, in terms of the file before it was turned. */
+const turnBack = (x: number, y: number, turn: number): [number, number] => (turn === 1 ? [y, -x] : turn === 2 ? [-x, -y] : turn === 3 ? [-y, x] : [x, y]);
 
 /** Room a border adds around a layer, in canvas pixels. */
 export function edgeRoom(item: MediaItem, W: number, H: number): { b: number; foot: number } {
@@ -126,10 +129,10 @@ export class Compositor {
     return this.stack(p, t);
   }
 
-  /** A combined clip, drawn like a project of its own. Without main clips it is see-through. */
+  /** A combined clip, drawn like a project of its own. Without main clips it is see-through, unless it is a collage. */
   private nested(p: Project, t: number, w: number, h: number): Target {
     const { p: p0, t: t0, W, H, o } = this;
-    this.p = p; this.t = t; this.W = Math.max(2, Math.round(w)); this.H = Math.max(2, Math.round(h)); this.o = { ...o, transparent: !p.main.length };
+    this.p = p; this.t = t; this.W = Math.max(2, Math.round(w)); this.H = Math.max(2, Math.round(h)); this.o = { ...o, transparent: !p.main.length && !p.collage };
     try { return this.stack(p, t); } finally { this.p = p0; this.t = t0; this.W = W; this.H = H; this.o = o; }
   }
 
@@ -268,7 +271,8 @@ export class Compositor {
     let { x, y, w, h } = c.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     if (c.frame) { // the middle of the picture, as much of it as the window's shape can show
       const side = (c.crop?.turn ?? 0) % 2 === 1, a = (side ? box.ch : box.cw) / (sw * w), b = (side ? box.cw : box.ch) / (sh * h);
-      x += (w * (1 - a)) / 2; y += (h * (1 - b)) / 2; w *= a; h *= b;
+      const [ox, oy] = turnBack(c.pan?.x ?? 0, c.pan?.y ?? 0, c.crop?.turn ?? 0);
+      x += (w * (1 - a) * (1 + ox)) / 2; y += (h * (1 - b) * (1 + oy)) / 2; w *= a; h *= b;
     }
     const crop = turnRect([x, y, w, h], f.rot ?? 0), str = strengthAt(c, local);
     let pic = this.grade(tex, lw, lh, this.o.original ? {} : c, {

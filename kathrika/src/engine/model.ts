@@ -126,6 +126,10 @@ export interface MediaItem extends Item, ColorProps, SoundProps {
   crop?: Crop; mask?: Mask; chroma?: Chroma; blend?: Blend;
   /** A window of fixed shape, in fractions of the canvas. Whatever is put in fills it, so collages keep their shape. */
   frame?: [w: number, h: number];
+  /** Which part of the picture shows in its window: how far off the middle (-1..1, as far as it goes) and how much closer. */
+  pan?: { x: number; y: number; z: number };
+  /** Place in the collage. */
+  cell?: number;
   edge?: Edge;
   fx?: FxRef[];
   anim?: { in?: AnimRef; out?: AnimRef; loop?: AnimRef };
@@ -242,7 +246,15 @@ export interface Project {
   cover?: { t: number; asset?: Id; sub?: Project };
   markers?: Marker[];
   template?: string;
+  /** A picture instead of a video: one moment, and everything in it lasts as long as it does. */
+  photo?: boolean;
+  collage?: Collage;
+  beat?: BeatPlan;
 }
+/** Several pictures side by side. Distances are percent of the canvas's short side. */
+export interface Collage { id: string; gap: number; pad: number; round: number }
+/** A video cut to music by itself, and what it was made from, so that it can be made again in another way. */
+export interface BeatPlan { music: Id; pace: number; join: string; clips: Id[]; seed: number }
 export interface Marker { t: number; c: string; name?: string }
 
 /* ------------------------------------------------------------------ helpers */

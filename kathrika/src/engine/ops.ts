@@ -3,6 +3,7 @@ import {
   clamp, compId, covers, duration, every, freeLane, kfValue, mainEnd, MASK_KEYS, meanSpeed, MIN_DUR, newAudio, newMedia, srcSpan, srcTime, tfAt, transDur, uid,
   type AnyItem, type AudioItem, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
 } from './model';
+import { tidy } from './collage';
 import { assetOf, isStill } from './media/assets';
 
 export type Group = 'over' | 'text' | 'fx' | 'audio';
@@ -368,7 +369,9 @@ export function setInner(p: Project, id: Id, sub: Project): Project {
   const all = c.in < 0.02 && Math.abs(used - duration(c.sub)) < 0.05, from = all ? 0 : Math.min(c.in, d - MIN_DUR), dur = Math.max(MIN_DUR, (all ? d : Math.min(used, d - from)) / meanSpeed(c));
   return patch<MediaItem>(p, id, (m) => ({ ...m, sub, asset: compId(sub, hasSound(sub)), in: from, dur }));
 }
-const hasSound = (sub: Project) => sub.audio.length > 0 || [...sub.main, ...sub.layers].some((i) => i.kind === 'media' && !!assetOf(i.asset)?.audio);
+/** Name for a combined clip that holds `sub`. */
+export const compIdOf = (sub: Project): Id => compId(sub, hasSound(sub));
+export const hasSound = (sub: Project) => sub.audio.length > 0 || [...sub.main, ...sub.layers].some((i) => i.kind === 'media' && !!assetOf(i.asset)?.audio);
 
 /** Takes a combined clip apart again. What was trimmed off stays away. */
 export function uncombine(p: Project, id: Id): { p: Project; ids: Id[] } | null {
@@ -610,7 +613,7 @@ export function applyAll(p: Project, id: Id, keys: (keyof MediaItem)[]): Project
 }
 
 /** Changes the canvas. Text and stickers keep their size relative to the short side, so nothing jumps. */
-export const setCanvas = (p: Project, w: number, h: number): Project => ({ ...p, w, h });
+export const setCanvas = (p: Project, w: number, h: number): Project => tidy({ ...p, w, h });
 
 /** Asset ids a project needs, for clean-up and backup. */
 export function assetIds(p: Project): Set<Id> {
