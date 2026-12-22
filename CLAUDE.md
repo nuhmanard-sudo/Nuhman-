@@ -9,7 +9,14 @@ Guidance for Claude (Claude Code, the Claude GitHub App and the `@claude` GitHub
 ## Layout
 - `video/` – video generation scripts and rendered output.
   - `make_video.py` – builds `lemo_opuscar.mp4` with Pillow + ffmpeg. Run: `python3 video/make_video.py`
-- `.github/workflows/` – Claude automation (see README).
+- `kathrika/` – Kathrika, a Malayalam-first video editor for phones (web page, Android and iPhone app from one TypeScript code base).
+  - What is where, the commands and the tools: `kathrika/README.md`. Building and publishing the apps: `kathrika/docs/PACKAGING.md`.
+  - In `kathrika/`: `npm ci`, then `npm run dev`. Before a commit: `npm run typecheck && npm test`, and `npm run e2e` (or the parts that a
+    change touches, for example `npm run e2e -- tools phone:edit`).
+  - Every word on screen is in `src/ui/i18n.ts`, in English and Malayalam. New words need both.
+  - Only fonts with an open licence may be committed. FML and ML-TT fonts must not be.
+  - After changing sound effects run `node tools/sound-lengths.mjs`, after changing packages `node tools/licenses.mjs`.
+- `.github/workflows/` – Claude automation (see README), and `kathrika-apps.yml`, which checks Kathrika and builds its test apps after every push.
 
 ## Working rules
 - Work on a feature branch and open a pull request; don't push straight to the default branch.

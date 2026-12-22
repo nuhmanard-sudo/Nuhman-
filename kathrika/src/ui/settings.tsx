@@ -36,8 +36,15 @@ export async function openBackup() {
 /** What the app is built from. Names and licences stay as their makers wrote them. */
 const CREDITS: [string, string][] = [
   ['Swathanthra Malayalam Computing: word list', 'CC BY-SA 4.0'], ['FML / ML-TT glyph maps', 'CC0'], ['Kalkandam', 'MIT'],
-  ['Mediabunny', 'MPL-2.0'], ['Preact, fflate', 'MIT'], ['Capacitor', 'MIT'],
+  ['Mediabunny', 'MPL-2.0'], ['FFmpeg (AAC)', 'LGPL-2.1'], ['Preact, fflate', 'MIT'], ['Capacitor', 'MIT'],
 ];
+
+/** The licences word for word. They are long, so they are only read when someone asks. */
+function LicenceTexts() {
+  const text = useSignal('');
+  const read = async () => { if (!text.value) text.value = (await Promise.all(['licenses.txt', 'fonts/LICENSES.txt'].map((f) => fetch('./' + f).then((r) => (r.ok ? r.text() : f), () => f)))).join('\n\n'); };
+  return <details class="lic" onToggle={(e) => { if (e.currentTarget.open) void read(); }}><summary>{t('licence_texts')}</summary><pre>{text.value}</pre></details>;
+}
 
 export function SettingsPage() {
   const p = prefs.value, spare = useSignal<Asset[]>([]), room = useSignal<{ used?: number; all?: number }>({}), own = [...assets.value.values()].reduce((s, a) => s + a.size, 0), letters = myFonts.value.reduce((s, f) => s + f.data.byteLength + f.raw.byteLength, 0), free = spare.value.reduce((s, a) => s + a.size, 0);
@@ -64,7 +71,7 @@ export function SettingsPage() {
       <section class="abt">
         <h2>{t('about')}</h2>
         <div class="li"><Logo s={26} /><span>{lang.value === 'ml' ? 'കത്രിക' : 'Kathrika'} {version}<small>{t('free_sounds')}</small></span></div>
-        <details><summary>{t('credits')}</summary><p>{[...fonts.values()].filter((f) => !myFonts.value.some((m) => m.id === f.id)).map((f) => f.name).join(', ')}<small>SIL Open Font License 1.1, Apache License 2.0</small></p>{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}</details>
+        <details><summary>{t('credits')}</summary><p>{[...fonts.values()].filter((f) => !myFonts.value.some((m) => m.id === f.id)).map((f) => f.name).join(', ')}<small>SIL Open Font License 1.1, Apache License 2.0</small></p>{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>
     </div>
   );

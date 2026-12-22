@@ -1,0 +1,84 @@
+# Kathrika കത്രിക
+
+A video editor for Android phones and iPhones, made for people who write Malayalam. *Kathrika* means scissors.
+
+It runs as a web page, as an Android app and as an iPhone/iPad app, all from the code in this folder. Videos, photos and recordings are
+edited on the phone itself. Nothing is uploaded, and there are no accounts, ads or trackers.
+
+**To try it on an Android phone:** see [Just try it on an Android phone](docs/PACKAGING.md#just-try-it-on-an-android-phone).
+**To build, sign and publish the apps:** [docs/PACKAGING.md](docs/PACKAGING.md).
+
+## What it can do
+
+| | |
+| --- | --- |
+| **Cutting** | Split, trim (also to the playhead), join, reorder, freeze, reverse, replace, overlays, select many, group, combine clips into one and open them again, copy and paste clips or only their look, markers, split at scene changes, remove silences, sync a separate sound |
+| **Speed** | 0.1× to 100×, curves with presets or your own points, ramps on the beat, smooth slow motion, motion blur |
+| **Picture** | Crop, turn, mirror, straighten, correct perspective, borders, masks (shapes, pen, brush, text), chroma key, blend modes, opacity, steady shaky video, remove flicker and noise, motion tracking, hide or blur an area |
+| **Colour** | 20 adjustments, HSL, curves, colour wheels, LUT files (.cube), match the colour of another clip, auto, scopes, 104 filters, also for one area only |
+| **Animation** | Keyframes for place, volume, strength and masks with ready or own easing, 117 clip animations, 158 transitions, 194 effects |
+| **Text** | 131 looks, 115 animations, 54 titles, karaoke, vertical and curved text, a look per word, stickers, speech bubbles, drawing by hand, your own stickers |
+| **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); saved as SRT |
+| **Sound** | 46 pieces of music and 302 sound effects made by the app itself, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |
+| **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter |
+| **Saving** | MP4 up to 4K and 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG |
+| **Keeping** | Drafts save themselves, recently deleted, own templates and looks, a backup of everything in one file |
+
+Left out on purpose: tools that need AI (automatic captions, background removal, text to speech, retouching) and a library of licensed songs.
+
+### Malayalam
+
+- The phone's own Malayalam keyboard works, and there is a built-in one. With *Manglish*, `ente keralam` becomes എന്റെ കേരളം.
+- **FML, ML-TT and ML-KV fonts need no converter.** Add the font file, type ordinary Malayalam, and it appears in that font.
+- Text copied from an FML converter is recognised when it is pasted, and turned back into Malayalam: `tIcfw` becomes കേരളം. The *FML text* page goes the other
+  way, for use in other programs.
+- 35 Malayalam fonts are included. All keep joined letters together in animations and karaoke.
+
+## Working on it
+
+Needs [Node.js](https://nodejs.org) 22 or newer (24 for the phone apps).
+
+```
+npm ci
+npm run dev          # the editor on http://localhost:5199, also for phones on the same Wi-Fi
+npm run typecheck
+npm test             # unit tests, a few seconds
+npm run e2e          # browser tests, about three minutes; only some: npm run e2e -- engine phone:camera
+npm run build        # the finished web page, in dist/
+```
+
+The browser tests need [Playwright](https://playwright.dev) with Chromium, and ffmpeg. Phones only allow the camera and the microphone on pages with https.
+
+| Folder | What is in it |
+| --- | --- |
+| `src/engine` | The project format (`model.ts`), all editing steps (`ops.ts`), drawing with WebGL2 (`gl/`), video and sound (`media/`, `audio/`), export |
+| `src/ml` | Malayalam: FML and ML-TT code, Manglish, reading font files |
+| `src/data` | Everything to choose from: templates, effects, transitions, filters, animations, stickers, sounds, music |
+| `src/ui` | The screens. All words in English and Malayalam are in `i18n.ts` |
+| `src/platform` | What differs between a phone app, a web page and a claude.ai page |
+| `android`, `ios` | The two apps around the web page |
+| `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens |
+| `tools` | Helpers, below |
+
+A project is plain data: every editing step takes one and returns a new one. The preview, the small pictures and the export draw it with the same code, so
+what you see is what you get.
+
+| Tool | What it does |
+| --- | --- |
+| `node tools/sheet.mjs template out.png` | A picture of many templates at once, to look at. Also for `fx`, `trans`, `anim`, `textanim`, `filter`, `sticker`, `scene`, `textpreset`, `title` |
+| `node tools/sound-lengths.mjs` | Measures the sound effects. Run it after adding or changing one |
+| `node tools/icons.mjs` | Draws the app icons and start pictures |
+| `node tools/licenses.mjs` | Collects the licences of everything others made. Run it after changing packages |
+| `python3 tools/build-fonts.py` | Compresses the bundled fonts and writes down their names |
+| `python3 tools/check-fonts.py` | Finds Malayalam letters that a bundled font draws wrongly |
+| `python3 tools/build-words.py` | Makes the word list for Manglish |
+
+The Python tools say at their top which packages they need.
+
+## Good to know
+
+- The music and the sound effects are made by code. They are free to use in published videos.
+- Older iPhones: the app needs iOS 16.4 or newer. On Android it needs a WebView from 2023 or newer, which the Play Store keeps up to date.
+- Making a video uses the phone's own encoder. When a phone cannot do 4K, the app says so and offers a smaller size.
+
+What comes from others, and its licences: [NOTICE.md](NOTICE.md).

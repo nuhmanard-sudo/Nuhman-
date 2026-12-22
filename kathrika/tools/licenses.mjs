@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+/** Writes the licences of everything in the app that others made (fonts have their own file) to public/licenses.txt. The app shows it under Settings. Run after changing packages: node tools/licenses.mjs */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const root = new URL('..', import.meta.url).pathname, mod = (p) => join(root, 'node_modules', p), text = (f) => readFileSync(f, 'utf8').replaceAll('\r\n', '\n').trim(), version = (p) => JSON.parse(readFileSync(join(mod(p), 'package.json'), 'utf8')).version;
+const MIT = (who) => text(join(mod('preact'), 'LICENSE')).replace(/^Copyright .*$/m, `Copyright (c) ${who}`);
+const pack = (p, name, url, what) => ({ name: `${name} ${version(p)}`, url, what, body: text(join(mod(p), 'LICENSE')) });
+const list = [
+  pack('mediabunny', 'Mediabunny', 'https://github.com/Vanilagy/mediabunny', 'Reads and writes video and sound files. Used unchanged; its source code is at the address above.'),
+  { name: `FFmpeg (AAC encoder, inside @mediabunny/aac-encoder ${version('@mediabunny/aac-encoder')})`, url: 'https://github.com/FFmpeg/FFmpeg/commit/60a2818f76dcd1fee3155b1791304af104a0fc1b', what: 'Makes the sound of a video on phones that have no encoder of their own. Used unchanged, in a file of its own. How to build it from the source code: https://github.com/Vanilagy/mediabunny/tree/main/packages/aac-encoder', body: text(join(mod('@mediabunny/aac-encoder'), 'licenses/ffmpeg/COPYING.LGPLv2.1')) },
+  pack('preact', 'Preact', 'https://github.com/preactjs/preact', 'Draws the screens.'),
+  pack('@preact/signals', 'Preact Signals', 'https://github.com/preactjs/signals', 'Keeps the screens up to date.'),
+  pack('fflate', 'fflate', 'https://github.com/101arrowz/fflate', 'Packs and opens zip files.'),
+  pack('@capacitor/core', 'Capacitor', 'https://github.com/ionic-team/capacitor', 'Turns the web page into the Android and the iPhone app.'),
+  { name: 'Kalkandam', url: 'https://github.com/Dexters-Hub/kalkandam', what: 'Its letter tables for FML fonts helped to check the ones used here, and its word list is the base of the one used here.', body: MIT('2024-2026 Alwin John (Dexters-Hub)') },
+  { name: 'ml-ascii-fontmaps', url: 'https://github.com/indic-archive/ml-ascii-fontmaps', what: 'Letter tables for ML-TT fonts, used to check the ones used here.', body: 'CC0 1.0 Universal: dedicated to the public domain.\nhttps://creativecommons.org/publicdomain/zero/1.0/' },
+  { name: 'Malayalam word list', url: 'https://gitlab.com/smc/corpus', what: 'For typing Malayalam with English letters. Derived from the text corpus of Swathanthra Malayalam Computing: the 45,000 most frequent words, regrouped, a few dozen added.', body: 'Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)\nhttps://creativecommons.org/licenses/by-sa/4.0/' },
+  { name: 'AndroidX libraries (Android app only)', url: 'https://developer.android.com/jetpack/androidx', what: 'Parts of the Android app.', body: 'Copyright The Android Open Source Project\nLicensed under the Apache License, Version 2.0\nhttps://www.apache.org/licenses/LICENSE-2.0' },
+];
+const line = '='.repeat(78);
+writeFileSync(join(root, 'public/licenses.txt'), `What Kathrika is made with, and the licence of each part. The licences of the fonts are in fonts/LICENSES.txt.\n\n${list.map((x) => `${line}\n${x.name}\n${x.url}\n${x.what}\n${line}\n\n${x.body}\n`).join('\n\n')}`);
+console.log(`${list.length} parts written to public/licenses.txt`);

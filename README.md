@@ -23,3 +23,6 @@ Also make sure the **Claude GitHub App** is installed on this repo: https://gith
 
 ## Projects
 - `video/` – generated test video ("Lemo Opuscar"). Rebuild with `python3 video/make_video.py` (needs Python, Pillow, ffmpeg).
+- [`kathrika/`](kathrika/README.md) – **Kathrika (കത്രിക)**, a video editor for Android phones and iPhones that writes Malayalam, also with FML fonts.
+  To put it on an Android phone: **Actions → Kathrika apps → newest green run → Kathrika-test.apk**
+  ([step by step](kathrika/docs/PACKAGING.md#just-try-it-on-an-android-phone)).
