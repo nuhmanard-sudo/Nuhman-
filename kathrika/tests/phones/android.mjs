@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check, failures, sleep, use } from './flow.mjs';
+import { check, failures, FIND, sleep, use } from './flow.mjs';
 
 const [apk, out] = process.argv.slice(2), APP = 'app.kathrika.editor', PORT = 9333;
 if (!apk || !out) { console.error('node tests/phones/android.mjs <app.apk> <folder>'); process.exit(2); }
@@ -55,32 +55,24 @@ async function until(f, a, ms = 20000) {
 
 /* ---- what is on the screen, also outside the app */
 function screen() {
-  sh('uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true');
-  let xml = '';
-  try { xml = sh('cat /sdcard/screen.xml'); } catch { /* nothing to read this time */ }
-  return [...xml.matchAll(/<node ([^>]*)>/g)].map((m) => { const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), [l, t, r, b] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number); return { ...a, says: a.text || a['content-desc'] || '', x: (l + r) / 2, y: (t + b) / 2, top: t }; });
+  const said = sh('rm -f /sdcard/screen.xml; uiautomator dump /sdcard/screen.xml 2>&1 || true');
+  const xml = sh('cat /sdcard/screen.xml 2> /dev/null || true');
+  if (!xml) console.log('     the screen could not be read:', said.slice(0, 200));
+  return [...xml.matchAll(/<node ([^>]*)>/g)].map((m) => { const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), [l, t, r, b] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number); return { ...a, says: a.text || a['content-desc'] || '', x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t }; });
 }
 const touch = (x, y) => sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
 /** What is in front. */
-const front = () => sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
-const FIND = (sel, text) => {
-  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
-  const e = [...document.querySelectorAll(sel)].find((x) => seen(x) && (!text || x.textContent.trim() === text || x.getAttribute('aria-label') === text || [...x.querySelectorAll('span')].some((s) => s.textContent.trim() === text)));
-  if (!e) return null;
-  e.scrollIntoView({ block: 'nearest', inline: 'center' });
-  const r = e.getBoundingClientRect(), k = devicePixelRatio, v = visualViewport;
-  return [(r.left + r.width / 2 - v.offsetLeft) * k, (r.top + r.height / 2 - v.offsetTop) * k];
-};
+const front = () => sh("dumpsys activity activities 2> /dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
 
 const u = {
   run, until,
   async shot(name) { writeFileSync(join(out, `${String(++shots).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 })); },
   async tap(sel, text) {
     let at = null;
-    for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? ''); if (!at) await sleep(250); }
+    for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? '', true); if (!at) await sleep(250); }
     if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
     await sleep(150); // it may have scrolled into view
-    at = await run(FIND, sel, text ?? '') ?? at;
+    at = await run(FIND, sel, text ?? '', true) ?? at;
     touch(...at); await sleep(600);
   },
   async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
@@ -88,15 +80,23 @@ const u = {
   /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. */
   async pick(sel, name) {
     await u.tap(sel); await sleep(2500);
-    let chosen = false;
-    for (let i = 0; i < 12 && !front().includes(APP + '/'); i++) {
-      const l = screen(), yes = l.find((n) => /^(add|done|open|select|allow|ok|got it|continue)\b/i.test(n.says) && n.enabled === 'true' && n.clickable !== 'false'), clip = l.find((n) => /^(video|photo|media)\b/i.test(n['content-desc'] ?? '') || n.says.includes(name));
-      if (i === 0) { await u.shot('picker'); console.log('     in the picker:', l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 700)); }
+    let chosen = false, before = '';
+    for (let i = 0; i < 20 && !front().includes(APP + '/'); i++) {
+      const l = screen(), wide = Math.max(1, ...l.map((n) => n.w)), all = l.map((n) => n.says).filter(Boolean).join(' | ');
+      if (i === 0) await u.shot('picker');
+      if (all && all !== before) console.log('     in the picker:', (before = all).slice(0, 500));
+      const yes = l.find((n) => /^(add|done|open|select|allow|ok|got it|continue)\b/i.test(n.says) && n.enabled === 'true' && n.clickable !== 'false');
+      const clip = l.find((n) => /\b(video|photo|media item)\b/i.test(n['content-desc'] ?? '') || n.says.includes(name)) ?? l.find((n) => n.clickable === 'true' && Math.abs(n.w - n.h) < 12 && n.w > wide / 5 && n.w < wide / 2);
       const go = clip && !chosen ? clip : yes;
-      if (go) { if (go === clip) chosen = true; touch(go.x, go.y); }
+      if (go) { if (go === clip) { chosen = true; console.log('     taps', JSON.stringify([go.says, go.x, go.y, go.w, go.h])); } touch(go.x, go.y); }
       await sleep(1800);
+      if (go === clip && chosen) await u.shot('picked');
     }
-    if (!check(front().includes(APP + '/'), "a clip can be chosen in the phone's own picker", front().slice(0, 160))) { await u.shot('picker-stuck'); await u.back(); }
+    if (!check(front().includes(APP + '/'), "a clip can be chosen in the phone's own picker", front().slice(0, 160))) {
+      await u.shot('picker-stuck');
+      for (const n of screen().slice(0, 60)) console.log('       ', [n.class?.split('.').pop(), n.says, n['resource-id'], n.clickable === 'true' ? 'can be tapped' : '', n.bounds].filter(Boolean).join(' '));
+      await u.back();
+    }
   },
   /** Says yes if Android asks for something. */
   async allow() { await sleep(1200); for (let i = 0; i < 3 && !front().includes(APP + '/'); i++) { const yes = screen().find((n) => /^(while using the app|allow|only this time)/i.test(n.says)); if (yes) touch(yes.x, yes.y); await sleep(1200); } },

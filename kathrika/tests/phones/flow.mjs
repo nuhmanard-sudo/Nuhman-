@@ -7,6 +7,15 @@ export const check = (ok, what, extra = '') => { if (!ok) failed++; console.log(
 export const failures = () => failed;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** In the page: where to put the finger for a button, in the phone's own points or in the dots of its screen. */
+export const FIND = (sel, text, dots) => {
+  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  const e = [...document.querySelectorAll(sel)].find((x) => seen(x) && (!text || x.textContent.trim() === text || x.getAttribute('aria-label') === text || [...x.querySelectorAll('span')].some((s) => s.textContent.trim() === text)));
+  if (!e) return null;
+  e.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const r = e.getBoundingClientRect(), k = dots ? devicePixelRatio : 1, v = visualViewport;
+  return [(r.left + r.width / 2 - v.offsetLeft) * k, (r.top + r.height / 2 - v.offsetTop) * k];
+};
 /** In the page: what this phone can do. */
 const FACTS = async () => {
   const g = document.createElement('canvas').getContext('webgl2'), d = g?.getExtension('WEBGL_debug_renderer_info');

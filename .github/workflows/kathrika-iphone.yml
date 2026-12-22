@@ -1,6 +1,6 @@
 name: Kathrika for iPhone
 
-# Builds the iPhone app of the editor in kathrika/ for the simulator and opens it there.
+# Builds the iPhone app of the editor in kathrika/ and uses it on a simulated iPhone.
 # On its own, because it can take a long time until GitHub has a Mac free. Checks and the Android app: kathrika-apps.yml.
 # Nothing is signed for a store or published here: kathrika/docs/PACKAGING.md tells how to do that.
 on:
@@ -22,16 +22,31 @@ concurrency:
 env:
   CAP_TELEMETRY_DISABLED: 1
 
-defaults:
-  run:
-    working-directory: kathrika
-
 jobs:
+  # A video for the phone's gallery. Made here, because the Macs have no ffmpeg.
+  clip:
+    name: A video to edit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: sudo apt-get install -y -q ffmpeg > /dev/null
+      - run: ffmpeg -v error -f lavfi -i testsrc2=s=720x1280:r=30:d=6 -f lavfi -i sine=f=440:d=6:r=48000 -c:v libx264 -pix_fmt yuv420p -g 60 -c:a aac -shortest clip.mp4
+      - uses: actions/upload-artifact@v7
+        with:
+          path: clip.mp4
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
   ios:
     name: iPhone app (for the simulator)
+    needs: clip
     # GitHub often has no free Mac with an Apple chip, and gives up after a quarter of an hour. The older ones are free, and build the same app.
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: kathrika
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,20 +74,27 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 14
-      # Does the app open on a simulated iPhone?
-      - name: Picture from a simulated iPhone
-        continue-on-error: true
-        timeout-minutes: 12
-        run: |
-          phone=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid')
-          xcrun simctl bootstatus "$phone" -b
-          xcrun simctl install "$phone" ios/App/build/Build/Products/Debug-iphonesimulator/App.app
-          xcrun simctl launch "$phone" app.kathrika.editor
-          sleep 30
-          xcrun simctl io "$phone" screenshot Kathrika-iphone.png
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
-          path: kathrika/Kathrika-iphone.png
-          archive: false
-          if-no-files-found: warn
+          name: clip.mp4
+          path: kathrika/film
+      # Carries the touches of the test over to the simulated phone. Only used here, so it is not among the packages of the editor.
+      - name: Get Appium
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/appium" appium@4
+          echo "APPIUM_HOME=$RUNNER_TEMP/appium-home" >> "$GITHUB_ENV"
+          APPIUM_HOME="$RUNNER_TEMP/appium-home" "$RUNNER_TEMP/appium/node_modules/.bin/appium" driver install --source=npm appium-xcuitest-driver@13
+      - name: Edit, export, save, share
+        timeout-minutes: 50
+        run: |
+          mkdir -p phone
+          nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &
+          until curl -sf http://127.0.0.1:4723/status > /dev/null; do [ $SECONDS -lt 120 ] || { tail -n 60 phone/appium.txt; exit 1; }; sleep 2; done
+          node tests/phones/iphone.mjs "$PWD/ios/App/build/Build/Products/Debug-iphonesimulator/App.app" film/clip.mp4 phone || { echo '--- the last words of Appium'; tail -n 80 phone/appium.txt | cut -c1-400; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kathrika-iphone-phone
+          path: kathrika/phone
+          if-no-files-found: ignore
           retention-days: 14

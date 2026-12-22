@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+/**
+ * Uses the finished iPhone app on a simulated iPhone: real touches, the phone's own picker, keyboard, questions, share list and Photos.
+ * Run on a Mac: node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures and films>
+ * Needs Xcode and a running Appium with its driver for iPhones, which carries the touches over (see .github/workflows/kathrika-iphone.yml).
+ */
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
+import { check, failures, FIND, sleep, use } from './flow.mjs';
+
+const [app, clip, out] = process.argv.slice(2), APP = 'app.kathrika.editor', SERVER = process.env.APPIUM ?? 'http://127.0.0.1:4723', began = Date.now();
+if (!app || !clip || !out) { console.error('node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder>'); process.exit(2); }
+mkdirSync(out, { recursive: true });
+const simctl = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 900000 }).trim();
+const log = (...a) => console.log(`     [${Math.round((Date.now() - began) / 1000)} s]`, ...a);
+
+/* ---- a phone with rounded corners and an island, like most people have */
+const all = Object.values(JSON.parse(simctl('list', 'devices', 'available', '--json')).devices).flat();
+const phone = all.filter((d) => /^iPhone \d+$/.test(d.name)).pop() ?? all.filter((d) => /^iPhone/.test(d.name)).pop();
+if (phone.state !== 'Booted') simctl('bootstatus', phone.udid, '-b');
+log(phone.name, 'is on');
+simctl('addmedia', phone.udid, clip);
+const photos = join(homedir(), 'Library/Developer/CoreSimulator/Devices', phone.udid, 'data/Media/DCIM');
+const films = () => (existsSync(photos) ? readdirSync(photos, { recursive: true }).filter((f) => /\.(mp4|mov)$/i.test(f)).map((f) => join(photos, f)) : []);
+
+/* ---- the messages to Appium */
+let session = '', view = '', shots = 0;
+async function ask(method, path, body) {
+  const r = await fetch(SERVER + (session ? `/session/${session}` : '') + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(1200000) }), { value } = await r.json();
+  if (!r.ok) throw new Error(`${value?.error ?? r.status}: ${String(value?.message ?? '').slice(0, 300)}`);
+  return value;
+}
+const mobile = (what, o = {}) => ask('POST', '/execute/sync', { script: `mobile: ${what}`, args: [o] });
+const context = (name) => ask('POST', '/context', { name });
+/** Finds the page inside the app, also after the app was closed. */
+async function attach() {
+  const l = await mobile('getContexts', { waitForWebviewMs: 120000 });
+  view = l.find((c) => c.id !== 'NATIVE_APP')?.id;
+  if (!view) throw new Error('the page inside the app cannot be reached');
+  await context(view);
+}
+async function run(f, ...a) {
+  const s = await ask('POST', '/execute/async', { args: [JSON.stringify(a)], script: `const done = arguments[arguments.length - 1], a = JSON.parse(arguments[0]); Promise.resolve().then(() => (${f})(...a)).then((v) => done(JSON.stringify({ v })), (e) => done(JSON.stringify({ e: String(e && e.stack || e) })));` });
+  const r = JSON.parse(s);
+  if (r.e) throw new Error(r.e);
+  return r.v;
+}
+async function until(f, a, ms = 20000) {
+  for (const t0 = Date.now(); Date.now() - t0 < ms * 3; await sleep(300)) { const v = await run(f, ...(a === undefined ? [] : [a])); if (v) return v; } // simulated phones are slow
+  throw new Error(`waited in vain for ${a ?? f}`);
+}
+/** Does something with the phone itself instead of the page. */
+async function outside(f) { await context('NATIVE_APP'); try { return await f(); } finally { await context(view).catch(() => {}); } }
+/** Buttons, pictures and words of the phone itself. */
+const native = (where) => outside(async () => {
+  const made = [];
+  for (const e of (await ask('POST', '/elements', { using: '-ios predicate string', value: where })).slice(0, 40)) {
+    const at = `/element/${Object.values(e)[0]}`;
+    made.push({ says: await ask('GET', `${at}/attribute/label`).catch(() => ''), tap: () => outside(() => ask('POST', `${at}/click`, {})), type: (text) => outside(() => ask('POST', `${at}/value`, { text })) });
+  }
+  return made;
+});
+/** The buttons of a question from the phone, if there is one. */
+const question = () => mobile('alert', { action: 'getButtons' }).catch(() => []);
+
+const u = {
+  run, until,
+  async shot(name) { simctl('io', phone.udid, 'screenshot', join(out, `${String(++shots).padStart(2, '0')}-${name}.png`)); },
+  async tap(sel, text) {
+    let at = null;
+    for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? ''); if (!at) await sleep(250); }
+    if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
+    await sleep(250); // it may have scrolled into view
+    at = await run(FIND, sel, text ?? '') ?? at;
+    await mobile('tap', { x: Math.round(at[0]), y: Math.round(at[1]) }); await sleep(700);
+  },
+  async type(words) {
+    const [field] = await native("type IN {'XCUIElementTypeTextView', 'XCUIElementTypeTextField'} AND visible == 1");
+    if (!field) throw new Error('no field to type in');
+    await field.type(words); await sleep(800);
+  },
+  /** The menu of a file field, then Photos: the clip, and the button that says yes. */
+  async pick(sel) {
+    await u.tap(sel); await sleep(2500); await u.shot('menu');
+    const there = () => run(() => !!document.querySelector('.ed'));
+    let chosen = false;
+    for (let i = 0; i < 14 && !await there(); i++) {
+      const menu = await native("type == 'XCUIElementTypeButton' AND label IN {'Photo Library', 'Photos'} AND visible == 1");
+      if (menu.length) { await menu[0].tap(); await sleep(4000); await u.shot('picker'); continue; }
+      if (!chosen) {
+        const l = await native("type IN {'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND label BEGINSWITH[c] 'video'");
+        if (l.length) { log('in the picker:', l.map((x) => x.says).join(' | ').slice(0, 300)); await l[l.length - 1].tap(); chosen = true; await sleep(1500); await u.shot('picked'); continue; }
+        log('on the screen:', (await native("type IN {'XCUIElementTypeButton', 'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND visible == 1")).map((x) => x.says).filter(Boolean).join(' | ').slice(0, 600));
+      } else { const yes = await native("type == 'XCUIElementTypeButton' AND label IN {'Add', 'Done', 'Choose', 'Select'} AND visible == 1"); if (yes.length) await yes[0].tap(); }
+      await sleep(2500);
+    }
+    if (!check(await there(), "a clip can be chosen in the phone's own picker")) await u.shot('picker-stuck');
+  },
+  /** Says yes if the phone asks for something. */
+  async allow() {
+    for (let i = 0; i < 6; i++) { const l = await question(), yes = l.find((x) => /^(allow|ok|allow full access|allow while using app)$/i.test(x)); if (yes) { log('the phone asks:', l.join(' | ')); await u.shot('question'); await mobile('alert', { action: 'accept', buttonLabel: yes }); return; } await sleep(1500); }
+  },
+  async gallery() {
+    const file = films().filter((f) => !had.has(f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+    if (!file) return '';
+    copyFileSync(file, join(out, 'Kathrika.mp4'));
+    const input = new Input({ source: new FilePathSource(file), formats: ALL_FORMATS }), v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
+    return `${v?.codec} ${v?.displayWidth}x${v?.displayHeight}, sound ${a?.codec}, ${(await input.computeDuration()).toFixed(2)} s, ${(statSync(file).size / 1e6).toFixed(1)} MB`;
+  },
+  async shared() {
+    const open = (await native("name == 'ActivityListView' OR label IN {'AirDrop', 'Save to Files', 'Copy'}")).length > 0, close = await native("type == 'XCUIElementTypeButton' AND (name == 'header.closeButton' OR label == 'Close') AND visible == 1");
+    if (close.length) await close[0].tap(); else await mobile('dragFromToForDuration', { duration: 0.5, fromX: 195, fromY: 460, toX: 195, toY: 840 });
+    await sleep(1500); return open;
+  },
+  async restart() { await context('NATIVE_APP'); await mobile('terminateApp', { bundleId: APP }); await sleep(1000); await mobile('launchApp', { bundleId: APP }); await sleep(2000); await attach(); },
+  async home() { for (let i = 0; i < 4 && !await run(() => !!document.querySelector('.hero') && !document.querySelector('.ed')); i++) await u.tap('header.top button, .top .ib'); },
+};
+
+const had = new Set(films());
+session = '';
+const { sessionId, capabilities: c } = await ask('POST', '/session', { capabilities: { alwaysMatch: {
+  platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:udid': phone.udid, 'appium:app': app, 'appium:bundleId': APP, 'appium:isHeadless': true, 'appium:newCommandTimeout': 1200,
+  'appium:wdaLaunchTimeout': 1200000, 'appium:wdaConnectionTimeout': 1200000, 'appium:simulatorStartupTimeout': 900000, 'appium:webviewConnectTimeout': 120000, 'appium:webviewAtomWaitTimeout': 600000,
+  'appium:waitForIdleTimeout': 0, 'appium:connectHardwareKeyboard': false, 'appium:forceSimulatorSoftwareKeyboardPresence': true, 'appium:skipLogCapture': true, 'appium:showSafariConsoleLog': false,
+} } });
+session = sessionId;
+await ask('POST', '/timeouts', { script: 600000 });
+log(`iOS ${c?.platformVersion ?? c?.['appium:platformVersion'] ?? ''}, the app is open`);
+try {
+  await attach();
+  await run(() => { window.wrong = []; addEventListener('error', (e) => window.wrong.push(String(e.error?.stack ?? e.message))); addEventListener('unhandledrejection', (e) => window.wrong.push(String(e.reason?.stack ?? e.reason))); });
+  await use(u);
+} catch (e) { check(false, 'every step can be taken', e.message.slice(0, 300)); await Promise.resolve().then(() => u.shot('stuck')).catch(() => {}); }
+const wrong = await run(() => window.wrong ?? []).catch(() => []);
+check(!wrong.length, 'the page reported no errors', wrong.slice(0, 6).join(' || ').slice(0, 1500));
+const reports = join(homedir(), 'Library/Logs/DiagnosticReports'), crash = existsSync(reports) ? readdirSync(reports).filter((f) => /^App-.*\.ips$/.test(f) && statSync(join(reports, f)).mtimeMs > began) : [];
+check(!crash.length, 'the app never crashed', crash.length ? readFileSync(join(reports, crash[0]), 'utf8').slice(0, 1500) : '');
+await ask('DELETE', '').catch(() => {});
+console.log(failures() ? `${failures()} step(s) went wrong` : 'All good on the iPhone');
+process.exit(failures() ? 1 : 0);

@@ -57,7 +57,7 @@ The browser tests need [Playwright](https://playwright.dev) with Chromium, and f
 | `src/ui` | The screens. All words in English and Malayalam are in `i18n.ts` |
 | `src/platform` | What differs between a phone app, a web page and a claude.ai page |
 | `android`, `ios` | The two apps around the web page |
-| `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens. `phones` does the same with the finished Android app on a real or simulated phone, see [PACKAGING.md](docs/PACKAGING.md) |
+| `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens. `phones` does the same with the finished apps, on an Android phone or a simulated one and on a simulated iPhone, see [PACKAGING.md](docs/PACKAGING.md) |
 | `tools` | Helpers, below |
 
 A project is plain data: every editing step takes one and returns a new one. The preview, the small pictures and the export draw it with the same code, so

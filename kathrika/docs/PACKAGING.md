@@ -146,6 +146,8 @@ without internet, and it updates itself the next time it is opened with a connec
 | Installing and working offline (web) | `public/manifest.webmanifest`, `public/sw.js`; checked by `node tests/e2e/offline.mjs` |
 | The test apps on GitHub | `../.github/workflows/kathrika-apps.yml` (Android), `../.github/workflows/kathrika-iphone.yml` |
 | Using the finished Android app on a phone, step by step | `node tests/phones/android.mjs <app.apk> <folder for pictures>` |
+| The same on a simulated iPhone, on a Mac | `node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures>` |
 
-`icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. `android.mjs` needs `adb` and `ffmpeg`. On GitHub it runs on a simulated phone after
-every change, and its pictures are kept under **Artifacts** as `kathrika-android-phone`. The iPhone build keeps a picture of the opened app.
+`icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. `android.mjs` needs `adb` and `ffmpeg`,
+`iphone.mjs` needs Xcode and a running [Appium](https://appium.io) with its driver for iPhones. On GitHub both run on simulated phones after every
+change. Their pictures are kept under **Artifacts** as `kathrika-android-phone` and `kathrika-iphone-phone`.
