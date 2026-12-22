@@ -1,24 +1,59 @@
 /** Development only: renders contact sheets of the content libraries so every item can be checked by eye. */
 import { Compositor, type FrameProvider } from '@/engine/gl/compositor';
-import { newFx, newMedia, newProject, newSticker, newText, TEXT0, type Project } from '@/engine/model';
+import { duration, newFx, newMedia, newProject, newSticker, newText, TEXT0, type Project } from '@/engine/model';
 import { loadFonts } from '@/engine/text/fonts';
+import { fontsIn } from '@/engine/export/export';
+import { stillFrame } from '@/engine/media/live';
+import { TEMPLATES } from '@/data/templates';
 import * as D from '@/data';
 
 export interface SheetOpts { kind: string; from?: number; count?: number; cat?: string; only?: string; w?: number; h?: number; cols?: number; times?: number[]; text?: string; scene?: string; dur?: number; scale?: number }
 
 const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
-const frames: FrameProvider = (m, t) => ({ key: m.asset, w: comp.W, h: comp.H, scene: { id: m.asset.replace('scene:', ''), t, seed: 1 } });
+const frames = (p: Project): FrameProvider => (m, t) => stillFrame(p, m, t, () => {}) ?? null;
 
 function shot(p: Project, t: number, w: number, h: number): HTMLCanvasElement {
   comp.resize(w, h);
-  comp.render(p, t, frames);
+  comp.render(p, t, frames(p));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   c.getContext('2d')!.drawImage(comp.canvas as HTMLCanvasElement, 0, 0);
   return c;
 }
 
+/** Moments that show every word and picture of a video at rest, at most `n` of them. */
+function moments(p: Project, n: number): number[] {
+  const end = duration(p), all = [...p.main, ...p.layers.filter((l) => l.kind === 'text' || l.kind === 'media' || l.kind === 'sticker')];
+  const want = all.map((i) => i.start + Math.min(i.dur * 0.62, Math.max(i.dur * 0.5, 1.4))).concat(end - 0.7).sort((a, b) => a - b);
+  let out: number[] = [];
+  for (const t of want) if (!out.length || t - out[out.length - 1] > 0.3) out.push(t);
+  while (out.length > n) { let k = 1; for (let i = 1; i < out.length - 1; i++) if (out[i + 1] - out[i - 1] < out[k + 1] - out[k - 1]) k = i; out.splice(k, 1); }
+  return out;
+}
+
+/** One row per template: the whole video at a glance. */
+async function templates(o: SheetOpts): Promise<string> {
+  let list = TEMPLATES.filter((d) => !o.cat || d.cat === o.cat);
+  if (o.only) { const want = o.only.split(','); list = list.filter((d) => want.includes(d.id)); }
+  const total = list.length;
+  list = list.slice(o.from ?? 0, (o.from ?? 0) + (o.count ?? 6));
+  const H = o.h ?? 250, W = 1560, out = document.createElement('canvas'), errors: string[] = [];
+  out.width = W; out.height = list.length * (H + 18);
+  const c = out.getContext('2d')!;
+  c.fillStyle = '#181818'; c.fillRect(0, 0, W, out.height);
+  for (const [i, d] of list.entries()) {
+    const p = d.make(), h = p.w > p.h ? Math.round(H * 0.62) : H, w = Math.round((h * p.w) / p.h), y = i * (H + 18), ts = o.times ?? moments(p, Math.floor(W / (w + 2)));
+    await loadFonts(fontsIn(p));
+    c.fillStyle = '#fff'; c.font = '12px sans-serif';
+    c.fillText(`${(o.from ?? 0) + i} ${d.id} · ${duration(p).toFixed(1)}s · ${d.slots} slots`, 2, y + 13);
+    ts.forEach((t, k) => { try { c.drawImage(shot(p, t, w, h), k * (w + 2), y + 17); } catch (e) { errors.push(d.id + ': ' + (e as Error).message); } });
+  }
+  (window as any).sheetInfo = { total, shown: list.length, errors };
+  return out.toDataURL('image/png');
+}
+
 async function sheet(o: SheetOpts): Promise<string> {
+  if (o.kind === 'template') return templates(o);
   const w = o.w ?? 180, h = o.h ?? 240, W = 1080, H = Math.round((1080 * h) / w);
   const scenes = D.SCENES.filter((s) => s.cat !== 'motion').map((s) => 'scene:' + s.id);
   const sc = (i: number) => (o.scene ? 'scene:' + o.scene : scenes[i % scenes.length]);

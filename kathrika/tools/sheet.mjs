@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
  * Contact sheets of the content libraries (development aid).
- *   node tools/sheet.mjs <fx|trans|anim|textanim|filter|sticker|scene|textpreset> <out.png> [--from 0] [--count 40] [--cat x] [--only a,b] [--w 180] [--h 240] [--times 0.5,1]
+ *   node tools/sheet.mjs <fx|trans|anim|textanim|filter|sticker|scene|textpreset|template> <out.png> [--from 0] [--count 40] [--cat x] [--only a,b] [--w 180] [--h 240] [--times 0.5,1]
  */
 import { createServer } from 'vite';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -14,7 +16,10 @@ for (let i = 0; i < rest.length; i += 2) {
   const k = rest[i].replace(/^--/, ''), v = rest[i + 1];
   o[k] = k === 'times' ? v.split(',').map(Number) : /^-?[\d.]+$/.test(v) ? +v : v;
 }
-const server = await createServer({ root: new URL('..', import.meta.url).pathname, server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
+// its own cache, so several sheets can be made at the same time
+const cacheDir = mkdtempSync(join(tmpdir(), 'kathrika-sheet-'));
+process.on('exit', () => rmSync(cacheDir, { recursive: true, force: true }));
+const server = await createServer({ root: new URL('..', import.meta.url).pathname, cacheDir, server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
 await server.listen();
 const { port } = server.httpServer.address();
 const browser = await chromium.launch();
