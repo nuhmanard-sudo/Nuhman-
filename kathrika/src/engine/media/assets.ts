@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { db } from '@/lib/db';
-import { uid, type Id } from '../model';
+import { uid, type Id, type MediaItem } from '../model';
 import { parseCube, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 
@@ -20,7 +20,10 @@ export interface Asset {
   temp?: boolean;
   /** Made by playing part of another file backwards. */
   rev?: { of: Id; from: number; to: number };
+  /** What it was filmed with. Clips made from it start with this. */
+  look?: Look;
 }
+export type Look = Pick<MediaItem, 'filter' | 'fx' | 'crop'>;
 
 export const assets = signal<ReadonlyMap<Id, Asset>>(new Map());
 const blobs = new Map<Id, Blob>();
@@ -83,11 +86,12 @@ export function kindOf(f: Blob, name: string): AssetKind | null {
 export class ImportError extends Error { constructor(readonly code: 'unknown' | 'unreadable' | 'heic' | 'codec', readonly file: string) { super(code); } }
 
 /** Reads a file into the library. Storing the copy continues in the background. */
-export async function importFile(file: Blob, name = (file as File).name ?? 'file', extra: Partial<Asset> = {}): Promise<Asset> {
+/** `extra` is added to what is found out about the file. As a function it is asked once size and length are known. */
+export async function importFile(file: Blob, name = (file as File).name ?? 'file', extra: Partial<Asset> | ((a: Asset) => Partial<Asset>) = {}): Promise<Asset> {
   const kind = kindOf(file, name);
   if (!kind) throw new ImportError('unknown', name);
   const id = uid('x');
-  const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now(), ...extra };
+  const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now(), ...(typeof extra === 'object' ? extra : {}) };
   blobs.set(id, file);
   let a: Asset;
   try {
@@ -100,6 +104,7 @@ export async function importFile(file: Blob, name = (file as File).name ?? 'file
     if (e instanceof ImportError) throw e;
     throw new ImportError(/\.hei[cf]$/i.test(name) ? 'heic' : 'unreadable', name);
   }
+  if (typeof extra === 'function') a = { ...a, ...extra(a) };
   setAsset(a);
   void store(a, file);
   return a;

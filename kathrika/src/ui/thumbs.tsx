@@ -132,12 +132,16 @@ export function snapOf(p: Project, m: MediaItem | null, plain = true): string {
     const c = document.createElement('canvas');
     c.width = c.height = 220;
     c.getContext('2d')!.drawImage(comp.canvas as HTMLCanvasElement, 0, 0);
-    const id = 'snap:' + ++snapNo;
-    if (snaps.size > 6) snaps.delete(snaps.keys().next().value!);
-    snaps.set(id, c);
-    return id;
+    return keepSnap(c);
   }
   return m.asset;
+}
+/** Makes a drawn picture usable as an asset in previews. Only the last few are kept. */
+export function keepSnap(c: HTMLCanvasElement): string {
+  const id = 'snap:' + ++snapNo;
+  if (snaps.size > 6) snaps.delete(snaps.keys().next().value!);
+  snaps.set(id, c);
+  return id;
 }
 /** Asset and time for a thumbnail near one end of a clip. */
 export const endOf = (m: MediaItem, side: 'start' | 'end') => newMedia(m.asset, 4, { in: srcTime(m, side === 'start' ? 0.1 : Math.max(0, m.dur - 0.1)), speed: 0.001, fit: 'fill', crop: m.crop, adj: m.adj, filter: m.filter });

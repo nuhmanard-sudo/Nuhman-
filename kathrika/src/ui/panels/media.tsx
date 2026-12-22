@@ -12,6 +12,7 @@ import { db } from '@/lib/db';
 import type { Project } from '@/engine/model';
 import { canRecord, haptic } from '@/platform';
 import { addMain, addOver, addSound, cutMainToBeats, findBeatsSel, importAll, PICTURES, replaceWith, SOUNDS } from '../actions';
+import { startFilming } from '../camera';
 import { Icon } from '../icons';
 import { lang, nameOf, t } from '../i18n';
 import { confirmBox, edit, now, panel, project, say, selected, thePlayer, whole } from '../state';
@@ -45,10 +46,11 @@ export function MediaPanel() {
   };
   const scenes = useMemo(() => new Map(SCENES.map((s) => [s.id, demo('scene:' + s.id, {}, 6)])), []);
   return (
-    <Sheet title={to === 'replace' ? t('replace') : to === 'cover' ? t('cover') : to === 'bg' ? t('background') : t('add_clip')} tall tabs={to === 'bg' || to === 'cover' ? undefined : <Seg small opts={[['mine', t('mine')], ['stock', t('stock')], ['color', t('colors')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
+    <Sheet title={to === 'replace' ? t('replace') : to === 'cover' ? t('cover') : to === 'bg' ? t('background') : t('add')} tall tabs={to === 'bg' || to === 'cover' ? undefined : <Seg small opts={[['mine', t('mine')], ['stock', t('stock')], ['color', t('colors')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'mine' && (
         <div class="grid big">
           <button type="button" class="cell pickbig" onClick={open}><span class="cell-p"><Icon n="plus" s={30} /></span><span class="cell-n">{t('choose_files')}</span></button>
+          <button type="button" class="cell pickbig cam-i" onClick={() => startFilming((l) => use(to === 'bg' || to === 'cover' ? l.filter((a) => a.kind === 'image') : l))}><span class="cell-p"><Icon n="camera" s={27} /></span><span class="cell-n">{t('camera')}</span></button>
           {list.map((a) => <Cell key={a.id} on={picked.value.includes(a.id)} onClick={() => tap(a.id)} hold={() => drop(a)}><img src={a.thumb} alt="" loading="lazy" />{a.kind === 'video' && <em>{clock(a.dur)}</em>}{picked.value.includes(a.id) && <b>{picked.value.indexOf(a.id) + 1}</b>}</Cell>)}
         </div>
       )}

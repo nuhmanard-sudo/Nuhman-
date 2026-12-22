@@ -39,7 +39,7 @@ export async function importAll(files: File[]): Promise<Asset[]> {
   return out;
 }
 
-export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? prefs.peek().photo : Math.max(MIN_DUR, a.dur));
+export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? prefs.peek().photo : Math.max(MIN_DUR, a.dur), a.look);
 
 /** Closest common shape for the first clip, or exactly its own. */
 export function shapeFor(a: { w: number; h: number }, exact = false): { w: number; h: number } {
@@ -56,15 +56,19 @@ const start = (main: MediaItem[], over: Partial<Project> = {}, sound?: AudioItem
 
 export async function newFromFiles(files: File[]) {
   const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
-  if (!got.length) return;
-  start(got.map(clipFor), shapeFor(got[0]));
+  newFromAssets(got);
+}
+/** A project from what is in the app already, such as fresh recordings. */
+export function newFromAssets(got: Asset[]) {
+  const a = got[0], c = a?.look?.crop;
+  if (a) start(got.map(clipFor), shapeFor({ w: a.w * (c?.w ?? 1), h: a.h * (c?.h ?? 1) }));
 }
 
 /** Photos in order, gently moving, with soft joins and music under them. */
 export async function newSlideshow(files: File[]) {
   const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
   if (!got.length) return;
-  const moves = ['l-zoom', 'l-out', 'l-pan', 'l-panl'].filter((m) => clipAnimById(m)), joins = ['dissolve', 'slide', 'zoom', 'wipe'].filter((x) => transById(x));
+  const moves = ['l-zoom', 'l-out', 'l-pan', 'l-panl'].filter((m) => clipAnimById(m)), joins = ['dissolve', 'push', 'zoom-in', 'wipe'].filter((x) => transById(x));
   const clips = got.map((a, i) => ({ ...clipFor(a), dur: isStill(a) ? 3.2 : Math.min(a.dur, 6), anim: isStill(a) && moves.length ? { loop: { id: moves[i % moves.length], dur: 3.2 } } : undefined, trans: { id: joins[i % joins.length] ?? 'dissolve', dur: 0.6 } }));
   const l = await soundLibrary().catch(() => null), m = l?.music.find((x) => x.cat === 'calm' || x.cat === 'romantic') ?? l?.music[0];
   const len = duration(insertMain(newProject(), clips, 0));

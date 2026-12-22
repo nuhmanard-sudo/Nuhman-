@@ -34,7 +34,7 @@ export function TextPanel() {
   const all = i.cap && captionsOf(project.value!).length > 1 ? () => { edit((p) => ({ ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.cap ? { ...l, style: i.style, karaoke: i.karaoke, anim: i.anim, tf: { ...l.tf, x: i.tf.x, y: i.tf.y, scale: i.tf.scale } } : l)) })); say('applied_all'); } : undefined;
   return (
     <Sheet title={t('text')} tall onAll={all} tabs={<Chips opts={[['kb', t('edit')], ['look', t('presets')], ['font', t('font')], ['style', t('style')], ['words', t('words')], ['hi', t('karaoke')]]} value={tab.value} onPick={(v) => { (document.activeElement as HTMLElement | null)?.blur(); tab.value = v; }} />}>
-      {tab.value === 'kb' && <Writer i={i} />}
+      {tab.value === 'kb' && <Writer key={i.id} text={i.text} set={(v) => setText(i.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), 'write')} />}
       {tab.value === 'look' && <Looks i={i} />}
       {tab.value === 'font' && <FontList value={i.style.font} sample={i.text} onPick={(f) => setText(i.id, (x) => ({ ...x, style: { ...x.style, font: f.id, weight: nearest(f, x.style.weight) } }))} />}
       {tab.value === 'style' && <StyleTab i={i} />}
@@ -49,11 +49,12 @@ const nearest = (f: FontDef, w: number) => weightsOf(f).reduce((a, b) => (Math.a
 
 const SEP = /([A-Za-z]+)([\s.,!?;:)\]"'\-–…]+)$/;
 
-function Writer({ i }: { i: TextItem }) {
-  const mode = useSignal<Mode>((keep('kb') as Mode | null) ?? (lang.peek() === 'ml' ? 'ml' : 'phone')), raw = useSignal(i.text), caret = useSignal(i.text.length);
-  const sent = useRef(i.text), ta = useRef<HTMLTextAreaElement>(null), english = useRef(new Set<string>());
+/** Field for longer text with all ways of typing Malayalam. */
+export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: string): void; rows?: number; hint?: string }) {
+  const mode = useSignal<Mode>((keep('kb') as Mode | null) ?? (lang.peek() === 'ml' ? 'ml' : 'phone')), raw = useSignal(text), caret = useSignal(text.length);
+  const sent = useRef(text), ta = useRef<HTMLTextAreaElement>(null), english = useRef(new Set<string>());
   const m = mode.value;
-  useEffect(() => { if (i.text !== sent.current) raw.value = sent.current = i.text; }, [i.text, i.id]);
+  useEffect(() => { if (text !== sent.current) raw.value = sent.current = text; }, [text]);
   useEffect(() => { if (m === 'manglish') void loadWords(); }, [m]);
   useEffect(() => { const el = ta.current!; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }, []);
   // the word being typed is shown in Malayalam on the picture straight away
@@ -66,7 +67,7 @@ function Writer({ i }: { i: TextItem }) {
     let shown = v;
     if (mode.peek() === 'manglish') { const w = /[A-Za-z]+$/.exec(v.slice(0, c))?.[0]; if (w && !english.current.has(w)) { const best = manglish(w, 1)[0]; if (best) shown = v.slice(0, c - w.length) + best + v.slice(c); } }
     sent.current = shown;
-    setText(i.id, (x) => ({ ...x, text: shown, marks: keepMarks(x.text, shown, x.marks) }), 'write');
+    set(shown);
   };
   const put = (v: string, c: number) => { const el = ta.current!; el.value = v; el.setSelectionRange(c, c); push(v, c); };
   /** Inserts at the caret, first removing the selection or `cut` characters before it. */
@@ -93,11 +94,11 @@ function Writer({ i }: { i: TextItem }) {
   const setMode = (v: Mode) => { settle(); mode.value = v; keep('kb', v); const el = ta.current!; el.blur(); setTimeout(() => el.focus({ preventScroll: true }), 30); };
   return (
     <div class="wr">
-      <textarea ref={ta} class="in ta" rows={2} value={raw.value} placeholder={t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : 'ml'}
+      <textarea ref={ta} class="in ta" rows={rows} value={raw.value} placeholder={hint ?? t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : 'ml'}
         onInput={input} onPaste={paste} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
       <div class="row kbm">
         <Seg small opts={[['ml', t('kb_ml')], ['manglish', t('kb_manglish')], ['phone', t('kb_phone')]]} value={m} onPick={setMode} />
-        <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(i.text)} onClick={async () => say((await copyText(toLegacyText(i.text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
+        <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(text)} onClick={async () => say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
       </div>
       {m === 'manglish' && <div class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</div>}
       {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} enter={() => insert('\n')} />}

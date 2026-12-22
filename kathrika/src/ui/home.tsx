@@ -6,12 +6,13 @@ import { deleteAsset } from '@/engine/media/assets';
 import type { Project } from '@/engine/model';
 import { assetIds } from '@/engine/ops';
 import { db, durable } from '@/lib/db';
-import { newBeat, newCollage, newFromFiles, newLyrics, newPhoto, newSlideshow, newTextVideo, PICTURES } from './actions';
+import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, newSlideshow, newTextVideo, PICTURES } from './actions';
 import { Icon, Logo, type IconName } from './icons';
 import { lang, setLang, t } from './i18n';
 import { confirmBox, drafts, loadDrafts, openProject, promptBox, screen, type Draft } from './state';
 import { TemplateCard } from './templates';
 import { clock } from './timeline';
+import { startFilming } from './camera';
 import { chooseFiles } from './widgets';
 
 const FEATURED = ['onam-pookkalam', 'wed-gold', 'reel-beat', 'lyr-glow', 'travel-kerala', 'bday-pop', 'biz-offer', 'eid-crescent', 'quote-paper', 'news-lower'];
@@ -34,7 +35,7 @@ export function Home() {
   const rename = async (d: Draft) => { menu.value = null; const v = await promptBox(t('name'), d.name, t('save')); if (v === null) return; const p = await db.get<Project>('projects', d.id); if (p) { await db.put('projects', p.id, { ...p, name: v.trim() }); await loadDrafts(); } };
   const from = (f: (l: File[]) => unknown, accept = PICTURES, many = true) => async () => { const l = await chooseFiles(accept, many); if (l.length) void f(l); };
   const quick: [IconName, string, () => void][] = [
-    ['image', t('photo_edit'), from(newPhoto, 'image/*', false)], ['collage', t('collage'), from(newCollage)], ['beat', t('beat_video'), from(newBeat)],
+    ['camera', t('camera'), () => startFilming(newFromAssets)], ['image', t('photo_edit'), from(newPhoto, 'image/*', false)], ['collage', t('collage'), from(newCollage)], ['beat', t('beat_video'), from(newBeat)],
     ['text', t('poster'), newTextVideo], ['caption', t('lyrics'), () => void newLyrics()], ['stepr', t('slideshow'), from(newSlideshow)],
     ['font', t('fml_tool'), () => { screen.value = 'fml'; }], ['style', t('my_fonts'), () => { screen.value = 'fonts'; }],
   ];

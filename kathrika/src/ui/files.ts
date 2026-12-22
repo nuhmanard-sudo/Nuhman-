@@ -1,8 +1,9 @@
-/** Asks for files. Must run inside a tap. */
-export function chooseFiles(accept: string, multiple = true): Promise<File[]> {
+/** Asks for files. Must run inside a tap. With `camera`, phones open their camera instead of the gallery. */
+export function chooseFiles(accept: string, multiple = true, camera = false): Promise<File[]> {
   return new Promise((ok) => {
     const i = document.createElement('input');
     i.type = 'file'; i.accept = accept; i.multiple = multiple;
+    if (camera) i.setAttribute('capture', 'environment');
     i.style.cssText = 'position:fixed;left:-99px;opacity:0';
     document.body.append(i);
     const end = (f: File[]) => { i.remove(); ok(f); };

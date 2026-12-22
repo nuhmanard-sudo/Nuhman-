@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks';
+import { CameraScreen, filming } from './camera';
 import { Editor } from './editor';
 import { FmlPage, FontsPage } from './fontpages';
 import { Home } from './home';
@@ -17,6 +18,7 @@ export function App() {
       {s === 'fonts' && <FontsPage />}
       {s === 'fml' && <FmlPage />}
       {s === 'edit' && <Editor />}
+      {filming.value && <CameraScreen />}
       <Overlays />
     </>
   );
