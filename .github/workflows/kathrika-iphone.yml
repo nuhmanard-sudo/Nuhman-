@@ -41,8 +41,8 @@ jobs:
   ios:
     name: iPhone app (for the simulator)
     needs: clip
-    # GitHub gives up when it has no free Mac within a quarter of an hour. That happened every time with the newer ones (macos-15), which it is short of.
-    runs-on: macos-15-intel
+    # GitHub gives up when it has no free Mac within a quarter of an hour. That happened every time with macos-15 and macos-15-intel. This is the kind it takes when none is named.
+    runs-on: macos-26
     timeout-minutes: 75
     defaults:
       run:
