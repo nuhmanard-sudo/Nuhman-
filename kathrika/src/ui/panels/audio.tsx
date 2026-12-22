@@ -101,6 +101,7 @@ function Mine({ open, use }: { open(accept: string): void; use(a: Asset): void }
   return (
     <>
       <Strip class="row acts"><button type="button" class="pill" onClick={() => open(SOUNDS)}><Icon n="music" s={18} />{t('from_phone')}</button><button type="button" class="pill" onClick={() => open('video/*')}><Icon n="extract" s={18} />{t('from_video')}</button></Strip>
+      {!mine.length && <p class="hint">{t('mine_empty')}</p>}
       <div class="snds"><Long items={mine} row={(a) => <SoundRow key={a.id} id={a.id} name={a.name} note={[clock(a.dur), a.credit?.by].filter(Boolean).join(' · ')} hear={() => listen(a.id, undefined, a.dur)} use={() => use(a)} drop={() => void drop(a)} />} /></div>
     </>
   );

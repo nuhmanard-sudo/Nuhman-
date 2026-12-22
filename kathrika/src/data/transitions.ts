@@ -64,7 +64,7 @@ ways('push', 'Push', 'തള്ളൽ', `
 vec4 trans(vec2 uv){ float p = Q(uProg); vec2 q = uv-D*p; vec4 c = inside(q) ? A(q) : B(q+D); float s = dot(uv,abs(D))-(D.x+D.y>0. ? p : 1.-p); return dim(c, 1.-.30*hill()*exp(-abs(s)*26.)); }`);
 ways('cover', 'Cover', 'മൂടൽ', `
 vec4 trans(vec2 uv){ float p = Q(uProg); vec2 q = uv-D*(p-1.); if (inside(q)&&p>0.) return B(q); float s = max(max(-q.x,q.x-1.),max(-q.y,q.y-1.)); return dim(A(uv-D*p*.28), 1.-.42*p-.45*exp(-s*16.)*S(p*5.)*(1.-p*.5)); }`);
-ways('reveal', 'Reveal', 'നീക്കി കാണിക്കൽ', `
+ways('reveal', 'Reveal', 'അനാവരണം', `
 vec4 trans(vec2 uv){ float p = Q(uProg); vec2 q = uv-D*p; if (inside(q)&&p<1.) return A(q); float s = max(max(-q.x,q.x-1.),max(-q.y,q.y-1.)), k = 1.-p; return dim(B(uv+D*k*.28), 1.-.42*k-.45*exp(-max(s,0.)*16.)*S(k*5.)*(1.-k*.5)); }`);
 t('split-h', 'Split sideways', 'വശങ്ങളിലേക്ക്', `
 vec4 trans(vec2 uv){ float p = Q(uProg), s = uv.x<.5 ? -1. : 1., e = abs(uv.x-.5)-p*.5; if (e>0.||p==0.) return A(vec2(uv.x-s*p*.5,uv.y)); vec4 b = B((uv-.5)*mix(.86,1.,p)+.5); return dim(b, mix(.45,1.,p)-.35*exp(e*30.)*(1.-p)); }`);

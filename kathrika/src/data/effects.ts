@@ -30,7 +30,7 @@ const e = (id: string, name: string, ml: string, glsl: string, o: Partial<FxDef>
 
 cat = 'basic';
 e('blur', 'Blur', 'ബ്ലർ', `vec4 fx(vec2 uv){ return mix(T(uv), B(uv), sat(uAmt*1.4)); }`, { blur: 0.03 });
-e('cover', 'Solid colour', 'ഒറ്റ നിറം', `vec4 fx(vec2 uv){ return put(T(uv), uColor, uAmt); }`, { color: '#101010', amt: 1 });
+e('cover', 'Solid colour', 'ഒറ്റ നിറം', `vec4 fx(vec2 uv){ return put(T(uv), uColor, uAmt); }`, { color: '#101010', amt: 1, show: 0.6 });
 e('pixelate', 'Pixelate', 'പിക്സൽ', `
 vec4 fx(vec2 uv){ float n = mix(160., 9., sqrt(uAmt)*mix(.6,1.,uA)); vec2 g = vec2(n*uRes.x/uRes.y, n);
   vec2 q = (floor(uv*g)+.5)/g; return mix(T(uv), T(q), step(.001,uAmt)); }`, { a: { name: 'Size', ml: 'വലിപ്പം', def: 0.5 }, amt: 0.5 });
@@ -275,7 +275,7 @@ vec4 fx(vec2 uv){ float f = floor(uTime*16.), k = uAmt, sl = step(.86,hash1(floo
   vec4 c = M(q); vec3 u = un(c), b = un(B(q)); u = mix(u, b, .35*k); u = mix(u, luma(u)*vec3(1.16,.98,.72)+.03, .68*k); u = mix(u, u*u*(3.-2.*u), .35*k);
   float fl = 1.+(hash1(f+5.)-.5)*.3*k-.16*k*smoothstep(.7,1.,sin(uTime*2.1)), r = length((uv-.5)*vec2(1.05,1.)); u *= fl*mix(1., 1.22-1.45*r*r, k); c.rgb = mix(c.rgb, u*c.a, step(.001,k));
   vec2 g = P(uv); float n = hash(floor(g*420.)+f); c.rgb += (n-.5)*.10*k*c.a; float e = box(g+w*3., hs()-.07)-.05+.012*noise(g*9.); return put(c, vec3(.01,.006,.0), smoothstep(-.035,.015,e)*k); }`, { blur: 0.006 });
-e('home-movie', 'Home movie', 'പഴയ കുടുംബചിത്രം', `
+e('home-movie', 'Home movie', 'ഹോം മൂവി', `
 vec4 fx(vec2 uv){ float k = uAmt, f = floor(uTime*18.), on = smoothstep(0.,.25,k); vec2 h = hs(), w = (hash2(vec2(f,1.))-.5)*vec2(.006,.01)*k; vec4 c = T((uv-.5)*(1.-.04*k)+.5+w*.6); vec3 u = un(c); float l = luma(u);
   u = mix(vec3(l), u, 1.+.25*k); u = mix(u, u*vec3(1.10,.98,.74)+vec3(.075,.035,.03), k); u += (noise(P(uv)*330.+f*17.)-.5)*.16*k*(1.-.5*l); u *= 1.+(hash1(f+2.)-.5)*.10*k; vec2 p = P(uv)-w;
   u += vec3(1.,.42,.10)*.55*k*exp(-(p.x+h.x-.12)*7.)*(.4+.9*noise(vec2(p.y*2.+uTime*.8,uTime*.7))); c.rgb = mix(c.rgb, clamp(u,0.,1.)*c.a, step(.001,k));

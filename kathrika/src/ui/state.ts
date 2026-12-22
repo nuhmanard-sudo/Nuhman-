@@ -212,11 +212,14 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 
 export interface Toast { text: string; action?: { label: string; run(): void } }
 export const toast = signal<Toast | null>(null);
-let toastTimer = 0;
+let toastTimer = 0, said = 0;
+/** On to another page: what was said on the last one is gone, but not what was said on the way. */
+export function hush() { if (toast.peek() && performance.now() - said > 400) { clearTimeout(toastTimer); toast.value = null; } }
 export function say(k: Str | string, action?: Toast['action'], ms = action ? 6000 : 2400) {
   let text = k as string;
   try { text = t(k as Str); } catch { /* already plain text */ }
   toast.value = { text, action };
+  said = performance.now();
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { toast.value = null; }, ms);
 }

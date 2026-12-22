@@ -79,7 +79,7 @@ export function SettingsPage() {
         <button type="button" class="li" onClick={() => void openBackup()}><Icon n="undo" s={21} /><span>{t('restore')}<small>{t('restore_hint')}</small></span></button>
       </section>
       <section class="abt">
-        <h2>{t('about')}</h2>
+        <h2>{t('about_app')}</h2>
         <div class="li"><Logo s={26} /><span>{lang.value === 'ml' ? 'കത്രിക' : 'Kathrika'} {version}<small>{t('free_sounds')}</small></span></div>
         <details><summary>{t('credits')}</summary><FontNames />{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>

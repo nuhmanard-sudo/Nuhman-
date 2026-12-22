@@ -28,7 +28,7 @@ const bez = (a: Pt, b: Pt, c: Pt, d: Pt, n = 40): Pt[] => curve((u) => { const v
 
 add('arrow-curve', 'Curved arrow', 'വളഞ്ഞ അമ്പ്', cut(2.4, (p, t, o) => arrow(p, bez([-38, 32], [-34, -14], [-4, -36], [36, -20]), t, o.color)), { color: '#ff3b4e' });
 add('arrow-loop', 'Loop arrow', 'ചുരുളൻ അമ്പ്', cut(2.4, (p, t, o) => arrow(p, curve((u) => { const a = 0.5 * PI + clamp((u - 0.3) / 0.42) * TAU, r = 15; const x = -56 + u * 112; return u < 0.3 ? [mix(-60, -6, u / 0.3), mix(-16, 12, io(u / 0.3))] : u > 0.72 ? [mix(-6, 57, (u - 0.72) / 0.28), mix(12, -8, io((u - 0.72) / 0.28))] : [-6 + cos(a) * -r * 1.05 + x * 0, -3 + sin(a) * r]; }, 56), t, o.color, 8)), { ar: 1.45, color: '#ff8a1f' });
-add('arrow-wavy', 'Wavy arrow', 'വളഞ്ഞുപുളഞ്ഞ അമ്പ്', cut(2.4, (p, t, o) => arrow(p, curve((u) => [-62 + 120 * u, sin(u * TAU * 1.5) * 17 * (1 - 0.45 * u)], 48), t, o.color, 8)), { ar: 1.5, color: '#2f7bff' });
+add('arrow-wavy', 'Wavy arrow', 'ഓളമുള്ള അമ്പ്', cut(2.4, (p, t, o) => arrow(p, curve((u) => [-62 + 120 * u, sin(u * TAU * 1.5) * 17 * (1 - 0.45 * u)], 48), t, o.color, 8)), { ar: 1.5, color: '#2f7bff' });
 add('arrow-zigzag', 'Zigzag arrow', 'സിഗ്സാഗ് അമ്പ്', cut(2.4, (p, t, o) => { const k: Pt[] = [[-36, -36], [22, -24], [-20, -4], [24, 8], [-2, 34]]; arrow(p, curve((u) => { const v = min(u * 4, 3.999), i = floor(v), f = v - i; return [mix(k[i][0], k[i + 1][0], f), mix(k[i][1], k[i + 1][1], f)]; }, 60), t, o.color, 8, 19); }), { color: '#8a4bff' });
 add('arrow-straight', 'Marker arrow', 'മാർക്കർ അമ്പ്', cut(2.4, (p, t, o) => arrow(p, curve((u) => [-66 + 126 * u, 7 * sin(u * PI) - 3], 24), t, o.color, 11, 28)), { ar: 1.6, color: '#1fb56c' });
 add('arrow-uturn', 'Turn back arrow', 'തിരിച്ചു വരുന്ന അമ്പ്', cut(2.4, (p, t, o) => arrow(p, curve((u) => (u < 0.36 ? [mix(34, 0, u / 0.36), -22] : u < 0.72 ? [-22 * sin(((u - 0.36) / 0.36) * PI), 2 - 24 * cos(((u - 0.36) / 0.36) * PI)] : [mix(0, 32, (u - 0.72) / 0.28), 26]), 48), t, o.color, 9, 20)), { color: '#ff5fa2' });
@@ -51,7 +51,7 @@ add('box-scribble', 'Scribbled box', 'കൈകൊണ്ട് വരച്ച �
   const k: Pt[] = [[-62, -33], [63, -36], [60, 35], [-64, 33], [-60, -39]];
   draw(p, t, o.color, [[hand(curve((u) => { const v = min(u * 4, 3.999), i = floor(v), f = v - i; return [mix(k[i][0], k[i + 1][0], f), mix(k[i][1], k[i + 1][1], f) + 2.4 * sin(f * PI) * (i % 2 ? 0 : 1)]; }, 80), t, 0.6), 0, 1, 5.6]]);
 }), { ar: 1.5, color: '#ffb300' });
-add('underline-wave', 'Wavy underline', 'വളഞ്ഞുപുളഞ്ഞ അടിവര', cut(2, (p, t, o) => draw(p, t, o.color, [[hand(curve((u) => [-138 + 276 * u, sin(u * TAU * 5.5) * 9], 110), t, 0.5), 0, 1, 8]])), { ar: 3, color: '#ff3b4e' });
+add('underline-wave', 'Wavy underline', 'ഓളമുള്ള അടിവര', cut(2, (p, t, o) => draw(p, t, o.color, [[hand(curve((u) => [-138 + 276 * u, sin(u * TAU * 5.5) * 9], 110), t, 0.5), 0, 1, 8]])), { ar: 3, color: '#ff3b4e' });
 add('underline-double', 'Double underline', 'ഇരട്ട അടിവര', cut(2, (p, t, o) => draw(p, t, o.color, [[hand(curve((u) => [-138 + 274 * u, -9 - 7 * sin(u * PI)], 40), t), 0, 0.6, 9], [hand(curve((u) => [112 - 196 * u, 13 - 5 * sin(u * PI)], 40), t + 0.2), 0.56, 1, 8]])), { ar: 3, color: '#ffb300' });
 add('underline-brush', 'Brush underline', 'ബ്രഷ് അടിവര', plain((p, t, o) => {
   // a full stroke that runs dry: single hairs carry on after the body has ended

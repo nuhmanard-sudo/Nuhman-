@@ -13,7 +13,7 @@ import { exporting } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
 import { receive } from './ui/receive';
-import { ask, busy, chooseNone, closeProject, full, leave, levels, multi, panel, prefs, project, screen, sel, thePlayer } from './ui/state';
+import { ask, busy, chooseNone, closeProject, full, hush, leave, levels, multi, panel, prefs, project, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -73,6 +73,7 @@ render(<App />, document.getElementById('app')!);
 const light = computed(() => prefs.value.light);
 lightRules(() => (exporting.peek() || filming.peek() || busy.peek() ? 'stop' : cutting.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
 cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || document.hidden ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
+effect(() => { void screen.value; void exporting.value; void filming.value; hush(); });
 effect(() => { void useLight(light.value); });
 effect(() => lighten(light.value ? project.value : null));
 

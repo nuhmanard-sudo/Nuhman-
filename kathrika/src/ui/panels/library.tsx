@@ -18,7 +18,7 @@ import { clipAtHead, confirmBox, edit, panel, project, say, seal, sel, selected,
 import { endOf, snapOf, StickerThumb, Thumb } from '../thumbs';
 import { Item, starsFirst, useShelf } from '../shelf';
 import { dropLook, keepLook, myLooks, myStickers, setStickers, type ColorLook } from '../mine';
-import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
+import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, TileName, Toggle } from '../widgets';
 
 const S = 68;
 /** Small square project showing one asset, for previews. */
@@ -62,7 +62,7 @@ function MyColors({ host, snap }: { host: MediaItem | AdjustItem | null; snap: s
   return (
     <>
       <div class="grid">
-        <button type="button" class="cell pickbig" disabled={!can} onClick={() => void keepLook('color', { filter: host!.filter, adj: host!.adj, lut: host!.lut, fx })}><span class="cell-p"><Icon n="plus" s={26} /></span><span class="cell-n">{t('keep_look')}</span></button>
+        <button type="button" class="cell pickbig" disabled={!can} onClick={() => void keepLook('color', { filter: host!.filter, adj: host!.adj, lut: host!.lut, fx })}><span class="cell-p"><Icon n="plus" s={26} /></span><TileName name={t('keep_look')} /></button>
         {list.map((l) => <Cell key={l.id} name={l.name} onClick={() => use(l)} hold={() => void dropLook('color', l.id)}><Thumb p={demos.get(l.id)!} w={S} h={S} at={0.5} /></Cell>)}
       </div>
       <p class="hint">{t(can || list.length ? 'my_look_hint' : 'my_look_first')}</p>
@@ -77,7 +77,7 @@ export function FxPanel() {
   const layer = i?.kind === 'fx' ? i : null, clip = i?.kind === 'media' ? i : null;
   const list: FxRef[] = layer ? [layer.fx] : clip?.fx ?? [];
   const n = Math.min(at.value, Math.max(0, list.length - 1)), cur = list[n], def = cur && fxById(cur.id);
-  const demos = useMemo(() => new Map(EFFECTS.map((f) => [f.id, demo(snap, { fx: [{ id: f.id, amt: f.amt ?? 0.7, speed: 1 }] })])), [snap]);
+  const demos = useMemo(() => new Map(EFFECTS.map((f) => [f.id, demo(snap, { fx: [{ id: f.id, amt: f.show ?? f.amt ?? 0.7, speed: 1 }] })])), [snap]);
   const write = (f: (l: FxRef[]) => FxRef[], tag = '') => edit((p) => (layer ? patch<FxItem>(p, layer.id, (x) => ({ ...x, fx: f([x.fx])[0] ?? x.fx })) : patch<MediaItem>(p, clip!.id, (x) => { const l = f(x.fx ?? []); return { ...x, fx: l.length ? l : undefined }; })), tag);
   const tap = (id: string) => {
     const d = fxById(id)!, ref: FxRef = { id, amt: d.amt ?? 0.7, speed: 1 };
@@ -179,7 +179,7 @@ export function StickerPanel() {
       {shelf.at === 'mine' && <p class="hint">{t('own_stk')}</p>}
       {shelf.at === 'mine' ? (
         <div class="grid">
-          <button type="button" class="cell pickbig" onClick={() => void pickOwn()}><span class="cell-p"><Icon n="plus" s={26} /></span><span class="cell-n">{t('from_phone')}</span></button>
+          <button type="button" class="cell pickbig" onClick={() => void pickOwn()}><span class="cell-p"><Icon n="plus" s={26} /></span><TileName name={t('from_phone')} /></button>
           {myStickers.value.flatMap((id) => assetOf(id) ?? []).map((a) => <Cell key={a.id} name={a.name} onClick={() => addOver([a], 0.4)} hold={() => void confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true).then((y) => { if (y) setStickers(myStickers.peek().filter((x) => x !== a.id)); })}><img src={a.thumb} alt="" loading="lazy" class="stk" /></Cell>)}
         </div>
       ) : shelf.at === 'emoji' ? (

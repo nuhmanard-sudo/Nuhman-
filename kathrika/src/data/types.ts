@@ -14,6 +14,8 @@ export interface FxDef extends Named {
   color?: string;
   /** Starting strength, 0..1. */
   amt?: number;
+  /** Strength in its small preview, where the usual one would hide the picture. */
+  show?: number;
 }
 /** `glsl` defines `vec4 trans(vec2 uv)`; uProg runs 0..1. */
 export interface TransDef extends Named { glsl: string; dur?: number; color?: string; a?: number }

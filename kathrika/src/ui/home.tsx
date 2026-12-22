@@ -13,7 +13,7 @@ import { binned, confirmBox, drafts, loadDrafts, openProject, say, screen, type 
 import { goTemplates, TemplateCard } from './templates';
 import { clock } from './timeline';
 import { startFilming } from './camera';
-import { chooseFiles, Strip } from './widgets';
+import { chooseFiles, Strip, TileName } from './widgets';
 
 const FEATURED = ['onam-pookkalam', 'wed-gold', 'reel-beat', 'lyr-glow', 'travel-kerala', 'bday-pop', 'biz-offer', 'eid-crescent', 'quote-paper', 'news-lower'];
 
@@ -36,7 +36,7 @@ export function Home() {
       <button type="button" class="hero" onClick={async () => { const f = await chooseFiles(PICTURES); if (f.length) void newFromFiles(f); }}>
         <span class="cutline"><Icon n="cut" s={22} w={1.8} /></span><b>{t('new_project')}</b><small>{t('new_hint')}</small><i><Icon n="plus" s={26} w={2.2} /></i>
       </button>
-      <div class="quick">{quick.map(([ic, l, f]) => <button type="button" key={l} onClick={f}><Icon n={ic} s={24} /><span>{l}</span></button>)}</div>
+      <div class="quick">{quick.map(([ic, l, f]) => <button type="button" key={l} onClick={f}><Icon n={ic} s={24} /><TileName name={l} /></button>)}</div>
       <section><h2>{t('templates')}<button type="button" class="tx" onClick={() => goTemplates()}>{t('see_all')} ({TEMPLATES.length})</button></h2><Strip class="tstrip">{show.map((d) => <TemplateCard key={d.id} d={d} w={116} />)}</Strip></section>
       <section>
         <h2>{t('drafts')}{every.length > 5 && <button type="button" class="ib" aria-label={t('search')} aria-pressed={words.value !== null} onClick={() => { words.value = words.peek() === null ? '' : null; }}><Icon n="search" s={20} /></button>}<button type="button" class="tx" onClick={() => { menu.value = null; if (every.length) picked.value = many ? null : []; else void openBackup(); }}>{t(!every.length ? 'restore' : many ? 'cancel' : 'choose_word')}</button></h2>

@@ -11,7 +11,7 @@ import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, useShelf } from '../shelf';
 import { chooseNone, edit, panel, project, say, seal, sel, thePlayer } from '../state';
 import { endOf, Thumb } from '../thumbs';
-import { Cell, Chips, ColorRow, NoneCell, Sheet, Slider, Strip } from '../widgets';
+import { Cell, Chips, ColorRow, NoneCell, Sheet, Slider, Strip, TileName } from '../widgets';
 import { EaseRow } from './clip';
 
 const S = 68;
@@ -45,7 +45,7 @@ export function TransPanel() {
           {cur?.own && <Maker key={a.id} id={a.id} tr={cur} own={cur.own} demo={demo} show={show} />}
           <div class="grid">
             <NoneCell on={!cur} onClick={() => put(null)} />
-            <button type="button" class="cell pickbig" onClick={() => put({ id: 'own', own: OWN0 })}><span class="cell-p"><Icon n="plus" s={26} /></span><span class="cell-n">{t('make_own')}</span></button>
+            <button type="button" class="cell pickbig" onClick={() => put({ id: 'own', own: OWN0 })}><span class="cell-p"><Icon n="plus" s={26} /></span><TileName name={t('make_own')} /></button>
             {myLooks.value.trans.map((l) => <Saved key={l.id} p={demo} own={l.own} name={l.name} on={cur?.own === l.own} onClick={() => put({ id: 'own', own: l.own, dur: l.dur })} hold={() => void dropLook('trans', l.id)} />)}
           </div>
           <p class="hint">{t('own_trans_hint')}</p>

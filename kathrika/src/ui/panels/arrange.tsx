@@ -3,9 +3,9 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { stripVersion } from '@/engine/media/assets';
 import { duration, tall, type Id } from '@/engine/model';
-import { find, MARKER_COLORS, pasteLook, sharedLooks, type LookPart } from '@/engine/ops';
+import { find, MARKER_COLORS, markerAt, pasteLook, sharedLooks, type LookPart } from '@/engine/ops';
 import { haptic } from '@/platform';
-import { goToTime, jump, startChoosing } from '../arrange';
+import { goToTime, jump, markHere, startChoosing } from '../arrange';
 import { clock } from '../clock';
 import { Icon } from '../icons';
 import { t, type Str } from '../i18n';
@@ -54,6 +54,7 @@ export function MarkersPanel() {
   const put = (k: number, d: Partial<(typeof l)[number]>, tag = '') => edit((q) => ({ ...q, markers: q.markers!.map((m, i) => (i === k ? { ...m, ...d } : m)) }), tag);
   return (
     <Sheet title={t('markers')} onReset={l.length ? () => edit((q) => ({ ...q, markers: undefined })) : undefined}>
+      <Strip class="row acts"><button type="button" class="pill" onClick={markHere}><Icon n={markerAt(p, at) ? 'minus' : 'plus'} s={17} />{t(markerAt(p, at) ? 'marker_off' : 'marker_here')}</button></Strip>
       {!l.length && <p class="hint">{t('no_markers')}</p>}
       <div class="mks">{l.map((m, k) => (
         <div key={k} class={Math.abs(m.t - at) < 0.05 ? 'on' : ''}>

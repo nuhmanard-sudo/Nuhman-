@@ -19,7 +19,7 @@ export function FontsPage() {
   return (
     <div class="page">
       <Top title={t('my_fonts')} />
-      <p class="hint">{t('fonts_hint')}</p>
+      {list.length ? <p class="hint">{t('fonts_hint')}</p> : <div class="nil"><i><Icon n="font" s={36} /></i><b>{t('no_own_fonts')}</b><p>{t('fonts_hint')}</p></div>}
       <button type="button" class="btn pri big" onClick={() => void importFonts()}><Icon n="plus" s={21} />{t('import_font')}</button>
       {list.some((f) => f.unsure) && <p class="hint">{t('font_enc')}</p>}
       <div class="flist">{list.map((f) => { const d = fonts.get(f.id); return d && (

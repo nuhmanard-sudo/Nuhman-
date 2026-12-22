@@ -9,7 +9,7 @@ import { applyAll, dropKeys, find, hasKeys, KEYSETS, keyAt, keyTimes, patch, pla
 import { sourceSize } from '../geometry';
 import { keySet, musicOver, rampToBeats, shapeFor } from '../actions';
 import { toSource, toView, type Part } from '@/engine/gl/map';
-import { Icon } from '../icons';
+import { Icon, VoiceArt } from '../icons';
 import { lang, t, type Str } from '../i18n';
 import { clipAtHead, edit, now, panel, pick, project, promptBox, say, seal, sel, selected, thePlayer, view } from '../state';
 import { Thumb } from '../thumbs';
@@ -58,7 +58,7 @@ export function SpeedPanel() {
         </>
       )}
       {i.kind === 'media' && !still && (curve ? curve.some((x) => x[1] < 1) : i.speed < 1) && <Toggle label={t('smooth_slow')} hint={t('smooth_hint')} on={!!i.smooth} onSet={(on) => setClip({ smooth: on || undefined })} />}
-      <p class="hint">{i.dur.toFixed(1)}s{i.speed > QUIET && !still && ` · ${t('speed_quiet')}`}</p>
+      <p class="hint">{!still && v !== 1 && `${(i.dur * v).toFixed(1)}s → `}{i.dur.toFixed(1)}s{i.speed > QUIET && !still && ` · ${t('speed_quiet')}`}</p>
     </Sheet>
   );
 }
@@ -107,7 +107,7 @@ export function VoicePanel() {
       <Slider label={t('pitch')} value={i.pitch ?? 0} min={-12} max={12} onInput={(v) => setClip({ pitch: v || undefined }, 'pitch')} fmt={(v) => `${v > 0 ? '+' : ''}${v}`} />
       <div class="grid txt">
         <NoneCell on={!i.voice} onClick={() => set(undefined)} />
-        {VOICES.map((v) => <Cell key={v.id} on={i.voice === v.id} name={lang.value === 'ml' ? v.ml : v.name} onClick={() => set(v.id)}><Icon n="voice" s={24} /></Cell>)}
+        {VOICES.map((v) => <Cell key={v.id} on={i.voice === v.id} name={lang.value === 'ml' ? v.ml : v.name} onClick={() => set(v.id)}><VoiceArt id={v.id} s={30} /></Cell>)}
       </div>
     </Sheet>
   );
@@ -149,8 +149,8 @@ export function CropPanel() {
       <Chips opts={[['free', t('free')], ['orig', t('original')], ...['9:16', '16:9', '1:1', '4:5', '3:4', '4:3', '2.35:1'].map((x) => [x, x] as [string, string])]} value={shape.value} onPick={asp} />
       <Strip class="row acts">
         <button type="button" class="pill" onClick={() => set({ ...(i.crop ?? full), turn: ((turn + 1) % 4) as Crop['turn'] })}><Icon n="rotate" s={18} />90°</button>
-        <button type="button" class="pill" onClick={() => setClip({ tf: { ...i.tf, flipX: !i.tf.flipX || undefined } })}><Icon n="flipx" s={18} />{t('flip')}</button>
-        <button type="button" class="pill" onClick={() => setClip({ tf: { ...i.tf, flipY: !i.tf.flipY || undefined } })}><Icon n="flipy" s={18} />{t('flip')}</button>
+        <button type="button" class="pill" onClick={() => setClip({ tf: { ...i.tf, flipX: !i.tf.flipX || undefined } })}><Icon n="flipx" s={18} />{t('mirror')}</button>
+        <button type="button" class="pill" onClick={() => setClip({ tf: { ...i.tf, flipY: !i.tf.flipY || undefined } })}><Icon n="flipy" s={18} />{t('head_down')}</button>
       </Strip>
     </Sheet>
   );
@@ -281,8 +281,8 @@ export function PlacePanel() {
     <Sheet title={t('position')} onReset={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...dropKeys(x, 'place'), tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: tfAt(x, clamp(now() - x.start, 0, x.dur)).opacity } })))}>
       <Strip class="row acts">
         {i.kind === 'media' && <Seg small opts={[['fit', t('fit')], ['fill', t('fill')]]} value={i.fit} onPick={(v) => { setClip({ fit: v }); setTf(i, { x: 0, y: 0, scale: 1 }); }} />}
-        <button type="button" class="pill" aria-label={t('flip')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX || undefined } })))}><Icon n="flipx" s={18} /></button>
-        <button type="button" class="pill" aria-label={t('flip')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipY: !x.tf.flipY || undefined } })))}><Icon n="flipy" s={18} /></button>
+        <button type="button" class="pill" aria-label={t('mirror')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX || undefined } })))}><Icon n="flipx" s={18} /></button>
+        <button type="button" class="pill" aria-label={t('head_down')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipY: !x.tf.flipY || undefined } })))}><Icon n="flipy" s={18} /></button>
         <button type="button" class="pill" onClick={() => setTf(i, { rot: ((f.rot + 90 + 180) % 360) - 180 })}><Icon n="rotate" s={18} />90°</button>
       </Strip>
       <Slider label={t('x')} value={P(f.x)} min={-100} max={100} onInput={(v) => setTf(i, { x: v / 100 }, 'px')} />

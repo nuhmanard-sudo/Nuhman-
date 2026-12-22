@@ -45,11 +45,14 @@ export function MediaPanel() {
   return (
     <Sheet title={to === 'replace' ? t('replace') : to === 'cover' ? t('cover') : to === 'bg' ? t('background') : t('add')} tall tabs={to === 'bg' || to === 'cover' ? undefined : <Seg small opts={[['mine', t('mine')], ['stock', t('stock')], ['color', t('colors')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'mine' && (
-        <div class="grid big">
-          <button type="button" class="cell pickbig" onClick={open}><span class="cell-p"><Icon n="plus" s={30} /></span><span class="cell-n">{t('choose_files')}</span></button>
-          <button type="button" class="cell pickbig cam-i" onClick={() => startFilming((l) => use(to === 'bg' || to === 'cover' ? l.filter((a) => a.kind === 'image') : l))}><span class="cell-p"><Icon n="camera" s={27} /></span><span class="cell-n">{t('camera')}</span></button>
-          {list.map((a) => <Cell key={a.id} on={picked.value.includes(a.id)} onClick={() => tap(a.id)} hold={() => drop(a)}><img src={a.thumb} alt="" loading="lazy" />{a.kind === 'video' && <em>{clock(a.dur)}</em>}{picked.value.includes(a.id) && <b>{picked.value.indexOf(a.id) + 1}</b>}</Cell>)}
-        </div>
+        <>
+          <div class="from">
+            <button type="button" class="btn pri" onClick={open}><Icon n="image" s={21} />{t('choose_files')}</button>
+            <button type="button" class="btn" onClick={() => startFilming((l) => use(to === 'bg' || to === 'cover' ? l.filter((a) => a.kind === 'image') : l))}><Icon n="camera" s={21} />{t('camera')}</button>
+          </div>
+          {!list.length && <p class="hint">{t('mine_empty')}</p>}
+          <div class="grid big">{list.map((a) => <Cell key={a.id} on={picked.value.includes(a.id)} onClick={() => tap(a.id)} hold={() => drop(a)}><img src={a.thumb} alt="" loading="lazy" />{a.kind === 'video' && <em>{clock(a.dur)}</em>}{picked.value.includes(a.id) && <b>{picked.value.indexOf(a.id) + 1}</b>}</Cell>)}</div>
+        </>
       )}
       {tab.value === 'stock' && <>{shelf.tabs}{shelf.field}<div class="grid big">{shelf.items.map((s) => <Item key={s.id} lib="scene" d={s} onClick={() => use([assetOf('scene:' + s.id)!])}><Thumb p={scenes.get(s.id)!} w={92} h={92} loop={6} /></Item>)}</div></>}
       {tab.value === 'color' && <div class="grid">{SWATCHES.map((c) => <Cell key={c} onClick={() => use([assetOf('color:' + c)!])}><i class="fillc" style={{ background: c }} /></Cell>)}</div>}

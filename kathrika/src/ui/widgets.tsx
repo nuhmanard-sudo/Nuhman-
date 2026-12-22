@@ -100,10 +100,32 @@ export function useHold(hold: (() => void) | undefined, tap: () => void) {
 }
 
 /** Library cell: picture, name, chosen state. */
+/** How a name fits below a narrow tile: `w` is how wide its longest word is, and the style sheet makes the letters smaller for it.
+ *  A word that would get too small is broken near its middle instead, never right before its last letter. */
+const NAME = 11.5, SMALLEST = 88;
+const fitted = new Map<string, { s: string; w: number }>();
+let pen: CanvasRenderingContext2D | null = null;
+function fitName(name: string): { s: string; w: number } {
+  const old = fitted.get(name), font = `500 ${NAME}px "Anek Malayalam"`;
+  if (old) return old;
+  pen ??= document.createElement('canvas').getContext('2d')!;
+  pen.font = font;
+  const wide = (x: string) => pen!.measureText(x).width;
+  const words = name.split(' ').map((x) => {
+    if (wide(x) <= SMALLEST || !Intl.Segmenter) return x;
+    const l = [...new Intl.Segmenter('ml').segment(x)].map((g) => g.segment), half = l.map((_, k) => Math.abs(wide(l.slice(0, k).join('')) - wide(x) / 2)), k = half.indexOf(Math.min(...half));
+    return `${l.slice(0, k).join('')}\u200b${l.slice(k).join('')}`;
+  });
+  const f = { s: words.join(' '), w: Math.ceil(Math.max(...words.flatMap((x) => x.split('\u200b')).map(wide))) };
+  if (document.fonts.check(font)) fitted.set(name, f);
+  return f;
+}
+export const TileName = ({ name }: { name: string }) => { const f = fitName(name); return <span class="cell-n" style={`--w:${f.w}`}>{f.s}</span>; };
+
 export function Cell({ on, name, onClick, children, cls = '', hold, star }: { on?: boolean; name?: string; onClick(): void; cls?: string; hold?: () => void; star?: boolean } & Kids) {
   return (
     <button type="button" class={`cell ${on ? 'on' : ''} ${cls}`} aria-pressed={on} {...useHold(hold, onClick)}>
-      <span class="cell-p">{children}{star && <i class="cell-s"><Icon n="star" s={13} /></i>}</span>{name && <span class="cell-n">{name}</span>}
+      <span class="cell-p">{children}{star && <i class="cell-s"><Icon n="star" s={13} /></i>}</span>{name && <TileName name={name} />}
     </button>
   );
 }
