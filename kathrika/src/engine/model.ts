@@ -2,11 +2,13 @@
 
 export type Id = string;
 
-export type Ease =
-  | 'linear' | 'in' | 'out' | 'inout' | 'backOut' | 'elasticOut' | 'bounceOut' | 'hold';
+export type NamedEase = 'linear' | 'in' | 'out' | 'inout' | 'backOut' | 'elasticOut' | 'bounceOut' | 'hold';
+/** A named curve, or one drawn by hand: its two handles, as in CSS. */
+export type Ease = NamedEase | readonly [x1: number, y1: number, x2: number, y2: number];
 
 export interface Keyframe { t: number; v: number; e?: Ease }
-export type KfProp = 'x' | 'y' | 'scale' | 'rot' | 'opacity' | 'vol';
+/** Placement, volume, strength of the look, and the mask's place, size, turn and softness. */
+export type KfProp = 'x' | 'y' | 'scale' | 'rot' | 'opacity' | 'vol' | 'str' | 'mx' | 'my' | 'mw' | 'mh' | 'mr' | 'mf';
 export type Keyframes = Partial<Record<KfProp, Keyframe[]>>;
 
 export interface Transform {
@@ -25,9 +27,25 @@ export type Blend =
   | 'normal' | 'multiply' | 'screen' | 'overlay' | 'softlight' | 'hardlight' | 'dodge' | 'burn' | 'darken' | 'lighten'
   | 'difference' | 'exclusion' | 'add' | 'subtract' | 'linearburn' | 'hue' | 'saturation' | 'color' | 'luminosity';
 
+/** One stroke of the finger: points as x, y, x, y, … */
+export interface Stroke {
+  p: number[]; w: number;
+  /** Rubs out what is under it. */
+  rub?: boolean;
+  c?: string; c2?: string;
+  pen?: string;
+}
+
 export interface Mask {
-  type: 'line' | 'band' | 'circle' | 'rect' | 'heart' | 'star' | 'diamond';
+  type: 'line' | 'band' | 'circle' | 'rect' | 'heart' | 'star' | 'diamond' | 'shape' | 'pen' | 'text' | 'brush';
   x: number; y: number; w: number; h: number; rot: number; feather: number; round: number; invert: boolean;
+  /** Which outline, for 'shape'. */
+  id?: string;
+  text?: string; font?: string; weight?: number;
+  /** Corners of a drawn outline inside the mask's box, -0.5..0.5. A 1 makes the line bend smoothly through the point. */
+  pts?: [x: number, y: number, smooth: 0 | 1][];
+  /** Painted by hand, in fractions of the picture from its middle; widths in fractions of its height. */
+  strokes?: Stroke[];
 }
 
 export interface Chroma { color: string; sim: number; smooth: number; spill: number }
@@ -41,6 +59,8 @@ export interface Adjust {
   exp?: number; bri?: number; con?: number; sat?: number; vib?: number; temp?: number; tint?: number; hue?: number;
   hi?: number; sh?: number; wh?: number; bl?: number; fade?: number;
   sharp?: number; clar?: number; dehaze?: number; vig?: number; grain?: number; glow?: number;
+  /** Picture noise reduction, 0..100. */
+  nr?: number;
   hsl?: Partial<Record<HslBand, [h: number, s: number, l: number]>>;
   curves?: { m?: CurvePts; r?: CurvePts; g?: CurvePts; b?: CurvePts };
   /** Colour wheels: x/y colour push -1..1 and a luminance offset -1..1. */
@@ -63,14 +83,32 @@ export interface SoundProps {
   denoise?: number;
   /** Lower this track while someone speaks in the main video. */
   duck?: boolean;
+  /** Semitones up or down, without changing the speed. */
+  pitch?: number;
+  /** Equaliser: decibels for 60 Hz, 230 Hz, 910 Hz, 3.6 kHz and 12 kHz. */
+  eq?: number[];
+  /** Brings quiet and loud recordings to the same loudness. */
+  even?: boolean;
 }
 
-export interface Crop { x: number; y: number; w: number; h: number; turn: 0 | 1 | 2 | 3 }
+export interface Crop {
+  x: number; y: number; w: number; h: number; turn: 0 | 1 | 2 | 3;
+  /** Straightening, in degrees. The picture grows just enough to leave no empty corners. */
+  tilt?: number;
+}
 
 /** Border around a picture. Sizes are percent of the canvas's short side; `foot` is extra room below, as on an instant photo. */
 export interface Edge { c: string; w: number; foot?: number; shadow?: number }
 
-export interface Item { id: Id; start: number; dur: number; lane: number }
+export interface Item {
+  id: Id; start: number; dur: number; lane: number;
+  /** Items with the same group are selected and moved together. */
+  group?: Id;
+  /** Hidden and silent, but kept on the timeline. */
+  off?: boolean;
+  /** Safe from accidental changes. */
+  lock?: boolean;
+}
 
 export interface MediaItem extends Item, ColorProps, SoundProps {
   kind: 'media';
@@ -89,7 +127,20 @@ export interface MediaItem extends Item, ColorProps, SoundProps {
   edge?: Edge;
   fx?: FxRef[];
   anim?: { in?: AnimRef; out?: AnimRef; loop?: AnimRef };
-  cutout?: { on: boolean; feather: number; outline?: string; width?: number };
+  /** Strength of filter, colour and effects together, 0..1. Can have keyframes. */
+  str?: number;
+  /** Stabiliser: how strongly the shake is taken out. */
+  steady?: 1 | 2 | 3;
+  /** Evens out flickering light. */
+  flicker?: boolean;
+  /** Blur along the way when the clip moves, 0..100. */
+  mblur?: number;
+  /** Fades between frames in slow motion instead of repeating them. */
+  smooth?: boolean;
+  /** Background behind this clip only. */
+  bg?: Background;
+  /** The timeline inside a combined clip. Its `asset` is `comp:…`. */
+  sub?: Project;
   /** Transition into the next clip. Main track only. */
   trans?: TransRef;
   /** Set on template placeholders until the person puts their own clip in. */
@@ -129,9 +180,13 @@ export interface TextItem extends Item {
   cap?: boolean;
 }
 
+/** A drawing: its size in percent of the canvas's short side, strokes in the same measure from the middle. */
+export interface Art { w: number; h: number; strokes: Stroke[]; /** Seconds it takes to draw itself. */ write?: number }
+
 export interface StickerItem extends Item {
   kind: 'sticker';
   sticker: string;
+  art?: Art;
   /** Emoji or label text for stickers that take one. */
   text?: string;
   color?: string;
@@ -139,8 +194,8 @@ export interface StickerItem extends Item {
   anim?: { in?: AnimRef; out?: AnimRef; loop?: AnimRef };
 }
 
-export interface FxItem extends Item { kind: 'fx'; fx: FxRef; all?: boolean }
-export interface AdjustItem extends Item, ColorProps { kind: 'adjust'; all?: boolean }
+export interface FxItem extends Item { kind: 'fx'; fx: FxRef; all?: boolean; str?: number; kf?: Keyframes }
+export interface AdjustItem extends Item, ColorProps { kind: 'adjust'; all?: boolean; str?: number; kf?: Keyframes }
 export type LayerItem = MediaItem | TextItem | StickerItem | FxItem | AdjustItem;
 
 export interface AudioItem extends Item, SoundProps {
@@ -148,6 +203,7 @@ export interface AudioItem extends Item, SoundProps {
   asset: Id;
   in: number; speed: number; keepPitch: boolean;
   name: string;
+  kf?: Keyframes;
   /** Beat markers in source seconds. */
   beats?: number[];
 }
@@ -171,9 +227,12 @@ export interface Project {
   audio: AudioItem[];
   /** Keep text, overlays and sounds attached to the clip they start on. */
   link: boolean;
-  cover?: { t: number };
+  /** A moment of the video, or a picture of its own. */
+  cover?: { t: number; asset?: Id };
+  markers?: Marker[];
   template?: string;
 }
+export interface Marker { t: number; c: string; name?: string }
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -183,7 +242,17 @@ export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const MIN_DUR = 0.1;
 
+/** Height of a CSS-like curve at `x`. */
+export function bezier([x1, y1, x2, y2]: readonly [number, number, number, number], x: number): number {
+  if (x <= 0 || x >= 1) return clamp(x, 0, 1);
+  const f = (a: number, b: number, t: number) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+  let lo = 0, hi = 1, t = x;
+  for (let i = 0; i < 30; i++) { const v = f(x1, x2, t); if (Math.abs(v - x) < 1e-6) break; if (v < x) lo = t; else hi = t; t = (lo + hi) / 2; }
+  return f(y1, y2, t);
+}
+
 export function ease(e: Ease | undefined, t: number): number {
+  if (typeof e === 'object') return bezier(e, t);
   switch (e) {
     case 'in': return t * t * t;
     case 'out': return 1 - (1 - t) ** 3;
@@ -225,6 +294,19 @@ export function tfAt(item: { tf: Transform; kf?: Keyframes }, t: number): Transf
   };
 }
 
+/** Strength of an item's look `t` seconds into it. */
+export const strengthAt = (i: { str?: number; kf?: Keyframes }, t: number): number => clamp(kfValue(i.kf?.str, t, i.str ?? 1), 0, 1);
+
+export const MASK_KEYS = { mx: 'x', my: 'y', mw: 'w', mh: 'h', mr: 'rot', mf: 'feather' } as const;
+/** The mask `t` seconds into the clip. The same object when nothing about it moves. */
+export function maskAt(i: MediaItem, t: number): Mask | undefined {
+  const { mask, kf } = i;
+  if (!mask || !kf) return mask;
+  let m = mask;
+  for (const k of Object.keys(MASK_KEYS) as (keyof typeof MASK_KEYS)[]) if (kf[k]?.length) { if (m === mask) m = { ...mask }; m[MASK_KEYS[k]] = kfValue(kf[k], t, mask[MASK_KEYS[k]]); }
+  return m;
+}
+
 /** Shortened when the neighbouring clips are too short for the transition that was asked for. */
 export const transDur = (a: MediaItem, b: MediaItem | undefined): number =>
   a.trans && b ? clamp(a.trans.dur, 0, Math.min(a.dur, b.dur) * 0.5) : 0;
@@ -253,6 +335,53 @@ export function duration(p: Project): number {
 }
 
 export const covers = (i: Item, t: number): boolean => t >= i.start - 1e-6 && t < i.start + i.dur - 1e-6;
+
+/* ------------------------------------------------------------------ combined clips */
+
+/** Virtual file name of a combined clip. Carries what the rest of the app wants to know about a file. */
+export const compId = (sub: Project, sound: boolean): Id => `comp:${duration(sub).toFixed(4)}:${sub.w}x${sub.h}:${sound ? 'a' : '-'}:${uid('n')}`;
+
+const insides = new WeakMap<Project, Map<Id, Project>>();
+/** A combined clip's own timeline. Ids start with the clip's id, so two copies of one clip never share a player or a cached picture. */
+export function inner(c: MediaItem): Project {
+  const sub = c.sub!;
+  let m = insides.get(sub);
+  if (!m) insides.set(sub, (m = new Map()));
+  let q = m.get(c.id);
+  if (!q) {
+    const f = <T extends AnyItem>(l: T[]) => l.map((i) => ({ ...i, id: `${c.id}/${i.id}` }));
+    m.set(c.id, (q = { ...sub, main: f(sub.main), layers: f(sub.layers), audio: f(sub.audio) }));
+  }
+  return q;
+}
+
+/** A picture on screen or about to be, inside combined clips too. */
+export interface Shown {
+  m: MediaItem;
+  /** Seconds into it. */
+  at: number;
+  /** Speed of the combined clips around it. */
+  k: number;
+  /** Seconds until it appears; 0 when it is on screen. */
+  wait: number;
+}
+export function shown(p: Project, t: number, lead = 0, k = 1, wait = 0, out: Shown[] = []): Shown[] {
+  const see = (m: MediaItem) => {
+    const at = t - m.start, gap = at < -1e-6 ? -at : 0;
+    if (m.off || gap > lead || at >= m.dur - 1e-6) return;
+    const from = Math.max(0, at);
+    if (m.sub) { const v = speedNow(m, from); shown(inner(m), srcTime(m, from), (lead - gap) * v, k * v, wait + gap / k, out); }
+    else out.push({ m, at: from, k, wait: wait + gap / k });
+  };
+  p.main.forEach(see);
+  for (const l of p.layers) if (l.kind === 'media') see(l);
+  return out;
+}
+
+/** Every item, inside combined clips too. */
+export function every(p: Project, f: (i: AnyItem, p: Project) => void): void {
+  for (const i of [...p.main, ...p.layers, ...p.audio] as AnyItem[]) { f(i, p); if (i.kind === 'media' && i.sub) every(i.sub, f); }
+}
 
 /* ------------------------------------------------------------------ speed */
 

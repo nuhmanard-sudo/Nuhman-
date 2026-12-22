@@ -119,7 +119,7 @@ export function CropPanel() {
     const p = project.value, c = p && (find(p, id)?.item as MediaItem | undefined);
     if (!p || !c) return;
     const [sw, sh] = sourceSize(p, { ...c, crop: undefined }), [w, h] = turn % 2 ? [sh, sw] : [sw, sh], k = 1080 / Math.min(w, h);
-    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, crop: { x: 0, y: 0, w: 1, h: 1, turn }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, cutout: undefined, frame: undefined, edge: undefined }] };
+    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, crop: { x: 0, y: 0, w: 1, h: 1, turn }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, frame: undefined, edge: undefined }] };
   }, [id, turn, i?.tf.flipX, i?.tf.flipY]);
   useEffect(() => () => { view.value = null; }, []);
   if (!i) return null;

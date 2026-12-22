@@ -1,6 +1,6 @@
 /** Every edit, as a pure function from one project to the next. Undo is simply keeping the old one. */
 import {
-  clamp, covers, freeLane, kfValue, mainEnd, meanSpeed, MIN_DUR, newAudio, srcSpan, srcTime, tfAt, transDur, uid,
+  clamp, compId, covers, duration, every, freeLane, kfValue, mainEnd, MASK_KEYS, meanSpeed, MIN_DUR, newAudio, newMedia, srcSpan, srcTime, tfAt, transDur, uid,
   type AnyItem, type AudioItem, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
 } from './model';
 import { assetOf, isStill } from './media/assets';
@@ -16,6 +16,7 @@ export function find(p: Project, id: Id | null | undefined): Found | null {
   return null;
 }
 export const isMain = (p: Project, id: Id) => p.main.some((m) => m.id === id);
+export const all = (p: Project) => [...p.main, ...p.layers, ...p.audio] as AnyItem[];
 
 const put = (p: Project, f: Found, ...items: AnyItem[]): Project => {
   const list = [...(p[f.where] as AnyItem[])];
@@ -111,13 +112,13 @@ export function addAudio(p: Project, item: AudioItem): Project {
 
 /* ------------------------------------------------------------------ cutting */
 
-const splitKeys = (kf: Keyframes | undefined, at: number, base: Transform & { vol?: number }): [Keyframes | undefined, Keyframes | undefined] => {
+const splitKeys = (kf: Keyframes | undefined, at: number, base: (k: KfProp) => number): [Keyframes | undefined, Keyframes | undefined] => {
   if (!kf) return [undefined, undefined];
   const a: Keyframes = {}, b: Keyframes = {};
   for (const k of Object.keys(kf) as KfProp[]) {
     const ks = kf[k]!;
     if (!ks.length) continue;
-    const v = kfValue(ks, at, (base as unknown as Record<string, number>)[k] ?? 1);
+    const v = kfValue(ks, at, base(k));
     const l = ks.filter((x) => x.t < at - EPS), r = ks.filter((x) => x.t > at + EPS);
     a[k] = r.length ? [...l, { t: at, v }] : l.length ? l : [{ t: 0, v }];
     b[k] = l.length ? [{ t: 0, v, e: l[l.length - 1].e }, ...r.map((x) => ({ ...x, t: x.t - at }))] : r.length ? r.map((x) => ({ ...x, t: x.t - at })) : [{ t: 0, v }];
@@ -138,7 +139,7 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
   if (at < MIN_DUR || at > item.dur - MIN_DUR) return null;
   const right = uid(item.id[0]);
   const a = { ...item, dur: at } as AnyItem, b = { ...item, id: right, start: item.start + at, dur: item.dur - at } as AnyItem;
-  if ('kf' in item && item.kf) { const [x, y] = splitKeys(item.kf, at, { ...item.tf, vol: 'vol' in item ? item.vol : 1 }); (a as MediaItem).kf = x; (b as MediaItem).kf = y; }
+  if ('kf' in item && item.kf) { const [x, y] = splitKeys(item.kf, at, (k) => restValue(item, k)); (a as MediaItem).kf = x; (b as MediaItem).kf = y; }
   if ('anim' in item && item.anim) { (a as MediaItem).anim = { ...item.anim, out: undefined }; (b as MediaItem).anim = { ...item.anim, in: undefined }; }
   if (item.kind === 'media' || item.kind === 'audio') {
     const A = a as MediaItem, B = b as MediaItem, mid = srcTime(item, at);
@@ -148,6 +149,35 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
     delete (A as Partial<MediaItem>).trans; delete B.slot;
   }
   return { p: settle(p, put(p, f, a, b)), right };
+}
+
+/** Cuts one item at several places at once. Gives back the pieces in order. */
+export function splitMany(p: Project, id: Id, times: number[]): { p: Project; ids: Id[] } {
+  const ids = [id];
+  let q = p;
+  // from the back, so the earlier cutting places stay where they are
+  for (const t of [...times].sort((a, b) => b - a)) { const s = split(q, id, t); if (s) { q = s.p; ids.splice(1, 0, s.right); } }
+  return { p: q, ids };
+}
+
+/** Cuts everything under the line. */
+export function splitAll(p: Project, t: number, only?: ReadonlySet<Id>): Project {
+  let q = p;
+  for (const i of all(p)) if (covers(i, t) && !i.lock && (!only || only.has(i.id))) q = split(q, i.id, t)?.p ?? q;
+  return q;
+}
+
+/** Keeps only these stretches of an item (seconds from its start) and closes the gaps between them. */
+export function keepOnly(p: Project, id: Id, keep: [number, number][]): Project {
+  const f = find(p, id);
+  if (!f || !keep.length) return p;
+  const { start, dur } = f.item, cuts = keep.flat().filter((x) => x > MIN_DUR && x < dur - MIN_DUR).map((x) => start + x);
+  const { p: q, ids } = splitMany(p, id, cuts);
+  // nothing has moved yet, so the middle of each piece tells which stretch it came from
+  const parts = ids.map((x) => find(q, x)!.item), stays = (i: AnyItem) => { const m = i.start + i.dur / 2 - start; return keep.some(([a, b]) => m >= a && m <= b); };
+  let r = remove(q, parts.filter((x) => !stays(x)).map((x) => x.id));
+  if (f.where !== 'main') { let t = start; for (const x of parts) if (stays(x)) { r = move(r, x.id, t); t += x.dur; } }
+  return r;
 }
 
 /** Earliest and latest place an edge can go. */
@@ -202,10 +232,165 @@ export function move(p: Project, id: Id, start: number, lane?: number): Project 
   return settle(p, put(p, f, { ...f.item, start, lane: clash ? freeLane(group, start, f.item.dur) : want }));
 }
 
+/** Everything that moves together with these items. */
+export function members(p: Project, ids: Iterable<Id>): Id[] {
+  const want = new Set(ids), groups = new Set<Id>();
+  for (const i of all(p)) if (want.has(i.id) && i.group) groups.add(i.group);
+  return all(p).filter((i) => want.has(i.id) || (i.group && groups.has(i.group))).map((i) => i.id);
+}
+export function setGroup(p: Project, ids: Id[], on: boolean): Project {
+  const g = on ? uid('g') : undefined, s = new Set(ids), f = <T extends AnyItem>(l: T[]) => l.map((i) => (s.has(i.id) ? { ...i, group: g } : i));
+  return { ...p, main: f(p.main), layers: f(p.layers), audio: f(p.audio) };
+}
+/** Same change to several items. */
+export function patchAll(p: Project, ids: Id[], f: (i: AnyItem) => AnyItem): Project {
+  const s = new Set(ids), g = <T extends AnyItem>(l: T[]) => l.map((i) => (s.has(i.id) ? (f(i) as T) : i));
+  return settle(p, { ...p, main: g(p.main), layers: g(p.layers), audio: g(p.audio) });
+}
+/** Slides layers and sounds along together. Main clips have no gaps, so they stay. */
+export function moveAll(p: Project, ids: Id[], d: number): Project {
+  const s = new Set(ids), mine = ([...p.layers, ...p.audio] as AnyItem[]).filter((i) => s.has(i.id));
+  if (!mine.length) return p;
+  d = Math.max(d, -Math.min(...mine.map((i) => i.start)));
+  const f = <T extends AnyItem>(l: T[]) => l.map((i) => (s.has(i.id) ? { ...i, start: i.start + d } : i));
+  return settle(p, { ...p, layers: f(p.layers), audio: f(p.audio) });
+}
+
+/* ------------------------------------------------------------------ copy and paste */
+
+export interface Copied { main: MediaItem[]; layers: LayerItem[]; audio: AudioItem[]; w: number; h: number }
+/** Where a moment lands when only the chosen main clips are left, end to end. */
+function squeeze(p: Project, s: ReadonlySet<Id>): (t: number) => number {
+  let to = 0;
+  const seg: { a: number; b: number; to: number }[] = [];
+  p.main.forEach((c, i) => { if (!s.has(c.id)) return; const n = p.main[i + 1], d = c.dur - (n && s.has(n.id) ? transDur(c, n) : 0); seg.push({ a: c.start, b: c.start + d, to }); to += d; });
+  if (!seg.length) { const t0 = Math.min(...all(p).filter((i) => s.has(i.id)).map((i) => i.start)); return (t) => t - t0; }
+  return (t) => { const i = seg.findIndex((x) => t < x.b), x = seg[i < 0 ? seg.length - 1 : i]; return x.to + (i > 0 ? Math.max(0, t - x.a) : t - x.a); };
+}
+export function copyOut(p: Project, ids: Id[]): Copied {
+  const s = new Set(ids), at = squeeze(p, s);
+  const f = <T extends AnyItem>(l: T[]) => l.filter((i) => s.has(i.id)).map((i) => ({ ...structuredClone(i), start: at(i.start) }));
+  const main = f(p.main);
+  p.main.forEach((c, i) => { const n = p.main[i + 1]; if (s.has(c.id) && !(n && s.has(n.id))) delete main.find((x) => x.id === c.id)!.trans; });
+  return { main, layers: f(p.layers), audio: f(p.audio), w: p.w, h: p.h };
+}
+/** Puts copies in at time `t`; main clips go to the nearest edit point, or to `index`. */
+export function pasteIn(p: Project, c: Copied, t: number, index = insertIndex(p, t)): { p: Project; ids: Id[] } {
+  const ids: Id[] = [], groups = new Map<Id, Id>();
+  const re = <T extends AnyItem>(i: T): T => {
+    const n = { ...structuredClone(i), id: uid(i.id[0]) };
+    if (i.group) { if (!groups.has(i.group)) groups.set(i.group, uid('g')); n.group = groups.get(i.group); }
+    ids.push(n.id);
+    return n;
+  };
+  let q = p, at = t;
+  if (c.main.length) { const m = c.main.map(re); q = insertMain(p, m, index); at = find(q, m[0].id)!.item.start; }
+  for (const l of c.layers) { const n = re(l); q = addLayer(q, { ...n, start: Math.max(0, at + n.start) }); }
+  for (const a of c.audio) { const n = re(a); q = addAudio(q, { ...n, start: Math.max(0, at + n.start) }); }
+  return { p: q, ids };
+}
+/** Copies of several items, placed right behind them. */
+export function duplicateAll(p: Project, ids: Id[]): { p: Project; ids: Id[] } {
+  const s = new Set(ids), mine = all(p).filter((i) => s.has(i.id));
+  if (!mine.length) return { p, ids: [] };
+  const last = p.main.reduce((m, c, i) => (s.has(c.id) ? i : m), -1);
+  return pasteIn(p, copyOut(p, ids), Math.max(...mine.map((i) => i.start + i.dur)), last + 1);
+}
+
+/** Parts of an item's look that can be carried over to others. */
+export const LOOKS = {
+  color: ['filter', 'adj', 'lut', 'str'], fx: ['fx'], anim: ['anim'], shape: ['mask', 'edge', 'frame'], blend: ['blend', 'chroma'],
+  place: ['tf', 'fit', 'crop'], style: ['style', 'karaoke'], speed: ['speed', 'curve', 'keepPitch', 'smooth'],
+  sound: ['vol', 'fadeIn', 'fadeOut', 'voice', 'denoise', 'duck', 'pitch', 'eq', 'even'],
+} as const;
+export type LookPart = keyof typeof LOOKS;
+const HAS: Record<AnyItem['kind'], LookPart[]> = {
+  media: ['color', 'fx', 'anim', 'shape', 'blend', 'place', 'speed', 'sound'], text: ['style', 'anim', 'blend', 'place'], sticker: ['anim', 'blend', 'place'],
+  fx: ['fx'], adjust: ['color'], audio: ['speed', 'sound'],
+};
+/** What can be carried from one kind of item to another. */
+const KEYS_OF: Partial<Record<LookPart, KeySet>> = { place: 'place', shape: 'mask', color: 'str', sound: 'vol' };
+export const sharedLooks = (a: AnyItem, b: AnyItem): LookPart[] => HAS[a.kind].filter((k) => HAS[b.kind].includes(k));
+export function pasteLook(p: Project, src: AnyItem, ids: Id[], parts: LookPart[]): Project {
+  let q = p;
+  for (const id of ids) {
+    const to = find(q, id)?.item;
+    if (!to || to.id === src.id) continue;
+    const use = sharedLooks(src, to).filter((k) => parts.includes(k)), from = src as unknown as Record<string, unknown>, n = { ...to } as unknown as Record<string, unknown>;
+    for (const k of use) if (k !== 'speed') for (const f of LOOKS[k]) n[f] = structuredClone(from[f]);
+    const kf = kfOf(src), own: Keyframes = { ...kfOf(to) };
+    for (const u of use) for (const k of (KEYS_OF[u] ? KEYSETS[KEYS_OF[u]] : []) as readonly KfProp[]) if (kf?.[k]) own[k] = structuredClone(kf[k]); else delete own[k];
+    n.kf = Object.keys(own).length ? own : undefined;
+    q = patch(q, id, () => n as unknown as AnyItem);
+    if (use.includes('speed')) { const s = src as MediaItem; q = setSpeed(q, id, s.speed, s.curve && structuredClone(s.curve)); q = patch<MediaItem>(q, id, (i) => ({ ...i, keepPitch: s.keepPitch, ...(i.kind === 'media' ? { smooth: s.smooth } : {}) })); }
+  }
+  return q;
+}
+
+/* ------------------------------------------------------------------ several items as one clip */
+
+/** Puts the chosen items into one combined clip. Main clips in between come along; layers that reach beyond the clips are cut there and the rest stays outside. */
+export function combine(p: Project, ids: Id[]): { p: Project; id: Id } | null {
+  const s = new Set(ids), at = p.main.flatMap((c, i) => (s.has(c.id) ? [i] : []));
+  let q = p, lo: number, hi: number;
+  if (at.length) {
+    const a = p.main[at[0]], b = p.main[at[at.length - 1]];
+    for (const c of p.main.slice(at[0], at[at.length - 1] + 1)) s.add(c.id);
+    lo = a.start; hi = b.start + b.dur;
+    for (const i of [...p.layers, ...p.audio] as AnyItem[]) if (s.has(i.id)) {
+      q = split(q, i.id, hi)?.p ?? q;
+      const l = split(q, i.id, lo);
+      if (l) { q = l.p; s.delete(i.id); s.add(l.right); }
+    }
+    for (const i of [...q.layers, ...q.audio] as AnyItem[]) { const m = i.start + i.dur / 2; if (m < lo || m > hi) s.delete(i.id); }
+  } else {
+    const mine = all(p).filter((i) => s.has(i.id));
+    if (!mine.length) return null;
+    lo = Math.min(...mine.map((i) => i.start)); hi = Math.max(...mine.map((i) => i.start + i.dur));
+  }
+  if (!all(q).some((i) => s.has(i.id) && i.kind !== 'audio')) return null; // sounds alone have no picture to combine
+  const take = <T extends AnyItem>(l: T[]) => l.filter((i) => s.has(i.id)).map((i) => ({ ...i, start: Math.max(0, i.start - lo) }));
+  const base: Project = { v: 1, id: uid('n'), name: '', created: Date.now(), updated: Date.now(), w: p.w, h: p.h, fps: p.fps, bg: p.bg, main: [], layers: take(q.layers), audio: take(q.audio), link: true };
+  const sub = settle(base, { ...base, main: take(q.main) });
+  const sound = sub.audio.length > 0 || [...sub.main, ...sub.layers].some((i) => i.kind === 'media' && assetOf(i.asset)?.audio);
+  const c = newMedia(compId(sub, sound), duration(sub), { sub }), rest = <T extends AnyItem>(l: T[]) => l.filter((i) => !s.has(i.id));
+  if (!at.length) return { p: addLayer({ ...q, layers: rest(q.layers), audio: rest(q.audio) }, { ...c, start: lo }), id: c.id };
+  const trans = q.main[at[at.length - 1]].trans, main = [...q.main];
+  main.splice(at[0], at[at.length - 1] - at[0] + 1, trans ? { ...c, trans } : c);
+  return { p: settle(q, { ...q, main, layers: rest(q.layers), audio: rest(q.audio) }), id: c.id };
+}
+
+/** Takes a combined clip apart again. What was trimmed off stays away. */
+export function uncombine(p: Project, id: Id): { p: Project; ids: Id[] } | null {
+  const f = find(p, id), c = f?.item;
+  if (!f || c?.kind !== 'media' || !c.sub) return null;
+  const lo = c.in, hi = c.in + srcSpan(c), out = (i: AnyItem) => { const m = i.start + i.dur / 2; return m < lo || m > hi; };
+  let q: Project = { ...c.sub, link: false };
+  for (const i of all(q)) for (const t of [hi, lo]) q = split(q, i.id, t)?.p ?? q;
+  const late = <T extends AnyItem>(l: T[]) => l.filter((i) => !out(i)).map((i) => ({ ...i, start: Math.max(0, i.start - lo) }));
+  const layers = late(q.layers), audio = late(q.audio), main = settle(q, { ...q, main: q.main.filter((i) => !out(i)) }).main;
+  const shape = { layers, audio, w: q.w, h: q.h };
+  if (f.where !== 'main') return pasteIn({ ...p, layers: p.layers.filter((x) => x.id !== id) }, { ...shape, main: [], layers: [...main.map((m) => ({ ...m, trans: undefined })), ...layers] }, c.start);
+  const n = main.map((m, i) => ({ ...m, id: uid('m'), trans: i < main.length - 1 ? m.trans : c.trans })), list = [...p.main];
+  list.splice(f.index, 1, ...n);
+  const r = pasteIn(settle(p, { ...p, main: list }), { ...shape, main: [] }, c.start);
+  return { p: r.p, ids: [...n.map((x) => x.id), ...r.ids] };
+}
+
+/* ------------------------------------------------------------------ markers */
+
+export const MARKER_COLORS = ['#e5482d', '#ffb63d', '#3ecf8e', '#4aa8ff', '#c58bff'];
+export const markerAt = (p: Project, t: number) => p.markers?.find((m) => Math.abs(m.t - t) < 0.04);
+/** Sets a marker, or takes away the one that is there. */
+export function toggleMarker(p: Project, t: number, c = MARKER_COLORS[0]): Project {
+  const old = markerAt(p, t);
+  return { ...p, markers: old ? p.markers!.filter((m) => m !== old) : [...(p.markers ?? []), { t, c }].sort((a, b) => a.t - b.t) };
+}
+
 export function duplicate(p: Project, id: Id): { p: Project; id: Id } | null {
   const f = find(p, id);
   if (!f) return null;
-  const c = { ...structuredClone(f.item), id: uid(f.item.id[0]) } as AnyItem;
+  const c = { ...structuredClone(f.item), id: uid(f.item.id[0]), group: undefined } as AnyItem;
   if (f.where === 'main') { delete (c as MediaItem).trans; return { p: settle(p, put(p, f, f.item, c)), id: c.id }; }
   c.start = f.item.start + f.item.dur;
   return { p: f.where === 'layers' ? addLayer(p, c as LayerItem) : addAudio(p, c as AudioItem), id: c.id };
@@ -278,40 +463,100 @@ export function detachAudio(p: Project, id: Id): { p: Project; id: Id } | null {
 /* ------------------------------------------------------------------ keyframes */
 
 const NEAR = 0.05;
-const PROPS: KfProp[] = ['x', 'y', 'scale', 'rot', 'opacity'];
-type Keyed = Item & { tf: Transform; kf?: Keyframes };
+/** What one tap on the keyframe button records, depending on the tool that is open. */
+export const KEYSETS = {
+  place: ['x', 'y', 'scale', 'rot', 'opacity'],
+  vol: ['vol'],
+  str: ['str'],
+  mask: ['mx', 'my', 'mw', 'mh', 'mr', 'mf'],
+} as const satisfies Record<string, readonly KfProp[]>;
+export type KeySet = keyof typeof KEYSETS;
 
-export const hasKeys = (i: { kf?: Keyframes }) => !!i.kf && Object.values(i.kf).some((k) => k?.length);
-export const keyTimes = (i: { kf?: Keyframes }): number[] => [...new Set(Object.values(i.kf ?? {}).flatMap((k) => k!.map((x) => Math.round(x.t * 1000) / 1000)))].sort((a, b) => a - b);
-export const keyAt = (i: { kf?: Keyframes }, t: number): number | undefined => keyTimes(i).find((k) => Math.abs(k - t) < NEAR);
+/** A property's value where it has no keyframes. */
+export function restValue(i: AnyItem, k: KfProp): number {
+  const m = i as MediaItem;
+  if (k === 'vol') return m.vol ?? 1;
+  if (k === 'str') return m.str ?? 1;
+  if (k in MASK_KEYS) return m.mask?.[MASK_KEYS[k as keyof typeof MASK_KEYS]] ?? 0;
+  return (m.tf as unknown as Record<string, number> | undefined)?.[k] ?? (k === 'scale' || k === 'opacity' ? 1 : 0);
+}
+function setRest<T extends AnyItem>(i: T, k: KfProp, v: number): T {
+  const m = i as MediaItem;
+  if (k === 'vol' || k === 'str') return { ...i, [k]: v };
+  if (k in MASK_KEYS) return m.mask ? { ...i, mask: { ...m.mask, [MASK_KEYS[k as keyof typeof MASK_KEYS]]: v } } : i;
+  return m.tf ? { ...i, tf: { ...m.tf, [k]: v } } : i;
+}
+const kfOf = (i: AnyItem): Keyframes | undefined => ('kf' in i ? i.kf : undefined);
+export const valueAt = (i: AnyItem, k: KfProp, t: number): number => kfValue(kfOf(i)?.[k], t, restValue(i, k));
+
+export const hasKeys = (i: { kf?: Keyframes }, set?: KeySet) => !!i.kf && (set ? KEYSETS[set].some((k) => i.kf![k as KfProp]?.length) : Object.values(i.kf).some((k) => k?.length));
+export const keyTimes = (i: { kf?: Keyframes }, set?: KeySet): number[] => {
+  const lists = set ? KEYSETS[set].map((k) => i.kf?.[k as KfProp]) : Object.values(i.kf ?? {});
+  return [...new Set(lists.flatMap((k) => (k ?? []).map((x) => Math.round(x.t * 1000) / 1000)))].sort((a, b) => a - b);
+};
+export const keyAt = (i: { kf?: Keyframes }, t: number, set?: KeySet): number | undefined => keyTimes(i, set).find((k) => Math.abs(k - t) < NEAR);
 
 const setKey = (ks: Keyframe[] | undefined, t: number, v: number, e?: Ease): Keyframe[] => {
   const old = ks?.find((k) => Math.abs(k.t - t) < NEAR);
   return [...(ks ?? []).filter((k) => k !== old), { t: old?.t ?? t, v, e: e ?? old?.e }].sort((a, b) => a.t - b.t);
 };
 
-/** Changes placement. With keyframes present the change is recorded at time `t` of the item. */
-export function place<T extends Keyed>(i: T, t: number, d: Partial<Transform>): T {
-  const n = { ...i, tf: { ...i.tf, ...d } };
-  if (!i.kf) return n;
-  const kf: Keyframes = { ...i.kf };
-  let used = false;
-  for (const k of PROPS) if (kf[k]?.length && (d as Record<string, number>)[k] !== undefined) { kf[k] = setKey(kf[k], t, (d as Record<string, number>)[k]); used = true; }
-  return used ? { ...n, tf: { ...n.tf, ...Object.fromEntries(PROPS.filter((k) => kf[k]?.length).map((k) => [k, (i.tf as unknown as Record<string, number>)[k]])) }, kf } : n;
-}
-/** Adds a keyframe for every placement property, or removes the ones already there. */
-export function toggleKey<T extends Keyed>(i: T, t: number): T {
-  const at = keyAt(i, t);
-  if (at !== undefined) {
-    const kf: Keyframes = {}, v = tfAt(i, t);
-    for (const k of Object.keys(i.kf!) as KfProp[]) { const ks = i.kf![k]!.filter((x) => Math.abs(x.t - at) >= NEAR); if (ks.length) kf[k] = ks; }
-    return Object.keys(kf).length ? { ...i, kf } : { ...i, tf: v, kf: undefined };
+/** Changes properties at time `t` of the item: those with keyframes get one there, the others change for good. */
+export function setProps<T extends AnyItem>(i: T, t: number, d: Partial<Record<KfProp, number>>): T {
+  let n = i, kf: Keyframes | undefined;
+  for (const k of Object.keys(d) as KfProp[]) {
+    const v = d[k];
+    if (v === undefined) continue;
+    const ks = kfOf(i)?.[k];
+    if (ks?.length) (kf ??= { ...kfOf(i) })[k] = setKey(ks, t, v); else n = setRest(n, k, v);
   }
-  const v = tfAt(i, t) as unknown as Record<string, number>, kf: Keyframes = { ...i.kf };
-  for (const k of PROPS) kf[k] = setKey(kf[k], t, v[k]);
+  return kf ? { ...n, kf } : n;
+}
+/** Changes placement, mirroring included. */
+export function place<T extends Item & { tf: Transform; kf?: Keyframes }>(i: T, t: number, d: Partial<Transform>): T {
+  const { flipX, flipY, ...rest } = d;
+  const n = setProps(i as unknown as AnyItem, t, rest) as unknown as T;
+  return 'flipX' in d || 'flipY' in d ? { ...n, tf: { ...n.tf, ...('flipX' in d ? { flipX } : {}), ...('flipY' in d ? { flipY } : {}) } } : n;
+}
+/** Adds a keyframe for every property of the set, or removes the ones already there. */
+export function toggleKey<T extends AnyItem>(i: T, t: number, set: KeySet = 'place'): T {
+  if ((set === 'mask' && !(i as MediaItem).mask) || (set === 'place' && !('tf' in i))) return i;
+  const ks = KEYSETS[set] as readonly KfProp[], at = keyAt(i as { kf?: Keyframes }, t, set), kf: Keyframes = { ...kfOf(i) };
+  if (at === undefined) { for (const k of ks) kf[k] = setKey(kf[k], t, valueAt(i, k, t)); return { ...i, kf }; }
+  let n = i;
+  for (const k of ks) {
+    const left = kf[k]?.filter((x) => Math.abs(x.t - at) >= NEAR);
+    if (left?.length) kf[k] = left; else if (kf[k]) { n = setRest(n, k, valueAt(i, k, t)); delete kf[k]; } // the value it had last stays
+  }
+  return { ...n, kf: Object.keys(kf).length ? kf : undefined };
+}
+/** Slides all keyframes at one moment to another. */
+export function moveKey<T extends AnyItem>(i: T, from: number, to: number): T {
+  const times = keyTimes(i as { kf?: Keyframes }), n = times.findIndex((x) => Math.abs(x - from) < 0.002);
+  if (n < 0) return i;
+  to = clamp(to, n ? times[n - 1] + NEAR + 0.01 : 0, n < times.length - 1 ? times[n + 1] - NEAR - 0.01 : i.dur);
+  return { ...i, kf: Object.fromEntries(Object.entries(kfOf(i)!).map(([k, ks]) => [k, ks!.map((x) => (Math.abs(x.t - from) < 0.002 ? { ...x, t: to } : x))])) };
+}
+export const setEase = <T extends AnyItem>(i: T, t: number, e: Ease): T => ({ ...i, kf: Object.fromEntries(Object.entries(kfOf(i) ?? {}).map(([k, ks]) => [k, ks!.map((x) => (Math.abs(x.t - t) < NEAR ? { ...x, e } : x))])) });
+
+/** Replaces the movement of an item with a measured path, thinned out to the points that matter. */
+export function followPath<T extends AnyItem>(i: T, path: Partial<Record<KfProp, Keyframe[]>>, slack: Partial<Record<KfProp, number>>): T {
+  const kf: Keyframes = { ...kfOf(i) };
+  for (const k of Object.keys(path) as KfProp[]) kf[k] = thin(path[k]!, slack[k] ?? 0.002).map((x) => ({ ...x, e: 'linear' as const }));
   return { ...i, kf };
 }
-export const setEase = <T extends Keyed>(i: T, t: number, e: Ease): T => ({ ...i, kf: Object.fromEntries(Object.entries(i.kf ?? {}).map(([k, ks]) => [k, ks!.map((x) => (Math.abs(x.t - t) < NEAR ? { ...x, e } : x))])) });
+/** Fewest points whose straight joins stay within `slack` of the original. */
+export function thin(ks: Keyframe[], slack: number): Keyframe[] {
+  if (ks.length < 3) return ks;
+  const keep = new Set([0, ks.length - 1]), todo: [number, number][] = [[0, ks.length - 1]];
+  while (todo.length) {
+    const [a, b] = todo.pop()!;
+    let far = slack, at = -1;
+    for (let i = a + 1; i < b; i++) { const v = ks[a].v + ((ks[b].v - ks[a].v) * (ks[i].t - ks[a].t)) / Math.max(1e-9, ks[b].t - ks[a].t), d = Math.abs(v - ks[i].v); if (d > far) { far = d; at = i; } }
+    if (at > 0) { keep.add(at); todo.push([a, at], [at, b]); }
+  }
+  return [...keep].sort((x, y) => x - y).map((i) => ks[i]);
+}
 
 /* ------------------------------------------------------------------ whole-project changes */
 
@@ -347,8 +592,9 @@ export const setCanvas = (p: Project, w: number, h: number): Project => ({ ...p,
 
 /** Asset ids a project needs, for clean-up and backup. */
 export function assetIds(p: Project): Set<Id> {
-  const s = new Set<Id>();
-  for (const m of [...p.main, ...p.layers, ...p.audio]) { if ('asset' in m) s.add(m.asset); if ('lut' in m && m.lut) s.add(m.lut.asset); }
-  if (p.bg.t === 'image') s.add(p.bg.asset);
+  const s = new Set<Id>(), back = (b: Project['bg'] | undefined) => { if (b?.t === 'image') s.add(b.asset); };
+  back(p.bg);
+  if (p.cover?.asset) s.add(p.cover.asset);
+  every(p, (i, q) => { back(q.bg); if ('asset' in i && !i.asset.startsWith('comp:')) s.add(i.asset); if ('lut' in i && i.lut) s.add(i.lut.asset); if (i.kind === 'media') back(i.bg); });
   return s;
 }

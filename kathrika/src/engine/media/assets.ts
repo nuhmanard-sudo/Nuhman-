@@ -47,6 +47,7 @@ export function assetOf(id: Id): Asset | undefined {
   const base = { id, mime: '', size: 0, w: 1080, h: 1920, created: 0 };
   if (scheme === 'scene') { const s = sceneById(rest.split('?')[0]); return s && { ...base, kind: 'scene', name: s.name, dur: 0 }; }
   if (scheme === 'color') return { ...base, kind: 'scene', name: rest, dur: 0 };
+  if (scheme === 'comp') { const [dur, size, sound] = rest.split(':'), [w, h] = size.split('x').map(Number); return { ...base, kind: 'video', name: '', w, h, dur: +dur, audio: sound === 'a' }; }
   if (scheme === 'sfx' || scheme === 'music') { const s = builtinSounds.get(id); return { ...base, kind: 'audio', name: s?.name ?? rest, dur: s?.dur ?? 1 }; }
   return undefined;
 }
