@@ -183,6 +183,16 @@ export class Gl {
     return { tex, w, h, ver, mip, used: this.frame };
   }
 
+  /** One channel of plain numbers, smoothed between points. */
+  field(old: Tex | undefined, data: Float32Array, w: number, h: number, ver: number | string): Tex {
+    const { gl } = this, tex = old?.tex ?? gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (!old) this.params(false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, w, h, 0, gl.RED, gl.FLOAT, data);
+    return { tex, w, h, ver, used: this.frame };
+  }
+
   lut3d(old: WebGLTexture | undefined, size: number, data: Uint16Array): WebGLTexture {
     const { gl } = this;
     const tex = old ?? gl.createTexture()!;

@@ -45,7 +45,7 @@ void main(){
 }`;
 
 export const QUAD_FS = LIB + `
-uniform sampler2D uTex, uBack;
+uniform sampler2D uTex, uBack, uMaskTex;
 uniform vec4 uSrc;        // part of the texture to show: x0,y0,x1,y1
 uniform vec2 uSize, uCanvas;
 uniform float uAlpha;
@@ -93,6 +93,10 @@ float maskAt(vec2 uv){
   else if (uMask==4) { float r = uMaskB.w*min(hs.x,hs.y); d = box(p, hs-r)-r; }
   else if (uMask==5) { vec2 k = hs/vec2(.6036,.5518), q = p/k; d = heart(vec2(q.x,.5518-q.y))*min(k.x,k.y); }
   else if (uMask==6) d = star(p/(hs*1.05),1.)*min(hs.x,hs.y);
+  else if (uMask==8) { // drawn outlines come as a picture of distances, a little larger than the mask's box
+    vec2 q = p/(hs*2.6), o = max(abs(q)-.5, 0.);
+    d = (texture(uMaskTex, q+.5).r+length(o*vec2(hs.x/hs.y,1.)))*hs.y*2.6-uMaskB.w;
+  }
   else d = (abs(p.x)/hs.x+abs(p.y)/hs.y-1.)*min(hs.x,hs.y)*.7;
   float f = max(uMaskB.z*.5, 1.2/uSize.y);
   float m = 1.-smoothstep(-f, f, d);
@@ -140,20 +144,31 @@ void main(){
 
 /** Crop, mirror, chroma key, detail and colour, in one pass at the size the layer is shown. */
 export const PREP_FS = LIB + `
-uniform sampler2D uTex, uSoftTex; uniform sampler3D uLut;
+uniform sampler2D uTex, uTex2, uSoftTex; uniform sampler3D uLut;
+uniform float uMix, uGain, uNr; // share of the second picture; brightness correction; noise reduction
 uniform vec4 uCrop; uniform int uTurn; uniform vec2 uMirror, uRes;
 uniform float uLutOn, uLutSize, uTime;
 uniform vec4 uDetail;     // sharpen, clarity, dehaze, glow
 uniform vec2 uVig;        // vignette, grain
 uniform vec4 uKey, uKeyB; // key colour + on; similarity, smoothness, spill
-uniform vec4 uStab;       // stabiliser shift x, y, rotation, zoom
+uniform vec4 uStab;       // shift x, y, rotation, zoom: stabiliser and straightening
 vec2 srcUV(vec2 uv){
   if (uStab.w>0.) { vec2 a=vec2(uRes.x/uRes.y,1.); vec2 q=(uv-.5)*a; q=rot(uStab.z)*q/uStab.w; uv=q/a+.5+uStab.xy; }
   if (uMirror.x>.5) uv.x = 1.-uv.x; if (uMirror.y>.5) uv.y = 1.-uv.y;
   if (uTurn==1) uv = vec2(uv.y, 1.-uv.x); else if (uTurn==2) uv = 1.-uv; else if (uTurn==3) uv = vec2(1.-uv.y, uv.x);
   return uCrop.xy + uv*uCrop.zw;
 }
-vec4 tex(vec2 uv){ return texture(uTex, srcUV(uv)); }
+vec4 tex(vec2 uv){ uv = srcUV(uv); vec4 a = texture(uTex, uv); return uMix>0. ? mix(a, texture(uTex2, uv), uMix) : a; }
+/* average of the neighbours that look alike, so edges stay sharp */
+vec3 calm(vec2 uv, vec3 c, vec2 px){
+  float s = uNr*uNr*.05+2e-4, n = 1.; vec3 a = c;
+  for (int i=0;i<20;i++){
+    float r = 1.1+float(i)*.24, an = float(i)*2.39996;
+    vec4 t = tex(uv+vec2(cos(an),sin(an))*r*px); vec3 k = t.a>0. ? t.rgb/t.a : c, d = k-c;
+    float w = exp(-dot(d,d)/s)*exp(-r*r*.03); a += k*w; n += w;
+  }
+  return a/n;
+}
 vec2 cbcr(vec3 c){ return vec2(-.1687*c.r-.3313*c.g+.5*c.b, .5*c.r-.4187*c.g-.0813*c.b); }
 float keyAlpha(vec3 c){ float d = distance(cbcr(c), cbcr(uKey.rgb)); return smoothstep(uKeyB.x, uKeyB.x+uKeyB.y+.002, d); }
 void main(){
@@ -161,6 +176,8 @@ void main(){
   vec3 c = t.a>0. ? t.rgb/t.a : vec3(0.);
   float a = t.a;
   vec2 px = 1./uRes;
+  if (uNr>0.) c = calm(vUV, c, px);
+  if (uGain>0.) c *= uGain;
   if (uKey.a>.5) {
     float k = keyAlpha(c);
     k = min(k, .25*(keyAlpha(tex(vUV+vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV-vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV+vec2(0.,px.y)).rgb)+keyAlpha(tex(vUV-vec2(0.,px.y)).rgb))+.25);
@@ -182,7 +199,7 @@ void main(){
     if (uDetail.w>0.) { vec3 g = max(s-.35,0.)*1.5; c = screen(clamp(c,0.,1.), g*uDetail.w); }
   }
   c = clamp(c,0.,1.);
-  if (uLutOn>.5) c = texture(uLut, c*(uLutSize-1.)/uLutSize+.5/uLutSize).rgb;
+  if (uLutOn>0.) c = mix(c, texture(uLut, c*(uLutSize-1.)/uLutSize+.5/uLutSize).rgb, uLutOn);
   if (uVig.x!=0.) { vec2 q = (vUV-.5)*vec2(1.,1.); float v = smoothstep(.25,.85,length(q)*1.25); c = uVig.x>0. ? c*(1.-v*uVig.x) : mix(c, vec3(1.), v*-uVig.x); }
   if (uVig.y>0.) { float g = hash(floor(vUV*uRes/max(uRes.y/900.,1.))+fract(uTime*7.13)*613.)-.5; c += g*uVig.y*(1.-.6*luma(c)); }
   oC = vec4(clamp(c,0.,1.)*a, a);

@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+/** Checks the editing tools on real footage: combined clips, drawn masks, stabiliser, slow motion, tracking, scene cuts, sound tools. Run: node tests/e2e/tools.mjs */
+import { writeFileSync } from 'node:fs';
+import { check, chromium, clips, finish, footage, pcm, rgb, serve } from './lib.mjs';
+
+const c = clips();
+footage(c.dir);
+const s = await serve(), browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), page = await browser.newPage();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(`${s.url}/tests/e2e/engine.html`);
+await page.waitForFunction(() => window.K, null, { timeout: 60000 });
+const names = { 'count.mp4': 'video/mp4', 'shaky.mp4': 'video/mp4', 'flicker.mp4': 'video/mp4', 'thing.mp4': 'video/mp4', 'cuts.mp4': 'video/mp4', 'photo.jpg': 'image/jpeg', 'song.mp3': 'audio/mpeg' };
+await page.evaluate(async (list) => {
+  const { assets, file, model: m, ExportFrames } = K;
+  window.A = {};
+  await Promise.all(list.map(async ([n, t, b]) => { A[n.split('.')[0]] = (await assets.importFile(file(b, n, t))).id; }));
+  /** Exact pictures of a project at some times, longest side `size`. */
+  window.shots = async (p, times, size = 320, o = {}) => {
+    const { comp } = K.player, out = [];
+    comp.resize(Math.round(p.w * size / Math.max(p.w, p.h)), Math.round(p.h * size / Math.max(p.w, p.h)));
+    let f = null, last = -9;
+    for (const t of times) {
+      // the export reader goes frame by frame; a jump needs a new one
+      if (Math.abs(t - last - 1 / p.fps) > 1e-6) { f?.close(); f = new ExportFrames(p, p.fps, t, times.at(-1) + 1 / p.fps); await f.stills(); }
+      last = t;
+      await f.prepare(t); let ok = false; for (let k = 0; k < 6 && !ok; k++) { ok = comp.render(p, t, f.provider, { lut: assets.lutOf, ...o }); if (!ok) await new Promise((r) => setTimeout(r, 40)); } out.push({ ...comp.pixels(p, t, f.provider, { lut: assets.lutOf, ...o }, size), ok }); }
+    f.close();
+    return out;
+  };
+  window.diff = (a, b) => { let d = 0, most = 0; for (let i = 0; i < a.px.length; i++) { const v = Math.abs(a.px[i] - b.px[i]); d += v; if (v > most) most = v; } return { mean: +(d / a.px.length).toFixed(3), most }; };
+  /** Colour at a place given in fractions of the picture. */
+  window.at = (s, x, y) => { const i = (Math.min(s.h - 1, Math.floor(y * s.h)) * s.w + Math.min(s.w - 1, Math.floor(x * s.w))) * 4; return [...s.px.slice(i, i + 4)]; };
+  window.save = async (p, t, name, o = {}) => { K.saved ??= {}; K.saved[name] = await K.b64(await K.exp.exportFrame(p, t, 360, false)); };
+  window.photo = (over = {}, w = 640, h = 360) => { const p = m.newProject({ w, h, bg: { t: 'color', c: '#000000' } }); return K.ops.insertMain(p, [m.newMedia(A.photo, 2, { id: 'a', fit: 'fill', ...over })], 0); };
+  window.job = { on: () => {}, stop: new AbortController().signal };
+}, Object.entries(names).map(([n, t]) => [n, t, c.b64(n)]));
+const near = (a, b, d = 12) => a.length >= 3 && [0, 1, 2].every((i) => Math.abs(a[i] - b[i]) <= d);
+const GREEN = [32, 160, 96], BLACK = [0, 0, 0];
+
+/* ---- combined clips look and sound like their parts */
+const nest = await page.evaluate(async () => {
+  const { model: m, ops } = K;
+  let p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), [m.newMedia(A.count, 2, { id: 'a', in: 1, trans: { id: 'push', dur: 0.4 } }), m.newMedia(A.cuts, 2, { id: 'b', in: 0.5, speed: 1 }), m.newMedia(A.photo, 1, { id: 'c', fit: 'fill' })], 0);
+  p = ops.addLayer(p, m.newText('കേരളം', 0.4, 2, { id: 't' }));
+  p = ops.addLayer(p, { ...m.newMedia(A.shaky, 1.5, { id: 'o', tf: { x: 0.25, y: 0.2, scale: 0.4, rot: 10, opacity: 0.8 } }), start: 0.8 });
+  p = ops.addAudio(p, m.newAudio(A.song, 'song', 0.2, 3, { id: 's', vol: 0.5, fadeIn: 0.3 }));
+  const r = ops.combine(p, ['a', 'b', 't', 'o', 's']), times = [0.1, 1, 1.75, 2.2, 3.4, 4.2], a = await shots(p, times), b = await shots(r.p, times);
+  await K.mixer.prepareSounds(p); await K.mixer.prepareSounds(r.p);
+  const x = K.mixer.mix(K.mixer.sounds(p), 0, 48000 * 4)[0], y = K.mixer.mix(K.mixer.sounds(r.p), 0, 48000 * 4)[0];
+  let e = 0, n = 0; for (let i = 480; i < x.length; i++) { e += (x[i] - y[i]) ** 2; n += x[i] ** 2; }
+  window.N = r.p;
+  // twice as fast, trimmed and inside another combined clip
+  const id = r.id, q = ops.settle(r.p, { ...r.p, main: r.p.main.map((c) => (c.id === id ? { ...c, in: 0.5, dur: 1.2, speed: 2 } : c)) }), deep = ops.combine(q, q.main.map((c) => c.id)), t2 = [0.05, 0.4, 0.8];
+  const u = await shots(p, t2.map((t) => 0.5 + t * 2)), v = await shots(deep.p, t2);
+  return { ok: b.every((s) => s.ok), d: a.map((s, i) => diff(s, b[i])), deep: u.map((s, i) => diff(s, v[i])), err: Math.sqrt(e / n), kinds: r.p.main.map((c) => c.asset.slice(0, 5)), layers: r.p.layers.length + r.p.audio.length };
+});
+check(nest.ok && nest.d.every((d) => d.mean < 1.2), 'a combined clip looks like its parts', JSON.stringify(nest.d));
+check(nest.deep.every((d) => d.mean < 2.5), 'also when trimmed, sped up and combined again', JSON.stringify(nest.deep));
+check(nest.err < 0.02 && nest.layers === 0, 'and sounds the same', nest.err.toFixed(4));
+
+/* ---- masks */
+const masks = await page.evaluate(async () => {
+  const base = { x: 0, y: 0, w: 0.5, h: 0.8, rot: 0, feather: 0, round: 0, invert: false }, one = async (mask, extra) => (await shots(photo({ mask: { ...base, ...mask }, ...extra }), [0.5]))[0];
+  const out = {}, look = (s, pts) => pts.map(([x, y]) => at(s, x, y));
+  out.pen = look(await one({ type: 'pen', pts: [[-0.5, -0.5, 0], [0.5, -0.5, 0], [-0.5, 0.5, 0]] }), [[0.35, 0.25], [0.68, 0.8], [0.5, 0.45]]);
+  out.penOut = look(await one({ type: 'pen', invert: true, pts: [[-0.5, -0.5, 0], [0.5, -0.5, 0], [-0.5, 0.5, 0]] }), [[0.35, 0.25], [0.68, 0.8]]);
+  out.shape = look(await one({ type: 'shape', id: 'plus' }), [[0.5, 0.5], [0.5, 0.15], [0.3, 0.2], [0.27, 0.5]]);
+  out.brush = look(await one({ type: 'brush', w: 1, h: 1, strokes: [{ p: [-0.4, 0, 0.4, 0], w: 0.3 }, { p: [0, -0.4, 0, 0.4], w: 0.1, rub: true }] }), [[0.2, 0.5], [0.5, 0.5], [0.8, 0.5], [0.2, 0.8]]);
+  const text = await one({ type: 'text', text: 'ക', font: 'manjari', weight: 700, w: 0.4, h: 0.7 });
+  let n = 0; for (let i = 0; i < text.px.length; i += 4) if (text.px[i + 1] > 100) n++;
+  out.text = n / (text.px.length / 4);
+  const soft = await one({ type: 'shape', id: 'hexagon', feather: 0.5 }), hard = await one({ type: 'shape', id: 'hexagon' }), edge = (q) => { let k = 0; for (let i = 1; i < q.px.length; i += 4) if (q.px[i] > 24 && q.px[i] < 136) k++; return k; };
+  out.soft = [edge(hard), edge(soft)];
+  // grows with keyframes
+  const kf = { mw: [{ t: 0, v: 0.2, e: 'linear' }, { t: 2, v: 1, e: 'linear' }] }, g = await shots(photo({ mask: { ...base, type: 'rect', h: 1 }, kf }), [0.05, 1, 1.95]);
+  out.grow = g.map((q) => { let k = 0; for (let x = 0; x < q.w; x++) if (at(q, (x + 0.5) / q.w, 0.5)[1] > 80) k++; return +(k / q.w).toFixed(2); });
+  // a border follows the outline
+  const ring = await one({ type: 'shape', id: 'hexagon', w: 0.45, h: 0.8 }, { edge: { c: '#ff0000', w: 4 } });
+  out.ring = look(ring, [[0.5, 0.5]]).concat([[...Array(ring.w).keys()].map((x) => at(ring, (x + 0.5) / ring.w, 0.5)).filter((p) => p[0] > 180 && p[1] < 80).length]);
+  return out;
+});
+check(near(masks.pen[0], GREEN) && near(masks.pen[1], BLACK) && near(masks.pen[2], GREEN), 'pen outline cuts', JSON.stringify(masks.pen));
+check(near(masks.penOut[0], BLACK) && near(masks.penOut[1], GREEN), 'and turned inside out');
+check(near(masks.shape[0], GREEN) && near(masks.shape[1], GREEN) && near(masks.shape[2], BLACK) && near(masks.shape[3], GREEN), 'plus shape', JSON.stringify(masks.shape));
+check(near(masks.brush[0], GREEN) && near(masks.brush[1], BLACK) && near(masks.brush[2], GREEN) && near(masks.brush[3], BLACK), 'brush paints and rubs out', JSON.stringify(masks.brush));
+check(masks.text > 0.03 && masks.text < 0.3, 'text as a mask', `${(masks.text * 100).toFixed(1)}% of the picture`);
+check(masks.soft[1] > masks.soft[0] * 5, 'soft edge', masks.soft.join(' -> '));
+check(Math.abs(masks.grow[0] - 0.22) < 0.03 && Math.abs(masks.grow[1] - 0.6) < 0.03 && Math.abs(masks.grow[2] - 0.98) < 0.03, 'mask keyframes', masks.grow.join(' '));
+check(near(masks.ring[0], GREEN) && masks.ring[1] >= 8 && masks.ring[1] <= 26, 'border follows a drawn outline', JSON.stringify(masks.ring));
+
+/* ---- strength, straighten, background, motion blur, drawing */
+const looks = await page.evaluate(async () => {
+  const { model: m, ops } = K, out = {};
+  const g = async (over, times = [0.5]) => (await shots(photo(over), times)).map((s) => at(s, 0.5, 0.5));
+  out.str = await g({ adj: { sat: -100 }, str: 0.5 }); out.full = await g({ adj: { sat: -100 } }); out.none = await g({ adj: { sat: -100 }, str: 0 });
+  out.keyed = await g({ adj: { sat: -100 }, kf: { str: [{ t: 0, v: 0, e: 'linear' }, { t: 2, v: 1, e: 'linear' }] } }, [0, 1, 1.97]);
+  const tilt = (await shots(photo({ crop: { x: 0, y: 0, w: 1, h: 1, turn: 0, tilt: 14 } }), [0.5]))[0];
+  out.corners = [[0.003, 0.003], [0.997, 0.003], [0.003, 0.997], [0.997, 0.997]].map(([x, y]) => at(tilt, x, y)[1]);
+  let p = m.newProject({ w: 640, h: 360, bg: { t: 'color', c: '#000000' } });
+  p = ops.insertMain(p, [m.newMedia(A.photo, 1, { fit: 'fit', tf: { ...m.TF0, scale: 0.5 }, bg: { t: 'color', c: '#ff0000' } }), m.newMedia(A.photo, 1, { tf: { ...m.TF0, scale: 0.5 } })], 0);
+  const b = await shots(p, [0.5, 1.5]); out.bg = b.map((s) => at(s, 0.05, 0.05));
+  const move = { x: [{ t: 0, v: -0.6, e: 'linear' }, { t: 0.5, v: 0.6, e: 'linear' }] }, still = photo({ fit: 'fit', tf: { ...m.TF0, scale: 0.4 }, kf: move }), blur = photo({ fit: 'fit', tf: { ...m.TF0, scale: 0.4 }, kf: move, mblur: 100 });
+  const part = (s) => { let k = 0; for (let x = 0; x < s.w; x++) { const v = at(s, (x + 0.5) / s.w, 0.5)[1]; if (v > 12 && v < 148) k++; } return k; };
+  out.blur = [part((await shots(still, [0.25]))[0]), part((await shots(blur, [0.25]))[0])];
+  const art = { w: 60, h: 40, strokes: [{ p: [-25, 0, 25, 0], w: 6, c: '#ffcc00', pen: 'pen' }] }, d = (write) => { let q = m.newProject({ w: 640, h: 360, bg: { t: 'color', c: '#000000' } }); q = ops.insertMain(q, [m.newMedia('color:#202020', 2)], 0); return ops.addLayer(q, m.newSticker('', 0, 2, { art: { ...art, ...(write ? { write: 1 } : {}) } })); };
+  const row = (s) => { let k = 0; for (let x = 0; x < s.w; x++) { const v = at(s, (x + 0.5) / s.w, 0.5); if (v[0] > 200 && v[1] > 150 && v[2] < 90) k++; } return +(k / s.w).toFixed(3); };
+  out.art = [row((await shots(d(false), [0.5]))[0]), ...(await shots(d(true), [0.25, 0.5, 1.5])).map(row)];
+  return out;
+});
+const grey = (c) => Math.max(...c.slice(0, 3)) - Math.min(...c.slice(0, 3));
+check(grey(looks.full[0]) < 6 && near(looks.none[0], GREEN, 6) && Math.abs(grey(looks.str[0]) - grey(looks.none[0]) / 2) < 16, 'strength of the look', JSON.stringify([looks.none[0], looks.str[0], looks.full[0]]));
+check(grey(looks.keyed[0]) > 100 && grey(looks.keyed[2]) < 12 && grey(looks.keyed[1]) > 40 && grey(looks.keyed[1]) < 90, 'strength keyframes', looks.keyed.map(grey).join(' '));
+check(looks.corners.every((v) => v > 140), 'straightening leaves no empty corners', looks.corners.join(' '));
+check(near(looks.bg[0], [255, 0, 0], 4) && near(looks.bg[1], BLACK, 4), 'background of one clip', JSON.stringify(looks.bg));
+check(looks.blur[1] > looks.blur[0] + 12, 'motion blur', looks.blur.join(' -> '));
+check(Math.abs(looks.art[0] - 0.315) < 0.03 && looks.art[1] < looks.art[2] && looks.art[2] < looks.art[3] && Math.abs(looks.art[3] - looks.art[0]) < 0.01, 'drawing, and drawing itself', looks.art.join(' '));
+
+/* ---- steady picture, light, slow motion */
+const steady = await page.evaluate(async () => {
+  const { model: m, watch, follow } = K, one = (asset, dur, over) => K.ops.insertMain(m.newProject({ w: 640, h: 360 }), [m.newMedia(asset, dur, { id: 'v', ...over })], 0), out = {};
+  const t0 = performance.now();
+  const jerk = async (over) => { const p = one(A.shaky, 2.9, over), r = await follow.followOn(p, new Set(), { x: 0.05, y: 0.05, w: 0.3, h: 0.4 }, 0.1, 2.4, job); return r; };
+  // the second derivative of a fixed point's path tells how much the picture shakes
+  const shake = (r) => { let s = 0; for (let i = 1; i < r.steps.length - 1; i++) s += Math.hypot(r.steps[i + 1].x - 2 * r.steps[i].x + r.steps[i - 1].x, r.steps[i + 1].y - 2 * r.steps[i].y + r.steps[i - 1].y); return +(1000 * s / r.steps.length).toFixed(3); };
+  await watch.watchClip(one(A.shaky, 2.9, { steady: 2 }).main[0], job); out.ms = Math.round(performance.now() - t0);
+  out.before = shake(await jerk({})); out.after = shake(await jerk({ steady: 2 }));
+  out.zoom = watch.readings(one(A.shaky, 2.9, { steady: 2 }).main[0], 1).stab[3];
+  const s = (await shots(one(A.shaky, 2.9, { steady: 2 }), [0.3, 1, 2])); out.edges = s.map((q) => [at(q, 0.002, 0.5), at(q, 0.998, 0.5), at(q, 0.5, 0.004), at(q, 0.5, 0.996)].map((v) => Math.max(...v.slice(0, 3))));
+  const light = async (over) => { const q = await shots(one(A.flicker, 2.9, over), Array.from({ length: 24 }, (_, i) => 0.5 + i / 30), 80); const v = q.map((x) => { let a = 0; for (let i = 0; i < x.px.length; i += 4) a += x.px[i + 1]; return a / (x.px.length / 4); }); return +(Math.max(...v) - Math.min(...v)).toFixed(1); };
+  await watch.watchClip(one(A.flicker, 2.9, { flicker: true }).main[0], job);
+  out.light = [await light({}), await light({ flicker: true })];
+  // a quarter of the speed: frames between two pictures are mixes of them
+  const slow = async (smooth) => { const q = await shots(one(A.count, 2, { in: 1, speed: 0.25, ...(smooth ? { smooth } : {}) }), Array.from({ length: 16 }, (_, i) => i / 30), 320); let same = 0; for (let i = 1; i < q.length; i++) if (diff(q[i], q[i - 1]).mean < 0.02) same++; return same; };
+  out.repeats = [await slow(false), await slow(true)];
+  return out;
+});
+check(steady.after < steady.before * 0.3, 'stabiliser', `shake ${steady.before} -> ${steady.after}, zoom ${steady.zoom.toFixed(3)}, measured in ${steady.ms} ms`);
+check(steady.light[1] < steady.light[0] * 0.25, 'flicker is evened out', steady.light.join(' -> '));
+check(steady.repeats[0] >= 10 && steady.repeats[1] <= 1, 'slow motion fades between frames', `${steady.repeats[0]} repeated pictures -> ${steady.repeats[1]}`);
+
+/* ---- following, scene cuts */
+const seen = await page.evaluate(async () => {
+  const { model: m, watch, follow } = K, one = (asset, dur, over) => K.ops.insertMain(m.newProject({ w: 640, h: 360 }), [m.newMedia(asset, dur, { id: 'v', ...over })], 0);
+  const t0 = performance.now(), r = await follow.followOn(one(A.thing, 2.9), new Set(), { x: 145 / 640 - 0.5, y: 195 / 360 - 0.5, w: 90 / 640, h: 90 / 360 }, 0, 2.8, job), ms = performance.now() - t0;
+  const far = r.steps.map((q) => Math.hypot((q.x + 0.5) * 640 - (145 + 100 * q.t), (q.y + 0.5) * 360 - (195 + 60 * Math.sin(2 * q.t))));
+  const cuts = await watch.scenesIn(one(A.cuts, 3.3).main[0], 0.5, job);
+  return { lost: r.lost, n: r.steps.length, far: Math.max(...far), k: r.steps.at(-1).k, cuts, ms };
+});
+check(!seen.lost && seen.far < 4 && Math.abs(seen.k - 1) < 0.08, 'follows a thing across the picture', `at most ${seen.far.toFixed(2)} px off, size ${seen.k.toFixed(3)}, ${seen.n} frames in ${Math.round(seen.ms)} ms`);
+check(seen.cuts.length === 2 && Math.abs(seen.cuts[0] - 1) < 0.02 && Math.abs(seen.cuts[1] - 2.4) < 0.02, 'finds the shots', seen.cuts.map((x) => x.toFixed(3)).join(' '));
+
+/* ---- sound tools */
+const sound = await page.evaluate(async () => {
+  const { model: m, ops, mixer, pcm } = K, SR = 48000;
+  const run = async (over) => { const p = ops.addAudio(ops.insertMain(m.newProject(), [m.newMedia('color:#000000', 4)], 0), m.newAudio(A.song, 's', 0, 4, { vol: 1, ...over })); await mixer.prepareSounds(p); return mixer.mix(mixer.sounds(p), SR, SR)[0]; };
+  const tone = (x, f) => { let a = 0, b = 0; for (let i = 0; i < x.length; i++) { a += x[i] * Math.cos((2 * Math.PI * f * i) / SR); b += x[i] * Math.sin((2 * Math.PI * f * i) / SR); } return +((2 * Math.hypot(a, b)) / x.length).toFixed(4); };
+  const plain = await run({}), up = await run({ pitch: 7 }), eq = await run({ eq: [0, 12, 0, 0, 0] }), cut = await run({ eq: [0, -12, 0, 0, 0] }), rms = (x) => { let s = 0; for (const v of x) s += v * v; return Math.sqrt(s / x.length); };
+  const even = await run({ even: true }), low = await run({ off: true });
+  return { plain: tone(plain, 220), up: [tone(up, 220), tone(up, 220 * 2 ** (7 / 12))], eq: tone(eq, 220) / tone(plain, 220), cut: tone(cut, 220) / tone(plain, 220), even: rms(even), was: rms(plain), off: rms(low) };
+});
+check(sound.up[1] > sound.plain * 0.8 && sound.up[0] < sound.plain * 0.1, 'pitch', JSON.stringify(sound.up));
+check(Math.abs(20 * Math.log10(sound.eq) - 12) < 1.5 && Math.abs(20 * Math.log10(sound.cut) + 12) < 1.5, 'equaliser', `${(20 * Math.log10(sound.eq)).toFixed(1)} dB, ${(20 * Math.log10(sound.cut)).toFixed(1)} dB`);
+check(Math.abs(sound.even - 0.13) < 0.01 && sound.off === 0, 'even loudness, and hidden items are silent', `${sound.was.toFixed(3)} -> ${sound.even.toFixed(3)}`);
+
+/* ---- a nested project exports exactly, and plays */
+const ex = await page.evaluate(async () => { const r = await K.exp.exportProject(N, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), missing: r.missing }; });
+writeFileSync(c.at('nest.mp4'), Buffer.from(ex.b, 'base64'));
+const bits = (t) => { const w = 640, h = 360, f = rgb(c.at('nest.mp4'), t + 0.001, w, h); let n = 0; for (let b = 0; b < 8; b++) if (f[(315 * w + 35 + b * 30) * 3] > 128) n |= 1 << b; return n; };
+const got = [0, 0.3, 0.7].map((t) => [t, bits(t), Math.round((1 + t) * 30)]);
+check(got.every(([, a, b]) => a === b) && !ex.missing.length, 'frames inside a combined clip export exactly', JSON.stringify(got));
+check(pcm(c.at('nest.mp4')).length > 48000 * 4.4, 'with sound');
+const play = await page.evaluate(async () => {
+  const { player } = K; player.setBox(320, 180); player.setProject(N); player.seek(0.2); await new Promise((r) => setTimeout(r, 700)); await player.play(0.2);
+  const log = []; while (player.playing.value && player.time.value < 1.3) { await new Promise((r) => setTimeout(r, 150)); const g = player.comp.pixels(N, player.time.value, player.frames.provider, {}, 640); let n = 0; for (let b = 0; b < 8; b++) if (at(g, (70 + b * 60) / 1280, 630 / 720)[0] > 128) n |= 1 << b; log.push(+(((1 + player.time.value) * 30 - n) / 30).toFixed(3)); }
+  player.pause(); return log;
+});
+check(play.length > 3 && play.every((x) => Math.abs(x) < 0.25), 'a combined clip plays in time', play.join(' '));
+
+for (const [n, b] of Object.entries(await page.evaluate(() => K.saved ?? {}))) writeFileSync(c.at(n), Buffer.from(b, 'base64'));
+check(!errors.length, 'no page errors', errors.slice(0, 5).join(' | '));
+await browser.close(); await s.close();
+finish();

@@ -1,43 +1,93 @@
 /** Exact frames for export, decoded in order. Falls back to seeking a <video> when the browser cannot decode the file directly. */
 import { VideoSampleSink, type VideoSample } from 'mediabunny';
-import { covers, srcTime, type Id, type MediaItem, type Project } from '../model';
+import { covers, every, inner, shown, srcTime, type Background, type Id, type MediaItem, type Project } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, blobOf, ensureBitmap, ensureLut, openInput, seekTo, videoElement } from './assets';
 import { stillFrame } from './live';
+import { needsWatching, readings, watchClip } from './watch';
 
-interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; close(): void }
+/** Asked for a moment later than the frame begins, so rounding never picks the one before. */
+const SLIP = 2e-4;
+
+/** Numbers every picture ever read, so a newly opened reader is never mistaken for an earlier one of the same clip. */
+let serial = 0;
+
+interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; /** Time in the file of the picture on show. */ at(): number; close(): void }
 
 async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | null> {
   const track = await openInput(await blobOf(m.asset)).getPrimaryVideoTrack();
   if (!track || !(await track.canDecode())) return null;
   const first = await track.getFirstTimestamp();
-  const it = new VideoSampleSink(track).samplesAtTimestamps(times.map((t) => Math.max(first, t)));
-  let cur: VideoSample | null = null, pic: ReturnType<VideoSample['toCanvasImageSource']> | null = null, n = 0;
+  const it = new VideoSampleSink(track).samplesAtTimestamps(times.map((t) => Math.max(first, t + SLIP)));
+  let cur: VideoSample | null = null, pic: ReturnType<VideoSample['toCanvasImageSource']> | null = null, ver = 0;
   const drop = () => { if (pic instanceof VideoFrame) pic.close(); pic = null; cur?.close(); cur = null; };
   return {
     async next() {
       const r = await it.next();
       if (r.done || !r.value) return; // past the last frame: hold it
       drop();
-      cur = r.value; pic = cur.toCanvasImageSource(); n++;
+      cur = r.value; pic = cur.toCanvasImageSource(); ver = ++serial;
     },
     frame() {
       if (!cur || !pic) return null;
-      return { key: 'x:' + m.id, w: cur.squarePixelWidth, h: cur.squarePixelHeight, src: pic as TexImageSource, ver: n, rot: ((cur.rotation / 90) % 4) as 0 | 1 | 2 | 3 };
+      return { key: 'x:' + m.id, w: cur.squarePixelWidth, h: cur.squarePixelHeight, src: pic as TexImageSource, ver, rot: ((cur.rotation / 90) % 4) as 0 | 1 | 2 | 3 };
     },
+    at: () => cur?.timestamp ?? 0,
     close() { drop(); void it.return(); },
+  };
+}
+
+/** Two neighbouring frames at a time, for slow motion that fades from one to the next. */
+async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
+  const track = await openInput(await blobOf(m.asset)).getPrimaryVideoTrack();
+  if (!track || !(await track.canDecode())) return null;
+  type One = { s: VideoSample; pic: ReturnType<VideoSample['toCanvasImageSource']>; n: number; ver: number };
+  const it = new VideoSampleSink(track).samples(Math.max(await track.getFirstTimestamp(), start));
+  let a: One | null = null, b: One | null = null, n = 0, now = start, over = false;
+  const drop = (o: One | null) => { if (o?.pic instanceof VideoFrame) o.pic.close(); o?.s.close(); };
+  const more = async () => { const r = await it.next(); if (r.done || !r.value) { over = true; return null; } return { s: r.value, pic: r.value.toCanvasImageSource(), n: ++n, ver: ++serial }; };
+  return {
+    async next(t) {
+      now = t;
+      a ??= await more();
+      if (!b && !over) b = await more();
+      while (b && b.s.timestamp <= t + SLIP) { drop(a); a = b; b = over ? null : await more(); }
+    },
+    frame() {
+      if (!a) return null;
+      // two names in turn, so that each frame is sent to the graphics chip only once
+      const f: FrameIn = { key: `x:${m.id}:${a.n % 2}`, w: a.s.squarePixelWidth, h: a.s.squarePixelHeight, src: a.pic as TexImageSource, ver: a.ver, rot: ((a.s.rotation / 90) % 4) as 0 | 1 | 2 | 3 };
+      if (b) { f.then = { key: `x:${m.id}:${b.n % 2}`, src: b.pic as TexImageSource, ver: b.ver }; f.mix = Math.max(0, Math.min(1, (now - a.s.timestamp) / Math.max(1e-4, b.s.timestamp - a.s.timestamp))); }
+      return f;
+    },
+    at: () => a?.s.timestamp ?? 0,
+    close() { drop(a); drop(b); a = b = null; void it.return(); },
   };
 }
 
 async function elementReader(m: MediaItem): Promise<Reader> {
   const el = await videoElement(m.asset);
-  let n = 0;
+  let ver = 0;
   return {
-    async next(t) { await seekTo(el, Math.min(t, Math.max(0, el.duration - 0.02))); n++; },
-    frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver: n }),
+    async next(t) { await seekTo(el, Math.min(t, Math.max(0, el.duration - 0.02))); ver = ++serial; },
+    frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver }),
+    at: () => el.currentTime,
     close() { el.removeAttribute('src'); el.load(); },
   };
 }
+
+/** The combined clips around a picture and the picture itself, from the timeline inwards. */
+function route(p: Project, id: Id): MediaItem[] | null {
+  for (const m of [...p.main, ...p.layers]) {
+    if (m.kind !== 'media') continue;
+    if (m.id === id) return [m];
+    const r = m.sub && id.startsWith(m.id + '/') ? route(inner(m), id) : null;
+    if (r) return [m, ...r];
+  }
+  return null;
+}
+/** Time in the file at time `t` of the timeline, or null when the picture is not on screen. */
+const through = (r: MediaItem[], t: number): number | null => { for (const m of r) { if (!covers(m, t)) return null; t = srcTime(m, t - m.start); } return t; };
 
 export class ExportFrames {
   private readers = new Map<Id, Reader>();
@@ -46,35 +96,44 @@ export class ExportFrames {
   readonly missing = new Set<string>();
   constructor(private p: Project, private fps: number, private from: number, private to: number) {}
 
-  readonly provider: FrameProvider = (m, srcT) => {
-    const s = stillFrame(this.p, m, srcT, () => {});
-    return s !== undefined ? s : this.readers.get(m.id)?.frame() ?? null;
+  readonly provider: FrameProvider = (m, srcT, p) => {
+    const s = stillFrame(p, m, srcT, () => {});
+    if (s !== undefined) return s;
+    const r = this.readers.get(m.id), f = r?.frame();
+    if (f && (m.steady || m.flicker)) Object.assign(f, readings(m, r!.at()));
+    return f ?? null;
   };
 
   /** Loads everything that is not a video. */
   async stills() {
-    const p = this.p, need = new Set<Id>();
-    const luts = new Set<Id>();
-    for (const m of [...p.main, ...p.layers]) {
-      if (m.kind === 'media' && assetOf(m.asset)?.kind === 'image') need.add(m.asset);
+    const need = new Set<Id>(), luts = new Set<Id>(), shaky: MediaItem[] = [];
+    const back = (b: Background | undefined) => { if (b?.t === 'image') need.add(b.asset); };
+    back(this.p.bg);
+    every(this.p, (m, q) => {
+      back(q.bg);
       if ('lut' in m && m.lut) luts.add(m.lut.asset);
-    }
-    if (p.bg.t === 'image') need.add(p.bg.asset);
+      if (m.kind !== 'media') return;
+      back(m.bg);
+      if (assetOf(m.asset)?.kind === 'image') need.add(m.asset);
+      if (needsWatching(m)) shaky.push(m);
+    });
+    const job = { on: () => {}, stop: new AbortController().signal };
+    for (const m of shaky) await watchClip(m, job).catch(() => {}); // normally known already
     await Promise.all([...[...need].map((id) => ensureBitmap(id).catch(() => this.missing.add(assetOf(id)?.name ?? id))), ...[...luts].map((id) => ensureLut(id).catch(() => {}))]);
   }
 
   /** Decodes what is visible at time t. */
   async prepare(t: number) {
-    const vids = [...this.p.main, ...this.p.layers].filter((m): m is MediaItem => m.kind === 'media' && assetOf(m.asset)?.kind === 'video');
-    for (const [id, r] of this.readers) { const m = vids.find((x) => x.id === id); if (!m || t >= m.start + m.dur) { r.close(); this.readers.delete(id); } }
-    await Promise.all(vids.filter((m) => covers(m, t) && !this.failed.has(m.id)).map(async (m) => {
+    const vids = shown(this.p, t).filter((s) => assetOf(s.m.asset)?.kind === 'video'), on = new Set(vids.map((s) => s.m.id));
+    for (const [id, r] of this.readers) if (!on.has(id)) { r.close(); this.readers.delete(id); }
+    await Promise.all(vids.filter((s) => !this.failed.has(s.m.id)).map(async ({ m, at: local }) => {
       let r = this.readers.get(m.id);
-      const at = srcTime(m, t - m.start);
+      const at = srcTime(m, local);
       try {
         if (!r) {
-          const times: number[] = [];
-          for (let k = Math.round((t - this.from) * this.fps); ; k++) { const x = this.from + k / this.fps; if (x >= this.to || !covers(m, x)) break; times.push(srcTime(m, x - m.start)); }
-          r = (await sampleReader(m, times.length ? times : [at]).catch(() => null)) ?? (await elementReader(m));
+          const times: number[] = [], way = route(this.p, m.id)!;
+          for (let k = Math.round((t - this.from) * this.fps); ; k++) { const x = this.from + k / this.fps, s = x < this.to ? through(way, x) : null; if (s === null) break; times.push(s); }
+          r = (m.smooth ? await pairReader(m, at).catch(() => null) : null) ?? (await sampleReader(m, times.length ? times : [at]).catch(() => null)) ?? (await elementReader(m));
           this.readers.set(m.id, r);
         }
         await r.next(at);

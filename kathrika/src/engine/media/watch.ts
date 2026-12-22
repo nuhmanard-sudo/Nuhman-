@@ -1,0 +1,98 @@
+/** Watches footage once and remembers what it saw: camera shake, changing light, cuts between shots. */
+import { signal } from '@preact/signals';
+import { CanvasSink } from 'mediabunny';
+import { db } from '@/lib/db';
+import { clamp, srcSpan, type Id, type MediaItem } from '../model';
+import { breathe, Cancelled } from '../stop';
+import { assetOf, blobOf, openInput, seekTo, videoElement } from './assets';
+import { between, evenLight, findCuts, greyOf, Meter, steadyPath, type Grey, type Steady, type Track } from './motion';
+
+export interface Job { on(done: number): void; stop: AbortSignal }
+
+/** Small grey pictures of a video, in order. `begin` is called again if a second way of reading has to start over. */
+async function watch(id: Id, from: number, to: number, side: number, begin: () => (g: Grey, t: number) => void, { on, stop }: Job) {
+  const a = assetOf(id)!, k = side / Math.max(a.w, a.h), w = Math.max(16, Math.round(a.w * k)), h = Math.max(16, Math.round(a.h * k));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  let last = performance.now();
+  const see = async (src: CanvasImageSource, t: number, f: (g: Grey, t: number) => void) => {
+    x.drawImage(src, 0, 0, w, h);
+    f(greyOf(x.getImageData(0, 0, w, h).data, w, h), t);
+    if (performance.now() - last > 50) { on(clamp((t - from) / (to - from), 0, 1)); await breathe(); last = performance.now(); if (stop.aborted) throw new Cancelled(); }
+  };
+  try {
+    const v = await openInput(await blobOf(id)).getPrimaryVideoTrack();
+    if (v && (await v.canDecode())) {
+      const f = begin();
+      for await (const p of new CanvasSink(v, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases(Math.max(await v.getFirstTimestamp(), from), to)) await see(p.canvas, p.timestamp, f);
+      return;
+    }
+  } catch (e) { if (e instanceof Cancelled) throw e; }
+  const el = await videoElement(id), fps = clamp(a.fps ?? 30, 10, 60), f = begin();
+  try { for (let t = from; t < Math.min(to, el.duration); t += 1 / fps) { await seekTo(el, t); await see(el, t, f); } } finally { el.removeAttribute('src'); el.load(); }
+}
+
+/** A Track that says whether camera movement was measured or only light and cuts. */
+type Seen = Track & { moved: boolean };
+const seen = new Map<Id, Seen[]>();
+const asked = new Set<Id>();
+/** Goes up when readings arrive, so the preview refreshes. */
+export const watched = signal(0);
+const fits = (k: Seen, from: number, to: number, move: boolean) => (k.moved || !move) && k.from <= from + 0.06 && k.to >= to - 0.06;
+
+async function load(id: Id): Promise<Seen[]> {
+  let l = seen.get(id);
+  if (!l) { l = (await db.get<Seen[]>('kv', 'watch:' + id).catch(() => undefined)) ?? []; if (seen.has(id)) return seen.get(id)!; seen.set(id, l); }
+  return l;
+}
+/** Readings that cover a stretch of a file, if there are any yet. */
+function reading(id: Id, from: number, to: number, move: boolean): Seen | undefined {
+  const l = seen.get(id);
+  if (!l && !asked.has(id)) { asked.add(id); void load(id).then((x) => { if (x.length) watched.value++; }); }
+  return l?.find((k) => fits(k, from, to, move));
+}
+export async function measure(id: Id, from: number, to: number, move: boolean, job: Job): Promise<Track> {
+  const l = await load(id), old = l.find((k) => fits(k, from, to, move));
+  if (old) return old;
+  // a little more than asked for, so small trims later need no second pass
+  const a = assetOf(id)!, lo = Math.max(0, from - 1), hi = Math.min(a.dur, to + 1);
+  let m!: Meter;
+  await watch(id, lo, hi, move ? 320 : 160, () => { m = new Meter(move); return (g, t) => m.add(g, t); }, job);
+  const k: Seen = { ...m.done(lo, hi), moved: move }, rest = l.filter((o) => !fits(k, o.from, o.to, o.moved));
+  seen.set(id, [...rest, k]);
+  void db.put('kv', 'watch:' + id, [...rest, k]).catch(() => {});
+  watched.value++;
+  return k;
+}
+
+const range = (m: MediaItem): [number, number] => [m.in, Math.min(m.in + srcSpan(m), assetOf(m.asset)?.dur ?? 1e9)];
+/** Does the watching a clip's settings need. */
+export const watchClip = (m: MediaItem, job: Job) => measure(m.asset, ...range(m), !!m.steady, job);
+export const needsWatching = (m: MediaItem): boolean => (!!m.steady || !!m.flicker) && !m.sub && assetOf(m.asset)?.kind === 'video';
+
+const paths = new WeakMap<Track, Map<string, Steady>>();
+const lights = new WeakMap<Track, Float32Array>();
+/** How the frame at source time `t` must be moved and brightened, as far as it is known. */
+export function readings(m: MediaItem, t: number): { stab?: [number, number, number, number]; gain?: number } {
+  const k = reading(m.asset, ...range(m), !!m.steady);
+  if (!k || !k.t.length) return {};
+  const [i, f] = between(k.t, t), j = Math.min(i + 1, k.t.length - 1), mix = (v: Float32Array) => v[i] + (v[j] - v[i]) * f;
+  const out: { stab?: [number, number, number, number]; gain?: number } = {};
+  if (m.steady) {
+    const a = assetOf(m.asset)!, key = `${m.steady}`;
+    let q = paths.get(k);
+    if (!q) paths.set(k, (q = new Map()));
+    let s = q.get(key);
+    if (!s) q.set(key, (s = steadyPath(k, m.steady, a.w / a.h)));
+    out.stab = [mix(s.x), mix(s.y), mix(s.rot), s.zoom];
+  }
+  if (m.flicker) { let g = lights.get(k); if (!g) lights.set(k, (g = evenLight(k))); out.gain = mix(g); }
+  return out;
+}
+
+/** Source times where a clip changes from one shot to the next. */
+export async function scenesIn(m: MediaItem, sense: number, job: Job): Promise<number[]> {
+  const [a, b] = range(m), k = await measure(m.asset, a, b, false, job);
+  return findCuts(k.t, k.diff, sense).filter((t) => t > a + 0.1 && t < b - 0.1);
+}

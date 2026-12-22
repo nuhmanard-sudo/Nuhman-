@@ -2,7 +2,8 @@
 import {
   AudioBufferSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, type AudioCodec, type VideoCodec,
 } from 'mediabunny';
-import { duration, type Project } from '../model';
+import { duration, every, TEXT0, type Project } from '../model';
+import { breathe, Cancelled } from '../stop';
 import { Compositor } from '../gl/compositor';
 import { ExportFrames } from '../media/decode';
 import { lutOf } from '../media/assets';
@@ -18,7 +19,7 @@ export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number }
 export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[] }
 export type Progress = (p: { stage: 'sound' | 'render' | 'finish'; done: number; left?: number }) => void;
-export class Cancelled extends Error {}
+export { Cancelled };
 
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 export function sizeFor(p: { w: number; h: number }, short: number): [number, number] {
@@ -33,11 +34,15 @@ export const estimate = (p: Project, o: ExportOpts): number => {
   return o.kind === 'audio' ? (d * 192000) / 8 : o.kind === 'gif' ? w * h * o.fps * d * 0.32 : (d * (bitrateFor(w, h, o.fps, o.quality) + 192000)) / 8;
 };
 
-const yieldNow = () => new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
-
 export function fontsIn(p: Project): { id: string; weight: number }[] {
-  const out = [...p.layers.filter((l) => l.kind === 'text').map((l) => ({ id: l.style.font, weight: l.style.weight }))];
-  if (p.layers.some((l) => l.kind === 'sticker')) out.push(...((stickerLib as { STICKER_FONTS?: { id: string; weight: number }[] }).STICKER_FONTS ?? []));
+  const out: { id: string; weight: number }[] = [];
+  let stickers = false;
+  every(p, (i) => {
+    if (i.kind === 'text') out.push({ id: i.style.font, weight: i.style.weight });
+    else if (i.kind === 'sticker') stickers ||= !i.art;
+    else if (i.kind === 'media' && i.mask?.type === 'text') out.push({ id: i.mask.font ?? TEXT0.font, weight: i.mask.weight ?? TEXT0.weight });
+  });
+  if (stickers) out.push(...((stickerLib as { STICKER_FONTS?: { id: string; weight: number }[] }).STICKER_FONTS ?? []));
   return out;
 }
 
@@ -95,7 +100,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
     if (performance.now() - paused < 60) return;
     const spent = (performance.now() - began) / 1000;
     on({ stage: 'render', done: i / n, left: i > 8 ? (spent / i) * (n - i) : undefined });
-    await yieldNow();
+    await breathe();
     paused = performance.now();
   };
   try {
@@ -163,7 +168,7 @@ async function audioOnly(p: Project, from: number, len: number, on: Progress, ch
     b.copyToChannel(l as Float32Array<ArrayBuffer>, 0); b.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
     await src.add(b);
     on({ stage: 'render', done: (at + k) / total });
-    await yieldNow();
+    await breathe();
   }
   await out.finalize();
   return { blob: new Blob([target.buffer!], { type: 'audio/mp4' }), ext: 'm4a', mime: 'audio/mp4', w: 0, h: 0, missing: [] };

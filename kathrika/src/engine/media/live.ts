@@ -1,12 +1,15 @@
 /** Pictures for the live preview: plays and seeks real <video> elements and hands their frames to the compositor. */
-import { clamp, covers, speedNow, srcTime, type Id, type MediaItem, type Project } from '../model';
+import { clamp, inner, shown, speedNow, srcTime, type Id, type MediaItem, type Project, type Shown } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, bitmapOf, stripOf, urlOf } from './assets';
+import { readings } from './watch';
 
 interface Slot {
   el: HTMLVideoElement; asset: Id; item: Id;
   /** Goes up with every new picture. */
   ver: number;
+  /** Time in the file of the picture on show, where the browser tells. */
+  at?: number;
   seeking: boolean; next: number | null;
   /** Nothing usable for this clip yet. */
   fresh: boolean;
@@ -16,7 +19,7 @@ interface Slot {
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const MAX = IOS ? 4 : 6;
 const LEAD = 1.4;
-type VF = HTMLVideoElement & { requestVideoFrameCallback?(f: () => void): number };
+type VF = HTMLVideoElement & { requestVideoFrameCallback?(f: (now: number, meta: { mediaTime: number }) => void): number };
 
 let host: HTMLElement | null = null;
 /** Some phones only decode videos that are part of the page. */
@@ -37,8 +40,9 @@ function swatch(c: string): HTMLCanvasElement {
   return s;
 }
 
-/** Stills, colours and scenes need no decoding and look the same in preview and export. */
+/** Stills, colours, scenes and combined clips need no decoding and look the same in preview and export. */
 export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: number, ready: () => void): FrameIn | null | undefined {
+  if (m.sub) return { key: m.asset, w: m.sub.w, h: m.sub.h, sub: { p: inner(m), t: srcT } };
   if (m.asset.startsWith('scene:')) {
     const [id, q] = m.asset.slice(6).split('?');
     const turned = (m.crop?.turn ?? 0) % 2 === 1;
@@ -53,17 +57,23 @@ export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: numb
 
 export class LiveFrames {
   private slots: Slot[] = [];
-  private p: Project | null = null;
   private tick = 0;
+  private playing = false;
   constructor(private redraw: () => void) {}
 
-  readonly provider: FrameProvider = (m, srcT) => {
-    const still = stillFrame(this.p!, m, srcT, this.redraw);
+  readonly provider: FrameProvider = (m, srcT, p) => {
+    const still = stillFrame(p, m, srcT, this.redraw);
     if (still !== undefined) return still;
     const a = assetOf(m.asset);
     if (!a) return null;
     const s = this.slots.find((x) => x.item === m.id);
-    if (s && !s.fresh && s.el.readyState >= 2) return { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, src: s.el, ver: `${s.asset}:${s.ver}`, exact: !s.seeking };
+    if (s && !s.fresh && s.el.readyState >= 2) {
+      const f: FrameIn = { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, src: s.el, ver: `${s.asset}:${s.ver}`, exact: !s.seeking };
+      if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
+      // the coming picture is already here, so the fade runs one picture behind
+      if (m.smooth && this.playing && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
+      return f;
+    }
     // a small frame from the timeline strip beats a black flash while the real one loads
     const st = stripOf(m.asset);
     if (st) {
@@ -75,21 +85,18 @@ export class LiveFrames {
 
   /** Lines the video elements up with the timeline. Call before every draw. */
   sync(p: Project, t: number, playing: boolean) {
-    this.p = p;
     this.tick++;
-    const isVideo = (m: MediaItem) => assetOf(m.asset)?.kind === 'video';
-    const all = [...p.main, ...p.layers.filter((l): l is MediaItem => l.kind === 'media')].filter(isVideo);
-    const now = all.filter((m) => covers(m, t));
-    const soon = all.filter((m) => m.start > t && m.start < t + LEAD).sort((a, b) => a.start - b.start);
-    for (const m of now) {
-      const s = this.slot(m, srcTime(m, t - m.start), now, true);
-      if (s) this.drive(s, m, t - m.start, playing);
+    this.playing = playing;
+    const all = shown(p, t, LEAD).filter((s) => assetOf(s.m.asset)?.kind === 'video'), now = all.filter((s) => !s.wait), ids = new Set(now.map((s) => s.m.id));
+    for (const { m, at, k } of now) {
+      const s = this.slot(m, srcTime(m, at), ids, true);
+      if (s) this.drive(s, m, at, k, playing);
     }
-    for (const m of soon) {
+    for (const { m, wait } of all.filter((s) => s.wait).sort((a, b) => a.wait - b.wait)) {
       // the second half of a split clip carries on in the element that is already playing
-      const carry = now.find((n) => n.asset === m.asset && Math.abs(n.start + n.dur - m.start) < 0.05 && Math.abs(srcTime(n, n.dur) - m.in) < 0.06);
+      const carry = now.find((n: Shown) => n.m.asset === m.asset && Math.abs((n.m.dur - n.at) / n.k - wait) < 0.05 && Math.abs(srcTime(n.m, n.m.dur) - m.in) < 0.06);
       if (carry) continue;
-      const s = this.slot(m, m.in, now, false);
+      const s = this.slot(m, m.in, ids, false);
       if (s) { if (!s.el.paused) s.el.pause(); this.seek(s, m.in); }
     }
     for (const s of this.slots) if (s.used !== this.tick && !s.el.paused) s.el.pause();
@@ -97,8 +104,7 @@ export class LiveFrames {
 
   /** Videos on screen that still show an older frame. */
   waiting(p: Project, t: number): boolean {
-    for (const m of p.main) if (covers(m, t) && this.late(m)) return true;
-    return p.layers.some((l) => l.kind === 'media' && covers(l, t) && this.late(l));
+    return shown(p, t).some((s) => this.late(s.m));
   }
   private late(m: MediaItem): boolean {
     if (assetOf(m.asset)?.kind !== 'video') return false;
@@ -111,21 +117,21 @@ export class LiveFrames {
     for (const s of this.slots) if (s.el.paused && !s.broken) s.el.play().then(() => { if (s.used !== this.tick) s.el.pause(); }, () => {});
   }
 
-  private slot(m: MediaItem, at: number, now: MediaItem[], must: boolean): Slot | null {
+  private slot(m: MediaItem, at: number, now: ReadonlySet<Id>, must: boolean): Slot | null {
     let s = this.slots.find((x) => x.item === m.id && x.asset === m.asset);
     if (!s) {
-      const free = this.slots.filter((x) => x.used !== this.tick && !now.some((n) => n.id === x.item));
+      const free = this.slots.filter((x) => x.used !== this.tick && !now.has(x.item));
       s = free.find((x) => x.asset === m.asset && !x.fresh && Math.abs(x.el.currentTime - at) < 0.12);
       if (s) s.item = m.id;
       else {
         s = free.find((x) => x.asset === m.asset);
         if (!s && this.slots.length < MAX) s = this.create();
         s ??= free.sort((a, b) => a.used - b.used)[0];
-        if (!s && must) s = this.slots.filter((x) => !now.some((n) => n.id === x.item))[0];
+        if (!s && must) s = this.slots.find((x) => !now.has(x.item));
         if (!s) return null;
         s.item = m.id; s.fresh = true; s.next = null;
         if (s.asset !== m.asset) {
-          s.asset = m.asset; s.seeking = false; s.broken = false;
+          s.asset = m.asset; s.seeking = false; s.broken = false; s.at = undefined;
           const { el } = s, want = m.asset, slot = s;
           urlOf(m.asset).then((u) => { if (slot.asset === want) { el.src = u; el.load(); } }, () => { slot.broken = true; });
         }
@@ -141,16 +147,16 @@ export class LiveFrames {
     el.setAttribute('playsinline', ''); el.setAttribute('muted', '');
     el.style.cssText = 'width:2px;height:2px;position:absolute';
     const s: Slot = { el, asset: '', item: '', ver: 0, seeking: false, next: null, fresh: true, used: 0, broken: false };
-    const shown = () => { s.ver++; if (el.paused) this.redraw(); };
-    if (el.requestVideoFrameCallback) { const loop = () => { shown(); el.requestVideoFrameCallback!(loop); }; el.requestVideoFrameCallback(loop); }
-    else el.addEventListener('timeupdate', shown);
+    const news = () => { s.ver++; if (el.paused) this.redraw(); };
+    if (el.requestVideoFrameCallback) { const loop = (_: number, meta?: { mediaTime: number }) => { s.at = meta?.mediaTime; news(); el.requestVideoFrameCallback!(loop); }; el.requestVideoFrameCallback(loop); }
+    else el.addEventListener('timeupdate', news);
     el.addEventListener('seeked', () => {
       s.seeking = false;
       if (s.next != null) { const n = s.next; s.next = null; if (Math.abs(n - el.currentTime) > 0.012) return this.seek(s, n); }
       s.fresh = false;
-      shown();
+      news();
       // Safari hands out the new picture a moment after it says the seek is done
-      setTimeout(shown, 60);
+      setTimeout(news, 60);
     });
     el.addEventListener('loadeddata', () => { if (s.next != null) { const n = s.next; s.next = null; this.seek(s, n); } else this.redraw(); });
     el.addEventListener('error', () => { if (el.src) { s.broken = true; s.seeking = false; this.redraw(); } });
@@ -171,11 +177,11 @@ export class LiveFrames {
     el.currentTime = t + 0.0005;
   }
 
-  private drive(s: Slot, m: MediaItem, local: number, playing: boolean) {
+  private drive(s: Slot, m: MediaItem, local: number, k: number, playing: boolean) {
     const { el } = s, at = srcTime(m, local);
     if (!playing) { if (!el.paused) el.pause(); this.seek(s, at); return; }
     if (el.readyState < 1 || s.broken) { s.next = at; return; }
-    const sp = clamp(speedNow(m, local), 0.07, 16), off = el.currentTime - at;
+    const sp = clamp(speedNow(m, local) * k, 0.07, 16), off = el.currentTime - at;
     if (s.fresh || Math.abs(off) > 0.28 * Math.max(1, sp)) { if (!s.seeking) this.seek(s, at + (s.fresh ? 0 : 0.04 * sp)); }
     // small drifts are caught up by running slightly faster or slower
     const nudge = Math.abs(off) > 0.045 * Math.max(1, sp) ? clamp(-off * 1.2, -0.18, 0.18) : 0;

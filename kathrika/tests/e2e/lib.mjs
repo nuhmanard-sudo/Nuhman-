@@ -1,7 +1,7 @@
 /** Shared by the browser tests: dev server, browser, synthetic clips. */
 import { createServer } from 'vite';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -9,11 +9,10 @@ export const { chromium, devices } = createRequire(import.meta.url)('playwright'
 export const root = new URL('../..', import.meta.url).pathname;
 
 export async function serve() {
-  const gone = ['sfx', 'music'].filter((n) => !existsSync(join(root, `src/data/audio/${n}.ts`))); // TEMP
-  const stub = { name: 'stub', enforce: 'pre', resolveId: (id) => gone.some((n) => id.endsWith('data/audio/' + n)) ? '\0' + id : null, load: (id) => id.startsWith('\0') && id.includes('data/audio') ? 'export const SFX=[],SFX_CATS=[],MUSIC=[],MUSIC_CATS=[]' : null }; // TEMP
-  const server = await createServer({ root, server: { port: 0, hmr: false, watch: null }, logLevel: 'error', plugins: [stub] });
+  const cacheDir = mkdtempSync(join(tmpdir(), 'kathrika-vite-')); // its own, so that several tests can run side by side
+  const server = await createServer({ root, cacheDir, server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
   await server.listen();
-  return { url: `http://localhost:${server.httpServer.address().port}`, close: () => server.close() };
+  return { url: `http://localhost:${server.httpServer.address().port}`, close: async () => { await server.close(); rmSync(cacheDir, { recursive: true, force: true }); } };
 }
 
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
@@ -32,6 +31,16 @@ export function clips(dir = process.env.KATHRIKA_TMP || mkdtempSync(join(tmpdir(
     ff('-f', 'lavfi', '-i', 'sine=f=220:d=12', '-c:a', 'libmp3lame', at('song.mp3'));
   }
   return { dir, at, b64: (n) => readFileSync(at(n)).toString('base64') };
+}
+/** Footage for the tools that measure movement: a shaky camera, flickering light, three shots in a row, something to follow. */
+export function footage(dir) {
+  const at = (n) => join(dir, n), x264 = ['-c:v', 'libx264', '-crf', '14', '-pix_fmt', 'yuv420p'], ground = 'color=c=gray:s=900x560:r=30:d=3,noise=alls=100:allf=a,gblur=sigma=3.2,eq=contrast=5:saturation=0';
+  if (!existsSync(at('cuts.mp4'))) {
+    ff('-f', 'lavfi', '-i', ground, '-vf', `crop=640:360:x='120+20*t+9*sin(n*1.7)+6*sin(n*2.9)':y='100+8*cos(n*2.1)+5*sin(n*3.3)'`, ...x264, at('shaky.mp4'));
+    ff('-f', 'lavfi', '-i', ground, '-vf', `crop=640:360:100:100,eq=brightness='0.12*sin(n*2.1)':eval=frame`, ...x264, at('flicker.mp4'));
+    ff('-f', 'lavfi', '-i', ground, '-f', 'lavfi', '-i', 'testsrc=s=90x90:r=30:d=3', '-filter_complex', `[0]crop=640:360:x='60+30*t':y=80[b];[1]trim=end_frame=1,loop=90:1,setpts=N/30/TB[s];[b][s]overlay=x='100+100*t':y='150+60*sin(2*t)'`, '-frames:v', '90', ...x264, at('thing.mp4'));
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=1', '-f', 'lavfi', '-i', 'smptebars=s=640x360:r=30:d=1.4', '-f', 'lavfi', '-i', 'mandelbrot=s=640x360:r=30', '-filter_complex', '[2]trim=duration=1[m];[0][1][m]concat=n=3', ...x264, at('cuts.mp4'));
+  }
 }
 export const probe = (file, ...a) => execFileSync('ffprobe', ['-v', 'error', '-of', 'json', ...a, file]).toString();
 /** Frame `n` of a file as raw RGB. */

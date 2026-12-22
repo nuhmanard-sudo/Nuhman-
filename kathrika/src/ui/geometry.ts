@@ -1,6 +1,6 @@
 /** Where items sit on the canvas, for handles and for finding what a finger touched. */
 import { covers, tfAt, type AnyItem, type LayerItem, type MediaItem, type Project } from '@/engine/model';
-import { edgeRoom, mediaBox, stickerHeight } from '@/engine/gl/compositor';
+import { edgeRoom, mediaBox, stickerSize } from '@/engine/gl/compositor';
 import { assetOf } from '@/engine/media/assets';
 import { stickerById } from '@/data';
 import { thePlayer } from './state';
@@ -16,7 +16,7 @@ export function sourceSize(p: Project, m: MediaItem): [number, number] {
 /** Size at scale 1. */
 export function naturalSize(p: Project, i: AnyItem): [number, number] | null {
   if (i.kind === 'media') { const b = mediaBox(i, ...sourceSize(p, i), p.w, p.h), e = edgeRoom(i, p.w, p.h); return [b.w + 2 * e.b, b.h + 2 * e.b + e.foot]; }
-  if (i.kind === 'sticker') { const h = stickerHeight(p); return [h * (stickerById(i.sticker)?.ar ?? 1), h]; }
+  if (i.kind === 'sticker') { const { w, h } = stickerSize(i, p); return [w, h]; }
   if (i.kind === 'text') { const L = thePlayer()?.comp.layout(i, p); return L ? [Math.max(L.w, L.px * 0.5), Math.max(L.h, L.px)] : null; }
   return null;
 }

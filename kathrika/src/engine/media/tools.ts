@@ -3,7 +3,8 @@ import { AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, Conversion, 
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
 import { assetOf, assets, blobOf, importFile, openInput, seekTo, videoElement, type Asset } from './assets';
-import { audioCodec, bitrateFor, Cancelled, videoCodec } from '../export/export';
+import { audioCodec, bitrateFor, videoCodec } from '../export/export';
+import { breathe, Cancelled } from '../stop';
 
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 const jpeg = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('image'))), 'image/jpeg', 0.95));
@@ -80,7 +81,7 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
         check();
       }
       on(share + (1 - share) * clamp((len - lo) / len, 0, 1));
-      await new Promise((r) => setTimeout(r));
+      await breathe();
     }
     await out.finalize();
   } catch (e) { await out.cancel().catch(() => {}); throw e; }
