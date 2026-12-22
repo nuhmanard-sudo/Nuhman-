@@ -19,7 +19,7 @@ film(C, 'bday-first', 'First birthday', 'ഒന്നാം പിറന്ന�
   ['kite', 'friends', 'kite', 'couple', 'kite'].forEach((x, i) => m.clip(x, 4, { trans: [['push', 'cube', 'circle-open', 'flip-side', 'circle-close'][i], 0.8], z: i % 2 ? [1.1, 1] : [1, 1.1] }));
   ['ആദ്യ ചിരി', 'ആദ്യ ചുവട്', 'ആദ്യ വാക്ക്', 'ആദ്യ മഴ', 'ആദ്യ കേക്ക്'].forEach((w, i) => m.text(w, 6.5 + i * 4, 3, 'f-kid', { y: 0.34, s: 13, in: 't-drop-in' }));
   m.back('soft-clouds?a7e3ff,ffd6ec,ffffff', 8); m.win('kite', 26.4, 7.6, [0, -0.1, 0.72, 0.405], { mask: 'circle', edge: { c: '#ffffff', w: 2.2, shadow: 35 }, in: 'pop-in', loop: 'l-float' }); m.text('വളരൂ വാവേ,\nസ്നേഹത്തോടെ', 27.2, 6.8, 'f-bubble', { y: 0.25, s: 11.5 });
-  m.fx('balloons', 0, 34, 0.5); [6, 10, 14, 18, 22, 26].forEach((b) => m.hit('bubble-pop', b, 0.7)); m.hit('boing', 0.3, 0.5);
+  m.fx('balloons', 0, 6, 0.5); m.fx('confetti', 6, 20, 0.35); m.fx('balloons', 26, 8, 0.5); [6, 10, 14, 18, 22, 26].forEach((b) => m.hit('bubble-pop', b, 0.7)); m.hit('boing', 0.3, 0.5);
 });
 film(C, 'bday-string', 'Birthday photo string', 'പിറന്നാൾ ഫോട്ടോമാല', { tune: 'happy', grade: ['honey', 0.4] }, (m) => {
   m.back('paper-waves?ff8fab,ffc2d1,fff0f3', 28); m.text('ഹാപ്പി ബർത്ത്ഡേ\nചങ്കേ!', 0.4, 27.6, 'd-red', { y: -0.36, s: 11.5, in: 't-heavy-in', loop: 'tl-swing' });
