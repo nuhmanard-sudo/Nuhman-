@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { VOICES } from '@/engine/audio/dsp';
 import { mediaBox, PATTERNS } from '@/engine/gl/compositor';
 import { assetOf, isStill } from '@/engine/media/assets';
-import { bezier, clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
+import { bezier, clamp, FASTEST, meanSpeed, newMedia, newProject, QUIET, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { applyAll, find, hasKeys, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt } from '@/engine/ops';
 import { sourceSize } from '../geometry';
 import { keySet, musicOver, rampToBeats, shapeFor } from '../actions';
@@ -38,13 +38,13 @@ export function SpeedPanel() {
   const still = i.kind === 'media' && isStill(assetOf(i.asset));
   const v = i.kind === 'media' && i.curve ? meanSpeed(i) : i.speed, put = (s: number, c?: [number, number][], tag = 'speed') => edit((p) => setSpeed(p, i.id, s, c), tag);
   const song = i.kind === 'media' && !still ? musicOver(project.value!, i) : undefined;
-  const LO = Math.log(0.1), HI = Math.log(16), curve = (i.kind === 'media' && i.curve) || null;
+  const LO = Math.log(0.1), HI = Math.log(still ? QUIET : FASTEST), curve = (i.kind === 'media' && i.curve) || null;
   return (
     <Sheet title={t('speed')} onReset={v !== 1 || curve ? () => put(1, undefined, '') : undefined} tabs={i.kind === 'media' && !still ? <Seg opts={[['normal', t('normal')], ['curve', t('curve')]]} value={tab.value} onPick={(x) => { tab.value = x; }} /> : undefined}>
       {tab.value === 'normal' || i.kind === 'audio' ? (
         <>
-          <Chips opts={[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => [String(x), `${x}x`] as [string, string])} value={curve ? '' : String(i.speed)} onPick={(x) => put(+x, undefined, '')} />
-          <Slider label={t('speed')} value={Math.round(((Math.log(i.speed) - LO) / (HI - LO)) * 1000) / 10} min={0} max={100} step={0.5} def={Math.round(((0 - LO) / (HI - LO)) * 1000) / 10} fmt={() => `${(curve ? v : i.speed).toFixed(2)}x`} onInput={(x) => { const s = Math.exp(LO + (x / 100) * (HI - LO)); put(Math.abs(s - 1) < 0.03 ? 1 : +s.toFixed(2)); }} />
+          <Chips opts={[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8, 16, ...(still ? [] : [30, 60, 100])].map((x) => [String(x), `${x}x`] as [string, string])} value={curve ? '' : String(i.speed)} onPick={(x) => put(+x, undefined, '')} />
+          <Slider label={t('speed')} value={Math.round(((Math.log(i.speed) - LO) / (HI - LO)) * 1000) / 10} min={0} max={100} step={0.5} def={Math.round(((0 - LO) / (HI - LO)) * 1000) / 10} fmt={() => `${(curve ? v : i.speed).toFixed(v < 10 ? 2 : 1)}x`} onInput={(x) => { const s = Math.exp(LO + (x / 100) * (HI - LO)); put(Math.abs(s - 1) < 0.03 ? 1 : +s.toFixed(2)); }} />
           {!still && <Toggle label={t('keep_pitch')} on={i.keepPitch} onSet={(on) => setClip({ keepPitch: on })} />}
         </>
       ) : (
@@ -58,7 +58,7 @@ export function SpeedPanel() {
         </>
       )}
       {i.kind === 'media' && !still && (curve ? curve.some((x) => x[1] < 1) : i.speed < 1) && <Toggle label={t('smooth_slow')} hint={t('smooth_hint')} on={!!i.smooth} onSet={(on) => setClip({ smooth: on || undefined })} />}
-      <p class="hint">{i.dur.toFixed(1)}s</p>
+      <p class="hint">{i.dur.toFixed(1)}s{i.speed > QUIET && !still && ` · ${t('speed_quiet')}`}</p>
     </Sheet>
   );
 }

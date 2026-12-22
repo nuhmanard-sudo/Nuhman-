@@ -171,11 +171,16 @@ const steady = await page.evaluate(async () => {
   // a quarter of the speed: frames between two pictures are mixes of them
   const slow = async (smooth) => { const q = await shots(one(A.count, 2, { in: 1, speed: 0.25, ...(smooth ? { smooth } : {}) }), Array.from({ length: 16 }, (_, i) => i / 30), 320); let same = 0; for (let i = 1; i < q.length; i++) if (diff(q[i], q[i - 1]).mean < 0.02) same++; return same; };
   out.repeats = [await slow(false), await slow(true)];
+  // forty times as fast: every picture comes from its own place in the file
+  const fast = await shots(one(A.count, 0.15, { speed: 40 }), [0, 1, 2, 3].map((i) => i / 30), 320), plain = []; for (const i of [0, 1, 2, 3]) plain.push((await shots(one(A.count, 6), [i * 40 / 30], 320))[0]);
+  out.fast = fast.map((q, i) => diff(q, plain[i]).mean); out.apart = diff(plain[1], plain[2]).mean;
   return out;
 });
 check(steady.after < steady.before * 0.3, 'stabiliser', `shake ${steady.before} -> ${steady.after}, zoom ${steady.zoom.toFixed(3)}, measured in ${steady.ms} ms`);
 check(steady.light[1] < steady.light[0] * 0.25, 'flicker is evened out', steady.light.join(' -> '));
 check(steady.repeats[0] >= 10 && steady.repeats[1] <= 1, 'slow motion fades between frames', `${steady.repeats[0]} repeated pictures -> ${steady.repeats[1]}`);
+
+check(steady.fast.every((d) => d < 0.6) && steady.apart > 2, 'forty times the speed', `${steady.fast.join(' ')}, different moments ${steady.apart}`);
 
 /* ---- following, scene cuts */
 const seen = await page.evaluate(async () => {

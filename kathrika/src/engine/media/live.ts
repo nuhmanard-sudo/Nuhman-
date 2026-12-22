@@ -15,6 +15,8 @@ interface Slot {
   /** Nothing usable for this clip yet. */
   fresh: boolean;
   used: number; broken: boolean;
+  /** Too fast to be played: goes from picture to picture. `seen` is the last one that was drawn. */
+  hop?: boolean; seen?: number;
 }
 
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -69,7 +71,8 @@ export class LiveFrames {
     const a = assetOf(m.asset);
     if (!a) return null;
     const s = this.slots.find((x) => x.item === m.id);
-    if (s && !s.fresh && s.el.readyState >= 2) {
+    if (s && !s.fresh && (s.el.readyState >= 2 || (s.hop && s.seen === s.ver))) {
+      s.seen = s.ver;
       const f: FrameIn = { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, src: s.el, ver: `${s.asset}:${s.ver}`, exact: !s.seeking };
       if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
       // the coming picture is already here, so the fade runs one picture behind
@@ -180,10 +183,13 @@ export class LiveFrames {
   }
 
   private drive(s: Slot, m: MediaItem, local: number, k: number, playing: boolean) {
-    const { el } = s, at = srcTime(m, local);
+    const { el } = s, at = srcTime(m, local), real = speedNow(m, local) * k;
+    s.hop = playing && real > 16;
     if (!playing) { if (!el.paused) el.pause(); this.seek(s, at); return; }
     if (el.readyState < 1 || s.broken) { s.next = at; return; }
-    const sp = clamp(speedNow(m, local) * k, 0.07, 16), off = el.currentTime - at;
+    const sp = clamp(real, 0.07, 16), off = el.currentTime - at;
+    // no browser plays this fast: jump from picture to picture, each a little ahead for the time the jump takes
+    if (s.hop) { if (!el.paused) el.pause(); if (!s.seeking && (s.fresh || s.seen === s.ver)) this.seek(s, Math.min(at + 0.05 * real, srcTime(m, m.dur))); return; }
     if (s.fresh || Math.abs(off) > 0.28 * Math.max(1, sp)) { if (!s.seeking) this.seek(s, at + (s.fresh ? 0 : 0.04 * sp)); }
     // small drifts are caught up by running slightly faster or slower
     const nudge = Math.abs(off) > 0.045 * Math.max(1, sp) ? clamp(-off * 1.2, -0.18, 0.18) : 0;

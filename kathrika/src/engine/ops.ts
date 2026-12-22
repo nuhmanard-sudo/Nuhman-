@@ -1,6 +1,6 @@
 /** Every edit, as a pure function from one project to the next. Undo is simply keeping the old one. */
 import {
-  clamp, compId, covers, duration, every, freeLane, kfValue, mainEnd, MASK_KEYS, meanSpeed, MIN_DUR, newAudio, newMedia, srcSpan, srcTime, tfAt, transDur, uid,
+  clamp, compId, covers, duration, every, FASTEST, freeLane, kfValue, mainEnd, MASK_KEYS, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, SLOWEST, srcSpan, srcTime, tfAt, transDur, uid,
   type AnyItem, type AudioItem, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
 } from './model';
 import { tidy } from './collage';
@@ -428,8 +428,9 @@ const scaleKeys = (kf: Keyframes | undefined, k: number): Keyframes | undefined 
 /** New playback speed for the same piece of footage, so the clip gets shorter or longer. */
 export function setSpeed(p: Project, id: Id, speed: number, curve?: [number, number][]): Project {
   return patch<MediaItem | AudioItem>(p, id, (i) => {
-    if (isStill(assetOf(i.asset))) return isLoop(i.asset) ? { ...i, speed: clamp(speed, 0.1, 16) } as MediaItem : i;
-    const span = srcSpan(i), n = { ...i, speed: clamp(speed, 0.1, 16) } as MediaItem;
+    if (isStill(assetOf(i.asset))) return isLoop(i.asset) ? { ...i, speed: clamp(speed, SLOWEST, QUIET) } as MediaItem : i;
+    // a short clip cannot be so fast that nothing is left of it
+    const span = srcSpan(i), n = { ...i, speed: clamp(speed, SLOWEST, clamp(span / MIN_DUR, 1, FASTEST)) } as MediaItem;
     if (i.kind === 'media') n.curve = curve?.length ? curve : undefined;
     n.dur = Math.max(MIN_DUR, span / meanSpeed(n));
     if (i.kind === 'media') n.kf = scaleKeys(i.kf, n.dur / i.dur);

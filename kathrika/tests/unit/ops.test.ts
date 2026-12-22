@@ -68,6 +68,8 @@ describe('editing', () => {
   test('speed keeps the footage and changes the length', () => {
     const p = O.setSpeed(base(), 'a', 2);
     expect([get(p, 'a').dur, srcSpan(get(p, 'a')), get(p, 'b').start]).toEqual([5, 10, 5]);
+    expect(get(O.setSpeed(base(), 'a', 500), 'a').speed).toBe(100); expect(get(O.setSpeed(base(), 'a', 100), 'a').dur).toBeCloseTo(0.1, 6);
+    const short = O.trim(base(), 'a', 'r', 2); expect(get(O.setSpeed(short, 'a', 100), 'a')).toMatchObject({ speed: 20, dur: 0.1 });
     const q = O.setSpeed(p, 'a', 1, [[0, 3], [0.5, 0.5], [1, 3]]);
     expect(srcSpan(get(q, 'a'))).toBeCloseTo(10, 5); expect(srcTime(get(q, 'a'), get(q, 'a').dur)).toBeCloseTo(10, 2);
   });

@@ -268,6 +268,8 @@ export const uid = (p = 'i'): Id => p + Date.now().toString(36) + (seq++).toStri
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const MIN_DUR = 0.1;
+/** Limits of a clip's speed. Faster than QUIET it has no sound: nothing in it could be told apart. */
+export const SLOWEST = 0.1, FASTEST = 100, QUIET = 16;
 
 /** Height of a CSS-like curve at `x`. */
 export function bezier([x1, y1, x2, y2]: readonly [number, number, number, number], x: number): number {

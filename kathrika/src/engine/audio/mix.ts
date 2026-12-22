@@ -2,7 +2,7 @@
  * The mixer. `mix` is a pure function of the project and a time window, used by both live playback and export,
  * so the exported file sounds exactly like the preview.
  */
-import { clamp, duration, kfValue, srcSpan, srcTime, transDur, type Id, type Keyframe, type Project, type SoundProps } from '../model';
+import { clamp, duration, kfValue, QUIET, srcSpan, srcTime, transDur, type Id, type Keyframe, type Project, type SoundProps } from '../model';
 import { assetOf } from '../media/assets';
 import { ensurePcm, ensureWork, finish, makers, needsWork, pcmFailed, pcmNow, repeats, SR, workNow, type Pcm, type Shape } from './pcm';
 import { tap } from './dsp';
@@ -38,7 +38,7 @@ makers.comp = async (id) => {
 export function sounds(p: Project): Sound[] {
   const out: Sound[] = [];
   const add = (c: Shape & SoundProps & { id: Id; start: number; off?: boolean; sub?: Project; kf?: { vol?: Keyframe[] } }, lead: boolean, xIn = 0, xOut = 0) => {
-    if (c.off || c.muted || (c.vol <= 0 && !c.kf?.vol?.length)) return;
+    if (c.off || c.muted || c.speed > QUIET || (c.vol <= 0 && !c.kf?.vol?.length)) return;
     if (c.sub) subs.set(c.asset, c.sub);
     out.push({
       id: c.id, asset: c.asset, start: c.start, dur: c.dur, in: c.in, speed: c.speed, curve: c.curve, keepPitch: c.keepPitch, voice: c.voice, denoise: c.denoise, pitch: c.pitch, eq: c.eq, even: !!c.even,
