@@ -6,7 +6,7 @@ import {
 } from '../model';
 import { Gl, type Target, type Tex } from './gl';
 import { BG_FS, COPY_FS, DOWN_FS, fxSource, PREP_FS, QUAD_FS, QUAD_VS, sceneSource, transSource, UP_FS } from './shaders';
-import { activeAnims, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
+import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
 import { bake, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
 import { buildSprite, type Cell, type Sprite } from '../text/sprite';
@@ -553,19 +553,22 @@ export class Compositor {
     };
 
 
-    const total = L.syls.length, prog = clamp(local / Math.max(0.1, item.dur * 0.94), 0, 1) * total;
+    // the highlight takes as long for a word as the word has letters
+    const prog = clamp(local / Math.max(0.1, item.dur * 0.94), 0, 1) * L.letters;
     const span = new Map<number, [number, number]>();
-    if (kar) for (const y of L.syls) { const e = span.get(y.word); if (e) e[1] = y.i + 1; else span.set(y.word, [y.i, y.i + 1]); }
+    if (kar) for (const y of L.syls) { const e = span.get(y.word); if (e) e[1] = y.at + y.n; else span.set(y.word, [y.at, y.at + y.n]); }
     const now = (cell: Cell) => { const e = span.get(cell.word); return !!e && prog >= e[0] && prog < e[1]; };
 
     const poses = s.cells.map((cell) => {
       const o = pose();
-      for (const a of act) this.glyphPose(o, a, cell, s, L, unit);
+      for (const a of act) if (!a.def.side) this.glyphPose(o, a, cell, s, L, unit);
+      if (L.rtl) mirror(o);
+      for (const a of act) if (a.def.side) this.glyphPose(o, a, cell, s, L, unit);
       if (kar?.mode === 'pop' && now(cell)) { const e = span.get(cell.word)!; const u = clamp((prog - e[0]) / Math.max(0.6, (e[1] - e[0]) * 0.4), 0, 1); o.s *= 1 + 0.16 * Math.sin(Math.min(1, u) * Math.PI * 0.5); }
       return o;
     });
 
-    const plateP = this.platePose(act);
+    const plateP = this.platePose(act, L.rtl);
     for (const pl of s.plates) { const o = pl.with === undefined ? plateP : poses[pl.with]; this.quad(dst, tex, at(pl, o), o, { uv: pl.fill, rot: tf.rot }); }
 
     if (kar?.mode === 'box') s.cells.forEach((cell, i) => {
@@ -583,8 +586,8 @@ export class Compositor {
     if (kar && kar.mode !== 'box') s.cells.forEach((cell, i) => {
       if (!cell.hi) return;
       if (kar.mode === 'fill') {
-        const f = clamp(prog - i, 0, 1);
-        if (f > 0) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv: cell.hi, rot: tf.rot + cell.rot / RAD, ...(f < 1 ? { reveal: 1, prog: cell.a + (cell.b - cell.a) * f, soft: 0.02 } : {}) });
+        const f = clamp((prog - cell.at) / Math.max(1, cell.n), 0, 1), from = cell.rtl ? 1 - cell.b : cell.a;
+        if (f > 0) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv: cell.hi, rot: tf.rot + cell.rot / RAD, ...(f < 1 ? { reveal: cell.rtl ? 2 : 1, prog: from + (cell.b - cell.a) * f, soft: 0.02 } : {}) });
       } else if (now(cell)) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv: cell.hi, rot: tf.rot + cell.rot / RAD });
     });
 
@@ -599,16 +602,17 @@ export class Compositor {
     const i = u === unit ? cell.i : u === 'word' ? cell.word : u === 'line' ? cell.line : u === 'all' ? 0 : cell.i;
     const n = u === unit ? s.units : u === 'word' ? L.words : u === 'line' ? L.lines.length : 1;
     const p = a.def.kind === 'loop' ? a.p : staggered(a.p, rankOf(a.def.order, i, n), n, a.def.win ?? 1);
-    a.def.fn(o, p, { i, n, r: rnd(i, 1), r2: rnd(i, 2), t: a.t, cx: cell.cx / Math.max(1, s.w), cy: cell.cy / Math.max(1, s.h), word: cell.word, line: cell.line });
+    a.def.fn(o, p, { i, n, r: rnd(i, 1), r2: rnd(i, 2), t: a.t, cx: (cell.cx / Math.max(1, s.w)) * (L.rtl && !a.def.side ? -1 : 1), cy: cell.cy / Math.max(1, s.h), word: cell.word, line: cell.line });
   }
 
   /** Backgrounds of animated text fade and settle in with the first letters. */
-  private platePose(act: Active<TextAnimDef>[]): Pose {
+  private platePose(act: Active<TextAnimDef>[], rtl: boolean): Pose {
     const o = pose();
     for (const a of act) {
       if (a.def.unit === 'all') a.def.fn(o, a.p, { i: 0, n: 1, r: 0.5, r2: 0.5, t: a.t, cx: 0, cy: 0, word: 0, line: 0 });
       else if (a.def.kind !== 'loop') { const e = clamp(a.p * 3, 0, 1); o.op *= e; o.sx *= 0.86 + 0.14 * (1 - (1 - e) ** 3); }
     }
+    if (rtl) mirror(o);
     return o;
   }
 

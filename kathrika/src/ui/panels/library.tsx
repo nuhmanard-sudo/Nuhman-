@@ -163,7 +163,7 @@ export function StickerPanel() {
   if (edits && d) {
     return (
       <Sheet title={nameOf(d)}>
-        {(d.text !== undefined || own.sticker === 'emoji') && <label class="fl"><span>{t('sticker_text')}</span><input class="in" value={own.text ?? d.text ?? ''} onInput={(e) => put({ text: e.currentTarget.value }, 'stext')} onBlur={seal} /></label>}
+        {(d.text !== undefined || own.sticker === 'emoji') && <label class="fl"><span>{t('sticker_text')}</span><input class="in" dir="auto" value={own.text ?? d.text ?? ''} onInput={(e) => put({ text: e.currentTarget.value }, 'stext')} onBlur={seal} /></label>}
         {HINT[own.sticker] && <p class="hint">{t(HINT[own.sticker])}</p>}
         {d.color && <ColorRow value={own.color ?? d.color} onPick={(c) => put({ color: c }, 'scol')} />}
         <Slider label={t('opacity')} value={Math.round(own.tf.opacity * 100)} min={0} max={100} def={100} onInput={(v) => put({ tf: { ...own.tf, opacity: v / 100 } }, 'sop')} />

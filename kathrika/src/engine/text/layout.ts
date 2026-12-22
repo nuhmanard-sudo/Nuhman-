@@ -1,19 +1,30 @@
 /** Turns styled text into positioned syllables, lines and words. Works in project pixels. */
 import type { Mark, TextStyle } from '../model';
-import { clusters, isJoinedScript, isRtl, normalizeMalayalam } from '@/ml/script';
+import { clusters, isJoinedScript, normalizeMalayalam, pieces, wordsIn } from '@/ml/script';
 import { codesToPua, encodeCluster } from '@/ml/legacy';
+import { leftward, levels, visual } from './bidi';
 import { fonts, mendFor, useFont, type FontUse } from './fonts';
 
 export type Unit = 'all' | 'line' | 'word' | 'char';
 
-/** One syllable (or emoji, or joined-script word) and where its pen starts. */
-export interface Syl { s: string; font: string; x: number; w: number; line: number; word: number; i: number; /** Colour of its own, and which of the marks it is under. */ c?: string; m?: number }
+/** One syllable (or emoji, or connected letters) and its left edge. They are listed in the order they are read, whichever way that runs. */
+export interface Syl {
+  s: string; font: string; x: number; w: number; line: number; word: number; i: number;
+  /** How many letters of the text come before it, and how many it is. */
+  at: number; n: number;
+  /** Written from right to left. */
+  rtl?: boolean;
+  /** Colour of its own, and which of the marks it is under. */
+  c?: string; m?: number;
+}
 /** A stretch of text that can be drawn with a single call. */
-export interface Run { s: string; font: string; x: number; line: number; word: number; c?: string }
-export interface Line { y: number; x: number; w: number; asc: number; desc: number }
+export interface Run { s: string; font: string; x: number; line: number; word: number; c?: string; rtl?: boolean }
+export interface Line { y: number; x: number; w: number; asc: number; desc: number; rtl: boolean }
 export interface Layout {
   px: number; w: number; h: number; asc: number; desc: number;
-  syls: Syl[]; runs: Run[]; lines: Line[]; words: number;
+  syls: Syl[]; runs: Run[]; lines: Line[]; words: number; letters: number;
+  /** The text as a whole runs from right to left. */
+  rtl: boolean;
   ready: boolean;
 }
 
@@ -75,8 +86,10 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   // text that was made smaller to fit may come out a hair wider than planned; that is no reason to break a word
   const most = shrink < 1 && shrink > LEAST ? max * 1.04 : max;
 
-  type Piece = { s: string; font: string; w: number; x: number };
-  type Word = { p: Piece[]; w: number; m: number; asc: number; desc: number };
+  /** `lv`: which way it runs, as in bidi.ts. */
+  type Piece = { s: string; font: string; w: number; x: number; lv: number; n: number };
+  /** `tight`: no space before it. `by`: the direction of that space. `gap`: between its letters. */
+  type Word = { p: Piece[]; w: number; m: number; asc: number; desc: number; lv: number; tight?: boolean; by: number; gap: number };
   let ready = u.ready;
   /** Font of a word that has its own. */
   const own = (m: Mark | undefined) => {
@@ -88,33 +101,51 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   const widthOf = (font: string, s: string) => { c.font = font; return c.measureText(s).width; };
   const space = widthOf(u.legacy ? u.pal : u.css, ' ') * (u.legacy ? 0.9 : 1) + gap;
 
-  const shape = (word: string): Word => {
-    const n = count0++, mi = marks?.findIndex((m) => n >= m.a && n < m.b) ?? -1, f = own(marks?.[mi]), cl = isJoinedScript(word) ? [word] : clusters(word);
-    const p: Piece[] = cl.map((s) => {
-      const codes = f.u.legacy ? encodeCluster(s, f.u.legacy) : null;
-      return { s: codes ? codesToPua(codes) : mendFor(f.id, s), font: f.u.legacy && !codes ? f.u.pal : f.u.css, w: 0, x: 0 };
-    });
-    // positions come from growing prefixes, so kerning and ligatures between syllables are kept
+  /** Puts the pieces of a word side by side, each stretch the way it runs. Returns the width. */
+  const place = (p: Piece[], gap: number): number => {
+    const parts: Piece[][] = [];
+    for (const q of p) { const l = parts.at(-1); if (l && l[0].lv === q.lv) l.push(q); else parts.push([q]); }
     let x = 0;
+    for (const k of visual(parts.map((l) => l[0].lv))) {
+      const w = parts[k].reduce((a, q) => a + q.w + gap, -gap);
+      let o = 0;
+      for (const q of parts[k]) { q.x = q.lv & 1 ? x + w - o - q.w : x + o; o += q.w + gap; }
+      x += w + gap;
+    }
+    return x - gap;
+  };
+  const shape = ({ s: word, at, tight }: { s: string; at: number; tight?: boolean }, lv: Uint8Array): Word => {
+    const n = count0++, mi = marks?.findIndex((m) => n >= m.a && n < m.b) ?? -1, f = own(marks?.[mi]), joined = isJoinedScript(word), p: Piece[] = [];
+    for (let a = 0, b = 0; a < word.length; a = b) {
+      while (b < word.length && lv[at + b] === lv[at + a]) b++;
+      const part = word.slice(a, b);
+      // letters that stand below each other do not suit connected writing, whose words then stay whole
+      for (const k of joined && st.vert ? [{ s: part, n: clusters(part).length }] : pieces(part)) {
+        const codes = f.u.legacy ? encodeCluster(k.s, f.u.legacy) : null;
+        p.push({ s: codes ? codesToPua(codes) : mendFor(f.id, k.s), font: f.u.legacy && !codes ? f.u.pal : f.u.css, w: 0, x: 0, lv: lv[at + a], n: k.n });
+      }
+    }
+    // widths come from growing prefixes, so kerning and ligatures between syllables are kept
     for (let i = 0; i < p.length;) {
-      let j = i, run = '';
-      const x0 = x;
-      while (j < p.length && p[j].font === p[i].font) {
+      let j = i, run = '', x = 0;
+      while (j < p.length && p[j].font === p[i].font && p[j].lv === p[i].lv) {
         run += p[j].s;
-        const end = x0 + widthOf(p[i].font, run) + gap * (j - i + 1);
-        p[j].x = x;
-        p[j].w = end - x - gap;
+        const end = widthOf(p[i].font, run);
+        p[j++].w = end - x;
         x = end;
-        j++;
       }
       i = j;
     }
-    return { p, w: x - gap, m: mi, asc: f.asc, desc: f.desc };
+    const between = joined ? 0 : gap; // connected letters would come apart
+    return { p, w: place(p, between), m: mi, asc: f.asc, desc: f.desc, lv: Math.min(...p.map((q) => q.lv)), tight, by: at ? lv[at - 1] : 0, gap: between };
   };
   let count0 = 0;
 
-  const src = normalizeMalayalam(st.upper ? text.toLocaleUpperCase('en') : text);
-  const paras = src.split('\n').map((s) => ({ words: s.split(/[ \t\u00A0]+/).filter(Boolean).map(shape), rtl: isRtl(s) }));
+  const src = normalizeMalayalam(st.upper ? text.toLocaleUpperCase('en') : text), most0 = st.dir ? st.dir === 'rtl' : leftward(src) ?? false;
+  const paras = src.split('\n').map((s) => {
+    const rtl = st.dir ? most0 : leftward(s) ?? most0, lv = levels(s, rtl ? 1 : 0);
+    return { words: wordsIn(s).map((w) => shape(w, lv)), rtl };
+  });
 
   if (st.vert) return column();
   if (shrink === 1) {
@@ -125,7 +156,7 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
       for (const p of paras) {
         let w = 0;
         n++;
-        for (const q of p.words) { if (w && (w + space + q.w) * k > max) { n++; w = 0; } w += (w ? space : 0) + q.w; }
+        for (const q of p.words) { const s = q.tight ? 0 : space; if (w && (w + s + q.w) * k > max) { n++; w = 0; } w += (w ? s : 0) + q.w; }
       }
       return n;
     };
@@ -141,17 +172,17 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
     for (let word of para.words) {
       while (word.w > most && word.p.length > 1) { // a single word wider than the line, even when small
         if (row.length) flush();
-        let k = word.p.findIndex((q) => q.x + q.w > max);
-        if (k < 1) k = 1;
-        const head = word.p.slice(0, k), rest = word.p.slice(k), dx = rest[0].x;
-        row.push({ ...word, p: head, w: head[k - 1].x + head[k - 1].w });
+        let k = 0;
+        for (let o = 0; k < word.p.length - 1 && o + word.p[k].w <= max; k++) o += word.p[k].w + word.gap;
+        const head = word.p.slice(0, Math.max(1, k)), rest = word.p.slice(Math.max(1, k));
+        row.push({ ...word, p: head, w: place(head, word.gap) });
         w = row[0].w;
         flush();
-        rest.forEach((q) => (q.x -= dx));
-        word = { ...word, p: rest, w: word.w - dx };
+        word = { ...word, p: rest, w: place(rest, word.gap) };
       }
-      if (row.length && w + space + word.w > (st.fit ? most : max)) flush();
-      w += (row.length ? space : 0) + word.w;
+      const before = word.tight ? 0 : space;
+      if (row.length && w + before + word.w > (st.fit ? most : max)) flush();
+      w += (row.length ? before : 0) + word.w;
       row.push(word);
     }
     flush();
@@ -159,32 +190,31 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
 
   const bw = Math.max(st.wide ? max : 1, ...rows.map((r) => r.w));
   const syls: Syl[] = [], runs: Run[] = [], lines: Line[] = [];
-  let wi = 0, i = 0, y = 0;
+  let wi = 0, i = 0, y = 0, letters = 0;
   rows.forEach((r, line) => {
     const x0 = st.align === 'l' ? 0 : st.align === 'r' ? bw - r.w : (bw - r.w) / 2, up = Math.max(0, ...r.words.map((w) => w.asc)) || asc, down = Math.max(0, ...r.words.map((w) => w.desc)) || desc;
     y += line ? lh * Math.max(1, up / asc) : up;
-    lines.push({ y, x: x0, w: r.w, asc: up, desc: down });
+    lines.push({ y, x: x0, w: r.w, asc: up, desc: down, rtl: r.rtl });
+    // where each word stands: they are counted as they are read, but placed the way the line runs
+    const row = r.words.flatMap((w, k) => (k && !w.tight ? [{ lv: w.by, w: space, k: -1 }] : []).concat({ lv: w.lv, w: w.w, k })), left: number[] = [];
     let x = x0;
-    for (const word of r.rtl ? [...r.words].reverse() : r.words) {
-      const col = marks?.[word.m]?.c, c = col ? { c: col } : undefined, m = word.m < 0 ? undefined : { m: word.m };
-      for (const q of word.p) syls.push({ s: q.s, font: q.font, x: x + q.x, w: q.w, line, word: wi, i: i++, ...c, ...m });
-      if (gap) for (const q of word.p) runs.push({ s: q.s, font: q.font, x: x + q.x, line, word: wi, ...c });
-      else {
-        let k = 0;
-        while (k < word.p.length) {
-          let j = k, s = '';
-          while (j < word.p.length && word.p[j].font === word.p[k].font) s += word.p[j++].s;
-          runs.push({ s, font: word.p[k].font, x: x + word.p[k].x, line, word: wi, ...c });
-          k = j;
-        }
+    for (const k of visual(row.map((q) => q.lv))) { left[row[k].k] = x; x += row[k].w; }
+    r.words.forEach((word, n) => {
+      const col = marks?.[word.m]?.c, c = col ? { c: col } : undefined, m = word.m < 0 ? undefined : { m: word.m }, x = left[n];
+      for (const q of word.p) { syls.push({ s: q.s, font: q.font, x: x + q.x, w: q.w, line, word: wi, i: i++, at: letters, n: q.n, ...(q.lv & 1 && { rtl: true }), ...c, ...m }); letters += q.n; }
+      for (let k = 0; k < word.p.length;) {
+        const a = word.p[k];
+        let j = k, s = '';
+        do s += word.p[j++].s; while (!word.gap && j < word.p.length && word.p[j].font === a.font && word.p[j].lv === a.lv);
+        runs.push({ s, font: a.font, x: x + Math.min(a.x, word.p[j - 1].x), line, word: wi, ...(a.lv & 1 && { rtl: true }), ...c });
+        k = j;
       }
-      x += word.w + space;
       wi++;
-    }
+    });
   });
-  return { px, w: bw, h: y + (lines.at(-1)?.desc ?? desc), asc, desc, syls, runs, lines, words: wi, ready };
+  return { px, w: bw, h: y + (lines.at(-1)?.desc ?? desc), asc, desc, syls, runs, lines, words: wi, letters, rtl: most0, ready };
 
-  /** One letter below the other. Each line of the text is a column, the next one to its right. */
+  /** One letter below the other. Each line of the text is a column, the next one to its right, or to its left where that is how people read. */
   function column(): Layout {
     const step = (w: Word) => (w.asc + w.desc) * 0.94 + gap, blank = (asc + desc) * 0.42, tall = (w: Word) => w.p.length * step(w);
     const longest = Math.max(1, ...paras.flatMap((p) => p.words.map(tall)));
@@ -200,29 +230,34 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
         col.words.push(w);
       }
     }
-    const high = Math.max(1, ...cols.map((c) => c.h)), syls: Syl[] = [], runs: Run[] = [], lines: Line[] = [];
-    let x = 0, wi = 0;
+    const high = Math.max(1, ...cols.map((c) => c.h)), syls: Syl[] = [], runs: Run[] = [], lines: Line[] = [], next = px * Math.max(0.05, st.line - 0.9);
+    const wide = Math.max(1, cols.reduce((a, c) => a + c.w + next, -next)), back = most0 || /[\u3040-\u30FF\u3400-\u9FFF]/.test(src);
+    let o = 0, wi = 0, letters = 0;
     for (const c of cols) {
+      const x = back ? wide - o - c.w : o;
       let y = st.align === 'l' ? 0 : st.align === 'r' ? high - c.h : (high - c.h) / 2;
       for (const w of c.words) {
         const col = marks?.[w.m]?.c, own = { ...(col ? { c: col } : {}) }, m = w.m < 0 ? {} : { m: w.m };
         for (const q of w.p) {
           const line = lines.length, at = x + (c.w - q.w) / 2;
-          lines.push({ y: y + w.asc, x: at, w: q.w, asc: w.asc, desc: w.desc });
-          syls.push({ s: q.s, font: q.font, x: at, w: q.w, line, word: wi, i: syls.length, ...own, ...m });
-          runs.push({ s: q.s, font: q.font, x: at, line, word: wi, ...own });
+          const rtl = q.lv & 1 ? { rtl: true } : {};
+          lines.push({ y: y + w.asc, x: at, w: q.w, asc: w.asc, desc: w.desc, rtl: !!(q.lv & 1) });
+          syls.push({ s: q.s, font: q.font, x: at, w: q.w, line, word: wi, i: syls.length, at: letters, n: q.n, ...rtl, ...own, ...m });
+          runs.push({ s: q.s, font: q.font, x: at, line, word: wi, ...rtl, ...own });
+          letters += q.n;
           y += step(w);
         }
         y += blank;
         wi++;
       }
-      x += c.w + px * Math.max(0.05, st.line - 0.9);
+      o += c.w + next;
     }
-    return { px, w: Math.max(1, x - px * Math.max(0.05, st.line - 0.9)), h: high, asc, desc, syls, runs, lines, words: wi, ready };
+    return { px, w: wide, h: high, asc, desc, syls, runs, lines, words: wi, letters, rtl: most0, ready };
   }
 }
 
-export const wordsOf = (s: string): string[] => s.split(/\s+/).filter(Boolean);
+/** The words of a text in the order they are read, counted the same way as in a layout. */
+export const wordsOf = (s: string): string[] => s.split('\n').flatMap((l) => wordsIn(l).map((w) => w.s));
 /** Keeps marks on their words while the text around them is typed. */
 export function keepMarks(from: string, to: string, marks: Mark[] | undefined): Mark[] | undefined {
   if (!marks?.length || from === to) return marks;
@@ -230,8 +265,9 @@ export function keepMarks(from: string, to: string, marks: Mark[] | undefined): 
   let l = 0, r = 0;
   while (l < n && a[l] === b[l]) l++;
   while (r < n - l && a[a.length - 1 - r] === b[b.length - 1 - r]) r++;
-  const at = (k: number) => (k <= l ? k : k >= a.length - r ? k + b.length - a.length : Math.min(k, b.length - r));
-  const out = marks.map((m) => ({ ...m, a: at(m.a), b: at(m.b) })).filter((m) => m.b > m.a);
+  // a word typed right before or right behind a marked one is not marked itself
+  const far = (k: number) => k >= a.length - r, moved = (k: number) => k + b.length - a.length, mid = (k: number) => Math.min(k, b.length - r);
+  const out = marks.map((m) => ({ ...m, a: far(m.a) ? moved(m.a) : mid(m.a), b: m.b <= l ? m.b : far(m.b) ? moved(m.b) : mid(m.b) })).filter((m) => m.b > m.a);
   return out.length ? out : undefined;
 }
 /** Changes the look of some words. Neighbours that end up alike become one mark, so a ground behind them has no gaps. */

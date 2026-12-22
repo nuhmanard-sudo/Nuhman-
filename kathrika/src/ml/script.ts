@@ -1,4 +1,4 @@
-/** Malayalam script basics: normalisation and splitting into user-perceived letters. */
+/** Script basics: one spelling for Malayalam, and splitting text of any script into letters and words. */
 
 export const VIRAMA = '\u0D4D';
 export const ZWNJ = '\u200C';
@@ -47,6 +47,55 @@ export function clusters(text: string): string[] {
   return out;
 }
 
-/** Scripts whose letters join up. They animate word by word, because splitting them would break the shapes. */
-export const isJoinedScript = (s: string): boolean => /[\u0600-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(s);
-export const isRtl = (s: string): boolean => /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(s);
+/** Arabic letters that never hold on to the next one: a new connected piece begins after them. */
+const LOOSE = /[\u0621-\u0625\u0627\u0629\u062F-\u0632\u0648\u0671-\u0677\u0688-\u0699\u06C0\u06C3-\u06CB\u06CD\u06CF\u06D2\u06D3\u06D5\u06EE\u06EF\u0759-\u075B\u076B\u076C\u0771\u0773\u0774\u0778\u0779\u0870-\u0882\u088E\u08AA-\u08AC\u08AE\u08B1\u08B2\u08B9\u200C]\p{Mn}*$/u;
+const ARABIC = /[\u0620-\u065F\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF\u0750-\u077F\u0870-\u08FF]/;
+/** Connected scripts that are rare enough to be moved a whole word at a time. */
+const WHOLE = /[\u0700-\u074F\u07CA-\u07FF\u0840-\u085F\u1800-\u18AF\uFB50-\uFDFF\uFE70-\uFEFC]/;
+/** A consonant that is written into the next one: the sign that says so, at the end of a letter. */
+const STACKS = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0C4D\u0CCD\u1039\u17D2\u1A60\u1B44\uA9C0]\u200D?$|\u0DCA\u200D$/;
+const INDIC = /^[\u0900-\u0DFF\u1000-\u109F\u1780-\u17FF\u1A20-\u1AAF\u1B00-\u1B7F\uA980-\uA9DF]/;
+
+/**
+ * What an animation may move on its own: syllables, single letters, or in connected writing the letters that hang together.
+ * `n` tells how many letters there are in each.
+ */
+export function pieces(text: string): { s: string; n: number }[] {
+  const out: { s: string; n: number }[] = [];
+  for (const c of clusters(text)) {
+    const last = out.at(-1);
+    const joined = last && (
+      WHOLE.test(c) ? WHOLE.test(last.s)
+        : ARABIC.test(c[0]) && c[0] !== '\u0621' && c[0] !== '\u0674' ? ARABIC.test(last.s) && !LOOSE.test(last.s)
+          : (STACKS.test(last.s) && INDIC.test(c)) || (last.s.endsWith('\u0B95\u0BCD') && c.startsWith('\u0BB7')) || (/[\u0BB6\u0BB8]\u0BCD$/.test(last.s) && c.startsWith('\u0BB0\u0BC0')));
+    if (!joined) out.push({ s: c, n: 1 });
+    else { last.s += c; if (!INDIC.test(c)) last.n++; }
+  }
+  return out;
+}
+
+/** Scripts whose letters join up, so that single letters cannot be pulled out of a word. */
+export const isJoinedScript = (s: string): boolean => ARABIC.test(s) || WHOLE.test(s);
+
+/** Scripts that are written without spaces between the words. */
+const DENSE = /[\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF\u19E0-\u19FF\u1A20-\u1AAF\u3040-\u30FF\u31F0-\u31FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u{20000}-\u{3FFFF}]/u;
+let dictionary: Intl.Segmenter | null | undefined;
+
+/** The words of a line. `tight` ones follow the one before them without a space, as in Thai, Chinese and Japanese. */
+export function wordsIn(line: string): { s: string; at: number; tight?: boolean }[] {
+  const out: { s: string; at: number; tight?: boolean }[] = [];
+  for (const m of line.matchAll(/\S+/g)) {
+    if (!DENSE.test(m[0])) { out.push({ s: m[0], at: m.index }); continue; }
+    if (dictionary === undefined) dictionary = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
+    let first = true, hold = '';
+    for (const g of dictionary ? dictionary.segment(m[0]) : [{ segment: m[0], index: 0, isWordLike: true }]) {
+      const at = m.index + g.index, last = out.at(-1);
+      if (!g.isWordLike && /^[\p{Ps}\p{Pi}]+$/u.test(g.segment)) { hold += g.segment; continue; } // an opening bracket goes with the word after it
+      if (!g.isWordLike && !first && !hold) { last!.s += g.segment; continue; } // a full stop never starts a line
+      out.push({ s: hold + g.segment, at: at - hold.length, ...(first ? {} : { tight: true }) });
+      first = false; hold = '';
+    }
+    if (hold) { if (first) out.push({ s: hold, at: m.index }); else out.at(-1)!.s += hold; }
+  }
+  return out;
+}

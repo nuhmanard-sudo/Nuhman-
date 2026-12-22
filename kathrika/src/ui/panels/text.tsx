@@ -5,6 +5,7 @@ import { TEXT_PRESETS } from '@/data';
 import { TEXT_PRESET_CATS } from '@/data/textPresets';
 import { newProject, newText, TEXT0, type Mark, type Paint, type Project, type TextItem, type TextStyle } from '@/engine/model';
 import { patch, remove } from '@/engine/ops';
+import { hasRtl, wayOf } from '@/engine/text/bidi';
 import { fonts, fontVersion, weightsOf, type FontDef } from '@/engine/text/fonts';
 import { keepMarks, markWords, wordsOf } from '@/engine/text/layout';
 import { toLegacyText } from '@/ml/legacy';
@@ -94,7 +95,7 @@ export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: str
   const setMode = (v: Mode) => { settle(); mode.value = v; keep('kb', v); const el = ta.current!; el.blur(); setTimeout(() => el.focus({ preventScroll: true }), 30); };
   return (
     <div class="wr">
-      <textarea ref={ta} class="in ta" rows={rows} value={raw.value} placeholder={hint ?? t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : 'ml'}
+      <textarea ref={ta} class="in ta" rows={rows} value={raw.value} placeholder={hint ?? t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : m === 'ml' || isMalayalam(raw.value) ? 'ml' : undefined} dir={wayOf(raw.value)}
         onInput={input} onPaste={paste} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
       <div class="row kbm">
         <Seg small opts={[['ml', t('kb_ml')], ['manglish', t('kb_manglish')], ['phone', t('kb_phone')]]} value={m} onPick={setMode} />
@@ -117,7 +118,7 @@ export function WordField({ i }: { i: TextItem }) {
     put(now, ''); el.value = now; el.setSelectionRange(a + (ml ?? s).length, a + (ml ?? s).length);
     if (ml) say('fml_found', { label: t('keep_code'), run: () => put(v.slice(0, a) + s + v.slice(b), '') });
   };
-  return <textarea class="in" rows={Math.min(5, i.text.split('\n').length)} value={i.text} aria-label={t('text')} autocomplete="off" spellcheck={false} onInput={(e) => put(e.currentTarget.value)} onPaste={paste} onBlur={seal} />;
+  return <textarea class="in" rows={Math.min(5, i.text.split('\n').length)} value={i.text} dir={wayOf(i.text)} aria-label={t('text')} autocomplete="off" spellcheck={false} onInput={(e) => put(e.currentTarget.value)} onPaste={paste} onBlur={seal} />;
 }
 
 /* ------------------------------------------------------------------ looks and fonts */
@@ -219,6 +220,7 @@ function StyleTab({ i }: { i: TextItem }) {
         <div class="ctl">
           <div class="row acts"><Seg small opts={[['l', <Icon n="left" s={18} />], ['c', <Icon n="center" s={18} />], ['r', <Icon n="right" s={18} />]]} value={s.align} onPick={(v) => set({ align: v })} /><button type="button" class={`pill ${s.italic ? 'on' : ''}`} onClick={() => set({ italic: !s.italic || undefined })}><i>I</i></button><button type="button" class={`pill ${s.under ? 'on' : ''}`} onClick={() => set({ under: !s.under || undefined })}><u>U</u></button><button type="button" class={`pill ${s.upper ? 'on' : ''}`} onClick={() => set({ upper: !s.upper || undefined })}>AA</button></div>
           <Toggle label={t('vertical')} on={!!s.vert} onSet={(v) => set({ vert: v || undefined })} />
+          {(hasRtl(i.text) || s.dir) && <><h3>{t('direction')}</h3><Chips opts={[['', t('auto')], ['rtl', t('way_rl')], ['ltr', t('way_lr')]]} value={s.dir ?? ''} onPick={(v) => set({ dir: (v || undefined) as TextStyle['dir'] })} /></>}
           {f && weightsOf(f).length > 1 && <Chips opts={weightsOf(f).map((w) => [String(w), String(w)] as [string, string])} value={String(s.weight)} onPick={(w) => set({ weight: +w })} />}
           <Slider label={t('size')} value={s.size} min={2} max={70} step={0.5} def={9} onInput={(v) => set({ size: v, fit: undefined }, 'sz')} />
           <Slider label={t('spacing')} value={P(s.spacing)} min={-10} max={60} onInput={(v) => set({ spacing: v / 100 }, 'ls')} />
@@ -239,7 +241,7 @@ function WordsTab({ i }: { i: TextItem }) {
   const tap = (n: number) => { const s = new Set(on.value); if (!s.delete(n)) s.add(n); on.value = s; };
   return (
     <div class="ctl">
-      <div class="wrap words">{l.map((w, n) => { const k = i.marks?.find((x) => n >= x.a && n < x.b); return <button type="button" key={n} class={`pill ${on.value.has(n) ? 'on' : ''}`} aria-pressed={on.value.has(n)} onClick={() => tap(n)}>{w}{k && <i style={{ background: k.bg ?? k.c ?? 'var(--tx3)' }} />}</button>; })}</div>
+      <div class="wrap words" dir={wayOf(i.text)}>{l.map((w, n) => { const k = i.marks?.find((x) => n >= x.a && n < x.b); return <button type="button" key={n} class={`pill ${on.value.has(n) ? 'on' : ''}`} aria-pressed={on.value.has(n)} onClick={() => tap(n)}>{w}{k && <i style={{ background: k.bg ?? k.c ?? 'var(--tx3)' }} />}</button>; })}</div>
       {off ? <p class="hint">{t('words_hint')}</p> : (
         <>
           <h3>{t('color')}</h3><ColorRow value={m.c} none={() => set({ c: undefined })} onPick={(c) => set({ c }, 'wc')} />

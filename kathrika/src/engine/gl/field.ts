@@ -82,7 +82,7 @@ export function maskField(m: Mask, ar: number, n: number): { data: Float32Array;
   else {
     const L = layoutText(m.text!, { ...TEXT0, font: m.font ?? TEXT0.font, weight: m.weight ?? TEXT0.weight, size: 20, line: 1.1, width: 90 }, 1000, 1000), s = Math.min(bw / L.w, bh / L.h);
     c.scale(s, s); c.translate(-L.w / 2, -L.h / 2);
-    for (const r of L.runs) { c.font = r.font; c.fillText(r.s, r.x, L.lines[r.line].y); }
+    for (const r of L.runs) { c.font = r.font; c.direction = r.rtl ? 'rtl' : 'ltr'; c.fillText(r.s, r.x, L.lines[r.line].y); }
     ready = L.ready;
   }
   return { data: distanceField(c.getImageData(0, 0, w, h).data, w, h, 4, 3), w, h, ready };

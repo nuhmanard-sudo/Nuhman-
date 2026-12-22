@@ -3,11 +3,11 @@ import { E, rnd, type AnimKind, type GlyphCtx, type Pose, type TextAnimDef } fro
 import type { Unit } from '@/engine/text/layout';
 
 type Fn = (o: Pose, p: number, c: GlyphCtx) => void;
-interface Opt { win?: number; order?: TextAnimDef['order']; dur?: number; out?: [string, string] | false }
+interface Opt { win?: number; order?: TextAnimDef['order']; dur?: number; out?: [string, string] | false; side?: boolean }
 const inn: TextAnimDef[] = [], outs: TextAnimDef[] = [], loops: TextAnimDef[] = [];
 
 function pair(id: string, name: string, ml: string, unit: Unit, fn: Fn, o: Opt = {}) {
-  const mk = (kind: AnimKind, n: string, m: string): TextAnimDef => ({ id: `${id}-${kind}`, name: n, ml: m, kind, unit, win: o.win, order: o.order, dur: o.dur ?? 0.8, fn });
+  const mk = (kind: AnimKind, n: string, m: string): TextAnimDef => ({ id: `${id}-${kind}`, name: n, ml: m, kind, unit, win: o.win, order: o.order, side: o.side, dur: o.dur ?? 0.8, fn });
   inn.push(mk('in', name, ml));
   if (o.out !== false) outs.push(mk('out', o.out?.[0] ?? name, o.out?.[1] ?? ml));
 }
@@ -25,8 +25,8 @@ pair('t-drop', 'Drop', 'വീണുവരവ്', 'char', (o, p) => { o.y -= (1
 pair('t-wrise', 'Word rise', 'വാക്ക് ഉയരൽ', 'word', (o, p) => { o.y += (1 - E.out(p)) * 0.8; fade(o, p); }, { win: 0.5, dur: 0.9 });
 pair('t-lrise', 'Line rise', 'വരി ഉയരൽ', 'line', (o, p) => { o.y += (1 - E.out5(p)) * 1; fade(o, p); }, { win: 0.6 });
 pair('t-lslide', 'Line slide', 'വരി സ്ലൈഡ്', 'line', (o, p, c) => { o.x += (1 - E.out5(p)) * (c.line % 2 ? 6 : -6); fade(o, p); }, { win: 0.7 });
-pair('t-left', 'From left', 'ഇടത്തുനിന്ന്', 'char', (o, p) => { o.x -= (1 - E.out(p)) * 1.6; fade(o, p); }, { win: 0.45, out: ['To left', 'ഇടത്തേക്ക്'] });
-pair('t-right', 'From right', 'വലത്തുനിന്ന്', 'char', (o, p) => { o.x += (1 - E.out(p)) * 1.6; fade(o, p); }, { win: 0.45, out: ['To right', 'വലത്തേക്ക്'] });
+pair('t-left', 'From left', 'ഇടത്തുനിന്ന്', 'char', (o, p) => { o.x -= (1 - E.out(p)) * 1.6; fade(o, p); }, { win: 0.45, side: true, out: ['To left', 'ഇടത്തേക്ക്'] });
+pair('t-right', 'From right', 'വലത്തുനിന്ന്', 'char', (o, p) => { o.x += (1 - E.out(p)) * 1.6; fade(o, p); }, { win: 0.45, side: true, out: ['To right', 'വലത്തേക്ക്'] });
 pair('t-zoom', 'Zoom', 'സൂം', 'all', (o, p) => { o.s *= E.lerp(0.4, 1, E.out(p)); fade(o, p, 2.5); });
 pair('t-slam', 'Slam', 'ഇടി', 'all', (o, p, c) => { const e = E.in(Math.min(1, p * 1.8)); o.s *= E.lerp(4, 1, e); o.op *= Math.min(1, p * 4); o.blur = (1 - e) * 0.03; if (e >= 1) { const k = (1 - p) * 2; o.x += (rnd(Math.floor(c.t * 40), 1) - 0.5) * 0.16 * k; o.y += (rnd(Math.floor(c.t * 40), 2) - 0.5) * 0.16 * k; } }, { dur: 0.6 });
 pair('t-wslam', 'Word slam', 'വാക്ക് ഇടി', 'word', (o, p) => { const e = E.out5(p); o.s *= E.lerp(3.2, 1, e); o.op *= Math.min(1, p * 5); o.blur = (1 - e) * 0.05; }, { win: 0.35, dur: 1 });

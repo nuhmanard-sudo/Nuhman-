@@ -58,7 +58,7 @@ export function MarkersPanel() {
       <div class="mks">{l.map((m, k) => (
         <div key={k} class={Math.abs(m.t - at) < 0.05 ? 'on' : ''}>
           <button type="button" class="mks-t" onClick={() => thePlayer()?.seek(m.t + 1e-4)}>{clock(m.t, true, p.fps)}</button>
-          <input class="in" value={m.name ?? ''} placeholder={t('marker_note')} aria-label={t('marker_note')} onInput={(e) => put(k, { name: e.currentTarget.value || undefined }, 'mkn' + k)} onBlur={seal} />
+          <input class="in" dir="auto" value={m.name ?? ''} placeholder={t('marker_note')} aria-label={t('marker_note')} onInput={(e) => put(k, { name: e.currentTarget.value || undefined }, 'mkn' + k)} onBlur={seal} />
           <button type="button" class="sw" aria-label={t('color')} style={{ background: m.c }} onClick={() => put(k, { c: MARKER_COLORS[(MARKER_COLORS.indexOf(m.c) + 1) % MARKER_COLORS.length] })} />
           <IconBtn n="trash" s={19} label={t('delete')} onClick={() => edit((q) => ({ ...q, markers: q.markers!.filter((_, i) => i !== k) }))} />
         </div>

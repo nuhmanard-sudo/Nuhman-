@@ -39,6 +39,25 @@ await page.evaluate(async (list) => {
 const near = (a, b, d = 12) => a.length >= 3 && [0, 1, 2].every((i) => Math.abs(a[i] - b[i]) <= d);
 const GREEN = [32, 160, 96], BLACK = [0, 0, 0];
 
+/* ---- the highlight goes through the words in the order in which they are read */
+const lit = await page.evaluate(async () => {
+  const { model: m, ops, fonts, player } = K, out = {};
+  await fonts.loadFonts([{ id: 'amiri', weight: 700 }, { id: 'manjari', weight: 700 }]);
+  player.comp.resize(1280, 300);
+  for (const [name, text] of [['arabic', 'السلام عليكم ورحمة الله وبركاته'], ['malayalam', 'എന്റെ കേരളം എത്ര സുന്ദരം'], ['mixed', 'مرحبا Kerala كيف الحال']]) for (const mode of ['color', 'fill', 'box', 'pop']) {
+    const p = ops.addLayer(m.newProject({ w: 1280, h: 300, bg: { t: 'color', c: '#000000' } }), m.newText(text, 0, 4, { style: { ...structuredClone(m.TEXT0), font: 'amiri', weight: 700, size: 22, width: 1.5, shadow: undefined }, karaoke: { c: '#ff0000', mode } }));
+    out[`${name} ${mode}`] = [0.3, 1.2, 2.2, 3.2].map((t) => {
+      const r = player.comp.pixels(p, t, player.frames.provider, {}, 640); let a = Infinity, b = -1;
+      for (let i = 0; i < r.px.length; i += 4) if (r.px[i] > 150 && r.px[i + 1] < 90) { const x = (i / 4) % r.w; a = Math.min(a, x); b = Math.max(b, x); }
+      return [a, b];
+    });
+  }
+  return out;
+});
+const goes = (l, k, up) => l.every((x, i) => x[1] >= 0 && (!i || (up ? x[k] > l[i - 1][k] : x[k] < l[i - 1][k])));
+const wrong = Object.entries(lit).filter(([n, l]) => { const up = n.startsWith('mal'), whole = n.endsWith('fill'); return n === 'mixed fill' ? !(l[0][0] > l[3][0] && l.every((x) => Math.abs(x[1] - l[0][1]) < 3)) : !goes(l, up ? 1 : 0, up) || (whole && l.some((x) => Math.abs(x[up ? 0 : 1] - l[0][up ? 0 : 1]) > 3)); });
+check(!wrong.length, 'the highlight goes from the first word to the last, in Arabic from right to left', JSON.stringify(wrong.length ? wrong : lit['arabic color']));
+
 /* ---- combined clips look and sound like their parts */
 const nest = await page.evaluate(async () => {
   const { model: m, ops } = K;

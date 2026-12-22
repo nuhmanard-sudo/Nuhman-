@@ -63,7 +63,7 @@ export function MaskPanel() {
   return (
     <Sheet title={t('mask')} onReset={m ? () => { clear(); if (n !== 'shape') kind.value = 'shape'; } : undefined}
       tabs={<Seg small opts={[['shape', <Icon n="shapes" s={19} />], ['text', <Icon n="text" s={19} />], ['pen', <Icon n="nib" s={19} />], ['brush', <Icon n="brush" s={19} />]]} value={n} onPick={go} />}>
-      {n === 'text' && m && <label class="fl"><input class="in" value={m.text ?? ''} aria-label={t('text')} placeholder={t('type_here')} onInput={(e) => { const text = e.currentTarget.value; setMask(i.id, { text, ...boxFor(i, maskTextShape({ ...m, text }), m.w) }, 'mask-t'); }} onBlur={seal} /></label>}
+      {n === 'text' && m && <label class="fl"><input class="in" dir="auto" value={m.text ?? ''} aria-label={t('text')} placeholder={t('type_here')} onInput={(e) => { const text = e.currentTarget.value; setMask(i.id, { text, ...boxFor(i, maskTextShape({ ...m, text }), m.w) }, 'mask-t'); }} onBlur={seal} /></label>}
       {n === 'pen' && m && <><p class="hint">{t('m_pen_hint')}</p><div class="row acts"><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => setMask(i.id, { pts: m.pts!.slice(0, -1) }, '')}><Icon n="undo" s={17} />{t('undo_last')}</button><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => { setMask(i.id, { pts: [], ...HOME }, ''); open.value = true; }}><Icon n="trash" s={17} />{t('clear')}</button>{open.value && (m.pts?.length ?? 0) > 2 && <button type="button" class="pill pri" onClick={() => closeOutline(i.id)}><Icon n="check" s={17} />{t('done')}</button>}</div></>}
       {n === 'brush' && m && (
         <>

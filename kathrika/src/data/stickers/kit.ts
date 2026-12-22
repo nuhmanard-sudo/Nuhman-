@@ -1,5 +1,7 @@
 /** Drawing helpers shared by the stickers. The box is 100 units high, y runs down, light comes from the top left. */
+import { hasRtl, leftward } from '@/engine/text/bidi';
 import { requestFont } from '@/engine/text/fonts';
+import { pieces } from '@/ml/script';
 import type { StickerDef } from '../types';
 
 export type Ctx = CanvasRenderingContext2D;
@@ -185,7 +187,7 @@ export class Pen {
     const { c } = this, s = text.trim(); if (!s) return [0, 0];
     let lw = o.line ? o.lw ?? 5 : 0, deep = o.deep ?? 0; const font = family(s, o.font ?? 'tnjoy'), L = lay(c, o.as?.trim() || s, { ...o, w: o.w - lw, h: o.h - lw - deep }, font), k = L.size; lw = min(lw, k * 27); deep = min(deep, k * 22);
     const H = (L.up + L.down + L.lead * (L.lines.length - 1)) * k, top = -(H + deep) / 2; if (o.as?.trim()) L.lines = [s];
-    c.save(); c.translate((o.x ?? 0) - ((o.side ?? 0) * (L.w * k + lw)) / 2, o.y ?? 0); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.font = css(font, 100); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    c.save(); c.translate((o.x ?? 0) - ((o.side ?? 0) * (L.w * k + lw)) / 2, o.y ?? 0); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.font = css(font, 100); c.direction = leftward(s) ? 'rtl' : 'ltr'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     let real = 0; const each = (how: 'fillText' | 'strokeText', dy: number) => L.lines.forEach((r, i) => { const m = c.measureText(r), a = m.actualBoundingBoxLeft, b = m.actualBoundingBoxRight; real = max(real, a + b); c[how](r, (a - b) / 2 + ((o.side ?? 0) * (L.w - a - b)) / 2, top / k + dy / k + L.up + i * L.lead); });
     if (this.edge) { c.strokeStyle = c.fillStyle = this.tone; c.lineWidth = (lw + (this.edge * 2) / this.k) / k; for (let d = 0; d <= deep; d += 2) each('strokeText', d); each('fillText', 0); }
     else {
@@ -198,9 +200,13 @@ export class Pen {
   /** One line of words whose letters move by themselves: `move` gives the shift, turn and scale of letter `i` of `n`; `cols` colours them in turn. */
   dance(text: string, o: Word, move: (i: number, n: number) => [dx: number, dy: number, turn?: number, k?: number], cols?: string[]): void {
     const { c } = this, s = text.trim(); if (!s) return; let lw = o.line ? o.lw ?? 5 : 0, deep = o.deep ?? 0; const font = family(s, o.font ?? 'tnjoy'), L = lay(c, s, { ...o, lines: 1, w: o.w - lw, h: o.h - lw - deep }, font), k = L.size; lw = min(lw, k * 27); deep = min(deep, k * 22);
+    const rtl = leftward(s); c.save(); c.direction = rtl ? 'rtl' : 'ltr'; c.textAlign = 'left';
     const m = c.measureText(s), x0 = (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, half = (L.up + L.down) / 2, base = (L.up - L.down) / 2, list: { g: string; x: number; w: number }[] = [];
-    let n = 0; for (const g of glyphs(s, true)) { const a = c.measureText(s.slice(0, n)).width, b = c.measureText(s.slice(0, (n += g.length))).width; if (g.trim()) list.push({ g, x: x0 + (a + b) / 2, w: b - a }); }
-    c.save(); c.translate(o.x ?? 0, (o.y ?? 0) - deep / 2); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; const way = list.map((_, i) => move(i, list.length));
+    let n = 0; if (rtl) { // the first letter stands on the right, and letters that hang together move together
+      for (const q of s.split(/(\s+)/)) for (const { s: g } of hasRtl(q) ? pieces(q) : [{ s: q }]) { const w = c.measureText(g).width; if (g.trim()) list.push({ g, x: n + w / 2, w }); n += w; }
+      for (const l of list) l.x = x0 + n - l.x;
+    } else for (const g of glyphs(s, true)) { const a = c.measureText(s.slice(0, n)).width, b = c.measureText(s.slice(0, (n += g.length))).width; if (g.trim()) list.push({ g, x: x0 + (a + b) / 2, w: b - a }); }
+    c.translate(o.x ?? 0, (o.y ?? 0) - deep / 2); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.textBaseline = 'alphabetic'; const way = list.map((_, i) => move(i, list.length));
     const each = (how: 'fillText' | 'strokeText', dy: number, paint?: (i: number) => Paint) => list.forEach((l, i) => { const [x, y, a = 0, z = 1] = way[i]; if (z <= 0) return; c.save(); c.translate(l.x + x / k, (y + dy) / k); if (a) c.rotate(a); c.scale(z, z); if (paint) c.fillStyle = paint(i); c[how](l.g, -l.w / 2, base); c.restore(); });
     if (this.edge) { c.strokeStyle = this.tone; c.lineWidth = (lw + (this.edge * 2) / this.k) / k; for (let d = 0; d <= deep; d += 2) each('strokeText', d); }
     else {

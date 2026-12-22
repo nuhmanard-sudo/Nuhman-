@@ -29,6 +29,12 @@ export const pose = (): Pose => ({
   reveal: 0, prog: 1, soft: 0.05, tint: [1, 1, 1, 0], fxAmt: 0,
 });
 
+/** Turns a movement round, so that it follows text from right to left the way it follows text from left to right. */
+export function mirror(o: Pose) {
+  o.x = -o.x; o.rot = -o.rot; o.ry = -o.ry; o.kx = -o.kx; o.px = -o.px;
+  if (o.reveal === 1) o.reveal = 2; else if (o.reveal === 2) o.reveal = 1;
+}
+
 export type AnimKind = 'in' | 'out' | 'loop';
 
 export interface ClipAnimDef {
@@ -50,6 +56,8 @@ export interface TextAnimDef {
   id: string; name: string; ml?: string; kind: AnimKind; unit: Unit;
   /** Share of the time each piece takes; the rest is spread between them. Small = one after another. */
   win?: number;
+  /** Its name says from which side it comes. All others are mirrored for text that runs from right to left. */
+  side?: boolean;
   order?: 'fwd' | 'rev' | 'mid' | 'edge' | 'rnd';
   dur?: number;
   fn(o: Pose, p: number, c: GlyphCtx): void;

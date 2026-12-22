@@ -192,6 +192,8 @@ export interface TextStyle {
   curve?: number;
   /** Letters stand one below the other. */
   vert?: boolean;
+  /** Which way the lines run, where that is not left to the words themselves. */
+  dir?: 'ltr' | 'rtl';
   /** The block always takes up its whole width, so lines on the left keep their edge whatever is typed. */
   wide?: boolean;
 }

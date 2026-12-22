@@ -5,6 +5,7 @@ import { captionsOf, countWords, joinLines, replaceWords, splitLine } from '@/en
 import { duration, type Id, type TextItem } from '@/engine/model';
 import { moveAll, patch, remove } from '@/engine/ops';
 import { parseCues, toSrt, type Cue } from '@/lib/cues';
+import { wayOf } from '@/engine/text/bidi';
 import { keepMarks } from '@/engine/text/layout';
 import { isMalayalam } from '@/ml/script';
 import { haptic, hosted, saveFile } from '@/platform';
@@ -31,7 +32,7 @@ export function CaptionsPanel() {
     <Sheet title={t('captions')} tall extra={page.value === 'list' ? <button type="button" class="tx" onClick={() => { text.value = list.map((c) => c.text).join('\n'); page.value = 'write'; }}>{t('edit')}</button> : page.value === 'write' && list.length ? <button type="button" class="tx" onClick={() => { page.value = 'list'; }}>{t('back')}</button> : undefined}>
       {page.value === 'write' && (
         <>
-          <textarea class="in ta tallta" value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} onInput={(e) => { text.value = e.currentTarget.value; }}
+          <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} onInput={(e) => { text.value = e.currentTarget.value; }}
             onPaste={async (e) => { const s = e.clipboardData?.getData('text/plain'); if (!s || isMalayalam(s) || /-->|\[\d+:\d+/.test(s)) return; e.preventDefault(); const el = e.currentTarget, a = el.selectionStart, b = el.selectionEnd, ml = await fromPasted(s); text.value = text.peek().slice(0, a) + (ml ?? s) + text.peek().slice(b); if (ml) say('fml_found'); }} />
           <div class="row acts">
             <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); const cues = parseCues(text.peek()); if (cues.length) { setCaptions(cues); page.value = 'list'; } else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>
@@ -66,8 +67,8 @@ function Finder({ list }: { list: TextItem[] }) {
   const what = useSignal(''), to = useSignal(''), n = countWords(list, what.value);
   return (
     <form class="row cue-f" onSubmit={(e) => { e.preventDefault(); if (n) edit((p) => replaceWords(p, list.map((c) => c.id), what.peek(), to.peek())); }}>
-      <input class="in" value={what.value} placeholder={t('find')} aria-label={t('find')} onInput={(e) => { what.value = e.currentTarget.value; }} />
-      <input class="in" value={to.value} placeholder={t('replace_with')} aria-label={t('replace_with')} onInput={(e) => { to.value = e.currentTarget.value; }} />
+      <input class="in" dir="auto" value={what.value} placeholder={t('find')} aria-label={t('find')} onInput={(e) => { what.value = e.currentTarget.value; }} />
+      <input class="in" dir="auto" value={to.value} placeholder={t('replace_with')} aria-label={t('replace_with')} onInput={(e) => { to.value = e.currentTarget.value; }} />
       <button type="submit" class="pill pri" disabled={!n}>{t('replace')}{n ? ` · ${n}` : ''}</button>
     </form>
   );
@@ -86,7 +87,7 @@ function CueList({ list }: { list: TextItem[] }) {
       {list.map((c, k) => (
         <div key={c.id} data-c={c.id} class={c.id === cur ? 'on' : ''}>
           <button type="button" onClick={() => thePlayer()?.seek(c.start + 0.02)}>{tenths(c.start)}</button>
-          <textarea class="in" rows={c.text.split('\n').length} value={c.text} aria-label={t('text')} onBlur={seal}
+          <textarea class="in" dir={wayOf(c.text)} rows={c.text.split('\n').length} value={c.text} aria-label={t('text')} onBlur={seal}
             onFocus={(e) => { const row = e.currentTarget.parentElement; open.value = c.id; thePlayer()?.seek(c.start + 0.02); setTimeout(() => row?.scrollIntoView({ block: 'nearest' }), 350); /* once the keyboard is up */ }}
             onInput={(e) => { const v = e.currentTarget.value; edit((p) => patch<TextItem>(p, c.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) })), 'cue' + c.id); }} />
           {/* the words keep the keyboard while these are touched */}
