@@ -1,22 +1,27 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useErrorBoundary } from 'preact/hooks';
 import { CameraScreen, filming } from './camera';
 import { Editor } from './editor';
 import { FmlPage, FontsPage } from './fontpages';
 import { Home } from './home';
-import { lang } from './i18n';
-import { screen } from './state';
+import { lang, t } from './i18n';
+import { SettingsPage } from './settings';
+import { panel, saveNow, screen } from './state';
 import { Templates } from './templates';
 import { Overlays } from './widgets';
 
 export function App() {
   const s = screen.value;
+  // a fault in one screen must not leave the person in front of an empty page: the draft is saved and they can go on
+  const [fault, again] = useErrorBoundary((e) => { console.error(e); void saveNow(); });
   useEffect(() => { document.documentElement.lang = lang.value; }, [lang.value]);
+  if (fault) return <div class="page oops"><p>{t('fault')}</p><button type="button" class="btn pri" onClick={() => { panel.value = null; again(); }}>{t('go_on')}</button><button type="button" class="tx" onClick={() => { panel.value = null; filming.value = null; screen.value = 'home'; again(); }}>{t('to_home')}</button></div>;
   return (
     <>
       {s === 'home' && <Home />}
       {s === 'templates' && <Templates />}
       {s === 'fonts' && <FontsPage />}
       {s === 'fml' && <FmlPage />}
+      {s === 'settings' && <SettingsPage />}
       {s === 'edit' && <Editor />}
       {filming.value && <CameraScreen />}
       <Overlays />

@@ -9,7 +9,8 @@ import { replaceAsset } from '@/engine/ops';
 import { importAll, PICTURES } from './actions';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
-import { openProject, screen, thePlayer, view } from './state';
+import { dropTemplate, ownTemplates, templateOf } from './projects';
+import { confirmBox, openProject, screen, thePlayer, view } from './state';
 import { star, starred, used, useShelf } from './shelf';
 import { Thumb } from './thumbs';
 import { clock } from './timeline';
@@ -19,10 +20,14 @@ const made = new Map<string, Project>();
 export const templateProject = (d: TemplateDef): Project => made.get(d.id) ?? made.set(d.id, d.make()).get(d.id)!;
 export const chosen = signal<TemplateDef | null>(null);
 
-export function TemplateCard({ d, w }: { d: TemplateDef; w: number }) {
+const first = signal<string | undefined>(undefined);
+/** Opens the gallery, at a category if one is given. */
+export function goTemplates(cat?: string) { first.value = cat; chosen.value = null; screen.value = 'templates'; }
+
+export function TemplateCard({ d, w, hold }: { d: TemplateDef; w: number; hold?: () => void }) {
   const p = templateProject(d), h = Math.round(w * Math.min(1.5, p.h / p.w));
   return (
-    <button type="button" class="tcard" style={{ width: w }} {...useHold(() => star('template', d.id), () => { used('template', d.id); chosen.value = d; screen.value = 'templates'; })}>
+    <button type="button" class="tcard" style={{ width: w }} {...useHold(hold ?? (() => star('template', d.id)), () => { if (!hold) used('template', d.id); chosen.value = d; screen.value = 'templates'; })}>
       <span style={{ height: h }}><Thumb p={p} w={w} h={Math.round((w * p.h) / p.w)} loop={Math.min(12, duration(p))} />{starred('template', d.id) && <i class="cell-s"><Icon n="star" s={13} /></i>}</span>
       <b>{nameOf(d)}</b>
     </button>
@@ -31,7 +36,7 @@ export function TemplateCard({ d, w }: { d: TemplateDef; w: number }) {
 
 /** Fills the places in order. Extra places reuse the same clips from a later moment. */
 export function fillTemplate(d: TemplateDef, files: Asset[]): Project {
-  let p: Project = { ...structuredClone(templateProject(d)), id: uid('p'), created: Date.now(), updated: Date.now(), name: nameOf(d), template: d.id };
+  let p: Project = { ...structuredClone(templateProject(d)), id: uid('p'), created: Date.now(), updated: Date.now(), name: nameOf(d), template: d.id.startsWith('own:') ? undefined : d.id };
   if (!files.length) return p;
   const used = new Map<string, number>();
   const spots = [...p.main, ...p.layers].filter((m): m is MediaItem => m.kind === 'media' && m.slot !== undefined).sort((a, b) => a.slot! - b.slot!);
@@ -45,14 +50,15 @@ export function fillTemplate(d: TemplateDef, files: Asset[]): Project {
 }
 
 export function Templates() {
-  const shelf = useShelf('template', TEMPLATES, TEMPLATE_CATS, [['all', `${t('all')} (${TEMPLATES.length})`]]), d = chosen.value, wide = Math.min(window.innerWidth, 1100), n = wide > 900 ? 5 : wide > 600 ? 4 : wide > 440 ? 3 : 2, w = Math.floor((wide - 16 * 2 - 12 * (n - 1)) / n);
+  const own = ownTemplates.value, shelf = useShelf('template', TEMPLATES, TEMPLATE_CATS, [['all', `${t('all')} (${TEMPLATES.length})`], ...(own.length || first.peek() === 'mine' ? [['mine', t('my_templates')] as [string, string]] : [])], first.peek()), d = chosen.value, wide = Math.min(window.innerWidth, 1100), n = wide > 900 ? 5 : wide > 600 ? 4 : wide > 440 ? 3 : 2, w = Math.floor((wide - 16 * 2 - 12 * (n - 1)) / n);
   if (d) return <TemplateView d={d} />;
   return (
     <div class="page">
       <header class="top"><IconBtn n="back" label={t('back')} onClick={() => { screen.value = 'home'; }} /><b>{t('templates')}</b></header>
       {shelf.tabs}
       {shelf.field}
-      <div class="tgrid" style={{ gridTemplateColumns: `repeat(${n}, ${w}px)` }}>{shelf.items.map((x) => <TemplateCard key={x.id} d={x} w={w} />)}</div>
+      <div class="tgrid" style={{ gridTemplateColumns: `repeat(${n}, ${w}px)` }}>{shelf.at === 'mine' ? own.map((x) => <TemplateCard key={x.id} d={templateOf(x)} w={w} hold={async () => { if (await confirmBox(`${t('delete')}: ${x.name}?`, t('delete'), true)) await dropTemplate(x.id); }} />) : shelf.items.map((x) => <TemplateCard key={x.id} d={x} w={w} />)}</div>
+      {shelf.at === 'mine' && <p class="hint">{t(own.length ? 'my_tpl_hint' : 'my_tpl_none')}</p>}
     </div>
   );
 }

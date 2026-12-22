@@ -248,6 +248,8 @@ export interface Project {
   template?: string;
   /** A picture instead of a video: one moment, and everything in it lasts as long as it does. */
   photo?: boolean;
+  /** When it was put in the bin. */
+  trash?: number;
   collage?: Collage;
   beat?: BeatPlan;
 }

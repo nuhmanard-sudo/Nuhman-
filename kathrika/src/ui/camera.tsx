@@ -19,6 +19,8 @@ import { keepSnap, Thumb } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider } from './widgets';
 
+/** What the phone's back button does while the camera is open. */
+export const leaveCamera = signal<(() => void) | null>(null);
 interface Job { done(list: Asset[]): void }
 export const filming = signal<Job | null>(null);
 /** Opens the camera. `done` gets the takes, each with the look it was filmed with. */
@@ -97,6 +99,7 @@ export function CameraScreen() {
     const l = takes.peek(); takes.value = []; filming.value = null;
     for (const x of l) if (x.a) await deleteAsset(x.a.id);
   };
+  leaveCamera.value = () => { if (writing.peek()) writing.value = false; else if (strip.peek()) strip.value = ''; else if (rec.current) void stop(); else void leave(); };
   const finish = () => { const l = takes.peek().map((x) => x.a).filter((a) => !!a); filming.value = null; if (l.length) job.done(l); };
   /** The phone's own camera app, for places where this page may not use the camera. */
   const other = async (accept: string) => { const l = await importAll(await chooseFiles(accept, false, true)); if (l.length) { filming.value = null; job.done(l); } };

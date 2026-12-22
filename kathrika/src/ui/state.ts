@@ -7,7 +7,7 @@ import { find, type Copied } from '@/engine/ops';
 import { Player } from '@/engine/player';
 import { t, type Str } from './i18n';
 
-export type Screen = 'home' | 'templates' | 'fonts' | 'fml' | 'edit';
+export type Screen = 'settings' | 'home' | 'templates' | 'fonts' | 'fml' | 'edit';
 export const screen = signal<Screen>('home');
 export const project = signal<Project | null>(null);
 export const sel = signal<Id | null>(null);
@@ -171,8 +171,9 @@ export function clipAtHead(): Id | null {
 
 /* ------------------------------------------------------------------ saving */
 
-export interface Draft { id: Id; name: string; updated: number; dur: number; w: number; h: number; thumb?: string; photo?: boolean }
-export const drafts = signal<Draft[]>([]);
+export interface Draft { id: Id; name: string; updated: number; dur: number; w: number; h: number; thumb?: string; photo?: boolean; trash?: number }
+/** Projects on the home screen, and those in the bin. */
+export const drafts = signal<Draft[]>([]), binned = signal<Draft[]>([]);
 let timer = 0, dirty = false;
 effect(() => { const p = project.value; if (!p) return; dirty = true; clearTimeout(timer); timer = window.setTimeout(saveNow, 900); });
 
@@ -195,7 +196,8 @@ export const setCoverMaker = (f: typeof coverOf) => { coverOf = f; };
 export async function loadDrafts() {
   const list = await db.all<Project>('projects').catch(() => []);
   const thumbs = await Promise.all(list.map((p) => db.get<string>('kv', 'thumb:' + p.id).catch(() => undefined)));
-  drafts.value = list.map((p, i) => ({ id: p.id, name: p.name, updated: p.updated, dur: duration(p), w: p.w, h: p.h, thumb: thumbs[i], photo: p.photo })).sort((a, b) => b.updated - a.updated);
+  const every = list.map((p, i): Draft => ({ id: p.id, name: p.name, updated: p.updated, dur: duration(p), w: p.w, h: p.h, thumb: thumbs[i], photo: p.photo, trash: p.trash })).sort((a, b) => b.updated - a.updated);
+  drafts.value = every.filter((d) => !d.trash); binned.value = every.filter((d) => d.trash).sort((a, b) => b.trash! - a.trash!);
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) void saveNow(); });
 

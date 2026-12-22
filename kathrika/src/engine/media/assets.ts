@@ -117,6 +117,12 @@ async function store(a: Asset, file: Blob) {
   } catch { setAsset({ ...a, temp: true }); }
 }
 
+/** Takes in a file that is described already, from a backup. */
+export async function putAsset(a: Asset, file: Blob) {
+  const n: Asset = { ...a, temp: undefined };
+  try { await db.put('blobs', a.id, file); await db.put('assets', a.id, n); setAsset(n); } catch { blobs.set(a.id, file); setAsset({ ...a, temp: true }); }
+}
+
 export async function deleteAsset(id: Id) {
   const m = new Map(assets.peek());
   m.delete(id);

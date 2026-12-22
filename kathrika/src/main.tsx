@@ -7,7 +7,9 @@ import { keepStorage } from '@/lib/db';
 import { native } from '@/platform';
 import { loadMyFonts } from './ui/fontstore';
 import { exporting } from './ui/export';
-import { chooseNone, closeProject, leave, levels, multi, panel, screen, sel } from './ui/state';
+import { filming, leaveCamera } from './ui/camera';
+import { emptyOldBin } from './ui/projects';
+import { ask, chooseNone, closeProject, leave, levels, multi, panel, screen, sel } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -33,6 +35,8 @@ function fitScreen() {
 /** The phone's back button closes one thing at a time instead of leaving the app. */
 function backButton() {
   const back = (): boolean => {
+    if (ask.peek()) { ask.peek()!.done(null); ask.value = null; return true; }
+    if (filming.peek()) { leaveCamera.peek()?.(); return true; }
     if (exporting.peek()) { exporting.value = false; return true; }
     if (panel.peek()) { panel.value = null; return true; }
     if (sel.peek() || multi.peek()) { chooseNone(); return true; }
@@ -56,7 +60,7 @@ setTileMaker((asset) => {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 fitScreen();
 backButton();
-void loadAssets();
+void loadAssets().then(emptyOldBin);
 void loadMyFonts();
 void keepStorage();
 render(<App />, document.getElementById('app')!);
