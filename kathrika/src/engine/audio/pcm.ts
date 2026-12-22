@@ -39,7 +39,11 @@ function call<T>(req: Job): Promise<T> {
   return new Promise<T>((ok, no) => { waiting.set(id, { ok: ok as (v: unknown) => void, no }); worker!.postMessage({ ...req, id }); });
 }
 
-export interface SoundInfo { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }
+export interface SoundInfo {
+  id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number;
+  /** Where a recording lies in its pack in public/sounds. */
+  at?: { file: string; from: number; bytes: number; /** dB */ gain: number };
+}
 export interface SoundLibrary { sfx: SoundInfo[]; sfxCats: [string, string, string][]; music: SoundInfo[]; musicCats: [string, string, string][] }
 let lib: Promise<SoundLibrary> | null = null;
 export function soundLibrary(): Promise<SoundLibrary> {
@@ -81,6 +85,7 @@ export const makers: { comp?: (id: Id) => Promise<Pcm> } = {};
 async function load(id: Id): Promise<Pcm> {
   const [scheme, name] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
   if (scheme === 'comp') return makers.comp!(id);
+  if (scheme === 'sfx' && /^[ew]-/.test(name)) return loadRecorded(name);
   if (scheme === 'sfx' || scheme === 'music') {
     const r = await call<{ ch: Int16Array[]; sr: number }>({ op: 'gen', kind: scheme, name, sr: SR });
     return finish(r.ch, r.sr);
@@ -89,6 +94,26 @@ async function load(id: Id): Promise<Pcm> {
   const long = (assetOf(id)?.dur ?? 0) > 1200;
   try { const p = await decodeStream(blob, long); if (p) return p; } catch { /* try the older way */ }
   return decodeWhole(blob);
+}
+
+/** The packs used last. Sounds beside each other in the list share one, so trying them out in turn loads it once. */
+const packs = new Map<string, Promise<ArrayBuffer>>();
+function pack(file: string): Promise<ArrayBuffer> {
+  const p = packs.get(file) ?? fetch(new URL(`sounds/${file}.mp3`, document.baseURI)).catch(() => null).then((r) => { if (!r?.ok) throw new Error('no-net'); return r.arrayBuffer(); });
+  packs.delete(file);
+  packs.set(file, p);
+  p.catch(() => packs.delete(file));
+  if (packs.size > 4) packs.delete(packs.keys().next().value!);
+  return p;
+}
+/** Silence that MP3 puts in front: 576 samples from the encoder, 529 from the decoder. Most browsers take it away themselves. */
+const MP3_LEAD = 1105;
+async function loadRecorded(name: string): Promise<Pcm> {
+  const s = (await soundLibrary()).sfx.find((x) => x.id === name);
+  if (!s?.at) throw new Error('no such sound');
+  const data = (await pack(s.at.file)).slice(s.at.from, s.at.from + s.at.bytes), b = await new OfflineAudioContext(2, 1, SR).decodeAudioData(data);
+  const n = Math.min(b.length, Math.round(s.dur! * SR)), skip = b.length - n >= MP3_LEAD ? MP3_LEAD : 0, g = 10 ** (s.at.gain / 20);
+  return finish(Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, c) => { const x = b.getChannelData(c), y = new Int16Array(n); for (let i = 0; i < n; i++) y[i] = i16(x[i + skip] * g); return y; }), SR);
 }
 
 export function finish(ch: Int16Array[], sr: number): Pcm {

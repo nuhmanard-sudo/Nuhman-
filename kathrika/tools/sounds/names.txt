@@ -1,0 +1,1310 @@
+# The recorded sounds, in the order the app shows them, by category. One line each: name in its library | English | Malayalam.
+# Names with a / are from earshot, the others from SFX Kit by Wyzowl. After changing this file run tools/sounds.mjs (see README.md).
+
+[whoosh]
+whoosh/fast | Stick whoosh, quick | വടിവീശൽ, പെട്ടെന്ന്
+whoosh/deep | Deep whoosh, heavy | കനത്തു താഴ്ന്ന വൂഷ്
+whoosh_fast/crisp | Crisp whoosh | തെളിഞ്ഞ വൂഷ്
+whoosh/long | Long deep whoosh | നീണ്ട കനത്ത വൂഷ്
+pass/air | Flying past, side to side | വശത്തുനിന്ന് വശത്തേക്ക് പാച്ചിൽ
+whoosh/sweep | Soft broom whoosh | ചൂലുകൊണ്ടൊരു മൃദു വൂഷ്
+whoosh/cloth | Flag flapping once | കൊടി ഒന്ന് പാറൽ
+whoosh/heavy | Something heavy passing | ഭാരമുള്ളത് കടന്നുപോക്ക്
+whoosh/stick | Stick swing | വടി ആഞ്ഞുവീശൽ
+whoosh/rope | Rope whirling | കയർ ചുഴറ്റൽ
+whoosh/plank | Plank swing | പലക വീശൽ
+whoosh/pipe | Whistling pipe swing | ചൂളംവിളിക്കുന്ന പൈപ്പ്
+whoosh/spin | Boomerang spinning past | ബൂമറാങ് കറങ്ങിപ്പോക്ക്
+swipe/hand | Hand swipe | കൈവീശൽ
+whoosh/low | Low heavy whoosh | താഴ്ന്ന കനത്ത വൂഷ്
+swish/fast | Thin fast swish | നേർത്ത സ്വിഷ്
+pass/flyby | Fly-by, long | നീണ്ട പാച്ചിൽ
+pro_whoosh_big/gritty | Big whoosh, gritty | പരുക്കൻ വൂഷ്
+pro_whoosh_big/long | Big whoosh, long | വലിയ വൂഷ്, നീണ്ടത്
+pro_whoosh_big/reverse | Big whoosh, reversed | വലിയ വൂഷ്, തിരിച്ച്
+pro_whoosh_big/swell | Big whoosh, swelling | വലിയ വൂഷ്, പെരുകുന്നത്
+pro_whoosh_big/tonal | Big whoosh, musical | വലിയ വൂഷ്, ഈണത്തോടെ
+pro_whoosh_big/windy | Big whoosh, windy | വലിയ വൂഷ്, കാറ്റോടെ
+pro_zip/arc | Synth zip, arc | സിന്ത് സിപ്പ്, വളഞ്ഞത്
+pro_zip/down | Synth zip, down | സിന്ത് സിപ്പ്, താഴോട്ട്
+pro_zip/down_warm | Synth zip, warm | സിന്ത് സിപ്പ്, ഊഷ്മളം
+pro_zip/up | Synth zip, up | സിന്ത് സിപ്പ്, മേലോട്ട്
+pro_zip/up_hi | Synth zip, high | സിന്ത് സിപ്പ്, ഉയരത്തിൽ
+swipe/cloth | Cloth swipe | തുണി സ്വൈപ്പ്
+swipe/flick | Cloth flick | തുണി തട്ടൽ
+swipe/glide | Cloth glide | തുണി തെന്നൽ
+swipe/paper | Paper swipe | കടലാസ് സ്വൈപ്പ്
+swipe/velvet | Velvet swipe | വെൽവെറ്റ് സ്വൈപ്പ്
+swish/blade | Blade swish | കത്തിവീശൽ
+swish/bright | Bright swish | തെളിഞ്ഞ സ്വിഷ്
+swish/cane | Cane swish | ചൂരൽ വീശൽ
+swish/flick | Flick swish | ചെറുസ്വിഷ്
+swish/stick | Stick swish, light | നേരിയ വടിവീശൽ
+swish/zing | Zing swish | സിങ് സ്വിഷ്
+swish/soft | Soft swish | മൃദു സ്വിഷ്
+whoosh_big/cape | Cape whoosh | മേലങ്കി വീശൽ
+whoosh_big/deep | Movie whoosh, deep | സിനിമാ വൂഷ്, കനത്തത്
+whoosh_big/gust | Movie whoosh, gust | സിനിമാ വൂഷ്, കാറ്റടി
+whoosh_big/jet | Movie whoosh, jet | സിനിമാ വൂഷ്, ജെറ്റ്
+whoosh_big/reverse | Movie whoosh, reversed | സിനിമാ വൂഷ്, തിരിച്ച്
+whoosh_big/swell | Movie whoosh, swelling | സിനിമാ വൂഷ്, പെരുകുന്നത്
+whoosh_big/thump | Whoosh into a thump | ഇടിയിൽ തീരുന്ന വൂഷ്
+whoosh_big/thump_airy | Airy whoosh into a thump | കാറ്റും ഇടിയും
+whoosh_big/thump_deep | Deep whoosh into a thump | കനത്ത വൂഷും ഇടിയും
+whoosh_fast/heavy | Fast whoosh, heavy | വേഗ വൂഷ്, കനത്തത്
+whoosh_fast/reverse | Fast whoosh, reversed | വേഗ വൂഷ്, തിരിച്ച്
+whoosh_fast/sleeve | Sleeve whoosh | കുപ്പായക്കൈ വീശൽ
+whoosh_fast/tight | Fast whoosh, tight | വേഗ വൂഷ്, ഒതുങ്ങിയത്
+whoosh_fast/whip | Whip whoosh | ചാട്ട വീശൽ
+whoosh_fast/whistle | Whistling whoosh | ചൂളമിടുന്ന വൂഷ്
+whoosh/soft | Soft short whoosh | മൃദുവായ ചെറുവൂഷ്
+swoosh/in | Whoosh, arriving | വന്നെത്തുന്ന വൂഷ്
+swoosh/out | Whoosh, leaving | മറഞ്ഞുപോകുന്ന വൂഷ്
+flick/thin | Tiny swish | കുഞ്ഞുസ്വിഷ്
+flick/paper | Paper flick | കടലാസ് ഞൊട്ടൽ
+slide/panel | Panel slide and stop | പാനൽ തെന്നിനിൽക്കൽ
+slide/paper | Paper sliding on a desk | മേശപ്പുറത്ത് കടലാസ് തെന്നൽ
+slide/sweep | One broom stroke | ചൂലുകൊണ്ടൊരു അടി
+whoosh/airy | Wide breathy whoosh | ശ്വാസംപോലൊരു വൂഷ്
+whoosh/pass | Object flying past | വസ്തു പറന്നുപോക്ക്
+suck/in | Air sucked in | കാറ്റ് അകത്തേക്ക് വലിക്കൽ
+dash/air | Dash | കുതിപ്പ്
+golf/swing | Golf club swing | ഗോൾഫ് വടി വീശൽ
+sword/swing | Sword swing | വാൾ ചുഴറ്റൽ
+knife/swish | Knife swish | പിച്ചാത്തി വീശൽ
+whip/swish | Whip swing | ചാട്ട ചുഴറ്റൽ
+swing/blade | Thin blade swing | നേർത്ത വാൾവീശൽ
+swing/heavy | Heavy club swing | ഗദ വീശൽ
+whoosh/blade | Fast sword whoosh | അതിവേഗ വാൾവീശൽ
+fire/whoosh | Flame whooshing up | തീ ആളിക്കത്തൽ
+whoosh-fast-hard | Whoosh, fast and hard | വൂഷ്, വേഗം, ശക്തം
+whoosh-fast-medium | Whoosh, fast and medium | വൂഷ്, വേഗം, ഇടത്തരം
+whoosh-fast-soft | Whoosh, fast and soft | വൂഷ്, വേഗം, മൃദു
+whoosh-medium-hard | Whoosh, medium and hard | വൂഷ്, ഇടത്തരം വേഗം, ശക്തം
+whoosh-medium-medium | Whoosh, medium and medium | വൂഷ്, ഇടത്തരം
+whoosh-medium-soft | Whoosh, medium and soft | വൂഷ്, ഇടത്തരം വേഗം, മൃദു
+whoosh-slow-hard | Whoosh, slow and hard | വൂഷ്, പതിയെ, ശക്തം
+whoosh-slow-medium | Whoosh, slow and medium | വൂഷ്, പതിയെ, ഇടത്തരം
+whoosh-slow-soft | Whoosh, slow and soft | വൂഷ്, പതിയെ, മൃദു
+swish-hard | Swish, hard | സ്വിഷ്, ശക്തം
+swish-medium | Swish, medium | സ്വിഷ്, ഇടത്തരം
+swish-soft | Swish, soft | സ്വിഷ്, മൃദു
+zip-in-hard | Zip in, hard | സൂം വരവ്, ശക്തം
+zip-in-medium | Zip in, medium | സൂം വരവ്, ഇടത്തരം
+zip-in-soft | Zip in, soft | സൂം വരവ്, മൃദു
+zip-out-hard | Zip out, hard | സൂം പോക്ക്, ശക്തം
+zip-out-medium | Zip out, medium | സൂം പോക്ക്, ഇടത്തരം
+zip-out-soft | Zip out, soft | സൂം പോക്ക്, മൃദു
+swipe-fast-firm | Swipe, fast and firm | സ്വൈപ്പ്, വേഗം, ഉറച്ചത്
+swipe-fast-soft | Swipe, fast and soft | സ്വൈപ്പ്, വേഗം, മൃദു
+swipe-medium-firm | Swipe, medium and firm | സ്വൈപ്പ്, ഇടത്തരം, ഉറച്ചത്
+swipe-medium-soft | Swipe, medium and soft | സ്വൈപ്പ്, ഇടത്തരം വേഗം, മൃദു
+swipe-slow-firm | Swipe, slow and firm | സ്വൈപ്പ്, പതിയെ, ഉറച്ചത്
+swipe-slow-soft | Swipe, slow and soft | സ്വൈപ്പ്, പതിയെ, മൃദു
+reverse-whoosh-long-soft | Reverse whoosh, long and soft | തിരിച്ച വൂഷ്, നീണ്ടത്, മൃദു
+reverse-whoosh-long-strong | Reverse whoosh, long and strong | തിരിച്ച വൂഷ്, നീണ്ടത്, ശക്തം
+reverse-whoosh-medium-soft | Reverse whoosh, medium and soft | തിരിച്ച വൂഷ്, ഇടത്തരം നീളം, മൃദു
+reverse-whoosh-medium-strong | Reverse whoosh, medium and strong | തിരിച്ച വൂഷ്, ഇടത്തരം നീളം, ശക്തം
+reverse-whoosh-short-soft | Reverse whoosh, short and soft | തിരിച്ച വൂഷ്, ചെറുത്, മൃദു
+reverse-whoosh-short-strong | Reverse whoosh, short and strong | തിരിച്ച വൂഷ്, ചെറുത്, ശക്തം
+
+[transition]
+clapperboard/clap | Film clapperboard | ക്ലാപ്പ് ബോർഡ്
+stop/tape | Music slowing to a halt | സംഗീതം ഇഴഞ്ഞുനിൽക്കൽ
+stop/zip | Zip running down | സിബ്ബ് ഇറങ്ങിനിൽക്കൽ
+stop/roll | Snare roll running down | ഡ്രം റോൾ ഇഴഞ്ഞുനിൽക്കൽ
+sweep/noise | Noise sweep | ഇരമ്പൽ ഉയരൽ
+teleport/out | Vanish with a pop | പോപ്പോടെ മറയൽ
+record/scratch | Needle dragged on vinyl | സൂചി ഉരയൽ
+page/turn | Paperback page | പുസ്തകത്താൾ മറിക്കൽ
+paper/page | Page swish and flap | താൾ മറിയൽ
+next/page | Page flicked forward | താൾ മുന്നോട്ട്
+back/turn | Page turned back | താൾ പിന്നോട്ട്
+back/leaf | Heavy page falling back | കനത്ത താൾ വീഴൽ
+curtain/draw | Curtain drawn | കർട്ടൻ വലിക്കൽ
+move-spin | Spin | കറക്കം
+move-zoom-in | Zoom in 2 | അടുത്തേക്ക് സൂം 2
+move-zoom-out | Zoom out | അകലേക്ക് സൂം
+appear-burst | Burst | പൊട്ടിവിടരൽ
+appear-dissolve | Dissolve | അലിഞ്ഞുപോകൽ
+appear-flip-quick | Flip, quick | മറിയൽ, വേഗം
+appear-flip-slow | Flip, slow | മറിയൽ, പതിയെ
+appear-materialise | Materialise | രൂപംകൊള്ളൽ
+appear-poof | Poof | പൂഫ്
+transform-deflate | Deflate | കാറ്റൊഴിയൽ
+transform-empty | Empty | ഒഴിയൽ
+transform-fill | Fill | നിറയൽ
+transform-grow | Grow | വളരൽ
+transform-inflate | Inflate | വീർക്കൽ
+transform-morph | Morph | രൂപമാറ്റം
+transform-shrink | Shrink | ചുരുങ്ങൽ
+transform-stretch | Stretch | വലിഞ്ഞുനീളൽ
+props-page-turn | Page turn 2 | പേജ് മറിയൽ 2
+
+[impact]
+impact/deep | Deep movie boom | കനത്ത സിനിമാ മുഴക്കം
+boom/door | Heavy door thud | കനത്ത വാതിലടി
+hit/drop | Heavy landing | ഭാരം വന്നുവീഴൽ
+thump/appear | Soft low thump | മൃദുവായ ഇടി
+boom/wide | Gong and drum boom | മണിയും പെരുമ്പറയും
+slam/door | Whoosh and slam | വൂഷും വാതിലടിയും
+knock/soft | Rounded knock | ഉരുണ്ട മുട്ട്
+thump/door | Door thump | വാതിൽ ചെറുതായടയൽ
+thump/book | Heavy book closed | കനത്ത പുസ്തകമടയ്ക്കൽ
+title/bag | Title hit, bag | ടൈറ്റിൽ ഇടി, ചാക്ക്
+title/door | Title hit, door | ടൈറ്റിൽ ഇടി, വാതിൽ
+impact/car | Car door and bag hit | കാർ ഡോറിന്റെ ഇടി
+impact/slam | Dark wooden slam | മരവാതിലിന്റെ ആഞ്ഞടി
+drop/sack | Sack dropped | ചാക്ക് വീഴൽ
+boom/heavy | Heavy low boom | താഴ്ന്ന കനത്ത ബൂം
+heavy_drop/floor | Very heavy drop | അതിഭാരം വീഴൽ
+cut_hit/air | Cut hit, airy | കട്ട് ഹിറ്റ്, കാറ്റോടെ
+cut_hit/kick | Cut hit, kick | കട്ട് ഹിറ്റ്, കിക്ക്
+cut_hit/punch | Cut hit, punch | കട്ട് ഹിറ്റ്, പഞ്ച്
+cut_hit/rumble | Cut hit, rumble | കട്ട് ഹിറ്റ്, മുഴക്കം
+cut_hit/sub | Cut hit, sub | കട്ട് ഹിറ്റ്, സബ്
+impact/blast | Movie impact, blast | സിനിമാ ഇടി, സ്ഫോടനം
+impact/classic | Movie impact, classic | സിനിമാ ഇടി, പതിവുള്ളത്
+impact/metal | Movie impact, metal | സിനിമാ ഇടി, ലോഹം
+impact/punch | Movie impact, punch | സിനിമാ ഇടി, പഞ്ച്
+impact/swell | Movie impact, swelling | സിനിമാ ഇടി, പെരുകുന്നത്
+pro_impact/air | Sub impact, airy | സബ് ഇടി, കാറ്റോടെ
+pro_impact/deep | Sub impact, deep | സബ് ഇടി, ആഴത്തിൽ
+pro_impact/rumble | Sub impact, rumble | സബ് ഇടി, മുഴക്കം
+pro_impact/short | Sub impact, short | സബ് ഇടി, ചെറുത്
+pro_impact/swell | Sub impact, swelling | സബ് ഇടി, പെരുകുന്നത്
+pro_sub_drop/bright | Clicked sub drop, bright | സബ് വീഴ്ച, തെളിഞ്ഞത്
+pro_sub_drop/low | Clicked sub drop, low | സബ് വീഴ്ച, താഴ്ന്നത്
+pro_sub_drop/quick | Clicked sub drop, quick | സബ് വീഴ്ച, പെട്ടെന്ന്
+pro_sub_drop/ref | Clicked sub drop | സബ് വീഴ്ച, ക്ലിക്കോടെ
+pro_sub_drop/soft | Clicked sub drop, soft | സബ് വീഴ്ച, മൃദു
+sub_drop/gritty | Bass drop, gritty | ബാസ് വീഴ്ച, പരുക്കൻ
+sub_drop/long | Bass drop, long | ബാസ് വീഴ്ച, നീണ്ടത്
+sub_drop/pro | Bass drop, clean | ബാസ് വീഴ്ച, തെളിഞ്ഞത്
+sub_drop/punch | Bass drop, punchy | ബാസ് വീഴ്ച, ശക്തം
+boom/deep | Deep thud with a swell | പെരുകിവന്നൊരു ഇടി
+boom/short | Short heavy thud | ചെറിയ കനത്ത ഇടി
+slam/title | Punchy title slam | ടൈറ്റിൽ ആഞ്ഞടി
+impact/suck | Suck in, then hit | വലിച്ചെടുത്തൊരു ഇടി
+thump/soft | Soft thump | പതിഞ്ഞ ഇടി
+braam/brass | Brass blast | ബ്രാസ് മുഴക്കം
+braam/hit | Trailer blast | ട്രെയ്‌ലർ സ്ഫോടനം
+braam/swell | Trailer blast, swelling | പെരുകിവരുന്ന ട്രെയ്‌ലർ മുഴക്കം
+brass/low | Low brass note | താഴ്ന്ന ബ്രാസ് സ്വരം
+rumble/quake | Earthquake | ഭൂമികുലുക്കം
+jump/heavy | Heavy leap | കനത്ത കുതിപ്പ്
+land/heavy | Heavy body landing | ഭാരത്തോടെ നിലത്തിറക്കം
+impact-deep-firm | Impact, deep, on a firm surface | ഇടി, ആഴത്തിൽ, ഉറച്ച പ്രതലം
+impact-deep-hard | Impact, deep, on a hard surface | ഇടി, ആഴത്തിൽ, കട്ടിപ്രതലം
+impact-deep-soft | Impact, deep, on a soft surface | ഇടി, ആഴത്തിൽ, മൃദുപ്രതലം
+impact-heavy-firm | Impact, heavy, on a firm surface | ഇടി, കനത്തത്, ഉറച്ച പ്രതലം
+impact-heavy-hard | Impact, heavy, on a hard surface | ഇടി, കനത്തത്, കട്ടിപ്രതലം
+impact-heavy-soft | Impact, heavy, on a soft surface | ഇടി, കനത്തത്, മൃദുപ്രതലം
+impact-light-firm | Impact, light, on a firm surface | ഇടി, നേരിയത്, ഉറച്ച പ്രതലം
+impact-light-hard | Impact, light, on a hard surface | ഇടി, നേരിയത്, കട്ടിപ്രതലം
+impact-light-soft | Impact, light, on a soft surface | ഇടി, നേരിയത്, മൃദുപ്രതലം
+impact-medium-firm | Impact, medium, on a firm surface | ഇടി, ഇടത്തരം, ഉറച്ച പ്രതലം
+impact-medium-hard | Impact, medium, on a hard surface | ഇടി, ഇടത്തരം, കട്ടിപ്രതലം
+impact-medium-soft | Impact, medium, on a soft surface | ഇടി, ഇടത്തരം, മൃദുപ്രതലം
+cinematic-drum-big | Cinematic drum hit, big | സിനിമാ പെരുമ്പറ, വലുത്
+cinematic-drum-massive | Cinematic drum hit, massive | സിനിമാ പെരുമ്പറ, കൂറ്റൻ
+cinematic-metal-big | Cinematic metal hit, big | സിനിമാ ലോഹയടി, വലുത്
+cinematic-metal-massive | Cinematic metal hit, massive | സിനിമാ ലോഹയടി, കൂറ്റൻ
+cinematic-slam-big | Cinematic slam, big | സിനിമാ ആഞ്ഞടി, വലുത്
+cinematic-slam-massive | Cinematic slam, massive | സിനിമാ ആഞ്ഞടി, കൂറ്റൻ
+cinematic-thunder-big | Cinematic thunderclap, big | സിനിമാ ഇടിവെട്ട്, വലുത്
+cinematic-thunder-massive | Cinematic thunderclap, massive | സിനിമാ ഇടിവെട്ട്, കൂറ്റൻ
+bass-808-long | 808-style bass, long | 808 ബാസ്, നീണ്ടത്
+bass-808-medium | 808-style bass, medium | 808 ബാസ്, ഇടത്തരം
+bass-808-short | 808-style bass, short | 808 ബാസ്, ചെറുത്
+bass-rumble-long | Rumble, long | മുഴക്കം, നീണ്ടത്
+bass-rumble-medium | Rumble, medium | മുഴക്കം, ഇടത്തരം
+bass-rumble-short | Rumble, short | മുഴക്കം, ചെറുത്
+bass-sub-drop-long | Sub drop, long | സബ് വീഴ്ച, നീണ്ടത്
+bass-sub-drop-medium | Sub drop, medium | സബ് വീഴ്ച, ഇടത്തരം
+bass-sub-drop-short | Sub drop, short | സബ് വീഴ്ച, ചെറുത്
+boom-drop-medium | Boom drop, medium | ബൂം വീഴ്ച, ഇടത്തരം
+boom-drop-soft | Boom drop, soft | ബൂം വീഴ്ച, മൃദു
+boom-drop-strong | Boom drop, strong | ബൂം വീഴ്ച, ശക്തം
+boom-hit-medium | Boom hit, medium | ബൂം അടി, ഇടത്തരം
+boom-hit-soft | Boom hit, soft | ബൂം അടി, മൃദു
+boom-hit-strong | Boom hit, strong | ബൂം അടി, ശക്തം
+
+[riser]
+rise/tension | Drum roll to a peak | കൊട്ടിക്കയറുന്ന ഡ്രം
+rise/breath | Rising breath | ഉയരുന്ന ശ്വാസം
+rise/hit | Slam played backwards | തിരിച്ചോടുന്ന വാതിലടി
+swell/cymbal | Cymbal swell | സിംബൽ പെരുക്കം
+swell/gong | Gong swell, dark | ഇരുണ്ട മണിപ്പെരുക്കം
+swell/air | Rush of steam | ആവി ഇരമ്പൽ
+roll/timpani | Timpani roll | ടിമ്പനി റോൾ
+roll/drum | Bass drum to thunder | പെരുമ്പറ ഇടിയായി
+downlifter/air_fall | Downlifter, air | താഴ്ച, കാറ്റോടെ
+downlifter/flange_air | Downlifter, swirling | താഴ്ച, ചുഴിപോലെ
+downlifter/shepard_fall | Downlifter, endless | തീരാത്ത താഴ്ച
+downlifter/sub_sink | Downlifter, sub | താഴ്ച, സബ്
+downlifter/synth_fall | Downlifter, synth | താഴ്ച, സിന്ത്
+downlifter/tape | Downlifter, tape | താഴ്ച, ടേപ്പ്
+pro_riser/air_gate | Digital riser, air | ഡിജിറ്റൽ റൈസർ, കാറ്റ്
+pro_riser/chop | Digital riser, chopped | ഡിജിറ്റൽ റൈസർ, മുറിഞ്ഞത്
+pro_riser/nblips | Digital riser, blips | ഡിജിറ്റൽ റൈസർ, ബ്ലിപ്പ്
+pro_riser/nblips_hi | Digital riser, high blips | ഡിജിറ്റൽ റൈസർ, ഉയർന്നത്
+pro_riser/roll | Digital riser, roll | ഡിജിറ്റൽ റൈസർ, റോൾ
+reverse_swell/breath | Reverse swell, breath | റിവേഴ്സ്, ശ്വാസം
+reverse_swell/cymbal | Reverse swell, cymbal | റിവേഴ്സ്, സിംബൽ
+reverse_swell/dark | Reverse swell, dark | റിവേഴ്സ്, ഇരുണ്ടത്
+reverse_swell/ring | Reverse swell, ringing | റിവേഴ്സ്, മുഴങ്ങുന്നത്
+reverse_swell/short | Reverse swell, short | റിവേഴ്സ്, ചെറുത്
+cymbal/reverse | Crash cymbal backwards | ക്രാഷ് സിംബൽ തിരിച്ച്
+riser/air | Movie riser, air | സിനിമാ റൈസർ, കാറ്റ്
+riser/build | Movie riser, build-up | സിനിമാ റൈസർ, പടിപടിയായി
+riser/dark | Movie riser, dark | സിനിമാ റൈസർ, ഇരുണ്ടത്
+riser/rush | Movie riser, rush | സിനിമാ റൈസർ, ഇരച്ചുകയറ്റം
+riser/shepard | Movie riser, endless | സിനിമാ റൈസർ, തീരാത്തത്
+riser/snatch | Movie riser, snatch | സിനിമാ റൈസർ, തട്ടിയെടുക്കൽ
+riser/swell | Movie riser, swelling | സിനിമാ റൈസർ, പെരുകുന്നത്
+riser/tension | Movie riser, tension | സിനിമാ റൈസർ, പിരിമുറുക്കം
+riser/tone | Synth riser, opening | സിന്ത് റൈസർ, വിടരുന്നത്
+rise/reverse | Whoosh swelling to a cut | കട്ടിലേക്ക് പെരുകുന്ന വൂഷ്
+rise/air | Air rising to a cut | കട്ടിലേക്ക് ഉയരുന്ന കാറ്റ്
+fall/air | Air falling away | അകന്നുപോകുന്ന കാറ്റ്
+fall/sub | Boom sinking away | താഴ്ന്നമരുന്ന മുഴക്കം
+sub/swell | Sub bass swell | സബ് ബാസ് പെരുക്കം
+faller-1s-soft | Faller, 1 s, soft | ഇറക്കം, 1 സെ, മൃദു
+faller-1s-strong | Faller, 1 s, strong | ഇറക്കം, 1 സെ, ശക്തം
+faller-2s-soft | Faller, 2 s, soft | ഇറക്കം, 2 സെ, മൃദു
+faller-2s-strong | Faller, 2 s, strong | ഇറക്കം, 2 സെ, ശക്തം
+faller-4s-soft | Faller, 4 s, soft | ഇറക്കം, 4 സെ, മൃദു
+faller-4s-strong | Faller, 4 s, strong | ഇറക്കം, 4 സെ, ശക്തം
+riser-1s-soft | Riser, 1 s, soft | റൈസർ, 1 സെ, മൃദു
+riser-1s-strong | Riser, 1 s, strong | റൈസർ, 1 സെ, ശക്തം
+riser-2s-soft | Riser, 2 s, soft | റൈസർ, 2 സെ, മൃദു
+riser-2s-strong | Riser, 2 s, strong | റൈസർ, 2 സെ, ശക്തം
+riser-4s-soft | Riser, 4 s, soft | റൈസർ, 4 സെ, മൃദു
+riser-4s-strong | Riser, 4 s, strong | റൈസർ, 4 സെ, ശക്തം
+
+[glitch]
+glitch/short | Short digital stutter | ചെറിയ ഡിജിറ്റൽ വിക്കൽ
+glitch/burst | Glitch, burst | ഗ്ലിച്ച്, പൊട്ടൽ
+glitch/chirp | Glitch, chirp | ഗ്ലിച്ച്, ചിലയ്ക്കൽ
+glitch/crush | Glitch, crushed | ഗ്ലിച്ച്, ചതഞ്ഞത്
+glitch/data | Glitch, data | ഗ്ലിച്ച്, ഡാറ്റ
+glitch/dropout | Glitch, dropout | ഗ്ലിച്ച്, മുറിഞ്ഞുപോക്ക്
+glitch/hit | Glitch, hit | ഗ്ലിച്ച്, അടി
+glitch/mid | Glitch, tiny | ഗ്ലിച്ച്, കുഞ്ഞൻ
+glitch/scramble | Glitch, scrambled | ഗ്ലിച്ച്, കുഴഞ്ഞത്
+glitch/stutter | Glitch, stutter | ഗ്ലിച്ച്, വിക്കൽ
+pro_glitch/crunchy | Sharp glitch, crunchy | മൂർച്ചയുള്ള ഗ്ലിച്ച്, കറുമുറെ
+pro_glitch/data | Sharp glitch, data | മൂർച്ചയുള്ള ഗ്ലിച്ച്, ഡാറ്റ
+pro_glitch/fastroll | Sharp glitch, fast roll | മൂർച്ചയുള്ള ഗ്ലിച്ച്, വേഗം
+pro_glitch/framelock | Sharp glitch, even | മൂർച്ചയുള്ള ഗ്ലിച്ച്, ക്രമത്തിൽ
+pro_glitch/sparse | Sharp glitch, sparse | മൂർച്ചയുള്ള ഗ്ലിച്ച്, ഇടവിട്ട്
+pro_glitch/standard | Sharp glitch | മൂർച്ചയുള്ള ഗ്ലിച്ച്
+fax/machine | Fax machine | ഫാക്സ് മെഷീൻ
+hard_drive/spin | Hard drive | ഹാർഡ് ഡിസ്ക് കറക്കം
+digital-blip-clear | Blip, clear | ബ്ലിപ്പ്, തെളിഞ്ഞത്
+digital-blip-subtle | Blip, subtle | ബ്ലിപ്പ്, നേർത്തത്
+digital-corrupt | Data corrupting | ഡാറ്റ കേടാകൽ
+digital-glitch-clear | Glitch, clear | ഗ്ലിച്ച്, തെളിഞ്ഞത്
+digital-glitch-subtle | Glitch, subtle | ഗ്ലിച്ച്, നേർത്തത്
+digital-interference | Interference | സിഗ്നൽ തടസ്സം
+digital-process-clear | Process, clear | പ്രോസസ്സിങ്, തെളിഞ്ഞത്
+digital-process-subtle | Process, subtle | പ്രോസസ്സിങ്, നേർത്തത്
+digital-radio | Radio tuning 2 | റേഡിയോ തിരിക്കൽ 2
+digital-scramble | Scramble | കുഴഞ്ഞുമറിയൽ
+digital-signal-drop | Signal drop | സിഗ്നൽ പോയി
+digital-static | TV static | ടിവിയിലെ ഇരമ്പൽ
+data-bar-grow | Bar growing | ബാർ ഉയരൽ
+data-chart-reveal | Chart reveal | ചാർട്ട് തെളിയൽ
+data-countup-long | Count-up, long | എണ്ണം കൂടൽ, നീണ്ടത്
+data-countup-medium | Count-up, medium | എണ്ണം കൂടൽ, ഇടത്തരം
+data-countup-short | Count-up, short | എണ്ണം കൂടൽ, ചെറുത്
+data-decrease-long | Count-down, long | എണ്ണം കുറയൽ, നീണ്ടത്
+data-decrease-medium | Count-down, medium | എണ്ണം കുറയൽ, ഇടത്തരം
+data-decrease-short | Count-down, short | എണ്ണം കുറയൽ, ചെറുത്
+data-number-land | Number landing | സംഖ്യ വന്നുനിൽക്കൽ
+data-progress-long | Progress fill, long | പ്രോഗ്രസ് നിറയൽ, നീണ്ടത്
+data-progress-short | Progress fill, short | പ്രോഗ്രസ് നിറയൽ, ചെറുത്
+data-tick | Count tick | എണ്ണൽ ടിക്
+
+[logo]
+logo/bag | Logo thud, bag | ലോഗോ ഇടി, ചാക്ക്
+logo/door | Logo thud, door | ലോഗോ ഇടി, വാതിൽ
+logo/bloom | Logo chord, open | ലോഗോ, വിടരുന്ന കോർഡ്
+logo/duo | Logo, two notes | ലോഗോ, രണ്ടു സ്വരം
+logo/motif | Logo, four notes | ലോഗോ, നാലു സ്വരം
+startup/rise | Start-up, calm | തുടക്കം, ശാന്തം
+shutdown/fall | Shut-down, calm | ഒടുക്കം, ശാന്തം
+sting/reveal | Swell and low hit | പെരുകിയൊരു വെളിപ്പെടൽ
+sting/soft | Soft piano sting | മൃദുവായ പിയാനോ തുടക്കം
+logo_sting/reverse_bloom | Logo shimmer, reversed | ലോഗോ തിളക്കം, തിരിച്ച്
+logo_sting/soft_bloom | Logo shimmer, soft | ലോഗോ തിളക്കം, മൃദു
+logo_sting/spark | Logo shimmer, spark | ലോഗോ തിളക്കം, തീപ്പൊരി
+logo_sting/whoosh_glass | Logo whoosh and glass | ലോഗോ, വൂഷും ചില്ലും
+logo_sting/zip_ping | Logo zip and ping | ലോഗോ, സിപ്പും പിങ്ങും
+pro_logo_sting/chirp_hum | Tech logo, hum | ടെക് ലോഗോ, മൂളൽ
+pro_logo_sting/sweep_hit | Tech logo, sweep and hit | ടെക് ലോഗോ, വീശി ഇടി
+pro_logo_sting/swell_sting | Tech logo, swell | ടെക് ലോഗോ, പെരുക്കം
+pro_logo_sting/taps_tone | Tech logo, taps | ടെക് ലോഗോ, തട്ടുകൾ
+pro_logo_sting/zap_bloom | Tech logo, zap | ടെക് ലോഗോ, മിന്നൽ
+sting-airy-long | Logo sting, airy, long | ലോഗോ, കാറ്റുപോലെ, നീണ്ടത്
+sting-airy-short | Logo sting, airy, short | ലോഗോ, കാറ്റുപോലെ, ചെറുത്
+sting-bold-long | Logo sting, bold, long | ലോഗോ, ഗംഭീരം, നീണ്ടത്
+sting-bold-short | Logo sting, bold, short | ലോഗോ, ഗംഭീരം, ചെറുത്
+sting-bright-long | Logo sting, bright, long | ലോഗോ, തെളിഞ്ഞത്, നീണ്ടത്
+sting-bright-short | Logo sting, bright, short | ലോഗോ, തെളിഞ്ഞത്, ചെറുത്
+sting-minimal-long | Logo sting, minimal, long | ലോഗോ, ലളിതം, നീണ്ടത്
+sting-minimal-short | Logo sting, minimal, short | ലോഗോ, ലളിതം, ചെറുത്
+sting-playful-long | Logo sting, playful, long | ലോഗോ, കുസൃതി, നീണ്ടത്
+sting-playful-short | Logo sting, playful, short | ലോഗോ, കുസൃതി, ചെറുത്
+sting-tech-long | Logo sting, tech, long | ലോഗോ, ടെക്, നീണ്ടത്
+sting-tech-short | Logo sting, tech, short | ലോഗോ, ടെക്, ചെറുത്
+sting-warm-long | Logo sting, warm, long | ലോഗോ, ഊഷ്മളം, നീണ്ടത്
+sting-warm-short | Logo sting, warm, short | ലോഗോ, ഊഷ്മളം, ചെറുത്
+
+[pop]
+pop/pluck | Pop with a pluck | പോപ്പും മീട്ടും
+blip/soft | Soft high blip | മൃദുവായ ബ്ലിപ്പ്
+pop/soft | Rounded pop | ഉരുണ്ട പോപ്പ്
+pop/bubble | Bubble popping | കുമിള പൊട്ടി
+pop/mouth | Lips pop | ചുണ്ടുകൊണ്ട് പോപ്പ്
+pro_pop/bloop | Tone pop, bloop | സ്വര പോപ്പ്, ബ്ലൂപ്പ്
+pro_pop/boop | Tone pop, boop | സ്വര പോപ്പ്, ബൂപ്പ്
+pro_pop/chirp | Tone pop, chirp | സ്വര പോപ്പ്, ചിലപ്പ്
+pro_pop/double | Tone pop, double | സ്വര പോപ്പ്, ഇരട്ട
+pro_pop/thup | Tone pop, dull | സ്വര പോപ്പ്, മങ്ങിയത്
+pro_pop/tink | Tone pop, tink | സ്വര പോപ്പ്, ടിങ്ക്
+pro_pop_in/airy | Icon pop, airy | ഐക്കൺ പോപ്പ്, കാറ്റോടെ
+pro_pop_in/deep | Icon pop, deep | ഐക്കൺ പോപ്പ്, കനത്തത്
+pro_pop_in/double | Icon pop, double | ഐക്കൺ പോപ്പ്, ഇരട്ട
+pro_pop_in/knock | Icon pop, knock | ഐക്കൺ പോപ്പ്, മുട്ട്
+pro_pop_in/round | Icon pop, round | ഐക്കൺ പോപ്പ്, ഉരുണ്ടത്
+ui_pop/blip | Soft pop, blip | മൃദു പോപ്പ്, ബ്ലിപ്പ്
+ui_pop/boop | Soft pop, boop | മൃദു പോപ്പ്, ബൂപ്പ്
+ui_pop/fall | Soft pop, falling | മൃദു പോപ്പ്, താഴോട്ട്
+ui_pop/step | Soft pop, two steps | മൃദു പോപ്പ്, രണ്ടു പടി
+ui_pop/wide | Soft pop, wide | മൃദു പോപ്പ്, പരന്നത്
+ui_pop/soft | Soft pop | മൃദു പോപ്പ്
+notify/pop | Two lip pops | രണ്ടു പോപ്പ്
+like/pop | Like pop | ലൈക്ക് പോപ്പ്
+receive/cork | Little cork plop | കുഞ്ഞു കോർക്ക് പ്ലോപ്പ്
+drip/bloop | Drip, bloop | തുള്ളി, ബ്ലൂപ്പ്
+drip/bubble | Drip, bubble | തുള്ളി, കുമിള
+drip/drop | Drip, drop | തുള്ളി വീഴൽ
+drip/plink | Drip, plink | തുള്ളി, പ്ലിങ്ക്
+drip/tiny | Drip, tiny | കുഞ്ഞുതുള്ളി
+note/bubble | Soft bubble note | കുമിളസ്വരം
+bubblewrap/pop | Bubble wrap pop | ബബിൾ റാപ് പൊട്ടിക്കൽ
+balloon/burst | Balloon bursting | ബലൂൺ പൊട്ടൽ
+water/drop | Water drop | ഒറ്റ നീർത്തുള്ളി
+cork/bottle | Cork pulled | കോർക്ക് ഊരൽ
+cork/pop | Bottle cork pop | കുപ്പിയുടെ കോർക്ക് പൊട്ടൽ
+bubble/rise | Bubbles rising | കുമിളകൾ പൊന്തൽ
+straw/bubbles | Blowing bubbles with a straw | സ്ട്രോയിലൂടെ കുമിള
+pop-large-bubble | Bubble pop, large | കുമിള പോപ്പ്, വലുത്
+pop-large-in | Pop in, large | പോപ്പ് വരവ്, വലുത്
+pop-large-out | Pop out, large | പോപ്പ് പോക്ക്, വലുത്
+pop-medium-bubble | Bubble pop, medium | കുമിള പോപ്പ്, ഇടത്തരം
+pop-medium-in | Pop in, medium | പോപ്പ് വരവ്, ഇടത്തരം
+pop-medium-out | Pop out, medium | പോപ്പ് പോക്ക്, ഇടത്തരം
+pop-small-bubble | Bubble pop, small | കുമിള പോപ്പ്, ചെറുത്
+pop-small-in | Pop in, small | പോപ്പ് വരവ്, ചെറുത്
+pop-small-out | Pop out, small | പോപ്പ് പോക്ക്, ചെറുത്
+
+[ui]
+tick/soft | Tiny dry click | കുഞ്ഞു ക്ലിക്ക്
+tick/key | Key tick | കീ ടിക്
+tick/switch | Lamp switch tick | സ്വിച്ച് ടിക്
+click/cursor | Mouse button, close | മൗസ് ബട്ടൺ, അടുത്ത്
+tock/wood | Wooden tick | മരം ടിക്
+tock/glass | Glass tick | ചില്ലു ടിക്
+hover/fingertip | Fingertip tap, soft | വിരൽത്തുമ്പ് തട്ടൽ, മൃദു
+toggle/rocker_on | Rocker on | റോക്കർ സ്വിച്ച് ഓൺ
+toggle/rocker_off | Rocker off | റോക്കർ സ്വിച്ച് ഓഫ്
+success/click | Click and brighter click | ക്ലിക്ക്-ക്ലിക്ക്
+click/mouse | Computer mouse | കമ്പ്യൂട്ടർ മൗസ്
+click/trackpad | Trackpad click | ട്രാക്ക്പാഡ് ക്ലിക്ക്
+switch/heater | Heater switch | ഹീറ്റർ സ്വിച്ച്
+switch/electronic | Electronic switch | ഇലക്ട്രോണിക് സ്വിച്ച്
+switch/industrial | Huge power switch | കൂറ്റൻ പവർ സ്വിച്ച്
+switch/panel | Panel switch | പാനൽ സ്വിച്ച്
+switch/small | Small switch | ചെറിയ സ്വിച്ച്
+switch/power_strip | Power strip switch | എക്സ്റ്റൻഷൻ ബോർഡ് സ്വിച്ച്
+switch/wall | Wall switch | ചുമരിലെ സ്വിച്ച്
+switch/lamp | Desk lamp switch | ടേബിൾ ലാമ്പ് സ്വിച്ച്
+switch/light | Light switch | ലൈറ്റ് സ്വിച്ച്
+switch/push | Push button | പുഷ് ബട്ടൺ
+tap/fingertip | Fingertip on wood | മരത്തിൽ വിരൽത്തട്ടൽ
+tick/metal | Metal tick | ലോഹ ടിക്
+click/double | Clean click, double | തെളിഞ്ഞ ക്ലിക്ക്, ഇരട്ട
+click/snap | Clean click, snap | തെളിഞ്ഞ ക്ലിക്ക്, സ്നാപ്
+click/soft | Clean click, soft | തെളിഞ്ഞ ക്ലിക്ക്, മൃദു
+click/thock | Clean click, thock | തെളിഞ്ഞ ക്ലിക്ക്, ടോക്ക്
+click/tink | Clean click, tink | തെളിഞ്ഞ ക്ലിക്ക്, ടിങ്ക്
+hover_tick/air | Hover tick, air | ഹോവർ ടിക്, കാറ്റ്
+hover_tick/detent | Hover tick, notch | ഹോവർ ടിക്, പടി
+hover_tick/high | Hover tick, high | ഹോവർ ടിക്, ഉയർന്നത്
+hover_tick/mid | Hover tick, middle | ഹോവർ ടിക്, നടുവിൽ
+hover_tick/ping | Hover tick, ping | ഹോവർ ടിക്, പിങ്
+knock/double | Block knock, double | കട്ടയിൽ ഇരട്ടമുട്ട്
+knock/plastic | Block knock, plastic | പ്ലാസ്റ്റിക് മുട്ട്
+knock/snap | Block knock, snap | കട്ടയിൽ ചടുലമുട്ട്
+knock/wood | Block knock, wood | മരക്കട്ടയിൽ മുട്ട്
+knock/desk | Block knock, desk | മേശയിൽ മുട്ട്
+pro_click/mouse | Video click, mouse | വീഡിയോ ക്ലിക്ക്, മൗസ്
+pro_click/snap | Video click, snap | വീഡിയോ ക്ലിക്ക്, സ്നാപ്
+pro_click/soft | Video click, soft | വീഡിയോ ക്ലിക്ക്, മൃദു
+pro_click/tink | Video click, tink | വീഡിയോ ക്ലിക്ക്, ടിങ്ക്
+pro_click/glass | Video click, glass | വീഡിയോ ക്ലിക്ക്, ചില്ല്
+pro_hover_tick/air | Tiny tick, air | കുഞ്ഞു ടിക്, കാറ്റ്
+pro_hover_tick/detent | Tiny tick, notch | കുഞ്ഞു ടിക്, പടി
+pro_hover_tick/ping | Tiny tick, ping | കുഞ്ഞു ടിക്, പിങ്
+pro_hover_tick/soft | Tiny tick, soft | കുഞ്ഞു ടിക്, മൃദു
+pro_hover_tick/glass | Tiny tick, glass | കുഞ്ഞു ടിക്, ചില്ല്
+pro_tap/double | Screen tap, double | സ്ക്രീൻ ടാപ്പ്, ഇരട്ട
+pro_tap/finger | Screen tap, finger | സ്ക്രീൻ ടാപ്പ്, വിരൽ
+pro_tap/knock | Screen tap, knock | സ്ക്രീൻ ടാപ്പ്, മുട്ട്
+pro_tap/soft | Screen tap, soft | സ്ക്രീൻ ടാപ്പ്, മൃദു
+pro_tap/glass | Screen tap, glass | സ്ക്രീൻ ടാപ്പ്, ചില്ല്
+tap/finger | Low tap, finger | താഴ്ന്ന ടാപ്പ്, വിരൽ
+tap/knuckle | Low tap, knuckle | താഴ്ന്ന ടാപ്പ്, മുട്ടുവിരൽ
+tap/soft | Low tap, soft | താഴ്ന്ന ടാപ്പ്, മൃദു
+tap/table | Low tap, table | താഴ്ന്ന ടാപ്പ്, മേശ
+tap/glass | Low tap, glass | താഴ്ന്ന ടാപ്പ്, ചില്ല്
+toggle/latch | Toggle, latch | ടോഗിൾ, കൊളുത്ത്
+toggle/micro | Toggle, tiny | ടോഗിൾ, കുഞ്ഞൻ
+toggle/off | Toggle, off | ടോഗിൾ, ഓഫ്
+toggle/on | Toggle, on | ടോഗിൾ, ഓൺ
+toggle/rocker | Toggle, rocker | ടോഗിൾ, റോക്കർ
+dial/click | Dial, one notch | ഡയൽ, ഒരു പടി
+tick/wood | Dry wooden tick | ഉണങ്ങിയ മര ടിക്
+tick/glass | Light tap on glass | ചില്ലിൽ ചെറുതട്ട്
+toggle/up | Toggle with a rising tone | മേലോട്ട് സ്വരത്തോടെ ടോഗിൾ
+toggle/down | Toggle with a falling tone | താഴോട്ട് സ്വരത്തോടെ ടോഗിൾ
+next/step | Step forward | ഒരു പടി മുന്നോട്ട്
+back/step | Step back | ഒരു പടി പിന്നോട്ട്
+tap/tone | Tap with a faint note | സ്വരമുള്ള ടാപ്പ്
+hover/tone | Tick with a faint note | സ്വരമുള്ള ടിക്
+menu/move | Menu move | മെനു നീക്കം
+glass/tap | Fingertip on a glass | ഗ്ലാസിൽ വിരൽത്തട്ട്
+pen/click | Pen click | പേന ക്ലിക്ക്
+pen/ballpoint | Ballpoint pen, in and out | പേന ക്ലിക്ക്, അകത്തും പുറത്തും
+click-button-firm | Button click, firm | ബട്ടൺ ക്ലിക്ക്, ഉറച്ചത്
+click-button-medium | Button click, medium | ബട്ടൺ ക്ലിക്ക്, ഇടത്തരം
+click-button-soft | Button click, soft | ബട്ടൺ ക്ലിക്ക്, മൃദു
+click-clip-firm | Spring clip, firm | സ്പ്രിങ് ക്ലിപ്പ്, ഉറച്ചത്
+click-clip-medium | Spring clip, medium | സ്പ്രിങ് ക്ലിപ്പ്, ഇടത്തരം
+click-clip-soft | Spring clip, soft | സ്പ്രിങ് ക്ലിപ്പ്, മൃദു
+click-hover-firm | Hover tick, firm | ഹോവർ, ഉറച്ചത്
+click-hover-medium | Hover tick, medium | ഹോവർ, ഇടത്തരം
+click-hover-soft | Hover tick, soft | ഹോവർ, മൃദു
+click-latch-firm | Push latch, firm | അമർത്തുന്ന കൊളുത്ത്, ഉറച്ചത്
+click-latch-medium | Push latch, medium | അമർത്തുന്ന കൊളുത്ത്, ഇടത്തരം
+click-latch-soft | Push latch, soft | അമർത്തുന്ന കൊളുത്ത്, മൃദു
+click-mouse-firm | Mouse click, firm | മൗസ്, ഉറച്ചത്
+click-mouse-medium | Mouse click, medium | മൗസ്, ഇടത്തരം
+click-mouse-soft | Mouse click, soft | മൗസ്, മൃദു
+click-rocker-firm | Rocker switch, firm | റോക്കർ സ്വിച്ച്, ഉറച്ചത്
+click-rocker-medium | Rocker switch, medium | റോക്കർ സ്വിച്ച്, ഇടത്തരം
+click-rocker-soft | Rocker switch, soft | റോക്കർ സ്വിച്ച്, മൃദു
+click-tap-firm | Tap, firm | തട്ട്, ഉറച്ചത്
+click-tap-medium | Tap, medium | തട്ട്, ഇടത്തരം
+click-tap-soft | Tap, soft | തട്ട്, മൃദു
+click-toggle-firm | Toggle switch, firm | ടോഗിൾ സ്വിച്ച്, ഉറച്ചത്
+click-toggle-medium | Toggle switch, medium | ടോഗിൾ സ്വിച്ച്, ഇടത്തരം
+click-toggle-off-firm | Toggle off, firm | സ്വിച്ച് ഓഫ്, ഉറച്ചത്
+click-toggle-off-medium | Toggle off, medium | സ്വിച്ച് ഓഫ്, ഇടത്തരം
+click-toggle-off-soft | Toggle off, soft | സ്വിച്ച് ഓഫ്, മൃദു
+click-toggle-on-firm | Toggle on, firm | സ്വിച്ച് ഓൺ, ഉറച്ചത്
+click-toggle-on-medium | Toggle on, medium | സ്വിച്ച് ഓൺ, ഇടത്തരം
+click-toggle-on-soft | Toggle on, soft | സ്വിച്ച് ഓൺ, മൃദു
+click-toggle-soft | Toggle switch, soft | ടോഗിൾ സ്വിച്ച്, മൃദു
+mechanical-switch-heavy | Switch, heavy | സ്വിച്ച്, കനത്തത്
+mechanical-switch-light | Switch, light | സ്വിച്ച്, നേരിയത്
+
+[alert]
+notify/knock | Two light knocks | രണ്ടു ചെറുമുട്ട്
+warning/knock | Two firm knocks | രണ്ടു കനത്ത മുട്ട്
+error/knock | Two low knocks | താഴ്ന്ന രണ്ടു മുട്ട്
+error/chop | Two firm chops | രണ്ടു വെട്ട്
+complete/chop | One firm chop | ഒറ്റവെട്ട്
+buzzer/deny | Refusing buzzer | സമ്മതിക്കാത്ത ബസർ
+notify/mid_wood | Wooden chime | മരത്തിന്റെ മണിനാദം
+notify/mid_tine | Metal chime | ലോഹത്തിന്റെ മണിനാദം
+success/rise | Three rising notes | മേലോട്ട് മൂന്നു സ്വരം
+success/fifth | Two rising notes | മേലോട്ട് രണ്ടു സ്വരം
+success/triad | Happy flourish | സന്തോഷത്തിന്റെ ഈണം
+success/done | One clear note | തെളിഞ്ഞ ഒറ്റസ്വരം
+like/twinkle | Tiny twinkle | കുഞ്ഞു മിന്നൽ
+error/fall | Two falling low notes | താഴോട്ട് രണ്ടു സ്വരം
+error/double | Same low note twice | ഒരേ താഴ്ന്ന സ്വരം രണ്ടുവട്ടം
+warning/pulse | Three even pulses | മൂന്നു മിടിപ്പ്
+delete/drop | Dark falling blip | താഴ്ന്നിറങ്ങുന്ന ബ്ലിപ്പ്
+notify/pair | Gentle two-note call | മൃദുവായ ഇരുസ്വരം
+notify/lift | Light upward call | മേലോട്ടൊരു വിളി
+notify/motif | Three-note call | മൂന്നു സ്വരത്തിന്റെ വിളി
+notify/single | One ringing note | മുഴങ്ങുന്ന ഒറ്റസ്വരം
+timer/done | Soft alarm, three notes | മൃദു അലാറം
+send/lift | Sent, quick notes up | അയച്ചു, മേലോട്ട്
+send/swoosh | Sent, swoosh | അയച്ചു, വൂഷ്
+receive/drop | Received, notes down | വന്നു, താഴോട്ട്
+open/lift | Opening, two notes | തുറക്കൽ, രണ്ടു സ്വരം
+close/drop | Closing, two notes | അടയ്ക്കൽ, രണ്ടു സ്വരം
+purchase/chime | Purchase chime | വാങ്ങിക്കഴിഞ്ഞ മണി
+ui/error_buzz | Short double buzz | ഇരട്ട ബസ്സ്
+elevator/ding | Lift arriving | ലിഫ്റ്റ് എത്തിയ ടിങ്
+bell/desk | Reception bell | റിസപ്ഷൻ ബെൽ
+bell/shop | Shop door bell, small | കടവാതിലിലെ കുഞ്ഞുമണി
+props-shop-bell | Shop door bell | കടവാതിലിലെ മണി
+notification-alert-clear | Alert, clear | ജാഗ്രത, തെളിഞ്ഞത്
+notification-alert-soft | Alert, soft | ജാഗ്രത, മൃദു
+notification-attention-clear | Attention, clear | ശ്രദ്ധിക്കൂ, തെളിഞ്ഞത്
+notification-attention-soft | Attention, soft | ശ്രദ്ധിക്കൂ, മൃദു
+notification-error-clear | Error, clear | പിശക്, തെളിഞ്ഞത്
+notification-error-soft | Error, soft | പിശക്, മൃദു
+notification-failure-deflate | Failure, deflate | പരാജയം, കാറ്റുപോക്ക്
+notification-failure-fall | Failure, fall | പരാജയം, വീഴ്ച
+notification-failure-knock | Failure, knock | പരാജയം, മുട്ട്
+notification-failure-low | Failure, low | പരാജയം, താഴ്ന്നത്
+notification-failure-minor | Failure, minor | പരാജയം, ശോകം
+notification-failure-pluck | Failure, pluck | പരാജയം, മീട്ട്
+notification-failure-thud | Failure, thud | പരാജയം, പൊത്ത്
+notification-failure-wobble | Failure, wobble | പരാജയം, ആട്ടം
+notification-message-in-clear | Message arriving, clear | മെസ്സേജ് വരുന്നു, തെളിഞ്ഞത്
+notification-message-in-soft | Message arriving, soft | മെസ്സേജ് വരുന്നു, മൃദു
+notification-message-out-clear | Message sent, clear | മെസ്സേജ് അയച്ചു, തെളിഞ്ഞത്
+notification-message-out-soft | Message sent, soft | മെസ്സേജ് അയച്ചു, മൃദു
+notification-success-bubble | Success, bubble | വിജയം, കുമിള
+notification-success-chime | Success, chime | വിജയം, മണി
+notification-success-clear | Success, clear | വിജയം, തെളിഞ്ഞത്
+notification-success-ding-ding | Success, ding-ding | വിജയം, ടിങ് ടിങ്
+notification-success-fanfare | Success, fanfare | വിജയം, ഘോഷം
+notification-success-flourish | Success, flourish | വിജയം, അലങ്കാരം
+notification-success-pluck | Success, pluck | വിജയം, മീട്ട്
+notification-success-soft | Success, soft | വിജയം, മൃദു
+notification-success-sparkle | Success, sparkle | വിജയം, മിന്നൽ
+notification-success-warm | Success, warm | വിജയം, ഊഷ്മളം
+tone-ding-high | Ding, high | ടിങ്, ഉയർന്നത്
+tone-ding-low | Ding, low | ടിങ്, താഴ്ന്നത്
+tone-ding-mid | Ding, middle | ടിങ്, ഇടയിൽ
+tone-step-1 | Step 1 of 5 | അഞ്ചിൽ ഒന്നാം പടി
+tone-step-2 | Step 2 of 5 | അഞ്ചിൽ രണ്ടാം പടി
+tone-step-3 | Step 3 of 5 | അഞ്ചിൽ മൂന്നാം പടി
+tone-step-4 | Step 4 of 5 | അഞ്ചിൽ നാലാം പടി
+tone-step-5 | Step 5 of 5 | അഞ്ചാം പടി
+
+[type]
+type/run | Soft typing | മൃദുവായ ടൈപ്പിങ്
+type/soft | One soft key | ഒറ്റ കീ, മൃദു
+type/mechanical | Mechanical key, soft | മെക്കാനിക്കൽ കീ, മൃദു
+type/light | Mechanical key, light | മെക്കാനിക്കൽ കീ, നേരിയത്
+keyboard/mechanical | Mechanical key | മെക്കാനിക്കൽ കീ
+keyboard/space | Space bar, close | സ്പേസ് ബാർ, അടുത്ത്
+keyboard/laptop | Laptop key | ലാപ്ടോപ്പ് കീ
+keyboard/desktop | Desktop key | കമ്പ്യൂട്ടർ കീ
+toggle/key_down | Key going down | കീ താഴോട്ട്
+toggle/key_up | Key coming up | കീ മേലോട്ട്
+typewriter/key | Old typewriter key | പഴയ ടൈപ്പ്റൈറ്റർ കീ
+pro_typing_key/blip | Title typing key, blip | ടൈറ്റിൽ കീ, ബ്ലിപ്പ്
+pro_typing_key/crackle | Title typing key, crackle | ടൈറ്റിൽ കീ, പൊട്ടൽ
+pro_typing_key/double | Title typing key, double | ടൈറ്റിൽ കീ, ഇരട്ട
+pro_typing_key/soft | Title typing key, soft | ടൈറ്റിൽ കീ, മൃദു
+pro_typing_key/tick | Title typing key, tick | ടൈറ്റിൽ കീ, ടിക്
+pro_typing_key/glass | Title typing key, glass | ടൈറ്റിൽ കീ, ചില്ല്
+pro_typing_run/blip | Title typing, blips | ടൈറ്റിൽ ടൈപ്പിങ്, ബ്ലിപ്പ്
+pro_typing_run/double | Title typing, double | ടൈറ്റിൽ ടൈപ്പിങ്, ഇരട്ട
+pro_typing_run/soft | Title typing, soft | ടൈറ്റിൽ ടൈപ്പിങ്, മൃദു
+pro_typing_run/standard | Title typing | ടൈറ്റിൽ ടൈപ്പിങ്
+pro_typing_run/tick | Title typing, ticks | ടൈറ്റിൽ ടൈപ്പിങ്, ടിക്
+pro_typing_run/glass | Title typing, glass | ടൈറ്റിൽ ടൈപ്പിങ്, ചില്ല്
+typing_key/clicky | Keyboard key, clicky | കീബോർഡ് കീ, ക്ലിക്കോടെ
+typing_key/crisp | Keyboard key, crisp | കീബോർഡ് കീ, തെളിഞ്ഞത്
+typing_key/deep | Keyboard key, deep | കീബോർഡ് കീ, കനത്തത്
+typing_key/laptop | Keyboard key, flat | കീബോർഡ് കീ, പരന്നത്
+typing_key/light | Keyboard key, light | കീബോർഡ് കീ, നേരിയത്
+typing_key/thock | Keyboard key, thock | കീബോർഡ് കീ, ടോക്ക്
+pencil/write | Pencil on paper | കടലാസിൽ പെൻസിലെഴുത്ത്
+marker/whiteboard | Squeaky whiteboard marker | വൈറ്റ്ബോർഡിൽ കീ കീ മാർക്കർ
+pen/cap | Pen cap | പേനയുടെ അടപ്പ്
+keyboard-letter-firm | Letter key, firm | അക്ഷര കീ, ഉറച്ചത്
+keyboard-letter-medium | Letter key, medium | അക്ഷര കീ, ഇടത്തരം
+keyboard-letter-soft | Letter key, soft | അക്ഷര കീ, മൃദു
+keyboard-return-firm | Return key, firm | എന്റർ കീ, ഉറച്ചത്
+keyboard-return-medium | Return key, medium | എന്റർ കീ, ഇടത്തരം
+keyboard-return-soft | Return key, soft | എന്റർ കീ, മൃദു
+keyboard-space-firm | Space bar, firm | സ്പേസ് ബാർ, ഉറച്ചത്
+keyboard-space-medium | Space bar, medium | സ്പേസ് ബാർ, ഇടത്തരം
+keyboard-space-soft | Space bar, soft | സ്പേസ് ബാർ, മൃദു
+keyboard-typing-quick-long | Typing, quick, long | ടൈപ്പിങ്, വേഗം, നീണ്ടത്
+keyboard-typing-quick-medium | Typing, quick, medium | ടൈപ്പിങ്, വേഗം, ഇടത്തരം
+keyboard-typing-quick-short | Typing, quick, short | ടൈപ്പിങ്, വേഗം, ചെറുത്
+keyboard-typing-steady-long | Typing, steady, long | ടൈപ്പിങ്, ക്രമത്തിൽ, നീണ്ടത്
+keyboard-typing-steady-medium | Typing, steady, medium | ടൈപ്പിങ്, ക്രമത്തിൽ, ഇടത്തരം
+keyboard-typing-steady-short | Typing, steady, short | ടൈപ്പിങ്, ക്രമത്തിൽ, ചെറുത്
+writing-chalk-draw | Chalk drawing | ചോക്കുകൊണ്ട് വര
+writing-chalk-tick | Chalk tick | ചോക്കുകൊണ്ട് ശരി
+writing-chalk-write | Chalk writing | ചോക്കെഴുത്ത്
+writing-eraser | Eraser | മായ്ക്കൽ
+writing-highlighter | Highlighter | ഹൈലൈറ്റർ
+writing-marker-draw | Whiteboard marker drawing | മാർക്കർകൊണ്ട് വര
+writing-marker-tick | Whiteboard marker tick | മാർക്കർകൊണ്ട് ശരി
+writing-marker-write | Whiteboard marker writing | മാർക്കർ എഴുത്ത്
+writing-pen-draw | Pen drawing | പേനകൊണ്ട് വര
+writing-pen-tick | Pen tick | പേനകൊണ്ട് ശരി
+writing-pen-write | Pen writing 2 | പേനയെഴുത്ത് 2
+writing-pencil-draw | Pencil drawing | പെൻസിൽകൊണ്ട് വര
+writing-pencil-tick | Pencil tick | പെൻസിൽകൊണ്ട് ശരി
+writing-pencil-write | Pencil writing | പെൻസിലെഴുത്ത്
+writing-scribble | Scribble | കുത്തിവര
+writing-wipe | Whiteboard wipe | ബോർഡ് തുടയ്ക്കൽ
+
+[phone]
+camera/shutter | Film camera shutter | ഫിലിം ക്യാമറ ക്ലിക്ക്
+success/shutter | Two-part shutter | രണ്ടു ഘട്ട ഷട്ടർ
+complete/shutter | Big slow shutter | വലിയ ക്യാമറയുടെ ഷട്ടർ
+toggle/shutter_open | Shutter opening | ഷട്ടർ തുറക്കൽ
+toggle/shutter_shut | Shutter closing | ഷട്ടർ അടയൽ
+shutter/dslr | Camera click, DSLR | ക്യാമറ ക്ലിക്ക്, DSLR
+shutter/film | Camera click, film | ക്യാമറ ക്ലിക്ക്, ഫിലിം
+shutter/mirror | Camera click, mirror | ക്യാമറ ക്ലിക്ക്, മിറർ
+shutter/quick | Camera click, quick | ക്യാമറ ക്ലിക്ക്, പെട്ടെന്ന്
+shutter/snap | Camera click, snap | ക്യാമറ ക്ലിക്ക്, സ്നാപ്
+phone/vibrate | Phone buzzing on a table | മേശപ്പുറത്ത് ഫോൺ വിറയൽ
+phone/ring | Electronic phone ring | ഇലക്ട്രോണിക് ഫോൺ ബെൽ
+phone-keypad | Keypad tones | ഫോൺ നമ്പർ അമർത്തൽ
+phone-ring-classic | Classic phone ring | പഴയ ഫോൺ ബെൽ
+phone-ring-modern | Ringtone | റിങ്ടോൺ
+phone-vibrate-hand | Phone vibrating in the hand | കൈയിൽ ഫോൺ വൈബ്രേഷൻ
+phone-vibrate-table | Phone vibrating on a table | മേശയിൽ ഫോൺ വൈബ്രേഷൻ
+mechanical-shutter-heavy | Shutter, heavy | ഷട്ടർ, കനത്തത്
+mechanical-shutter-light | Shutter, light | ഷട്ടർ, നേരിയത്
+
+[cartoon]
+move-bounce | Ball bouncing | പന്തു തുള്ളിത്തുള്ളി
+move-spring | Spring boing | സ്പ്രിങ് തുള്ളൽ
+
+[comedy]
+toilet/flush | Toilet flush | ഫ്ലഷ്
+burp/person | Burp | ഏമ്പക്കം
+hiccup/person | Hiccup | എക്കിൾ
+teeth/chatter | Teeth chattering | പല്ലു കൂട്ടിയിടിക്കൽ
+donkey/bray | Donkey | കഴുത കരച്ചിൽ
+monkey/screech | Chimpanzee | കുരങ്ങൻ ചിലയ്ക്കൽ
+toy/squeak | Rubber toy squeak | റബ്ബർ കളിപ്പാവ
+person/fall | Someone falls on tiles | ആൾ തെന്നിവീഴൽ
+jump/spring | Springy boing | സ്പ്രിങ് ബോയിങ്
+swing/creak | Creaking swing | ഊഞ്ഞാൽ കരകരപ്പ്
+
+[body]
+kiss/lips | Small kiss | കുഞ്ഞുമ്മ
+heart/beat | Heartbeat, close | ഹൃദയമിടിപ്പ്, അടുത്ത്
+heartbeat/pulse | Heartbeat, steady | ഹൃദയമിടിപ്പ്, തുടർച്ച
+breath/pant | Panting after a run | ഓടിക്കിതയ്ക്കൽ
+sigh/person | Sigh | നെടുവീർപ്പ്
+yawn/person | Yawn | കോട്ടുവായ്
+sneeze/person | Sneeze | തുമ്മൽ
+cough/person | Cough | ചുമ
+snore/person | Man snoring | ഉറക്കത്തിലെ കൂർക്കംവലി
+gasp/breath | Sharp gasp | ശ്വാസം പിടിച്ചുള്ള ഞെട്ടൽ
+scream/person | Woman screaming | പേടിച്ചലർച്ച
+laugh/person | One person laughing | ഒരാളുടെ ചിരി
+baby/cry | Baby crying | കുഞ്ഞിന്റെ കരച്ചിൽ
+whistle/person | Loud two-finger whistle | വിരലുവെച്ച് വിസിലടി
+fingers/drumming | Impatient fingers | അക്ഷമയോടെ വിരലടി
+knuckles/crack | Knuckles cracking | വിരൽ പൊട്ടിക്കൽ
+hands/rub | Rubbing hands | കൈകൾ കൂട്ടിത്തിരുമ്മൽ
+blow/puff | Blowing out a candle | മെഴുകുതിരി ഊതിക്കെടുത്തൽ
+hit/slap | Hand slap | കൈവീശിയടി
+snap/finger | One finger snap | വിരൽ ഞൊടി
+clap/hands | One hand clap | കൈയടി, ഒന്ന്
+apple/bite | Biting an apple | ആപ്പിൾ കടിക്കൽ
+cloth/rustle | Clothes rustling | വസ്ത്രമുലയൽ
+click-clap-firm | Hand clap, firm | കൈയടി, ഉറച്ചത്
+click-clap-medium | Hand clap, medium | കൈയടി, ഇടത്തരം
+click-clap-soft | Hand clap, soft | കൈയടി, മൃദു
+click-snap-firm | Finger snap, firm | വിരൽഞൊടി, ഉറച്ചത്
+click-snap-medium | Finger snap, medium | വിരൽഞൊടി, ഇടത്തരം
+click-snap-soft | Finger snap, soft | വിരൽഞൊടി, മൃദു
+
+[crowd]
+applause/audience | Audience applauding | സദസ്സിന്റെ കയ്യടി
+crowd/cheer | Crowd whooping | ആർപ്പുവിളി
+crowd/boo | Crowd booing | കൂക്കിവിളി
+laugh/crowd | People laughing together | കൂട്ടച്ചിരി
+clap/group | Group claps once | കൂട്ടമായി ഒരു കയ്യടി
+cafe/busy | Busy restaurant | തിരക്കുള്ള ഹോട്ടൽ
+celebration-applause-big | Applause, a crowd | കയ്യടി, ആൾക്കൂട്ടം
+celebration-applause-small | Applause, a few people | കയ്യടി, കുറച്ചുപേർ
+celebration-confetti | Confetti burst | വർണ്ണക്കടലാസ് ചിതറൽ
+celebration-fireworks | Firework | ആകാശപ്പൂത്തിരി
+celebration-popper | Party popper | പാർട്ടി പോപ്പർ, പൊട്ടൽ
+
+[animals]
+sheep/bleat | Sheep | ചെമ്മരിയാട്
+goat/bleat | Goat, high | ആടിന്റെ മേ വിളി
+pig/oink | Pig | പന്നി
+chicken/cluck | Hen clucking | പിടക്കോഴി
+cat/purr | Cat purring | പൂച്ചയുടെ കുറുകൽ
+cat/meow | Cat meow, close | പൂച്ചയുടെ മ്യാവൂ
+cat/hiss | Cat hissing | പൂച്ച ചീറ്റൽ
+duck/quack | Duck quacking | താറാവ് കരച്ചിൽ
+wings/flap | Bird flying off | കിളി പറന്നുപോക്ക്
+dog/bark | Big dog barking | വലിയ നായയുടെ കുര
+dog/small | Small dog yapping | ചെറിയ നായയുടെ കുര
+puppy/whimper | Puppy whimpering | നായ്ക്കുട്ടിയുടെ മോങ്ങൽ
+crow/caw | Crow cawing | കാക്കയുടെ കരച്ചിൽ
+rooster/crow | Rooster crowing | പൂവൻകോഴി കൂവൽ
+owl/hoot | Owl at night | രാത്രിയിലെ മൂങ്ങ
+horse/neigh | Horse neighing | കുതിരയുടെ ചിനയ്ക്കൽ
+horse/trot | Horse trotting | കുതിരക്കുളമ്പടി
+cow/moo | Cow mooing | പശുവിന്റെ അമറൽ
+wolf/howl | Wolf howling | ചെന്നായയുടെ ഓരി
+chirp/robin | Robin chirping | റോബിൻ കിളി
+lion/roar | Lion roaring | സിംഹഗർജ്ജനം
+bee/buzz | Bee close by | അടുത്തൊരു തേനീച്ച
+elephant/trumpet | Elephant | ആനയുടെ വിളി
+frog/croak | Frog, two croaks | തവള, രണ്ടു വിളി
+fly/buzz | Fly buzzing | ഈച്ചയുടെ മൂളൽ
+mosquito/buzz | Mosquito at the ear | കാതിൽ കൊതുക്
+parrot/squawk | Macaw screaming | മക്കാവ് തത്തയുടെ അലർച്ച
+snake/rattle | Rattlesnake | പാമ്പിന്റെ കിലുക്കം
+mouse/squeak | Mouse squeak | എലിയുടെ കീച്ച്
+bear/growl | Bear growling | കരടിയുടെ മുരൾച്ച
+geese/honk | Geese | വാത്തക്കൂട്ടം
+forest/morning | Forest birds, morning | കാട്ടിലെ പുലർകാല കിളികൾ
+
+[nature]
+rain/window | Rain on a window | ജനാലയിൽ മഴ
+rain/leaves | Rain on leaves | ഇലകളിൽ മഴ
+rain/roof | Rain drumming on a roof | മേൽക്കൂരയിൽ മഴ
+rain/tent | Rain on a tent | കൂടാരത്തിൽ മഴ
+rain/water | Rain on a lake | കായലിൽ മഴ
+rain/street | Summer rain | വേനൽമഴ
+rain/wood | Rain on a wooden deck | മരത്തട്ടിൽ മഴ
+rain/tin_roof | Rain on a tin roof | തകരഷീറ്റിൽ മഴ
+rain/umbrella | Rain on an umbrella | കുടയിൽ മഴ
+hail/roof | Hail on a roof | ആലിപ്പഴം വീഴൽ
+hail/car | Hail on a car | കാറിനു മുകളിൽ ആലിപ്പഴം
+wind/open | Wind over open land | തുറസ്സിലെ കാറ്റ്
+wind/window | Wind through a window gap | ജനൽവിടവിലെ കാറ്റ്
+wind/mountain | Mountain wind | മലമുകളിലെ കാറ്റ്
+wind/gale | Gale in a village | ആഞ്ഞടിക്കുന്ന കാറ്റ്
+wind/trees | Wind in the trees | മരങ്ങളിലെ കാറ്റ്
+fire/small | Small fire | ചെറിയ തീ
+fire/large | Big roaring fire | ആളിക്കത്തുന്ന വൻതീ
+fire/camp | Campfire | ക്യാമ്പ് ഫയർ
+stream/trickle | Trickle of water | നീർച്ചാൽ
+stream/river | Fast river | കുത്തിയൊഴുകുന്ന പുഴ
+stream/brook | Brook over stones | കല്ലുകൾക്കിടയിലെ അരുവി
+waves/pebbles | Waves on pebbles | ചരൽത്തീരത്തെ തിര
+waves/rocks | Waves on rocks | പാറയിൽ തിര
+waves/sand | Small waves on sand | മണൽത്തീരത്തെ ചെറുതിര
+thunder/clap | Thunder clap | ഇടിവെട്ടും മുഴക്കവും
+thunder/distant | Thunder far away | അകലെ ഇടി
+thunder/roll | Long rolling thunder | ഉരുണ്ടുനീങ്ങുന്ന ഇടി
+thunder/crack | Close thunder crack | തൊട്ടടുത്ത ഇടിവെട്ട്
+night/crickets | Crickets at night | രാത്രിയിലെ ചീവീട്
+jungle/night | Jungle at night | കാട്ടിലെ രാത്രി
+splash/small | Small splash | ചെറിയ തെറിക്കൽ
+splash/big | Big splash | വലിയ ചാട്ടം വെള്ളത്തിൽ
+splash/plunge | Something small plunging in | വെള്ളത്തിൽ മുങ്ങൽ
+water/plop | Plop, heard under water | വെള്ളത്തിനടിയിലെ പ്ലോപ്പ്
+ice/crack | Ice cracking | ഐസ് വിണ്ടുകീറൽ
+tree/fall | Tree falling | മരം വീഴൽ
+twigs/snap | Twigs snapping | ചുള്ളിയൊടിക്കൽ
+apple/drop | Apple falling | പഴം നിലത്തുവീഴൽ
+props-drip | Drips | തുള്ളികൾ
+props-splash | Splash 2 | വെള്ളം ചിതറൽ 2
+
+[ambience]
+city/street | City street | നഗരത്തെരുവ്
+city/distant | Distant city | അകലെ നഗരം
+underwater/deep | Deep under water | ആഴക്കടലിനടിയിൽ
+room_tone/quiet | Quiet room | നിശ്ശബ്ദമായ മുറി
+factory/workshop | Factory | ഫാക്ടറി
+space_hum/ship | Spaceship engine room | ബഹിരാകാശക്കപ്പലിന്റെ മൂളൽ
+crackle/vinyl | Old record crackle | പഴയ റെക്കോഡിന്റെ കരകരപ്പ്
+pinball/play | Pinball machine | പിൻബോൾ മെഷീൻ
+drone/dark | Dark drone | ഇരുണ്ട മൂളൽ
+subway/arrive | Metro arriving | മെട്രോ എത്തൽ
+
+[vehicles]
+pass/car | Car driving past | കാർ കടന്നുപോക്ക്
+pass/jet | Jet low overhead | തലയ്ക്കു മീതെ വിമാനം
+tyres/screech | Tyres screeching | ടയർ കീറിയ ബ്രേക്ക്
+motorcycle/pass | Motorbike racing past | ബൈക്ക് പാഞ്ഞുപോക്ക്
+car_door/slam | Car door, close | കാർ ഡോർ അടയ്ക്കൽ
+car_trunk/slam | Boot lid slammed | ഡിക്കി അടയ്ക്കൽ
+car_horn/honk | Car honking | കാർ ഹോണടി
+siren/pass | Siren passing | സൈറൺ കടന്നുപോക്ക്
+train/pass | Train over the rails | പാളത്തിലൂടെ തീവണ്ടി
+train/horn | Train horn, loud | തീവണ്ടി ഹോൺ
+helicopter/rotor | Helicopter | ഹെലികോപ്റ്റർ
+car_engine/start | Car starting | കാർ സ്റ്റാർട്ടാക്കൽ
+rocket/launch | Rocket launch | റോക്കറ്റ് വിക്ഷേപണം
+bicycle_bell/ring | Bicycle bell, bright | സൈക്കിൾ മണി, തെളിഞ്ഞത്
+bell/bike | Bicycle bell, twice | സൈക്കിൾ മണി, രണ്ടുവട്ടം
+bicycle/freewheel | Bicycle wheel ticking | സൈക്കിൾ ചക്രം കറക്കം
+truck/reverse | Truck reversing | ലോറി റിവേഴ്സ് എടുക്കൽ
+tractor/idle | Tractor | ട്രാക്ടർ
+skateboard/roll | Skateboard rolling | സ്കേറ്റ്ബോർഡ് ഉരുളൽ
+motorboat/run | Motorboat | മോട്ടോർ ബോട്ട്
+ship_horn/blast | Ship horn | കപ്പലിന്റെ ഹോൺ
+steam_engine/chuff | Steam engine | കൽക്കരി വണ്ടി
+wipers/sweep | Windscreen wipers | വൈപ്പർ
+turn_signal/tick | Indicator ticking | ഇൻഡിക്കേറ്റർ
+
+[home]
+door/shut | Flat door closing | ഫ്ലാറ്റിന്റെ വാതിലടയ്ക്കൽ
+door/knock | One light door knock | വാതിലിൽ ഒരു ചെറുമുട്ട്
+door/opening | Door opening, handle | പിടിതിരിച്ച് വാതിൽ തുറക്കൽ
+door/creak | Creaking door | കരകരക്കുന്ന വാതിൽ
+door/slam | Heavy door slammed | വാതിൽ ആഞ്ഞടയ്ക്കൽ
+door/close | Wooden door closing | മരവാതിൽ അടയ്ക്കൽ
+door/open | Wooden door creaking open | മരവാതിൽ തുറക്കൽ
+close/door | Door into its frame | വാതിൽ ചേർത്തടയ്ക്കൽ
+knock/door | Three knocks on a door | വാതിലിൽ മൂന്നു മുട്ട്
+knock/table | Knocking on a table | മേശയിൽ മുട്ടൽ
+knock/hollow | Hollow wood knock | പൊള്ളമരത്തിൽ മുട്ട്
+glass/knock | Knock on a glass door | ചില്ലുവാതിലിൽ മുട്ട്
+doorbell/ring | Doorbell, ding dong | കോളിങ് ബെൽ, ഡിങ് ഡോങ്
+drawer/wood | Drawer open and shut | മേശവലിപ്പ് തുറന്നടയ്ക്കൽ
+drawer/slide | Drawer sliding shut | മേശവലിപ്പ് അടയ്ക്കൽ
+open/drawer | Drawer slid open | മേശവലിപ്പ് തുറക്കൽ
+close/drawer | Drawer pushed shut | മേശവലിപ്പ് തള്ളിയടയ്ക്കൽ
+cupboard/shut | Cupboard door | അലമാര അടയ്ക്കൽ
+floor/creak | Creaking floor | തറ കരകരക്കൽ
+bed/creak | Creaking bed | കട്ടിൽ കരകരക്കൽ
+sofa/sit | Sitting on a leather sofa | സോഫയിലിരിക്കൽ
+office_chair/roll | Office chair rolling | ഓഫീസ് കസേര ഉരുളൽ
+window/open | Window opening | ജനൽ തുറക്കൽ
+garage_door/open | Garage door | ഗാരേജ് ഷട്ടർ
+lock/key | Key turned in a lock | പൂട്ടിൽ താക്കോൽ തിരിക്കൽ
+lock/latch | Latch snapped shut | കൊളുത്തിടൽ
+gate/metal | Big metal gate | വലിയ ഇരുമ്പുഗേറ്റ്
+broom/sweep | Broom on the floor | അടിച്ചുവാരൽ
+delete/sweep | One stroke of a broom | ചൂലുകൊണ്ട് ഒരു തൂപ്പ്
+bin/lid | Bin lid slammed | വേസ്റ്റ് ബിൻ അടപ്പ്
+vacuum/cleaner | Vacuum cleaner | വാക്വം ക്ലീനർ
+washing_machine/spin | Washing machine | വാഷിങ് മെഷീൻ
+fridge/hum | Fridge humming | ഫ്രിഡ്ജിന്റെ മൂളൽ
+shower/run | Shower | ഷവർ
+drain/gurgle | Sink draining | സിങ്കിൽനിന്ന് വെള്ളമിറങ്ങൽ
+hose/spray | Garden hose | പൂന്തോട്ടത്തിലെ ഹോസ്
+sprinkler/tick | Lawn sprinkler | സ്പ്രിങ്ക്ളർ
+mechanical-latch-heavy | Latch, heavy | കൊളുത്ത്, കനത്തത്
+mechanical-latch-light | Latch, light | കൊളുത്ത്, നേരിയത്
+mechanical-lock-heavy | Lock, heavy | പൂട്ട്, കനത്തത്
+mechanical-lock-light | Lock, light | പൂട്ട്, നേരിയത്
+props-doorbell | Doorbell | കോളിങ് ബെൽ
+
+[things]
+scissors/cut | Scissors cutting | കത്രികകൊണ്ട് വെട്ടൽ
+scissors/snip | Scissors, one snip | കത്രിക, ഒരു വെട്ട്
+delete/snip | Slow snip | പതിയെ ഒരു വെട്ട്
+coin/cup | Coin into a cup | കപ്പിൽ നാണയം
+zipper/jacket | Jacket zipper | ജാക്കറ്റിന്റെ സിബ്ബ്
+zipper/pull | Zipper closing | സിബ്ബ് അടയ്ക്കൽ
+keys/bunch | Bunch of keys in hand | കൈയിൽ താക്കോൽക്കൂട്ടം
+keys/jingle | Keys jingling | താക്കോൽ കിലുക്കം
+key/table | Key put on a table | മേശപ്പുറത്ത് താക്കോൽ
+velcro/rip | Velcro ripped open | വെൽക്രോ പറിക്കൽ
+spray_can/spray | Spray can | സ്പ്രേ അടിക്കൽ
+cloth/flag | Nylon flag flapping | കൊടി പാറിക്കളിക്കൽ
+cloth/tear | Cloth tearing | തുണി കീറൽ
+lighter/flick | Lighter | ലൈറ്റർ
+match/strike | Match flaring up | തീപ്പെട്ടിക്കൊള്ളി കത്തൽ
+match/light | Match struck and lit | തീപ്പെട്ടി ഉരച്ചു കത്തിക്കൽ
+belt/buckle | Belt buckle | ബെൽറ്റിന്റെ ബക്കിൾ
+gavel/strike | Judge's gavel | ജഡ്ജിയുടെ ചുറ്റിക
+book/place | Book put down | പുസ്തകം വെക്കൽ
+book/open | Book opened | പുസ്തകം തുറക്കൽ
+book/close | Book closed softly | പുസ്തകം മെല്ലെ അടയ്ക്കൽ
+book/shut | Book slammed shut | പുസ്തകം ആഞ്ഞടയ്ക്കൽ
+paper/rip | Paper torn off | കടലാസ് പറിച്ചെടുക്കൽ
+paper/tear | Paper torn in two | കടലാസ് കീറൽ
+paper/ball | Paper crumpled, slowly | കടലാസ് പതിയെ ചുരുട്ടൽ
+paper/crumple | Paper crumpled | കടലാസ് ചുരുട്ടൽ
+paper/card | Playing card dealt | ചീട്ടിടൽ
+cards/shuffle | Cards shuffled | ചീട്ട് കശക്കൽ
+dice/throw | Two dice thrown | പകിടയെറിയൽ
+dice/roll | Dice rolling | പകിടയുരുളൽ
+chips/stack | Poker chips | പോക്കർ ചിപ്പുകൾ
+stapler/desk | Office stapler | സ്റ്റേപ്ലർ
+stapler/press | Stapler through paper | കടലാസിൽ സ്റ്റേപ്പിൾ
+stamp/press | Rubber stamp | സീൽ വെക്കൽ
+zip_tie/pull | Zip tie pulled tight | കേബിൾ ടൈ മുറുക്കൽ
+clip/snap | Binder clip | ബൈൻഡർ ക്ലിപ്പ്
+tape/roll | Long pull of tape | ടേപ്പ് നീട്ടിവലിക്കൽ
+tape/peel | Tape pulled off a roll | ടേപ്പ് പറിക്കൽ
+envelope/tear | Envelope torn open | കവർ പൊട്ടിക്കൽ
+shredder/paper | Paper shredder | കടലാസ് നുറുക്കുന്ന യന്ത്രം
+crisp_packet/rustle | Crisp packet | ചിപ്സ് പാക്കറ്റ്
+leather/grab | Leather pouch grabbed | തുകൽസഞ്ചി പിടിക്കൽ
+bag/drop | Bag dropped | ബാഗ് വീഴൽ
+bulb/burst | Light bulb bursting | ബൾബ് പൊട്ടൽ
+glass/break | Glass breaking | ഗ്ലാസ് ഉടയൽ
+break/glass | Window pane shattering | ജനൽച്ചില്ല് തകരൽ
+trap/snap | Trap springing shut | കെണി അടയൽ
+party_popper/pop | Party popper, puff | പാർട്ടി പോപ്പർ
+crutch/tap | Crutch tap | ഊന്നുവടി കുത്തൽ
+mechanical-slider-heavy | Slider, heavy | സ്ലൈഡർ, കനത്തത്
+mechanical-slider-light | Slider, light | സ്ലൈഡർ, നേരിയത്
+foley-card-slide | Card slide | കാർഡ് തെന്നൽ
+foley-card-touch | Card touch | കാർഡ് തൊടൽ
+foley-fabric-slide | Fabric slide | തുണി തെന്നിനീങ്ങൽ
+foley-fabric-touch | Fabric touch | തുണി തൊടൽ
+foley-glass-slide | Glass slide | ചില്ല് തെന്നൽ
+foley-glass-touch | Glass touch | ചില്ല് തൊടൽ
+foley-paper-slide | Paper slide | കടലാസ് തെന്നൽ
+foley-paper-touch | Paper touch | കടലാസ് തൊടൽ
+foley-plastic-slide | Plastic slide | പ്ലാസ്റ്റിക് തെന്നൽ
+foley-plastic-touch | Plastic touch | പ്ലാസ്റ്റിക് തൊടൽ
+foley-wood-slide | Wood slide | മരം തെന്നൽ
+foley-wood-touch | Wood touch | മരം തൊടൽ
+props-book-close | Book closing | പുസ്തകമടയ്ക്കൽ
+props-box-open | Box opening | പെട്ടി തുറക്കൽ
+props-scissors | Scissors | കത്രികവെട്ട്
+props-tape | Tape off the roll | ടേപ്പ് വലിച്ചൂരൽ
+props-zip | Zip | സിബ്ബ്
+
+[kitchen]
+knife/chop | One chop on a board | ഒറ്റവെട്ട് ബോർഡിൽ
+knife/slice | Knife slicing | കത്തികൊണ്ട് മുറിക്കൽ
+spoon/stir | Stirring a coffee mug | കാപ്പി ഇളക്കൽ
+ice/cubes | Ice cubes into a glass | ഗ്ലാസിൽ ഐസ് കട്ട
+cutlery/plate | Cutlery on a plate | പ്ലേറ്റിൽ സ്പൂണും ഫോർക്കും
+faucet/run | Kitchen tap | പൈപ്പ് തുറന്ന വെള്ളം
+pot/boil | Water boiling | വെള്ളം തിളയ്ക്കൽ
+pot/clang | Cooking pot knocked | പാത്രം മുട്ടൽ
+pot_lid/set | Pot lid | പാത്രത്തിന്റെ മൂടി
+gas_stove/ignite | Gas stove lighting | ഗ്യാസ് അടുപ്പ് കത്തിക്കൽ
+microwave/close | Microwave door shut | മൈക്രോവേവ് അടയ്ക്കൽ
+microwave/open | Microwave door open | മൈക്രോവേവ് തുറക്കൽ
+microwave/run | Microwave running, beeps | മൈക്രോവേവ് പ്രവർത്തിക്കൽ
+plate/ceramic | Plate knocked | പിഞ്ഞാണം മുട്ടൽ
+plate/break | Plate breaking | പിഞ്ഞാണം ഉടയൽ
+plate/set | Plate put on a table | പ്ലേറ്റ് മേശയിൽ വെക്കൽ
+bottle/clink | Bottle against a glass | കുപ്പിയും ഗ്ലാസും മുട്ടൽ
+bottle/open | Bottle cap and fizz | കുപ്പി തുറക്കൽ
+can/open | Soda can opened | സോഡാ കാൻ തുറക്കൽ
+saucepan/hit | Copper pan struck | ചെമ്പുപാത്രത്തിൽ അടി
+pan/sizzle | Food in a hot pan | ചട്ടിയിൽ മൊരിയൽ
+toaster/pop | Toaster | ടോസ്റ്റർ
+blender/run | Blender | ബ്ലെൻഡർ
+egg/crack | Egg cracked | മുട്ട പൊട്ടിക്കൽ
+whisk/beat | Beating eggs | മുട്ട അടിക്കൽ
+cup/set | Cup on a saucer | സോസറിൽ കപ്പ്
+coffee_machine/brew | Coffee machine | കോഫി മെഷീൻ
+kettle/boil | Electric kettle | ഇലക്ട്രിക് കെറ്റിൽ
+kettle/whistle | Whistling kettle | വിസിലടിക്കുന്ന കെറ്റിൽ
+dishwasher/run | Dishwasher | ഡിഷ് വാഷർ
+water/pour | Filling a glass | ഗ്ലാസിൽ വെള്ളം നിറയ്ക്കൽ
+drink/pour | Filling a mug | മഗ്ഗിൽ വെള്ളം ഒഴിക്കൽ
+glass/cheers | Wine glasses, cheers | ചിയേഴ്സ്
+glass/clink | Glasses clinking | ഗ്ലാസുകൾ മുട്ടൽ
+glass/set | Glass put on a table | മേശയിൽ ഗ്ലാസ് വെക്കൽ
+
+[tools]
+hammer/nail | Hammering a nail | ആണിയടിക്കൽ
+hammer/drop | Hammer dropped | ചുറ്റിക വീഴൽ
+nail/drop | Nail dropped on tiles | ആണി വീഴൽ
+saw/wood | Hand saw | കൈവാളുകൊണ്ട് അറുക്കൽ
+drill/electric | Electric drill | ഡ്രില്ലിങ് മെഷീൻ
+chainsaw/cut | Chainsaw | ചെയിൻസോ
+lawn_mower/run | Lawn mower | പുല്ലുവെട്ടി യന്ത്രം
+grinder/angle | Angle grinder | ഗ്രൈൻഡർ
+jackhammer/burst | Jackhammer | കോൺക്രീറ്റ് ബ്രേക്കർ
+screwdriver/screw | Screwdriver | സ്ക്രൂ മുറുക്കൽ
+ratchet/wrench | Socket wrench | റാച്ചറ്റ് സ്പാനർ
+anvil/strike | Hammer on an anvil | കൊല്ലന്റെ അടകല്ല്
+brake_drum/hit | Brake drum struck | ബ്രേക്ക് ഡ്രമ്മിൽ അടി
+can/drop | Tin can dropped | തകരപ്പാട്ട വീഴൽ
+chain/rattle | Chain rattling | ചങ്ങല കിലുക്കം
+metal/drop | Steel bar dropped | കമ്പി വീഴൽ
+water/sizzle | Hot metal in water | ചുട്ടലോഹം വെള്ളത്തിൽ
+mechanical-ratchet-heavy | Ratchet, heavy | റാച്ചറ്റ്, കനത്തത്
+mechanical-ratchet-light | Ratchet, light | റാച്ചറ്റ്, നേരിയത്
+
+[steps]
+step/floorboard | Step on an old floor | പഴയ തറയിൽ കാൽവെപ്പ്
+step/lawn | Step on a lawn | പുൽത്തകിടിയിൽ കാൽവെപ്പ്
+step/heels | High heel | ഹൈഹീൽ
+step/powder | Step in fresh snow | പുതുമഞ്ഞിൽ കാൽവെപ്പ്
+step/twigs | Step on twigs | ചുള്ളിയിൽ കാൽവെപ്പ്
+step/mud | Step in mud | ചെളിയിൽ കാൽവെപ്പ്
+step/puddle | Step in water | വെള്ളത്തിൽ കാൽവെപ്പ്
+step/leaves | Step in dry leaves | കരിയിലയിൽ കാൽവെപ്പ്
+step/grass | Step in dry grass | ഉണക്കപ്പുല്ലിൽ കാൽവെപ്പ്
+step/wood | Step on wood | മരത്തിൽ കാൽവെപ്പ്
+step/stone | Step on stone | കല്ലിൽ കാൽവെപ്പ്
+step/snow | Step in snow | മഞ്ഞിൽ കാൽവെപ്പ്
+step/metal | Boot on metal | ഇരുമ്പിൽ ബൂട്ട്
+step/concrete | Shoe on concrete | കോൺക്രീറ്റിൽ ഷൂസ്
+step/pebbles | Steps on pebbles | ചരലിൽ കാലടികൾ
+step/tile | Steps on tiles | ടൈലിൽ കാലടികൾ
+step/gravel | Step on gravel | ചരലിൽ കാൽവെപ്പ്
+land/concrete | Jump onto concrete | കോൺക്രീറ്റിലേക്ക് ചാട്ടം
+land/dirt | Jump onto dirt | മണ്ണിലേക്ക് ചാട്ടം
+land/grass | Jump onto grass | പുല്ലിലേക്ക് ചാട്ടം
+land/wood | Jump onto planks | പലകയിലേക്ക് ചാട്ടം
+land/soft | Soft landing | മൃദുവായ വന്നിറങ്ങൽ
+jump/soft | Soft jump | മൃദുവായ ചാട്ടം
+
+[fight]
+explosion/huge | Huge close explosion | അടുത്തൊരു വൻസ്ഫോടനം
+explosion/near | Small explosion nearby | അടുത്തൊരു ചെറുസ്ഫോടനം
+explosion/small | Small blast | ചെറിയ പൊട്ടിത്തെറി
+explosion/distant | Distant explosion | അകലെ സ്ഫോടനം
+explosion/far | Huge explosion far away | അകലെ വൻസ്ഫോടനം
+explosion/big | Big explosion | വൻസ്ഫോടനം
+sword/draw | Sword drawn | വാൾ ഊരൽ
+sword/cut | Sword cut | വാൾകൊണ്ട് വെട്ട്
+clash/sword | Swords clashing | വാളുകൾ കൂട്ടിയിടിക്കൽ
+hit/metal | Sword on armour | പടച്ചട്ടയിൽ വാൾ
+hit/wood | Hit on a crate | പെട്ടിയിൽ അടി
+hit/crit | Powerful punch | തകർപ്പൻ ഇടി
+hit/punch | Fast punch | വേഗ ഇടി
+punch/body | Body punch | ശരീരത്തിൽ ഇടി
+hurt/thud | Muffled thud | പതിഞ്ഞ അടി
+shield/block | Shield block | പരിചകൊണ്ട് തടുക്കൽ
+arrow/hit | Arrow into a target | അമ്പ് തറയ്ക്കൽ
+bow/shot | Bow released | വില്ലിൽനിന്ന് അമ്പ്
+crossbow/shot | Crossbow | ക്രോസ്ബോ
+whip/crack | Whip cracking | ചാട്ട പൊട്ടിക്കൽ
+gunshot/rifle | Rifle shot | റൈഫിൾ വെടി
+shot/pistol | Pistol shot | പിസ്റ്റൾ വെടി
+shot/heavy | Heavy gunshot | കനത്ത വെടി
+cap_gun/shot | Toy cap gun | പൊട്ടാസ് തോക്ക്
+gun/reload | Gun reloaded | തോക്ക് നിറയ്ക്കൽ
+break/crate | Crate smashed | മരപ്പെട്ടി തകരൽ
+break/rock | Rock crumbling | പാറ പൊടിയൽ
+
+[game]
+coin/chip | Coin, 8-bit | നാണയം, 8-ബിറ്റ്
+pickup/chip | Pick-up, 8-bit | എടുക്കൽ, 8-ബിറ്റ്
+jump/chip | Jump, 8-bit | ചാട്ടം, 8-ബിറ്റ്
+jump/chip_double | Double jump, 8-bit | ഇരട്ടച്ചാട്ടം, 8-ബിറ്റ്
+laser/chip | Laser, 8-bit | ലേസർ, 8-ബിറ്റ്
+win/chip | Victory, 8-bit | വിജയം, 8-ബിറ്റ്
+lose/chip | Game over, 8-bit | ഗെയിം ഓവർ, 8-ബിറ്റ്
+power_up/chip | Power up, 8-bit | പവർ അപ്പ്, 8-ബിറ്റ്
+power_down/chip | Power down, 8-bit | പവർ ഡൗൺ, 8-ബിറ്റ്
+explosion/chip | Explosion, 8-bit | സ്ഫോടനം, 8-ബിറ്റ്
+hurt/chip | Hurt, 8-bit | പരുക്ക്, 8-ബിറ്റ്
+menu/chip | Menu, 8-bit | മെനു, 8-ബിറ്റ്
+select/chip | Select, 8-bit | തിരഞ്ഞെടുക്കൽ, 8-ബിറ്റ്
+back/chip | Back, 8-bit | പിന്നോട്ട്, 8-ബിറ്റ്
+one_up/chip | Extra life, 8-bit | ഒരു ജീവൻ കൂടി, 8-ബിറ്റ്
+level_up/chip | Level up, 8-bit | ലെവൽ അപ്പ്, 8-ബിറ്റ്
+text/chip | Dialogue, 8-bit | സംഭാഷണം, 8-ബിറ്റ്
+door/chip | Door, 8-bit | വാതിൽ, 8-ബിറ്റ്
+footstep/chip | Footstep, 8-bit | കാലടി, 8-ബിറ്റ്
+splash/chip | Splash, 8-bit | വെള്ളം തെറിക്കൽ, 8-ബിറ്റ്
+alarm/chip | Alarm, 8-bit | അലാറം, 8-ബിറ്റ്
+engine/chip | Engine, 8-bit | എഞ്ചിൻ, 8-ബിറ്റ്
+teleport/chip | Teleport, 8-bit | അപ്രത്യക്ഷം, 8-ബിറ്റ്
+charge/chip | Charging, 8-bit | ചാർജാകൽ, 8-ബിറ്റ്
+coin/bright | Coin, bright | നാണയം, തെളിഞ്ഞത്
+coin/soft | Coin, soft | നാണയം, മൃദു
+pickup/blip | Pick-up blip | എടുക്കൽ ബ്ലിപ്പ്
+gem/sparkle | Gem sparkle | രത്നത്തിളക്കം
+level_up/fanfare | Level-up fanfare | ലെവൽ അപ്പ് ഘോഷം
+win/fanfare | Victory fanfare | വിജയഘോഷം
+lose/descend | You lost | തോറ്റുപോയി
+power_up/rise | Power up, rising | പവർ അപ്പ്, മേലോട്ട്
+power_up/synth | Power up, synth | പവർ അപ്പ്, സിന്ത്
+power_down/fall | Power down, falling | പവർ ഡൗൺ, താഴോട്ട്
+power_down/synth | Power down, synth | പവർ ഡൗൺ, സിന്ത്
+secret/reveal | Secret found | രഹസ്യം കണ്ടെത്തി
+checkpoint/chime | Checkpoint | ചെക്ക്പോയിന്റ്
+heal/chime | Healing chime | സുഖപ്പെടുത്തുന്ന ഈണം
+menu/select | Menu select | മെനു തിരഞ്ഞെടുക്കൽ
+menu/back | Menu back | മെനു പിന്നോട്ട്
+bed/8bit | 8-bit tune, loop | 8-ബിറ്റ് ഈണം, തുടർച്ച
+
+[magic]
+shine/air | Quick bright shine | പെട്ടെന്നൊരു തിളക്കം
+shine/glint | Bright glint | മിന്നിത്തിളങ്ങൽ
+shine/sweep | Shimmer sweeping across | വീശിപ്പോകുന്ന തിളക്കം
+shine/blade | Shining blade | വാൾത്തിളക്കം
+shine/match | Bright flare | തീനാളത്തിളക്കം
+sparkle/burst | Burst of sparkles | മിന്നുകളുടെ പൊട്ടൽ
+sparkle/magic | Magic shimmer, loop | മാന്ത്രികത്തിളക്കം, തുടർച്ച
+teleport/in | Appear with sparkles | മിന്നോടെ പ്രത്യക്ഷം
+heal/glow | Rising magic glow | ഉയരുന്ന മാന്ത്രികപ്രഭ
+magic/cast | Casting a spell | മന്ത്രമെറിയൽ
+chest/open | Treasure chest | നിധിപ്പെട്ടി തുറക്കൽ
+shimmer-long-bright | Shimmer, long, bright | തിളക്കം, നീണ്ടത്, തെളിഞ്ഞത്
+shimmer-long-soft | Shimmer, long, soft | തിളക്കം, നീണ്ടത്, മൃദു
+shimmer-long-sparkle | Shimmer, long, sparkle | തിളക്കം, നീണ്ടത്, മിന്നൽ
+shimmer-medium-bright | Shimmer, medium, bright | തിളക്കം, ഇടത്തരം, തെളിഞ്ഞത്
+shimmer-medium-soft | Shimmer, medium, soft | തിളക്കം, ഇടത്തരം, മൃദു
+shimmer-medium-sparkle | Shimmer, medium, sparkle | തിളക്കം, ഇടത്തരം, മിന്നൽ
+shimmer-short-bright | Shimmer, short, bright | തിളക്കം, ചെറുത്, തെളിഞ്ഞത്
+shimmer-short-soft | Shimmer, short, soft | തിളക്കം, ചെറുത്, മൃദു
+shimmer-short-sparkle | Shimmer, short, sparkle | തിളക്കം, ചെറുത്, മിന്നൽ
+
+[scifi]
+laser/pulse | Blaster shot | ബ്ലാസ്റ്റർ വെടി
+laser/beam | Laser beam, loop | ലേസർ രശ്മി, തുടർച്ച
+zap/laser | Laser zap | ലേസർ മിന്നൽ
+door/slide | Sci-fi sliding door | തെന്നിത്തുറക്കുന്ന വാതിൽ
+digital-breach | Security breach | സുരക്ഷാ ലംഘനം
+digital-decrypt | Decrypted | രഹസ്യകോഡ് പൊളിഞ്ഞു
+digital-denied | Access denied | പ്രവേശനമില്ല
+digital-hacker | Hacker chatter | ഹാക്കർ സ്ക്രീൻ
+digital-power-down | Power down | പവർ താഴൽ
+digital-power-up | Power up | പവർ ഉയരൽ
+digital-scan-clear | Scan, clear | സ്കാൻ, തെളിഞ്ഞത്
+digital-scan-subtle | Scan, subtle | സ്കാൻ, നേർത്തത്
+
+[money]
+coins/floor | Coins on the floor | തറയിൽ നാണയങ്ങൾ
+coins/handful | Handful of coins | ഒരുപിടി നാണയം
+coin/drop | Coin spinning to rest | കറങ്ങിനിൽക്കുന്ന നാണയം
+coin/flip | Coin flipped | ടോസ് ഇടൽ
+cash_register/open | Old cash register | പഴയ ക്യാഷ് രജിസ്റ്റർ
+money-card-tap | Card payment tap | കാർഡ് പേയ്മെന്റ്
+money-coin-drop | Coin drop 2 | നാണയം വീഴൽ 2
+money-coin-spin | Coin spinning | നാണയം കറങ്ങൽ
+money-coin-stack | Coins stacking | നാണയം അടുക്കൽ
+money-coins-pour | Coins pouring | നാണയം ചൊരിയൽ
+money-notes | Counting notes 2 | നോട്ട് എണ്ണൽ 2
+money-register | Cash register 2 | ക്യാഷ് മെഷീൻ 2
+
+[clock]
+clock/mechanical | Mechanical clock | പഴയ ക്ലോക്ക്
+clock/tick | One clock tick | ഒറ്റ ടിക്
+clock/ticktock | Tick tock, loop | ടിക് ടോക്, തുടർച്ച
+stopwatch/tick | Stopwatch running | ഓടുന്ന സ്റ്റോപ്പ് വാച്ച്
+countdown/beep | Countdown beep | കൗണ്ട്ഡൗൺ ബീപ്പ്
+countdown/go | Countdown, go! | കൗണ്ട്ഡൗൺ, ഗോ!
+time-alarm | Alarm clock 2 | അലാറം ക്ലോക്ക് 2
+time-clock | Clock ticking | ക്ലോക്കിന്റെ മിടിപ്പ്
+time-clock-fast | Fast ticking | വേഗത്തിൽ ടിക് ടിക്
+time-countdown | 3-2-1 countdown | 3-2-1 കൗണ്ട്ഡൗൺ
+time-stopwatch | Stopwatch 2 | സ്റ്റോപ്പ് വാച്ച് അമർത്തൽ 2
+time-timer | Timer done | ടൈമർ കഴിഞ്ഞു
+
+[sports]
+racket/hit | Badminton hit | ബാഡ്മിന്റൺ അടി
+ball/kick | Football kicked | ഫുട്ബോൾ അടി
+ball/bounce | Ball off a wall | ഭിത്തിയിൽ പന്ത്
+ping_pong/rally | Table tennis rally | ടേബിൾ ടെന്നീസ്
+dart/hit | Darts | ഡാർട്ട്
+ice_skate/glide | Ice skating | ഐസ് സ്കേറ്റിങ്
+dumbbell/grab | Dumbbell picked up | ഡംബൽ എടുക്കൽ
+dumbbell/place | Dumbbell put down | ഡംബൽ വെക്കൽ
+whistle/referee | Short referee whistle | ചെറിയ റഫറി വിസിൽ
+
+[drums]
+tom/floor | Floor tom | ഫ്ലോർ ടോം
+tom/high | High tom | ഹൈ ടോം
+tom/mid | Mid tom | മിഡ് ടോം
+kick/soft | Soft kick | മൃദു കിക്ക്
+kick/deep | Deep kick | കനത്ത കിക്ക്
+kick/punch | Punchy kick | ശക്തമായ കിക്ക്
+kick/electro | Electronic kick | ഇലക്ട്രോണിക് കിക്ക്
+note/kick_808 | 808 kick | 808 കിക്ക്
+snare/tight | Tight snare | മുറുകിയ സ്നെയർ
+snare/fat | Fat snare | കനത്ത സ്നെയർ
+snare/electro | Electronic snare | ഇലക്ട്രോണിക് സ്നെയർ
+snare/brush | Brushed snare | ബ്രഷ് സ്നെയർ
+rim/shot | Rimshot | റിം ഷോട്ട്
+rim/click | Cross-stick | റിം ക്ലിക്ക്
+hat/closed | Closed hi-hat | അടഞ്ഞ ഹൈഹാറ്റ്
+hat/open | Open hi-hat | തുറന്ന ഹൈഹാറ്റ്
+hat/pedal | Pedal hi-hat | പെഡൽ ഹൈഹാറ്റ്
+hat/electro | Electronic hi-hat | ഇലക്ട്രോണിക് ഹൈഹാറ്റ്
+crash/dark | Dark crash cymbal | ഇരുണ്ട ക്രാഷ് സിംബൽ
+crash/bright | Bright crash cymbals | തെളിഞ്ഞ ക്രാഷ് സിംബൽ
+cymbal/orchestral | Orchestra cymbals | ഓർക്കസ്ട്ര സിംബൽ
+ride/ping | Ride cymbal | റൈഡ് സിംബൽ
+clap/electro | Electronic clap | ഇലക്ട്രോണിക് ക്ലാപ്പ്
+shaker/tick | Shaker, once | ഷേക്കർ, ഒന്ന്
+shaker/roll | Shaker, steady | ഷേക്കർ, തുടർച്ച
+tambourine/hit | Tambourine hit | ടാംബറിൻ അടി
+tambourine/shake | Tambourine shaken | ടാംബറിൻ കിലുക്കം
+conga/muted | Conga, muted | കോംഗ, പൊത്തിയത്
+conga/open | Conga, open | കോംഗ, തുറന്നത്
+bongo/high | Bongo, high | ബോംഗോ, ഉയർന്നത്
+bongo/low | Bongo, low | ബോംഗോ, താഴ്ന്നത്
+darbuka/hit | Darbuka | ദർബുക
+frame_drum/deep | Frame drum | ഫ്രെയിം ഡ്രം
+cajon/bass | Cajon | കഹോൺ
+clave/click | Claves | ക്ലാവെ
+cabasa/hit | Cabasa | കബാസ
+slapstick/crack | Slapstick | സ്ലാപ്പ് സ്റ്റിക്ക്
+sticks/count | Drumsticks, count-in | ഡ്രം സ്റ്റിക്ക് എണ്ണൽ
+drum/roll | Snare roll into a hit | അടിയിൽ തീരുന്ന ഡ്രം റോൾ
+bass_drum/orchestral | Orchestra bass drum | ഓർക്കസ്ട്ര പെരുമ്പറ
+timpani/hit | Timpani | ടിമ്പനി
+gong/hit | Big gong | വലിയ ഗോങ്
+note/wood_block | Wood block | വുഡ് ബ്ലോക്ക്
+note/cowbell | Cowbell | കൗബെൽ
+
+[notes]
+note/marimba | Marimba | മരിമ്പ
+note/xylophone | Xylophone | സൈലോഫോൺ
+note/crotales | Crotale | ക്രോട്ടേൽ
+note/music_box | Music box | മ്യൂസിക് ബോക്സ്
+note/triangle | Triangle | ട്രയാങ്കിൾ
+note/handpan | Handpan | ഹാൻഡ്പാൻ
+note/steel_drum | Steel drum | സ്റ്റീൽ ഡ്രം
+note/coin | Ringing coin | നാണയനാദം
+note/metal_ping | Metal ping | ലോഹ പിങ്
+note/reed_piano | Reed electric piano | റീഡ് പിയാനോ
+note/nylon_guitar | Classical guitar | ക്ലാസിക്കൽ ഗിറ്റാർ
+note/steel_guitar | Acoustic guitar | അക്കൂസ്റ്റിക് ഗിറ്റാർ
+note/muted_guitar | Muted guitar | പൊത്തിയ ഗിറ്റാർ
+note/pizzicato | Plucked strings | തന്ത്രി മീട്ടൽ
+note/koto | Koto | കോട്ടോ
+note/upright_bass | Upright bass | ഡബിൾ ബാസ്
+note/harpsichord | Harpsichord | ഹാർപ്സികോർഡ്
+note/dulcimer | Hammered dulcimer | സന്തൂർ പോലെ
+note/banjo | Banjo | ബാൻജോ
+note/soft_pluck | Synth pluck, soft | സിന്ത് മീട്ട്, മൃദു
+note/muted_pluck | Synth pluck, muted | സിന്ത് മീട്ട്, പൊത്തിയത്
+note/glass_pluck | Synth pluck, glass | സിന്ത് മീട്ട്, ചില്ല്
+note/warm_keys | Warm synth keys | ഊഷ്മള സിന്ത് കീ
+note/fm_keys | Glassy electric piano | ചില്ലുപോലൊരു പിയാനോ
+note/mallet_synth | Synth mallet | സിന്ത് മാലറ്റ്
+note/square_lead | Square synth lead | സ്ക്വയർ സിന്ത്
+note/saw_lead | Saw synth lead | സോ സിന്ത്
+note/sub_bass | Deep sub bass | കനത്ത സബ് ബാസ്
+note/round_bass | Round synth bass | ഉരുണ്ട സിന്ത് ബാസ്
+note/reese_bass | Growling bass | മുരളുന്ന ബാസ്
+note/pluck_bass | Plucked synth bass | മീട്ടിയ സിന്ത് ബാസ്
+note/vibraphone | Vibraphone | വൈബ്രഫോൺ
+note/kalimba | Kalimba | കലിംബ
+pluck/kalimba | Kalimba, full | കലിംബ, നിറവോടെ
+pluck/kalimba_ring | Kalimba, ringing | കലിംബ, മുഴക്കം
+pluck/kalimba_soft | Kalimba, soft | കലിംബ, മൃദു
+note/singing_bowl | Singing bowl | ധ്യാനമണിപ്പാത്രം
+note/felt_piano | Soft felt piano | മൃദുവായ പിയാനോ
+note/grand_piano | Grand piano | ഗ്രാൻഡ് പിയാനോ
+note/electric_piano | Electric piano | ഇലക്ട്രിക് പിയാനോ
+note/harp | Harp note | കിന്നരസ്വരം
+note/glockenspiel | Glockenspiel | ഗ്ലോക്കൻസ്പീൽ
+note/celesta | Celesta | സെലെസ്റ്റ
+note/tubular_bell | Tubular bell | കുഴൽമണി
+note/wind_chime | Wind chime note | കാറ്റുമണിയുടെ സ്വരം
+note/hand_bell | Handbell | കൈയിലെ മണി
+note/church_bell | Church bell | പള്ളിമണി
+note/wine_glass | Ringing wine glass | മുഴങ്ങുന്ന വൈൻ ഗ്ലാസ്
+note/glass_clink | Two glasses clink | രണ്ടു ഗ്ലാസിന്റെ കിലുക്കം
+note/fm_bell | Synth bell | സിന്ത് മണി
+mallet/flourish | Mallet flourish | മാലറ്റ് ഈണം
+mallet/pluck | Mallet note | മാലറ്റ് സ്വരം
+mallet/up4 | Mallet, note up | മാലറ്റ്, മേലോട്ട്
+mallet/marimba | Mallet, marimba | മാലറ്റ്, മരിമ്പ
+mallet/celesta | Mallet, celesta | മാലറ്റ്, സെലെസ്റ്റ
+mallet/glock | Mallet, glockenspiel | മാലറ്റ്, ഗ്ലോക്കൻസ്പീൽ
+pad/air | Airy pad | കാറ്റുപോലൊരു പാഡ്
+pad/strings | String chord | തന്ത്രികളുടെ കോർഡ്
+pad/warm | Warm pad chord | ഊഷ്മളമായ പാഡ്
+pad/glass | Glass pad | ചില്ലുപോലൊരു പാഡ്
+stab/chord | Chord stab | കോർഡ് കുത്ത്
+bed/warm | Lo-fi tune, loop | ലോ-ഫൈ ഈണം, തുടർച്ച
+bed/playful | Playful tune, loop | കുസൃതി ഈണം, തുടർച്ച

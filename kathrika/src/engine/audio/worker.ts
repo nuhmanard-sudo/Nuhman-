@@ -1,6 +1,7 @@
 /** Heavy audio work off the main thread: synthesising built-in sounds, speed changes, voices, clean-up, beats. */
 import { applyVoice, denoise, equalise, findBeats, pitch, stretch, varispeed, type Chans } from './dsp';
 import { srcTime } from '../model';
+import type { SoundInfo, SoundLibrary } from './pcm';
 
 export interface ProcessJob { ch: Int16Array[]; sr: number; offset: number; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; pitch?: number; eq?: number[]; outSr: number }
 export type Req =
@@ -18,9 +19,11 @@ self.onmessage = async (e: MessageEvent<Req>) => {
     let out: unknown;
     const move: Transferable[] = [];
     if (m.op === 'list') {
-      const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }, { SFX_LEN }] = await Promise.all([import('@/data/audio/sfx'), import('@/data/audio/music'), import('@/data/audio/lengths.gen')]);
-      const slim = (x: { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }) => ({ id: x.id, name: x.name, ml: x.ml, cat: x.cat, dur: x.dur ?? SFX_LEN[x.id], bpm: x.bpm });
-      out = { sfx: SFX.map(slim), sfxCats: SFX_CATS, music: MUSIC.map(slim), musicCats: MUSIC_CATS };
+      const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }, { SFX_LEN }, { PACKS }] = await Promise.all([import('@/data/audio/sfx'), import('@/data/audio/music'), import('@/data/audio/lengths.gen'), import('@/data/audio/recorded.gen')]);
+      const slim = (x: { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }): SoundInfo => ({ id: x.id, name: x.name, ml: x.ml, cat: x.cat, dur: x.dur ?? SFX_LEN[x.id], bpm: x.bpm });
+      const recorded = PACKS.flatMap(([file, cat, sounds]) => { let from = 0; return sounds.map(([id, name, ml, bytes, ms, gain]): SoundInfo => { from += bytes; return { id, name, ml, cat, dur: ms / 1000, at: { file, from: from - bytes, bytes, gain } }; }); });
+      // recordings first, then those made in code
+      out = { sfx: [...recorded, ...SFX.map(slim)], sfxCats: SFX_CATS, music: MUSIC.map(slim), musicCats: MUSIC_CATS } satisfies SoundLibrary;
     } else if (m.op === 'gen') {
       const def = m.kind === 'sfx' ? (await import('@/data/audio/sfx')).SFX.find((x) => x.id === m.name) : (await import('@/data/audio/music')).MUSIC.find((x) => x.id === m.name);
       if (!def) throw new Error('no such sound');

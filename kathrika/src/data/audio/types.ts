@@ -1,4 +1,4 @@
-/** Sound content is synthesised on the device, so everything is original and free to use in published videos. */
+/** Sounds made on the device by code. They are original and free to use in published videos. (Recorded ones: recorded.gen.ts) */
 export type Stereo = [left: Float32Array, right: Float32Array];
 
 export interface SfxDef {

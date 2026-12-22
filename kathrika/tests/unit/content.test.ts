@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as D from '@/data';
 import { TEMPLATES, TEMPLATE_CATS } from '@/data/templates';
@@ -5,7 +6,8 @@ import { TUNES } from '@/data/templates/kit';
 import { TITLE_CATS, TITLES } from '@/data/titles';
 import { MUSIC } from '@/data/audio/music';
 import { SFX_LEN } from '@/data/audio/lengths.gen';
-import { SFX } from '@/data/audio/sfx';
+import { PACKS } from '@/data/audio/recorded.gen';
+import { SFX, SFX_CATS } from '@/data/audio/sfx';
 import { duration, every, newProject, type LayerItem, type Project } from '@/engine/model';
 import { placeTitle } from '@/engine/ops';
 import { fonts } from '@/engine/text/fonts';
@@ -31,6 +33,24 @@ const same = (l: readonly { id: string }[]) => expect(new Set(l.map((x) => x.id)
 
 describe('ready-made content', () => {
   it('knows the length of every sound effect (else run tools/sound-lengths.mjs)', () => { expect(Object.keys(SFX_LEN).sort()).toEqual(SFX.map((x) => x.id).sort()); expect(Math.min(...Object.values(SFX_LEN))).toBeGreaterThan(0.01); });
+  it('has every recorded sound in its pack (else run tools/sounds.mjs)', () => {
+    const cats = new Set(SFX_CATS.map((c) => c[0])), all = PACKS.flatMap((p) => p[2]);
+    expect(readdirSync('public/sounds').sort()).toEqual(PACKS.map((p) => `${p[0]}.mp3`).sort());
+    for (const [file, cat, sounds] of PACKS) {
+      const data = readFileSync(`public/sounds/${file}.mp3`);
+      expect(cats.has(cat), file).toBe(true);
+      let at = 0;
+      for (const [id, name, ml, bytes, ms, gain] of sounds) {
+        expect(data.readUInt16BE(at) & 0xffe0, id).toBe(0xffe0); // each begins with an MP3 frame
+        expect(name && ml, id).toBeTruthy(); expect(ms, id).toBeGreaterThan(10); expect(Math.abs(gain), id).toBeLessThan(20);
+        at += bytes;
+      }
+      expect(at, file).toBe(data.length);
+    }
+    expect(new Set([...all.map((s) => s[0]), ...SFX.map((s) => s.id)]).size).toBe(all.length + SFX.length);
+    // pcm.ts knows a recording by the beginning of its id
+    expect(all.every((s) => /^[ew]-/.test(s[0])) && !SFX.some((s) => /^[ew]-/.test(s.id))).toBe(true);
+  });
   it('has no id twice', () => { for (const l of [TEMPLATES, TITLES, D.EFFECTS, D.TRANSITIONS, D.FILTERS, D.STICKERS, D.SCENES, D.TEXT_PRESETS, D.TEXT_ANIMS, D.CLIP_ANIMS, MUSIC, SFX]) same(l); });
   it('has a name in both languages', () => {
     for (const x of [...TEMPLATES, ...TITLES, ...D.EFFECTS, ...D.TRANSITIONS, ...D.FILTERS, ...D.STICKERS, ...D.SCENES, ...D.TEXT_PRESETS, ...MUSIC, ...SFX] as { id: string; name: string; ml?: string }[]) { expect(x.name, x.id).toBeTruthy(); expect(x.ml, x.id).toBeTruthy(); }

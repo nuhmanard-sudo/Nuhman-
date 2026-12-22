@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Checks the editing tools on real footage: combined clips, drawn masks, stabiliser, slow motion, tracking, scene cuts, sound tools. Run: node tests/e2e/tools.mjs */
-import { writeFileSync } from 'node:fs';
-import { check, chromium, clips, finish, footage, pcm, rgb, serve } from './lib.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { check, chromium, clips, finish, footage, pcm, rgb, root, serve } from './lib.mjs';
 
 const c = clips();
 footage(c.dir);
@@ -243,6 +243,18 @@ const sound = await page.evaluate(async () => {
 check(sound.up[1] > sound.plain * 0.8 && sound.up[0] < sound.plain * 0.1, 'pitch', JSON.stringify(sound.up));
 check(Math.abs(20 * Math.log10(sound.eq) - 12) < 1.5 && Math.abs(20 * Math.log10(sound.cut) + 12) < 1.5, 'equaliser', `${(20 * Math.log10(sound.eq)).toFixed(1)} dB, ${(20 * Math.log10(sound.cut)).toFixed(1)} dB`);
 check(Math.abs(sound.even - 0.13) < 0.01 && sound.off === 0, 'even loudness, and hidden items are silent', `${sound.was.toFixed(3)} -> ${sound.even.toFixed(3)}`);
+
+/* ---- recorded sounds: a sample from every part of the library must be the recording itself, whole, from its first moment, at the loudness the list says */
+const packs = (await page.evaluate(() => K.pcm.soundLibrary().then((l) => l.sfx.filter((s) => s.at)))).filter((_, i) => i % 83 === 7), heard = [];
+for (const s of packs) {
+  writeFileSync(c.at('one.mp3'), readFileSync(`${root}/public/sounds/${s.at.file}.mp3`).subarray(s.at.from, s.at.from + s.at.bytes));
+  const [own, chans] = await page.evaluate(async (id) => { const p = await K.pcm.ensurePcm('sfx:' + id); return [[...p.ch[0]].map((v, i) => (v + p.ch.at(-1)[i]) / 65536), p.ch.length]; }, s.id);
+  const want = pcm(c.at('one.mp3')), g = 10 ** (s.at.gain / 20) * (chans > 1 ? Math.SQRT1_2 : 1); // ffmpeg adds two sides up to 1.41 times their middle
+  let off = 0, all = 0;
+  for (let i = 0; i < own.length; i++) { const w = Math.max(-1, Math.min(1, want[i] * g)); off += (own[i] - w) ** 2; all += w * w; }
+  heard.push([s.id, +(off / all).toFixed(4), own.length - want.length]);
+}
+check(heard.length === 15 && heard.every(([, off, n]) => off < 0.02 && Math.abs(n) <= 24), 'recorded sounds are whole and begin at once', JSON.stringify(heard.sort((a, b) => b[1] - a[1]).slice(0, 3)));
 
 /* ---- a nested project exports exactly, and plays */
 const ex = await page.evaluate(async () => { const r = await K.exp.exportProject(N, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), missing: r.missing }; });

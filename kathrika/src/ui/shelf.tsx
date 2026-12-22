@@ -1,7 +1,7 @@
 /** What every library has besides its categories: the person's favourites, what was used last, and a search. */
 import { signal, useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { catOf, nameOf, t } from './i18n';
@@ -58,6 +58,20 @@ export function useShelf<T extends Thing>(lib: Lib, list: readonly T[], groups: 
       </>
     ),
   };
+}
+
+/** A long list that grows while it is scrolled, so that opening it stays quick. Give it another `key` to begin at the top again. */
+export function Long<T>({ items, row, step = 40 }: { items: readonly T[]; row(x: T): ComponentChildren; step?: number }) {
+  const n = useSignal(step), end = useRef<HTMLElement>(null), left = items.length > n.value;
+  useEffect(() => {
+    const el = end.current;
+    if (!el) return;
+    // rows further down are made before they can be seen
+    const see = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) n.value += step; }, { root: el.closest('.sheet-b'), rootMargin: '900px 0px' });
+    see.observe(el);
+    return () => see.disconnect();
+  }, [left, n.value]);
+  return <>{items.slice(0, n.value).map(row)}{left && <i ref={end} class="long-end" />}</>;
 }
 
 /** One thing in a library. Tap uses it, press and hold keeps it as a favourite. */

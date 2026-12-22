@@ -245,7 +245,7 @@ export function addSound(asset: Id, name: string, dur: number, over: Partial<Aud
   const i = newAudio(asset, name, now(), Math.max(MIN_DUR, d), long ? { fadeOut: d === dur ? undefined : 0.8, vol: p.main.some((m) => assetOf(m.asset)?.audio && !m.muted) ? 0.6 : 1, ...over } : over);
   edit((q) => addAudio(q, i));
   sel.value = i.id;
-  void ensurePcm(asset).catch(() => say('err_unreadable'));
+  void ensurePcm(asset).catch((e: Error) => say(e.message === 'no-net' ? 'no_net' : 'err_unreadable'));
   return i.id;
 }
 

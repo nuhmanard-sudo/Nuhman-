@@ -2,7 +2,7 @@
  * Lets the web version of Kathrika open without a network after the first visit. (The Android and iOS apps carry their files with them.)
  * - The page comes from the network whenever there is one, so nobody is left on an old version.
  * - The scripts of a build are fetched together, as one set. A new set takes over when no window with the old one is open.
- * - Fonts, word lists and icons are kept from their first use on.
+ * - Fonts, recorded sounds, word lists and icons are kept from their first use on.
  */
 const BUILD = 'kathrika-build', FILES = 'kathrika-files', SCRIPTS = [], KEPT = []; // vite.config.ts fills this in for every build
 

@@ -16,7 +16,7 @@ import { startFilming } from '../camera';
 import { Icon } from '../icons';
 import { lang, nameOf, t } from '../i18n';
 import { confirmBox, edit, now, panel, project, say, selected, thePlayer, whole } from '../state';
-import { Item, star, starred, used, useShelf } from '../shelf';
+import { Item, Long, star, starred, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
 import { clock } from '../timeline';
 import { Cell, chooseFiles, Chips, Seg, Sheet, SWATCHES } from '../widgets';
@@ -63,6 +63,8 @@ export function MediaPanel() {
 
 /* ------------------------------------------------------------------ sounds */
 
+/** The web version loads a recorded sound when it is first heard. */
+const soundError = (e: unknown) => ((e as Error).message === 'no-net' ? 'no_net' : 'err_unreadable');
 const stereo = (p: Pcm, from: number, sec: number): [Float32Array, Float32Array] => {
   const n = Math.max(1, Math.round(Math.min(sec, p.len / p.sr - from) * SR)), k = p.sr / SR, a = Math.round(from * p.sr);
   return [0, 1].map((c) => { const s = p.ch[Math.min(c, p.ch.length - 1)], o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = (s[a + Math.floor(i * k)] ?? 0) / 32768; return o; }) as [Float32Array, Float32Array];
@@ -87,10 +89,10 @@ export function SoundPanel() {
       const n = await thePlayer()?.audition(...stereo(p, 0, 45));
       if (mine !== ask.current) { n?.stop(); return; }
       if (n) { node.current = n; n.onended = () => { if (mine === ask.current) on.value = ''; }; }
-    } catch { on.value = ''; say('err_unreadable'); }
+    } catch (e) { on.value = ''; say(soundError(e)); }
   };
   const l = lib.value, kind = tab.value, shelf = kind === 'sfx' ? hits : songs;
-  const use = async (id: string, name: string, dur?: number) => { stop(); let d = dur; if (!d) { try { const p = await ensurePcm(id); d = p.len / p.sr; } catch { return say('err_unreadable'); } } addSound(id, name, d); panel.value = null; };
+  const use = async (id: string, name: string, dur?: number) => { stop(); let d = dur; if (!d) { try { const p = await ensurePcm(id); d = p.len / p.sr; } catch (e) { return say(soundError(e)); } } addSound(id, name, d); panel.value = null; };
   const mine = [...assets.value.values()].filter((a) => a.kind === 'audio').sort((a, b) => b.created - a.created);
   const open = async (accept: string) => { const got = (await importAll(await chooseFiles(accept, false)))[0]; if (!got) return; if (got.kind === 'video' ? !got.audio : got.kind !== 'audio') return say('err_unknown'); addSound(got.id, got.name, got.dur); panel.value = null; };
   return (
@@ -99,7 +101,7 @@ export function SoundPanel() {
         <>
           {l ? shelf.tabs : <p class="hint">{t('loading')}</p>}
           {shelf.field}
-          <div class="snds">{shelf.items.map((s) => { const id = `${kind}:${s.id}`; return <SoundRow key={id} id={id} fav={[starred(kind, s.id), () => star(kind, s.id)]} name={lang.value === 'ml' ? s.ml : s.name} note={[s.bpm && `${s.bpm} BPM`, s.dur && `${s.dur < 10 ? s.dur.toFixed(1) : Math.round(s.dur)}s`].filter(Boolean).join(' · ')} on={on.value === id} hear={() => hear(id)} use={() => { used(kind, s.id); void use(id, lang.peek() === 'ml' ? s.ml : s.name, s.dur); }} />; })}</div>
+          <div class="snds"><Long key={kind + shelf.at} items={shelf.items} row={(s) => { const id = `${kind}:${s.id}`; return <SoundRow key={id} id={id} fav={[starred(kind, s.id), () => star(kind, s.id)]} name={lang.value === 'ml' ? s.ml : s.name} note={[s.bpm && `${s.bpm} BPM`, s.dur && `${s.dur < 10 ? Math.max(0.1, s.dur).toFixed(1) : Math.round(s.dur)}s`].filter(Boolean).join(' · ')} on={on.value === id} hear={() => hear(id)} use={() => { used(kind, s.id); void use(id, lang.peek() === 'ml' ? s.ml : s.name, s.dur); }} />; }} /></div>
         </>
       )}
       {kind === 'mine' && (

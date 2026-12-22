@@ -427,6 +427,7 @@ select.in{width:auto;padding-right:6px}
 .snd-n{flex:1;min-width:0;text-align:left;min-height:48px;font-weight:600;position:relative}
 .snd-n small{display:block;color:var(--tx3);font-weight:500;font-size:12px}
 .snd-n .spin{position:absolute;right:4px;top:16px}
+.long-end{display:block;height:1px}
 .ib.fav{color:var(--tx3);width:36px}.ib.fav.on{color:var(--pri);background:none}
 .ib.fav.on path{fill:currentColor}.cell-s path{fill:currentColor}
 .rec{display:flex;flex-direction:column;align-items:center;gap:22px;padding:30px 0}
