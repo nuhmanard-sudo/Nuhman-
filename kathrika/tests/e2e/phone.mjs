@@ -569,6 +569,9 @@ FLOWS.cutout = async () => {
   await u.none(); await u.S(async (S) => { const O = await import('/src/engine/ops.ts'); S.edit((p) => O.remove(p, [p.main[1].id])); S.edit((p) => O.patch(p, p.main[0].id, (i) => ({ ...i, dur: 0.5, cut: { what: 'auto', back: { how: 'color', amt: 1, c: '#ffffff' } } }))); });
   const f = await u.export('cutout', async () => { await page.locator('.xp .seg button', { hasText: '480p' }).first().click(); }), v = JSON.parse(probe(f.file, '-show_streams')).streams.find((x) => x.codec_type === 'video'), px = rgb(f.file, 0.2, 640, 360), at = (x, y) => [...px.subarray((Math.round(y * 359) * 640 + Math.round(x * 639)) * 3).subarray(0, 3)];
   check(v.width === 854 && is(at(...FAR), [255, 255, 255], 12) && !is(at(...thing(0.2)), [255, 255, 255], 12), 'the film has it too', JSON.stringify([v.width, at(...FAR), at(...thing(0.2))]));
+  await u.shut(); await u.home(); await page.waitForSelector('.draft img');
+  const small = await page.evaluate(async (l) => { const i = document.querySelector('.draft img'), g = document.createElement('canvas').getContext('2d'); await i.decode(); g.canvas.width = i.naturalWidth; g.canvas.height = i.naturalHeight; g.drawImage(i, 0, 0); return l.map(([x, y]) => [...g.getImageData(Math.floor(x * i.naturalWidth), Math.floor(y * i.naturalHeight), 1, 1).data.slice(0, 3)]); }, [FAR, thing(0.15)]);
+  check(is(small[0], [255, 255, 255], 12) && !is(small[1], [255, 255, 255], 12), 'and so has its picture on the home screen', JSON.stringify(small)); await u.shot('home');
   return u;
 };
 

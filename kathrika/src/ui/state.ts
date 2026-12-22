@@ -182,7 +182,9 @@ export interface Draft { id: Id; name: string; updated: number; dur: number; w: 
 /** Projects on the home screen, and those in the bin. */
 export const drafts = signal<Draft[]>([]), binned = signal<Draft[]>([]);
 let timer = 0, dirty = false;
-effect(() => { const p = project.value; if (!p) return; dirty = true; clearTimeout(timer); timer = window.setTimeout(saveNow, 900); });
+/** Something that belongs to the project has changed: it is written down again, with a new picture for the home screen. */
+export function keepSoon() { dirty = true; clearTimeout(timer); timer = window.setTimeout(saveNow, 900); }
+effect(() => { if (project.value) keepSoon(); });
 
 export async function saveNow(): Promise<void> {
   clearTimeout(timer);

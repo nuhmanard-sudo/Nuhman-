@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { Compositor, type FrameIn, type FrameProvider } from '@/engine/gl/compositor';
 import { stillFrame } from '@/engine/media/live';
+import { cutAt, cutClips, cutVersion } from '@/engine/cut/cut';
 import { assetOf, lutOf, stripOf, stripVersion } from '@/engine/media/assets';
 import { coverShot } from '@/engine/cover';
 import { clamp, covers, duration, newMedia, srcTime, type MediaItem, type Project } from '@/engine/model';
@@ -22,7 +23,7 @@ const provider: FrameProvider = (m, srcT, p): FrameIn | null => {
   if (!a) return null;
   if (st) {
     const i = clamp(Math.floor(srcT / st.step), 0, st.frames.length - 1);
-    for (let d = 0; d < st.frames.length; d++) for (const k of [i - d, i + d]) { const f = st.frames[k]; if (f) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: f, ver: 1 }; }
+    for (let d = 0; d < st.frames.length; d++) for (const k of [i - d, i + d]) { const f = st.frames[k]; if (f) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: f, ver: 1, cut: cutAt(m, (k + 0.5) * st.step) }; }
   }
   return null;
 };
@@ -74,6 +75,7 @@ function run(ms: number) {
   if (more) raf = requestAnimationFrame(run);
 }
 fontVersion.subscribe(() => { for (const j of jobs) { j.fresh = false; j.tries = 0; } wake(); });
+cutVersion.subscribe(() => { for (const j of jobs) if (cutClips(j.p).length) { j.fresh = false; j.tries = 0; } wake(); });
 stripVersion.subscribe(() => { for (const j of jobs) if (j.tries) { j.fresh = false; j.tries = 1; } wake(); });
 
 /** `loop` seconds long, or a still moment `at` when not given. */
@@ -144,7 +146,7 @@ export function keepSnap(c: HTMLCanvasElement): string {
   return id;
 }
 /** Asset and time for a thumbnail near one end of a clip. */
-export const endOf = (m: MediaItem, side: 'start' | 'end') => newMedia(m.asset, 4, { in: srcTime(m, side === 'start' ? 0.1 : Math.max(0, m.dur - 0.1)), speed: 0.001, fit: 'fill', crop: m.crop, adj: m.adj, filter: m.filter });
+export const endOf = (m: MediaItem, side: 'start' | 'end') => newMedia(m.asset, 4, { in: srcTime(m, side === 'start' ? 0.1 : Math.max(0, m.dur - 0.1)), speed: 0.001, fit: 'fill', crop: m.crop, adj: m.adj, filter: m.filter, cut: m.cut });
 
 /** The cover as it is, or a moment near the start while none is chosen. */
 export function drawCover(p: Project, c: HTMLCanvasElement, side: number) {

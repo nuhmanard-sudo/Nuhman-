@@ -8,7 +8,7 @@ import { covers, srcTime, type Cut, type Id, type MediaItem } from '@/engine/mod
 import { find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { t } from './i18n';
-import { edit, levels, now, panel, project, say, sel, whole } from './state';
+import { edit, keepSoon, levels, now, panel, project, say, sel, whole } from './state';
 
 /** The clip whose turn it is, how much of it is done, and the seconds it will still take. */
 export const cutting = signal<{ id: Id; share: number; left?: number } | null>(null);
@@ -69,6 +69,7 @@ async function one(m: MediaItem) {
       if (r.share > NOTHING_THERE) found();
       else { asked.value = null; say(wish.cut.what === 'people' ? 'cut_none_p' : 'cut_none', panel.peek()?.id === 'cutout' ? { label: t('cut_tap_go'), run: () => { tapping.value = true; } } : undefined, 6000); }
     }
+    keepSoon(); // its picture on the home screen has the background still
   } catch (e) {
     if (e instanceof Cancelled) return;
     console.error(e);

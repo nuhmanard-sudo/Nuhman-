@@ -1,6 +1,7 @@
 /** Panels about the whole timeline: every tool on one page, view settings, markers, pasting a look, the cover. */
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
+import { cutVersion } from '@/engine/cut/cut';
 import { stripVersion } from '@/engine/media/assets';
 import { duration, tall, type Id } from '@/engine/model';
 import { find, MARKER_COLORS, markerAt, pasteLook, sharedLooks, type LookPart } from '@/engine/ops';
@@ -87,7 +88,7 @@ export function LookPanel() {
 
 export function CoverPanel() {
   const p = project.value!, c = p.cover, pl = thePlayer(), time = pl?.time.value ?? 0, end = duration(p), pic = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (c && pic.current) try { drawCover(p, pic.current, 320); } catch { /* shown next time */ } }, [c, stripVersion.value]);
+  useEffect(() => { if (c && pic.current) try { drawCover(p, pic.current, 320); } catch { /* shown next time */ } }, [c, stripVersion.value, cutVersion.value]);
   return (
     <Sheet title={t('cover')} onReset={c ? () => edit((q) => ({ ...q, cover: undefined })) : undefined}>
       <div class={`cov ${c ? 'has' : ''}`}>
