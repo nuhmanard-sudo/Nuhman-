@@ -100,7 +100,8 @@ jobs:
   ios:
     name: iPhone app (for the simulator)
     needs: web
-    runs-on: macos-26
+    # GitHub often has no free Mac with an Apple chip, and gives up after a quarter of an hour. The older ones are free, and build the same app.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -132,10 +133,10 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 14
-      # Only when the workflow is started by hand: does the app open on a simulated iPhone?
+      # Does the app open on a simulated iPhone?
       - name: Picture from a simulated iPhone
-        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
+        timeout-minutes: 12
         run: |
           phone=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid')
           xcrun simctl bootstatus "$phone" -b
@@ -144,8 +145,8 @@ jobs:
           sleep 30
           xcrun simctl io "$phone" screenshot Kathrika-iphone.png
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch'
         with:
           path: kathrika/Kathrika-iphone.png
           archive: false
+          if-no-files-found: warn
           retention-days: 14
