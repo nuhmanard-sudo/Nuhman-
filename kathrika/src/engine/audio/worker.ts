@@ -18,8 +18,8 @@ self.onmessage = async (e: MessageEvent<Req>) => {
     let out: unknown;
     const move: Transferable[] = [];
     if (m.op === 'list') {
-      const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }] = await Promise.all([import('@/data/audio/sfx'), import('@/data/audio/music')]);
-      const slim = (x: { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }) => ({ id: x.id, name: x.name, ml: x.ml, cat: x.cat, dur: x.dur, bpm: x.bpm });
+      const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }, { SFX_LEN }] = await Promise.all([import('@/data/audio/sfx'), import('@/data/audio/music'), import('@/data/audio/lengths.gen')]);
+      const slim = (x: { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }) => ({ id: x.id, name: x.name, ml: x.ml, cat: x.cat, dur: x.dur ?? SFX_LEN[x.id], bpm: x.bpm });
       out = { sfx: SFX.map(slim), sfxCats: SFX_CATS, music: MUSIC.map(slim), musicCats: MUSIC_CATS };
     } else if (m.op === 'gen') {
       const def = m.kind === 'sfx' ? (await import('@/data/audio/sfx')).SFX.find((x) => x.id === m.name) : (await import('@/data/audio/music')).MUSIC.find((x) => x.id === m.name);

@@ -469,7 +469,7 @@ export function freeze(p: Project, id: Id, t: number, still: Id, dur = 2): { p: 
 export function detachAudio(p: Project, id: Id): { p: Project; id: Id } | null {
   const c = find(p, id)?.item;
   if (c?.kind !== 'media') return null;
-  const a = newAudio(c.asset, assetOf(c.asset)?.name ?? '', c.start, c.dur, { in: c.in, speed: c.curve ? meanSpeed(c) : c.speed, keepPitch: c.keepPitch, vol: c.vol, voice: c.voice, denoise: c.denoise, fadeIn: c.fadeIn, fadeOut: c.fadeOut });
+  const a = newAudio(c.asset, assetOf(c.asset)?.name ?? '', c.start, c.dur, { in: c.in, speed: c.curve ? meanSpeed(c) : c.speed, keepPitch: c.keepPitch, vol: c.vol, voice: c.voice, denoise: c.denoise, pitch: c.pitch, eq: c.eq, even: c.even, fadeIn: c.fadeIn, fadeOut: c.fadeOut, kf: c.kf?.vol && { vol: structuredClone(c.kf.vol) } });
   return { p: addAudio(patch<MediaItem>(p, id, (i) => ({ ...i, muted: true })), a), id: a.id };
 }
 

@@ -4,7 +4,7 @@ import { TEXT_PRESETS } from '../textPresets';
 import { SFX_LEN } from '../audio/lengths.gen';
 import { clipAnimById, textAnimById } from '@/data';
 import {
-  freeLane, layoutMain, mainEnd, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, TEXT0, TF0, duration,
+  freeLane, layoutMain, mainEnd, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, TEXT0, TF0, duration,
   type AnimRef, type Background, type Blend, type Edge, type FxItem, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type TextItem, type TextStyle,
 } from '@/engine/model';
 
@@ -150,7 +150,7 @@ export class Film {
   }
   /** Sound effect. */
   hit(id: string, at: number, vol = 0.8): void {
-    const start = Math.max(0, this.sec(at)), dur = SFX_LEN[id] ?? 1.5, a = newAudio('sfx:' + id, id, start, dur, { vol });
+    const start = Math.max(0, this.sec(at)), dur = Math.max(MIN_DUR, SFX_LEN[id]), a = newAudio('sfx:' + id, id, start, dur, { vol });
     a.lane = 1 + freeLane(this.p.audio.filter((x) => x.lane > 0).map((x) => ({ ...x, lane: x.lane - 1 })), start, dur);
     this.p.audio.push(a);
   }

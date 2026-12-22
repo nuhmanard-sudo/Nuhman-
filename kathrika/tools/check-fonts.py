@@ -6,10 +6,9 @@ Every syllable of the word list is shaped with HarfBuzz (what browsers use). A l
 looks exactly like the same syllable without that letter, or when the font has no glyph for it.
 
   pip install fonttools brotli uharfbuzz
-  python3 tools/check-fonts.py            # report
-  python3 tools/check-fonts.py --write    # also writes src/data/fontGaps.gen.json, which the text engine reads
+  python3 tools/check-fonts.py
 """
-import io, json, re, sys
+import io, json, re
 from collections import Counter
 from pathlib import Path
 import uharfbuzz as hb
@@ -38,7 +37,7 @@ def reduced(s):
 
 def main():
     fonts = json.loads((ROOT / 'src/data/fonts.gen.json').read_text('utf-8'))
-    syl, gaps = syllables(), {}
+    syl = syllables()
     print(len(syl), 'joined syllables')
     for f in fonts:
         if f['script'] != 'ml':
@@ -63,15 +62,7 @@ def main():
                 g = shape(s)
                 if 0 in g or not g or any(shape(r) == g for r in reduced(s)):
                     bad.add(s)
-        # a written-out form (with the crescent) has to be complete for the way round to help
-        whole = [s for s in sorted(bad)]
-        if whole:
-            gaps[f['id']] = whole
-            print(f"{f['id']:22} {len(whole):5}  {' '.join(whole[:14])}")
-        else:
-            print(f"{f['id']:22}    ok")
-    if '--write' in sys.argv:
-        (ROOT / 'src/data/fontGaps.gen.json').write_text(json.dumps(gaps, ensure_ascii=False, separators=(',', ':')) + '\n', 'utf-8')
+        print(f"{f['id']:22} {len(bad):5}  {' '.join(sorted(bad)[:14])}" if bad else f"{f['id']:22}    ok")
 
 
 main()

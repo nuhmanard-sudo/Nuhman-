@@ -79,6 +79,8 @@ describe('editing', () => {
     expect(r.dur * r.speed).toBeCloseTo(6, 5); expect(r.speed).toBeGreaterThanOrEqual(0.5);
     const d = O.detachAudio(p, 'a')!;
     expect(d.p.audio[0]).toMatchObject({ asset: 'v1', start: 0, dur: 10 }); expect(get(d.p, 'a').muted).toBe(true);
+    const set = { vol: 0.7, pitch: 3, eq: [1, 2, 3, 4, 5], even: true, voice: 'robot', kf: { vol: [{ t: 1, v: 0.2 }] } };
+    expect(O.detachAudio(O.patch(p, 'a', (i) => ({ ...i, ...set }) as typeof i), 'a')!.p.audio[0]).toMatchObject(set);
     const o = O.toOverlay(p, 'b');
     expect(o.main.length).toBe(2); expect(o.layers[0]).toMatchObject({ id: 'b', kind: 'media' });
     expect(O.toMain(o, 'b').main.length).toBe(3);

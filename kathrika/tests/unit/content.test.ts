@@ -4,6 +4,7 @@ import { TEMPLATES, TEMPLATE_CATS } from '@/data/templates';
 import { TUNES } from '@/data/templates/kit';
 import { TITLE_CATS, TITLES } from '@/data/titles';
 import { MUSIC } from '@/data/audio/music';
+import { SFX_LEN } from '@/data/audio/lengths.gen';
 import { SFX } from '@/data/audio/sfx';
 import { duration, every, newProject, type LayerItem, type Project } from '@/engine/model';
 import { placeTitle } from '@/engine/ops';
@@ -29,6 +30,7 @@ function unknown(p: Project): string[] {
 const same = (l: readonly { id: string }[]) => expect(new Set(l.map((x) => x.id)).size).toBe(l.length);
 
 describe('ready-made content', () => {
+  it('knows the length of every sound effect (else run tools/sound-lengths.mjs)', () => { expect(Object.keys(SFX_LEN).sort()).toEqual(SFX.map((x) => x.id).sort()); expect(Math.min(...Object.values(SFX_LEN))).toBeGreaterThan(0.01); });
   it('has no id twice', () => { for (const l of [TEMPLATES, TITLES, D.EFFECTS, D.TRANSITIONS, D.FILTERS, D.STICKERS, D.SCENES, D.TEXT_PRESETS, D.TEXT_ANIMS, D.CLIP_ANIMS, MUSIC, SFX]) same(l); });
   it('has a name in both languages', () => {
     for (const x of [...TEMPLATES, ...TITLES, ...D.EFFECTS, ...D.TRANSITIONS, ...D.FILTERS, ...D.STICKERS, ...D.SCENES, ...D.TEXT_PRESETS, ...MUSIC, ...SFX] as { id: string; name: string; ml?: string }[]) { expect(x.name, x.id).toBeTruthy(); expect(x.ml, x.id).toBeTruthy(); }
