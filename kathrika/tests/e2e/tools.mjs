@@ -90,6 +90,9 @@ const masks = await page.evaluate(async () => {
   const text = await one({ type: 'text', text: 'ക', font: 'manjari', weight: 700, w: 0.4, h: 0.7 });
   let n = 0; for (let i = 0; i < text.px.length; i += 4) if (text.px[i + 1] > 100) n++;
   out.text = n / (text.px.length / 4);
+  // words from right to left stand in the middle of the box like all others
+  const from = await one({ type: 'text', text: 'خوش آمدید', font: 'manjari', weight: 700, w: 0.8, h: 0.5 }), lit = [...Array(from.w).keys()].filter((x) => [...Array(from.h).keys()].some((y) => from.px[(y * from.w + x) * 4 + 1] > 100));
+  out.arabic = [lit[0] / from.w, 1 - lit.at(-1) / from.w].map((v) => +v.toFixed(2));
   const soft = await one({ type: 'shape', id: 'hexagon', feather: 0.5 }), hard = await one({ type: 'shape', id: 'hexagon' }), edge = (q) => { let k = 0; for (let i = 1; i < q.px.length; i += 4) if (q.px[i] > 24 && q.px[i] < 136) k++; return k; };
   out.soft = [edge(hard), edge(soft)];
   // grows with keyframes
@@ -105,6 +108,7 @@ check(near(masks.penOut[0], BLACK) && near(masks.penOut[1], GREEN), 'and turned 
 check(near(masks.shape[0], GREEN) && near(masks.shape[1], GREEN) && near(masks.shape[2], BLACK) && near(masks.shape[3], GREEN), 'plus shape', JSON.stringify(masks.shape));
 check(near(masks.brush[0], GREEN) && near(masks.brush[1], BLACK) && near(masks.brush[2], GREEN) && near(masks.brush[3], BLACK), 'brush paints and rubs out', JSON.stringify(masks.brush));
 check(masks.text > 0.03 && masks.text < 0.3, 'text as a mask', `${(masks.text * 100).toFixed(1)}% of the picture`);
+check(masks.arabic[0] > 0.05 && Math.abs(masks.arabic[0] - masks.arabic[1]) < 0.05, 'also in a language that runs from right to left', `room ${masks.arabic}`);
 check(masks.soft[1] > masks.soft[0] * 5, 'soft edge', masks.soft.join(' -> '));
 check(Math.abs(masks.grow[0] - 0.22) < 0.03 && Math.abs(masks.grow[1] - 0.6) < 0.03 && Math.abs(masks.grow[2] - 0.98) < 0.03, 'mask keyframes', masks.grow.join(' '));
 check(near(masks.ring[0], GREEN) && masks.ring[1] >= 8 && masks.ring[1] <= 26, 'border follows a drawn outline', JSON.stringify(masks.ring));
