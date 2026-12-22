@@ -21,7 +21,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); split, join and move lines, find and replace words; saved as SRT |
 | **Sound** | 46 pieces of music and 302 sound effects made by the app itself, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |
 | **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter. In the phone's gallery, *Share* opens videos and photos straight in the app |
-| **Saving** | MP4 up to 4K and 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG |
+| **Saving** | MP4 in 480p, 720p, 1080p, 2K and 4K with up to 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG |
 | **Keeping** | Drafts save themselves, recently deleted, own templates and looks, a backup of everything in one file |
 
 Left out on purpose: tools that need AI (automatic captions, background removal, text to speech, retouching) and a library of licensed songs.
@@ -87,6 +87,6 @@ The Python tools say at their top which packages they need.
 
 - The music and the sound effects are made by code. They are free to use in published videos.
 - Older iPhones: the app needs iOS 16.4 or newer. On Android it needs a WebView from 2023 or newer, which the Play Store keeps up to date.
-- Making a video uses the phone's own encoder. When a phone cannot do 4K, the app says so and offers a smaller size.
+- Making a video uses the phone's own encoder. Every size can be chosen on every phone. Where its encoder does not write 2K or 4K as MP4, the video becomes a WebM, and the export screen says so beforehand (`src/engine/export/ways.ts`).
 
 What comes from others, and its licences: [NOTICE.md](NOTICE.md).

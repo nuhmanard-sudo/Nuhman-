@@ -1,9 +1,11 @@
 /** Jobs that make a new file out of an old one: a still from a video, footage played backwards, a voice recording. */
-import { AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, Conversion, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
+import { AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
 import { assetOf, assets, blobOf, importFile, openInput, seekTo, videoElement, type Asset } from './assets';
-import { audioCodec, bitrateFor, videoCodec } from '../export/export';
+import { audioCodec, bitrateFor } from '../export/export';
+import { asked, inMp4, track, waysFor } from '../export/ways';
+import { remake } from './remake';
 import { breathe, Cancelled } from '../stop';
 
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
@@ -30,20 +32,15 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
   if (old) return old;
   const check = () => { if (stop.aborted) throw new Cancelled(); };
   const a = assetOf(id)!, k = Math.min(1, 1080 / Math.min(a.w, a.h)), w = even(a.w * k), h = even(a.h * k), fps = clamp(a.fps ?? 30, 12, 60);
-  const codec = await videoCodec(w, h, fps, bitrateFor(w, h, fps, 'high'));
+  const bitrate = bitrateFor(w, h, fps, 'high'), [way] = await waysFor(w, h, fps, bitrate);
   let file = await blobOf(id), at0 = from, share = 0;
   let v = await openInput(file).getPrimaryVideoTrack();
-  if (!v || !codec || !(await v.canDecode())) throw new Error('cannot-reverse');
+  if (!v || !way || !(await v.canDecode())) throw new Error('cannot-reverse');
+  const mp4 = inMp4(way);
   // reading backwards means starting again at a key frame each time, so give files with few of them more first
   const keys = new EncodedPacketSink(v), k0 = await keys.getKeyPacket(from + 1e-3), k1 = k0 && (await keys.getNextKeyPacket(k0));
   if ((k1 ? k1.timestamp : to) - (k0?.timestamp ?? 0) > 2.6) {
-    const target = new BufferTarget(), output = new Output({ format: codec === 'avc' ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat(), target });
-    const c = await Conversion.init({ input: openInput(file), output, trim: { start: from, end: to }, audio: { discard: true }, video: { codec, width: w, height: h, fit: 'fill', bitrate: bitrateFor(w, h, fps, 'high'), keyFrameInterval: 0.4, forceTranscode: true, allowRotationMetadata: false } });
-    c.onProgress = (p) => on(p * 0.45);
-    stop.addEventListener('abort', () => void c.cancel(), { once: true });
-    await c.execute();
-    check();
-    file = new Blob([target.buffer!]); at0 = 0; share = 0.45;
+    file = await remake(file, { w, h, fps, bitrate, every: 0.4, from, to }, (d) => on(d * 0.45), stop); at0 = 0; share = 0.45;
     v = (await openInput(file).getPrimaryVideoTrack())!;
   }
   const len = to - from, pack = clamp(110e6 / (w * h * 4) / fps, 0.12, 0.8), first = await v.getFirstTimestamp();
@@ -51,10 +48,10 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const g = canvas.getContext('2d', { alpha: false })!;
-  const target = new BufferTarget(), out = new Output({ format: codec === 'avc' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target });
-  const video = new CanvasSource(canvas, { codec, bitrate: bitrateFor(w, h, fps, 'high'), keyFrameInterval: 0.5 });
-  out.addVideoTrack(video, { frameRate: fps });
-  const ac = a.audio ? await audioCodec(codec === 'avc') : null;
+  const target = new BufferTarget(), out = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target });
+  const video = new CanvasSource(canvas, { ...asked(way, bitrate, fps), keyFrameInterval: 0.5 });
+  out.addVideoTrack(video, track(way, fps));
+  const ac = a.audio ? await audioCodec(mp4) : null;
   const sound = ac ? new AudioBufferSource({ codec: ac, bitrate: 192000 }) : null;
   if (sound) out.addAudioTrack(sound);
   await out.start();
@@ -85,7 +82,6 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
     }
     await out.finalize();
   } catch (e) { await out.cancel().catch(() => {}); throw e; }
-  const mp4 = codec === 'avc';
   return importFile(new Blob([target.buffer!], { type: mp4 ? 'video/mp4' : 'video/webm' }), `${a.name} ⟲.${mp4 ? 'mp4' : 'webm'}`, { rev: { of: id, from, to } });
 }
 

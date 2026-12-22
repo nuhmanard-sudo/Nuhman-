@@ -84,6 +84,21 @@ const on = []; for (let i = 0; i < 2.6 * sr; i += 48) { const q = band(i / sr, 0
 check(on.length === 3 && on.every((t, i) => Math.abs(t - i) < 0.012), 'beeps land on their seconds', on.map((x) => x.toFixed(3)).join(' '));
 check(band(1.05, 0.04, 220) < band(1.6, 0.1, 220) * 0.6, 'music ducks under the beep', `${band(1.05, 0.04, 220).toFixed(3)} vs ${band(1.6, 0.1, 220).toFixed(3)}`);
 
+/* ---- 2K and 4K, and encoders that are particular */
+const large = async (short, o = {}) => { const r = await page.evaluate(async ([short, o]) => { const t = performance.now(), r = await K.exp.exportProject(P, { kind: 'video', short, fps: 30, quality: 'normal', from: 1, to: 1.2, ...o }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), ext: r.ext, ms: performance.now() - t }; }, [short, o]), f = await save(r.b, `${short}.${r.ext}`); return { f, ms: r.ms, v: JSON.parse(probe(f, '-show_streams', '-count_frames')).streams.find((x) => x.codec_type === 'video') }; };
+for (const [short, name] of [[1440, '2K'], [2160, '4K']]) {
+  const { f, ms, v } = await large(short), w = short * 16 / 9;
+  check(v.codec_name === 'h264' && v.width === w && v.height === short && +v.nb_read_frames === 6 && readBits(rgb(f, 0.001, w, short), w, short, 3) === 60, `${name} export`, `${v.width}x${v.height} ${v.codec_name}, ${v.nb_read_frames} frames, ${Math.round(ms / 6)} ms each`);
+}
+// many Android phones offer H.264 in its Baseline profile only, and some say yes to one that then does not start
+await page.evaluate(() => { const V = VideoEncoder, ask = V.isConfigSupported.bind(V); window.ASK = V.isConfigSupported; V.isConfigSupported = async (config) => (/^avc1\.(64|4d)/.test(config.codec) ? { supported: false, config } : ask(config)); });
+const plain = await large(480, { fps: 24 });
+check(plain.v.codec_name === 'h264' && /Baseline/.test(plain.v.profile), 'a phone with only the Baseline profile makes an MP4', plain.v.profile);
+await page.evaluate(() => { VideoEncoder.isConfigSupported = window.ASK; const V = VideoEncoder.prototype, start = window.START = V.configure; V.configure = function (c) { if (c.codec.startsWith('avc1.64')) throw new DOMException('Encoder creation error', 'EncodingError'); return start.call(this, c); }; });
+const second = await large(480, { fps: 25 });
+check(second.v.codec_name === 'h264' && !/High/.test(second.v.profile), 'when an encoder does not start after all, the next one writes the film', second.v.profile);
+await page.evaluate(() => { VideoEncoder.prototype.configure = window.START; });
+
 /* ---- other formats */
 const gif = await save((await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'gif', short: 240, fps: 10, quality: 'normal', from: 0.5, to: 2 }, () => {}, new AbortController().signal); return K.b64(r.blob); })), 'out.gif');
 const gp = JSON.parse(probe(gif, '-show_streams', '-count_frames')).streams[0];
