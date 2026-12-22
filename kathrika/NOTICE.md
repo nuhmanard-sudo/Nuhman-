@@ -16,6 +16,18 @@ These parts come from others. Their licences are in [public/licenses.txt](public
 | [ml-ascii-fontmaps](https://github.com/indic-archive/ml-ascii-fontmaps) | CC0 1.0 | Its letter tables helped to check those for ML-TT fonts |
 | [earshot](https://github.com/Leonxlnx/earshot) by Leon Lin | MIT | 922 recorded sound effects in `public/sounds` |
 | [SFX Kit](https://github.com/wyzowl/sfx-kit) by Wyzowl | CC0 1.0 | 320 recorded sound effects in `public/sounds` |
+| [free-music-library-mcp](https://pypi.org/project/free-music-library-mcp/) by Surendran B | MIT | The list of the music on incompetech.com, `public/data/incompetech.txt` |
 | 312 font families, the Malayalam ones from Kalkandam, the others from [Google Fonts](https://fonts.google.com) | SIL OFL 1.1, Apache 2.0 | Listed with their licences in [public/fonts/LICENSES.txt](public/fonts/LICENSES.txt) |
+
+## What the app loads when somebody wants it
+
+None of this is part of the app or of this folder.
+
+- **Music by Kevin MacLeod** (1,442 pieces, [incompetech.com](https://incompetech.com)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Whoever
+  publishes a video with it has to name the piece, its maker and the licence. The app keeps these with the piece and shows them on the export screen, ready to copy.
+- **Search results from [Wikimedia Commons](https://commons.wikimedia.org) and [Openverse](https://openverse.org).** Only works in the public domain or under CC0 and CC BY are offered.
+  Kathrika is not endorsed by either of them.
+
+Pixabay, Mixkit and similar sites do not allow their music inside other apps. The app links to them, and people add the files they have saved there.
 
 No FML or ML-TT font is included, because their licences do not allow it or are not known. People add their own font files in the app.
