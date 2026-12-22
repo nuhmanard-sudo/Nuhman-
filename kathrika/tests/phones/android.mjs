@@ -82,7 +82,9 @@ const u = {
   async back() { sh('input keyevent 4'); },
   /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. */
   async pick(sel, name) {
-    await u.tap(sel); await sleep(2500);
+    // a slow phone takes its time to open the picker; until then the app itself is in front, as it is again after a clip was chosen
+    for (let k = 0; k < 2 && front().includes(APP + '/'); k++) { await u.tap(sel); for (const t0 = Date.now(); Date.now() - t0 < 25000 && front().includes(APP + '/');) await sleep(700); }
+    await sleep(1800);
     let chosen = false, before = '';
     for (let i = 0; i < 20 && !front().includes(APP + '/'); i++) {
       const l = screen(), wide = Math.max(1, ...l.map((n) => n.w)), all = l.map((n) => n.says).filter(Boolean).join(' | ');
@@ -97,7 +99,7 @@ const u = {
       await sleep(1800);
       if (go === clip && chosen) await u.shot('picked');
     }
-    if (!check(front().includes(APP + '/'), "a clip can be chosen in the phone's own picker", front().slice(0, 160))) {
+    if (!check(chosen && front().includes(APP + '/'), "a clip can be chosen in the phone's own picker", front().slice(0, 160))) {
       await u.shot('picker-stuck');
       for (const n of screen().slice(0, 60)) console.log('       ', [n.class?.split('.').pop(), n.says, n['resource-id'], n.clickable === 'true' ? 'can be tapped' : '', n.bounds].filter(Boolean).join(' '));
       await u.back();
