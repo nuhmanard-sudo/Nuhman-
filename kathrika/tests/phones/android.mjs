@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+/**
+ * Uses the finished Android app on a phone or a simulated one that adb can see: real touches, Android's own keyboard, picker, camera and gallery.
+ * Run: node tests/phones/android.mjs <app.apk> <folder for pictures and films>     Needs adb and ffmpeg. The phone's screen must be on and unlocked.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { check, failures, sleep, use } from './flow.mjs';
+
+const [apk, out] = process.argv.slice(2), APP = 'app.kathrika.editor', PORT = 9333;
+if (!apk || !out) { console.error('node tests/phones/android.mjs <app.apk> <folder>'); process.exit(2); }
+mkdirSync(out, { recursive: true });
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 180000 }), sh = (c) => adb('shell', c).trim();
+
+/* ---- the page inside the app, through the web view's own debugging door */
+let ws, last = 0, shots = 0;
+const waits = new Map(), errors = [];
+const send = (method, params = {}) => new Promise((ok, no) => { const id = ++last; waits.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
+const connect = (url) => new Promise((ok, no) => {
+  ws = new WebSocket(url);
+  ws.onopen = () => ok();
+  ws.onerror = () => no(new Error('no connection to the page'));
+  ws.onclose = () => { for (const w of waits.values()) w.no(new Error('the page is gone')); waits.clear(); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id) { const w = waits.get(m.id); waits.delete(m.id); if (m.error) w?.no(new Error(m.error.message)); else w?.ok(m.result); }
+    else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.description ?? a.value).join(' '));
+  };
+});
+async function attach() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const pid = sh(`pidof ${APP} || true`).split(' ')[0];
+      if (pid) {
+        adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+        const p = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((x) => x.type === 'page' && x.webSocketDebuggerUrl);
+        if (p) { await connect(p.webSocketDebuggerUrl); await send('Runtime.enable'); return; }
+      }
+    } catch { /* not up yet */ }
+    await sleep(1000);
+  }
+  throw new Error('the page inside the app cannot be reached');
+}
+async function run(f, ...a) {
+  const r = await send('Runtime.evaluate', { expression: `(${f})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, userGesture: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result.value;
+}
+async function until(f, a, ms = 20000) {
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(250)) { const v = await run(f, ...(a === undefined ? [] : [a])); if (v) return v; }
+  throw new Error(`waited in vain for ${a ?? f}`);
+}
+
+/* ---- what is on the screen, also outside the app */
+function screen() {
+  sh('uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true');
+  let xml = '';
+  try { xml = sh('cat /sdcard/screen.xml'); } catch { /* nothing to read this time */ }
+  return [...xml.matchAll(/<node ([^>]*)>/g)].map((m) => { const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), [l, t, r, b] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number); return { ...a, says: a.text || a['content-desc'] || '', x: (l + r) / 2, y: (t + b) / 2, top: t }; });
+}
+const touch = (x, y) => sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
+/** What is in front. */
+const front = () => sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
+const FIND = (sel, text) => {
+  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  const e = [...document.querySelectorAll(sel)].find((x) => seen(x) && (!text || x.textContent.trim() === text || x.getAttribute('aria-label') === text || [...x.querySelectorAll('span')].some((s) => s.textContent.trim() === text)));
+  if (!e) return null;
+  e.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const r = e.getBoundingClientRect(), k = devicePixelRatio, v = visualViewport;
+  return [(r.left + r.width / 2 - v.offsetLeft) * k, (r.top + r.height / 2 - v.offsetTop) * k];
+};
+
+const u = {
+  run, until,
+  async shot(name) { writeFileSync(join(out, `${String(++shots).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 })); },
+  async tap(sel, text) {
+    let at = null;
+    for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? ''); if (!at) await sleep(250); }
+    if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
+    await sleep(150); // it may have scrolled into view
+    at = await run(FIND, sel, text ?? '') ?? at;
+    touch(...at); await sleep(600);
+  },
+  async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
+  async back() { sh('input keyevent 4'); },
+  /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. */
+  async pick(sel, name) {
+    await u.tap(sel); await sleep(2500);
+    let chosen = false;
+    for (let i = 0; i < 12 && !front().includes(APP + '/'); i++) {
+      const l = screen(), yes = l.find((n) => /^(add|done|open|select|allow|ok|got it|continue)\b/i.test(n.says) && n.enabled === 'true' && n.clickable !== 'false'), clip = l.find((n) => /^(video|photo|media)\b/i.test(n['content-desc'] ?? '') || n.says.includes(name));
+      if (i === 0) { await u.shot('picker'); console.log('     in the picker:', l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 700)); }
+      const go = clip && !chosen ? clip : yes;
+      if (go) { if (go === clip) chosen = true; touch(go.x, go.y); }
+      await sleep(1800);
+    }
+    if (!check(front().includes(APP + '/'), "a clip can be chosen in the phone's own picker", front().slice(0, 160))) { await u.shot('picker-stuck'); await u.back(); }
+  },
+  /** Says yes if Android asks for something. */
+  async allow() { await sleep(1200); for (let i = 0; i < 3 && !front().includes(APP + '/'); i++) { const yes = screen().find((n) => /^(while using the app|allow|only this time)/i.test(n.says)); if (yes) touch(yes.x, yes.y); await sleep(1200); } },
+  async gallery() {
+    const row = sh("content query --uri content://media/external/video/media --projection _display_name:_size:duration:width:height:relative_path").split('\n').find((x) => /Kathrika/.test(x) && !/clip\.mp4/.test(x));
+    try { adb('pull', '/sdcard/Movies/Kathrika/.', out); } catch (e) { console.log('     ' + String(e.message).slice(0, 200)); }
+    return row?.replace(/^Row: \d+ /, '');
+  },
+  async shared() { const f = front(), ok = /chooser|resolver|intentresolver/i.test(f); await u.back(); await sleep(900); return ok; },
+  async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
+  async home() { for (let i = 0; i < 4 && !await run(() => !!document.querySelector('.hero') && !document.querySelector('.ed')); i++) { await u.back(); await sleep(900); } },
+  films: true,
+};
+async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); }
+
+const clip = join(out, 'clip.mp4');
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=720x1280:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=6:r=48000', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-shortest', clip]);
+sh('mkdir -p /sdcard/DCIM/Camera'); adb('push', clip, '/sdcard/DCIM/Camera/clip.mp4');
+sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');
+console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.version.release')} (${sh('getprop ro.build.version.sdk')}), web view ${sh("dumpsys webviewupdate | grep -m1 'Current WebView package' || true").replace(/.*: /, '')}, app ${(statSync(apk).size / 1e6).toFixed(1)} MB`);
+adb('install', '-r', apk);
+sh('logcat -c');
+await start();
+try { await use(u); } catch (e) { check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front()); }
+const crash = sh("logcat -d -s AndroidRuntime:E | grep -A12 'FATAL' | head -40 || true");
+check(!crash, 'the app never crashed', crash.slice(0, 900));
+check(!errors.length, 'the page reported no errors', errors.slice(0, 6).join(' || ').slice(0, 1500));
+ws.close();
+console.log(failures() ? `${failures()} step(s) went wrong` : 'All good on Android');
+process.exit(failures() ? 1 : 0);

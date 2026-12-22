@@ -1,0 +1,107 @@
+/**
+ * What a person does with the finished app, step by step. The same for both kinds of phones: `u` is one of the drivers beside this file.
+ * Unlike the tests in ../e2e this uses the real app: its own web view, the phone's keyboard, picker, camera and gallery.
+ */
+let failed = 0;
+export const check = (ok, what, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${extra !== '' ? `  (${extra})` : ''}`); return ok; };
+export const failures = () => failed;
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** In the page: what this phone can do. */
+const FACTS = async () => {
+  const g = document.createElement('canvas').getContext('webgl2'), d = g?.getExtension('WEBGL_debug_renderer_info');
+  const video = async (codec, width, height) => { try { return !!(await VideoEncoder.isConfigSupported({ codec, width, height, framerate: 30, bitrate: 8e6 })).supported; } catch (e) { return String(e).slice(0, 80); } };
+  const sound = async () => { try { return !!(await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 })).supported; } catch (e) { return String(e).slice(0, 80); } };
+  const inset = (side) => { const e = document.createElement('div'); e.style.cssText = `position:fixed;height:env(safe-area-inset-${side})`; document.body.append(e); const h = e.getBoundingClientRect().height; e.remove(); return h; };
+  return {
+    browser: navigator.userAgent, screen: [innerWidth, innerHeight, devicePixelRatio], edges: [inset('top'), inset('bottom')], drawing: g ? g.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : g.RENDERER) : 'no WebGL2', points: g?.getParameter(g.MAX_TEXTURE_SIZE),
+    h264: [await video('avc1.42001f', 480, 854), await video('avc1.640028', 1080, 1920), await video('avc1.640033', 2160, 3840)], hevc: await video('hvc1.1.6.L120.B0', 1080, 1920), aac: await sound(), cores: navigator.hardwareConcurrency,
+  };
+};
+/** In the page: how many pictures a second are drawn while it plays, and whether the clock runs. */
+const PLAYING = async (ms) => {
+  const clock = () => document.querySelector('.tm b').textContent, from = clock(), t0 = performance.now();
+  let n = 0;
+  await new Promise((r) => { const f = () => { n++; if (performance.now() - t0 < ms) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
+  return { from, to: clock(), pictures: Math.round((n * 1000) / (performance.now() - t0)) };
+};
+const count = (sel) => document.querySelectorAll(sel).length;
+const there = (sel) => !!document.querySelector(sel);
+
+export async function use(u) {
+  await u.until(there, '.hero');
+  const facts = await u.run(FACTS);
+  console.log(JSON.stringify(facts, null, 1));
+  check(!/no WebGL/.test(facts.drawing), 'the app opens and can draw', facts.drawing);
+  await u.tap('.brand .seg button', 'മലയാളം'); await u.shot('home-malayalam');
+  await u.tap('.brand .seg button', 'English'); await u.shot('home');
+
+  // a new video
+  await u.pick('.hero', 'clip.mp4');
+  check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a clip from the phone opens in the editor');
+  await sleep(1500); await u.shot('editor');
+
+  // words, with the phone's keyboard and the one that turns English letters into Malayalam
+  await u.tap('.tool', 'Text'); await u.tap('.sheet .seg button, .sheet .chips button', 'Phone keyboard'); await u.tap('.sheet textarea'); await sleep(2500);
+  const room = await u.run(() => { const r = document.querySelector('.sheet textarea').getBoundingClientRect(), v = visualViewport; return { bottom: Math.round(r.bottom), seen: Math.round(v.offsetTop + v.height), page: innerHeight, open: document.body.classList.contains('kb') }; });
+  await u.shot('keyboard');
+  check(room.bottom <= room.seen + 1, 'the words stay above the keyboard', JSON.stringify(room));
+  await u.tap('.sheet .seg button, .sheet .chips button', 'Manglish'); await u.tap('.sheet textarea');
+  await u.type('ente keralam '); await sleep(1500);
+  const words = await u.run(() => document.querySelector('.sheet textarea').value.trim());
+  await u.shot('malayalam');
+  check(/എന്റെ കേരളം/.test(words), 'English letters become Malayalam', words);
+
+  // the phone's back button closes what is on top, and does not leave the video
+  if (u.back) {
+    for (let i = 0; i < 3 && await u.run(there, '.sheet'); i++) { await u.back(); await sleep(900); }
+    check(await u.run(there, '.ed') && !await u.run(there, '.sheet'), 'back closes the open tool, and the video stays');
+  } else await u.tap('.sheet header .ok');
+
+  await u.tap('.tp .play'); await sleep(400);
+  const play = await u.run(PLAYING, 2500);
+  await u.shot('playing');
+  check(play.from !== play.to, 'it plays', `${play.from} to ${play.to}, ${play.pictures} pictures a second`);
+  if (await u.run(there, '.tp .play[aria-label="pause"]')) await u.tap('.tp .play');
+
+  // a finished video in the phone's gallery
+  await u.tap('.top .btn.pri'); await u.until(there, '.xp'); await u.tap('.xp .seg button', '480p').catch(() => {}); await u.shot('export');
+  const t0 = Date.now();
+  await u.tap('.xp-b > .btn.pri'); await sleep(3000); await u.shot('exporting');
+  await u.until(there, '.xp-a', 240000);
+  const made = await u.run(() => document.querySelector('.xp-b .hint').textContent);
+  check(true, 'the video is made', `${made}, ${Math.round((Date.now() - t0) / 1000)} s`);
+  await sleep(1200); await u.shot('exported');
+  await u.tap('.xp-a .btn.pri'); await u.allow?.();
+  check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved');
+  await sleep(800); await u.shot('saved');
+  const file = await u.gallery();
+  check(!!file, 'and the phone has it', file);
+  if (u.shared) { await u.tap('.xp-a .btn', 'Share'); await sleep(2500); await u.shot('share'); check(await u.shared(), 'the list of apps to share with opens'); }
+  await u.tap('.xp header .ib'); await sleep(500);
+
+  // closed and opened again: the draft is there
+  await u.tap('.top .ib'); await u.until(there, '.hero'); await sleep(800); await u.shot('drafts');
+  const before = await u.run(count, '.draft');
+  await u.restart(); await u.until(there, '.hero', 40000); await u.until(there, '.draft', 15000).catch(() => {});
+  check(before >= 1 && await u.run(count, '.draft') === before, 'drafts are there after the app was closed', before);
+  await u.tap('.draft .dr-o'); await u.until(there, '.ed .it.m'); await sleep(2000); await u.shot('opened-again');
+  check(await u.run(() => [...document.querySelectorAll('.it')].some((e) => /കേരളം/.test(e.textContent))), 'with its words');
+  await u.tap('.top .ib'); await u.until(there, '.hero');
+
+  // a ready template, with everything that moves in it
+  await u.tap('.tstrip .tcard'); await sleep(4000); await u.shot('template');
+  await u.home();
+
+  if (u.films) {
+    await u.tap('.quick button', 'Camera'); await u.allow?.();
+    const ready = await u.until(there, '.cam-go:not([disabled])', 25000).catch(() => false);
+    await sleep(1500); await u.shot('camera');
+    if (check(ready, 'the camera opens inside the app')) {
+      await u.tap('.cam-go'); await sleep(3500); await u.tap('.cam-go');
+      check(await u.until(there, '.cam-ok:not([disabled])', 30000).catch(() => false), 'and films'); await u.shot('filmed');
+      await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');
+      await u.tap('.top .ib'); await u.until(there, '.hero');
+    }
+  }
+}

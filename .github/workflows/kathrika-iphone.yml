@@ -1,0 +1,78 @@
+name: Kathrika for iPhone
+
+# Builds the iPhone app of the editor in kathrika/ for the simulator and opens it there.
+# On its own, because it can take a long time until GitHub has a Mac free. Checks and the Android app: kathrika-apps.yml.
+# Nothing is signed for a store or published here: kathrika/docs/PACKAGING.md tells how to do that.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'kathrika/**'
+      - '.github/workflows/kathrika-iphone.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A run that waits for a Mac keeps its place when something newer is pushed. Only the newest one waits behind it.
+concurrency:
+  group: kathrika-iphone-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CAP_TELEMETRY_DISABLED: 1
+
+defaults:
+  run:
+    working-directory: kathrika
+
+jobs:
+  ios:
+    name: iPhone app (for the simulator)
+    # GitHub often has no free Mac with an Apple chip, and gives up after a quarter of an hour. The older ones are free, and build the same app.
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - run: npm ci
+      - run: npx vite build
+      - run: npx cap sync ios
+      - name: Build without signing
+        working-directory: kathrika/ios/App
+        run: >
+          xcodebuild build -quiet
+          -project App.xcodeproj -scheme App -configuration Debug
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO
+      - run: ditto -c -k --keepParent ios/App/build/Build/Products/Debug-iphonesimulator/App.app Kathrika-simulator.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          path: kathrika/Kathrika-simulator.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      # Does the app open on a simulated iPhone?
+      - name: Picture from a simulated iPhone
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          phone=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$phone" app.kathrika.editor
+          sleep 30
+          xcrun simctl io "$phone" screenshot Kathrika-iphone.png
+      - uses: actions/upload-artifact@v7
+        with:
+          path: kathrika/Kathrika-iphone.png
+          archive: false
+          if-no-files-found: warn
+          retention-days: 14

@@ -18,8 +18,8 @@ If Android says "App not installed", an older test app with a different key is i
 in the app**, so open the old app first and choose **Settings → Back up everything**. That puts one file into the phone's folder
 Download/Kathrika. Then uninstall the old app, install the new one, and bring everything back with **Settings → Open project file**.
 
-There is also **Kathrika-simulator.zip**, the iPhone app for the simulator on a Mac. It does not run on a real iPhone. Apple only allows
-that for signed apps, see below.
+**Actions → Kathrika for iPhone** makes **Kathrika-simulator.zip**, the iPhone app for the simulator on a Mac. It does not run on a real
+iPhone. Apple only allows that for signed apps, see below.
 
 ## What you need on your computer
 
@@ -144,7 +144,8 @@ without internet, and it updates itself the next time it is opened with a connec
 | Start picture, back button, file picker (Android) | `MainActivity.java` in the same folder |
 | Icons and start pictures | Drawn by `node tools/icons.mjs` |
 | Installing and working offline (web) | `public/manifest.webmanifest`, `public/sw.js`; checked by `node tests/e2e/offline.mjs` |
-| The test apps on GitHub | `../.github/workflows/kathrika-apps.yml` |
+| The test apps on GitHub | `../.github/workflows/kathrika-apps.yml` (Android), `../.github/workflows/kathrika-iphone.yml` |
+| Using the finished Android app on a phone, step by step | `node tests/phones/android.mjs <app.apk> <folder for pictures>` |
 
-`icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. Started by hand (**Actions → Kathrika apps → Run workflow**), the GitHub build
-also opens the app on a simulated iPhone and keeps a picture of it. That button appears once the workflow is in the main branch.
+`icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. `android.mjs` needs `adb` and `ffmpeg`. On GitHub it runs on a simulated phone after
+every change, and its pictures are kept under **Artifacts** as `kathrika-android-phone`. The iPhone build keeps a picture of the opened app.

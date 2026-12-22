@@ -16,7 +16,7 @@ Guidance for Claude (Claude Code, the Claude GitHub App and the `@claude` GitHub
   - Every word on screen is in `src/ui/i18n.ts`, in English and Malayalam. New words need both.
   - Only fonts with an open licence may be committed. FML and ML-TT fonts must not be.
   - After changing sound effects run `node tools/sound-lengths.mjs`, after changing packages `node tools/licenses.mjs`.
-- `.github/workflows/` – Claude automation (see README), and `kathrika-apps.yml`, which checks Kathrika and builds its test apps after every push.
+- `.github/workflows/` – Claude automation (see README), and `kathrika-apps.yml` and `kathrika-iphone.yml`, which check Kathrika, build its test apps and try them on simulated phones after every push.
 
 ## Working rules
 - Work on a feature branch and open a pull request; don't push straight to the default branch.
