@@ -56,6 +56,7 @@ npm run typecheck
 npm test             # unit tests, a few seconds
 npm run e2e          # browser tests, about four minutes; only some: npm run e2e -- engine phone:camera
 npm run build        # the finished web page, in dist/
+npx vite build --mode page    # the same for a claude.ai page, in dist-page/
 ```
 
 The browser tests need [Playwright](https://playwright.dev) with Chromium, and ffmpeg. Phones only allow the camera and the microphone on pages with https.

@@ -31,6 +31,16 @@ export interface Found { mask: Uint8Array; what: What; /** Share of the picture 
 const TAP = 512, QUICK = 384, THING = 224, PEOPLE = 256;
 const one = (l: Float32Array) => { let a = Infinity, b = -Infinity; for (const v of l) { if (v < a) a = v; if (v > b) b = v; } return each(l, (v) => (v - a) / Math.max(1e-6, b - a)); };
 
+/** The file of a network. In a build for a claude.ai page it lies in text, see vite.config.ts. */
+async function load(name: string): Promise<ArrayBuffer> {
+  const text = import.meta.env.MODE === 'page', r = await fetch(`${name}.${text ? 'json' : 'net'}`);
+  if (!r.ok) throw new Error('no network');
+  if (!text) return r.arrayBuffer();
+  const s = atob(((await r.json()) as { base64: string }).base64), b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return b.buffer;
+}
+
 /** Without the specks beside it. */
 const tidy = (m: Float32Array, sure: Float32Array, at?: Pt[], least = 0.015) => mains(m, sure, TAP, TAP, least, at);
 export class Finder {
@@ -44,7 +54,7 @@ export class Finder {
     const key = name + way;
     let n = this.nets.get(key);
     if (!n) {
-      n = fetch(`${this.at}nets/${name}.net`).then((r) => { if (!r.ok) throw new Error('no network'); return r.arrayBuffer(); }).then((b) => Net.open(way, b, this.at));
+      n = load(`${this.at}nets/${name}`).then((b) => Net.open(way, b, this.at));
       this.nets.set(key, n);
       n.catch(() => this.nets.delete(key));
     }

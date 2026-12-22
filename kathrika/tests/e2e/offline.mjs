@@ -2,7 +2,7 @@
 /** Checks the installed web version (public/sw.js) on finished builds: starts without a network, never shows an old page, tidies up, leaves video alone. Run: node tests/e2e/offline.mjs */
 import { build } from 'vite';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
@@ -131,6 +131,11 @@ const video = await page.evaluate(async (b64) => {
 check(video.controlled && video.web.at >= 4 && video.blob.at >= 4 && video.web.long > 5 && video.blob.long > 5, 'videos play and jump, from the host and from memory', JSON.stringify(video));
 check(video.part[0] === 206 && video.part[1] === 100 && video.same && page.seen.filter((r) => r.path.startsWith('clip')).every((r) => !r.worker), 'pieces of files are left to the browser');
 check(!Object.values(await kept(page)).flat().some((f) => f.includes('clip')), 'and are not kept');
+
+/* ---- the build for a claude.ai page */
+await build({ root, mode: 'page', logLevel: 'error', build: { outDir: at('page'), emptyOutDir: true } });
+const nets = readdirSync(join(root, 'public/nets')).filter((f) => f.endsWith('.net')), text = (f) => Buffer.from(JSON.parse(readFileSync(at(`page/nets/${f.replace(/net$/, 'json')}`), 'utf8')).base64, 'base64');
+check(nets.length === 3 && nets.every((f) => text(f).equals(readFileSync(join(root, 'public/nets', f)))) && !readdirSync(at('page/nets')).some((f) => f.endsWith('.net')) && !existsSync(at('page/sw.js')), 'the build for a claude.ai page has the networks as text and no service worker');
 
 await browser.close();
 await stop();

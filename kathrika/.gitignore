@@ -7,6 +7,7 @@ ios/App/App/config.xml
 ios/capacitor-cordova-ios-plugins/
 
 # What the builds leave behind
+dist-page/
 android/.gradle/
 android/.kotlin/
 android/build/
