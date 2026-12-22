@@ -85,10 +85,12 @@ const u = {
       const l = screen(), wide = Math.max(1, ...l.map((n) => n.w)), all = l.map((n) => n.says).filter(Boolean).join(' | ');
       if (i === 0) await u.shot('picker');
       if (all && all !== before) console.log('     in the picker:', (before = all).slice(0, 500));
-      const yes = l.find((n) => /^(add|done|open|select|allow|ok|got it|continue)\b/i.test(n.says) && n.enabled === 'true' && n.clickable !== 'false');
+      // the words of a button are often a part of their own inside the part that can be tapped
+      const taps = (n) => n.clickable === 'true' || l.some((o) => o.clickable === 'true' && o.w < wide * 0.7 && Math.abs(o.x - n.x) < o.w / 2 && Math.abs(o.y - n.y) < o.h / 2);
+      const yes = l.find((n) => /^(add|done|open|select|allow|ok|got it|continue)\b/i.test(n.says) && n.enabled !== 'false' && taps(n));
       const clip = l.find((n) => /\b(video|photo|media item)\b/i.test(n['content-desc'] ?? '') || n.says.includes(name)) ?? l.find((n) => n.clickable === 'true' && Math.abs(n.w - n.h) < 12 && n.w > wide / 5 && n.w < wide / 2);
       const go = clip && !chosen ? clip : yes;
-      if (go) { if (go === clip) { chosen = true; console.log('     taps', JSON.stringify([go.says, go.x, go.y, go.w, go.h])); } touch(go.x, go.y); }
+      if (go) { if (go === clip) chosen = true; console.log('     taps', JSON.stringify([go.says, go.x, go.y, go.w, go.h])); touch(go.x, go.y); }
       await sleep(1800);
       if (go === clip && chosen) await u.shot('picked');
     }
