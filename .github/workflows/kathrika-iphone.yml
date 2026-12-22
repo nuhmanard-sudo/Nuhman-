@@ -41,8 +41,8 @@ jobs:
   ios:
     name: iPhone app (for the simulator)
     needs: clip
-    # GitHub often has no free Mac with an Apple chip, and gives up after a quarter of an hour. The older ones are free, and build the same app.
-    runs-on: macos-26-intel
+    # GitHub gives up when it has no free Mac within a quarter of an hour. It has more of these than of those with macOS 26.
+    runs-on: macos-15
     timeout-minutes: 75
     defaults:
       run:
@@ -56,6 +56,10 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: kathrika/package-lock.json
+      - name: Take the newest Xcode on this Mac
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|candidate' | sort -V | tail -1)"
+          xcodebuild -version
       - run: npm ci
       - run: npx vite build
       - run: npx cap sync ios
