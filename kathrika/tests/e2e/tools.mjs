@@ -152,6 +152,21 @@ check(grey(looks.keyed[0]) > 100 && grey(looks.keyed[2]) < 12 && grey(looks.keye
 check(looks.corners.every((v) => v > 140), 'straightening leaves no empty corners', looks.corners.join(' '));
 check(near(looks.bg[0], [255, 0, 0], 4) && near(looks.bg[1], BLACK, 4), 'background of one clip', JSON.stringify(looks.bg));
 check(looks.blur[1] > looks.blur[0] + 12, 'motion blur', looks.blur.join(' -> '));
+
+/* ---- transitions people make themselves: whatever is chosen, they start on the old picture and end on the new one */
+const joins = await page.evaluate(async () => {
+  const { model: m, ops } = K, T = await import('/src/data/transitions.ts'), bad = [], flat = [];
+  let n = 12345; const rnd = () => { n = (n + 0x6d2b79f5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const two = (own) => ops.insertMain(m.newProject({ w: 360, h: 640 }), [m.newMedia('scene:tea-hills', 2, { fit: 'fill', ...(own ? { trans: { id: 'own', dur: 1, own } } : {}) }), m.newMedia('scene:city-night', 2, { fit: 'fill' })], 0);
+  const plain = await shots(two(null), [1, 3], 128), all = [...T.HOWS.map((how) => ({ ...T.OWN0, how })), ...Array.from({ length: 30 }, () => T.ownRandom(rnd))];
+  for (const own of all) {
+    const [a, mid, b] = await shots(two(own), [1.00001, 1.5, 1.99999], 128), ends = [diff(a, plain[0]), diff(b, plain[1])];
+    if (ends.some((d) => d.mean > 1.2)) bad.push([own.how, ends.map((d) => d.mean), JSON.stringify(own)]);
+    if (diff(mid, plain[0]).mean < 3) flat.push(own.how);
+  }
+  return { n: all.length, bad, flat, apart: diff(plain[0], plain[1]).mean };
+});
+check(joins.apart > 20 && !joins.bad.length && !joins.flat.length, 'own transitions go from one picture to the other', `${joins.n} tried, ${JSON.stringify(joins.bad.length ? joins.bad.slice(0, 3) : joins.flat)}`);
 check(Math.abs(looks.art[0] - 0.315) < 0.03 && looks.art[1] < looks.art[2] && looks.art[2] < looks.art[3] && Math.abs(looks.art[3] - looks.art[0]) < 0.01, 'drawing, and drawing itself', looks.art.join(' '));
 
 /* ---- steady picture, light, slow motion */

@@ -1,15 +1,14 @@
 /** Browsable libraries: filters, effects, animations, transitions and stickers. Every cell shows the real thing on the person's own clip. */
 import { useSignal } from '@preact/signals';
 import { useMemo } from 'preact/hooks';
-import { CLIP_ANIMS, clipAnimById, EFFECTS, FILTERS, fxById, STICKERS, stickerById, TEXT_ANIMS, textAnimById, TRANSITIONS, transById } from '@/data';
+import { CLIP_ANIMS, clipAnimById, EFFECTS, FILTERS, fxById, STICKERS, stickerById, TEXT_ANIMS, textAnimById } from '@/data';
 import { EFFECT_CATS } from '@/data/effects';
 import { FILTER_CATS } from '@/data/filters';
 import { STICKER_CATS } from '@/data/stickers';
-import { TRANSITION_CATS } from '@/data/transitions';
 import type { AnimKind } from '@/engine/anim';
 import { assetOf } from '@/engine/media/assets';
-import { newMedia, newProject, newText, transDur, type AdjustItem, type AnimRef, type FxItem, type FxRef, type MediaItem, type Project, type StickerItem, type TextItem } from '@/engine/model';
-import { applyAll, patch, setTransAll } from '@/engine/ops';
+import { newMedia, newProject, newText, type AdjustItem, type AnimRef, type FxItem, type FxRef, type MediaItem, type Project, type StickerItem, type TextItem } from '@/engine/model';
+import { applyAll, patch } from '@/engine/ops';
 import { isJoinedScript } from '@/ml/script';
 import { addColorLayer, addFxLayer, addOver, addSticker, importAll } from '../actions';
 import { chooseFiles } from '../files';
@@ -146,31 +145,6 @@ export function AnimPanel() {
       <div class="grid">
         <NoneCell on={!cur} onClick={() => put(undefined)} />
         {starsFirst(text ? 'textanim' : 'anim', (defs as { id: string; name: string; ml?: string; kind: AnimKind; dur?: number }[]).filter((d) => d.kind === k)).map((d) => { const m = demos.get(d.id)!; return <Item key={d.id} lib={text ? 'textanim' : 'anim'} d={d} on={cur?.id === d.id} onClick={() => { put({ id: d.id, dur: Math.min(d.dur ?? 0.8, k === 'loop' ? 9 : i.dur) }); show(); }}>{m && <Thumb p={m.p} w={S} h={S} loop={m.len} />}</Item>; })}
-      </div>
-    </Sheet>
-  );
-}
-
-/* ------------------------------------------------------------------ transitions */
-
-export function TransPanel() {
-  const p = project.value!, at = p.main.findIndex((m) => m.id === sel.value), a = p.main[at], b = p.main[at + 1], shelf = useShelf('trans', TRANSITIONS, TRANSITION_CATS);
-  const demos = useMemo(() => {
-    if (!a || !b) return new Map<string, Project>();
-    const x = endOf(a, 'end'), y = endOf(b, 'start');
-    return new Map(TRANSITIONS.map((d) => { const q = newProject({ w: 320, h: 320, main: [{ ...x, id: 'a', dur: 1.5, trans: { id: d.id, dur: 0.9 } }, { ...y, id: 'b', start: 0.6, dur: 1.6 }] }); return [d.id, q]; }));
-  }, [a?.id, b?.id]);
-  if (!a || !b) { queueMicrotask(() => { panel.value = null; }); return null; }
-  const cur = a.trans;
-  const show = () => { const pl = thePlayer(), q = project.peek()!, m = q.main[at]; if (!pl || !m) return; const d = transDur(m, q.main[at + 1]), end = m.start + m.dur; pl.pause(); pl.until = end + 0.45; void pl.play(Math.max(0, end - d - 0.45)); };
-  const put = (id: string | null) => { edit((q) => patch<MediaItem>(q, a.id, (x) => ({ ...x, trans: id ? { id, dur: x.trans?.dur ?? transById(id)?.dur ?? 0.6 } : undefined }))); if (id) show(); };
-  return (
-    <Sheet title={t('transition')} tabs={shelf.tabs} onAll={p.main.length > 2 ? () => { edit((q) => setTransAll(q, cur)); say('applied_all'); } : undefined}>
-      {cur && <Slider label={t('duration')} value={cur.dur} min={0.1} max={3} step={0.1} def={transById(cur.id)?.dur ?? 0.6} unit="s" onInput={(v) => edit((q) => patch<MediaItem>(q, a.id, (x) => ({ ...x, trans: x.trans && { ...x.trans, dur: v } })), 'trans')} />}
-      {shelf.field}
-      <div class="grid">
-        <NoneCell on={!cur} onClick={() => put(null)} />
-        {shelf.items.map((d) => <Item key={d.id} lib="trans" d={d} on={cur?.id === d.id} onClick={() => put(d.id)}><Thumb p={demos.get(d.id)!} w={S} h={S} from={0.3} loop={1.5} /></Item>)}
       </div>
     </Sheet>
   );

@@ -85,6 +85,16 @@ FLOWS.edit = async () => {
   await page.locator('.tr').first().click(); await u.wait(900); await u.shot('transitions');
   await page.locator('.sheet .grid .cell').nth(2).click(); await u.wait(400); await u.done();
   check(!!(await u.project()).main[0].trans?.id, 'a transition between the clips', (await u.project()).main[0].trans?.id);
+  // one of their own: chosen, tuned, saved, and put to use again after another one
+  await page.locator('.tr').first().click(); await u.tab('Own'); await page.locator('.sheet .pickbig').click(); await page.locator('.hows .cell', { hasText: 'Heart' }).click();
+  await page.getByRole('slider', { name: 'Zoom' }).focus(); for (let k = 0; k < 4; k++) await page.keyboard.press('Shift+ArrowRight');
+  await u.wait(150); await u.shot('own-transition');
+  await u.press('Save', page.locator('.maker')); await page.waitForSelector('.box'); await page.locator('.box input').fill('Love'); await page.locator('.box .btn.pri').click(); await u.wait(200);
+  await u.press('Surprise me'); const odd = (await u.project()).main[0].trans.own;
+  await page.locator('.sheet .grid .cell', { hasText: 'Love' }).click(); await u.wait(300);
+  const own = (await u.project()).main[0].trans;
+  check(own.id === 'own' && own.own.how === 'heart' && own.own.zoom === 0.4 && JSON.stringify(odd) !== JSON.stringify(own.own), 'a transition of their own, saved and used again', JSON.stringify(own));
+  await u.done();
 
   // text three ways: built-in keyboard, English letters, the phone's own keyboard; then old FML code
   await u.none(); await u.seek(0.5); await u.tool('Text');
@@ -176,6 +186,7 @@ FLOWS.backup = async () => {
   await u.tab('My fonts').catch(() => {}); await page.locator('.sheet .fonts .font').last().click(); await u.wait(300);
   await u.tab('Looks'); await u.tab('My looks'); await page.locator('.sheet .pickbig').first().click(); await page.waitForSelector('.box'); await page.locator('.box input').fill('Mine'); await page.locator('.box .btn.pri').click(); await u.wait(300);
   await u.done();
+  await u.S((S) => import('/src/ui/mine.ts').then((m) => { m.addLooks({ trans: [{ id: 'mine-1', name: 'Love', dur: 0.8, own: { how: 'heart' } }] }); return m.storeLooks(); }));
   const before = await u.project();
   await u.back();
   const menu = async (label) => { await page.locator('.draft .ib').first().click(); await u.press(label, page.locator('.menu')); };
@@ -194,8 +205,8 @@ FLOWS.backup = async () => {
   await v.home(); await v.press('Settings');
   await v.files(['backup-all.zip'], () => q.locator('.li', { hasText: 'Open project file' }).click());
   await v.until((S) => !S.busy.value && S.drafts.value.length === 2, undefined, 30000);
-  const got = await v.S(async (S) => { const [m, f, p, a] = await Promise.all(['/src/ui/mine.ts', '/src/ui/fontstore.ts', '/src/ui/projects.ts', '/src/engine/media/assets.ts'].map((x) => import(x))); return { stickers: m.myStickers.value.length, looks: m.myLooks.value.text.map((x) => x.name), fonts: f.myFonts.value.map((x) => x.name), tpl: p.ownTemplates.value.map((x) => x.name), files: [...a.assets.value.values()].filter((x) => /^(video|image)$/.test(x.kind) && !x.id.includes(':')).length }; });
-  check(got.stickers === 1 && got.looks[0] === 'Mine' && got.fonts.length === 1 && got.tpl[0] === 'My trip' && got.files >= 2, 'stickers, looks, fonts, templates and files arrive on another phone', JSON.stringify(got));
+  const got = await v.S(async (S) => { const [m, f, p, a] = await Promise.all(['/src/ui/mine.ts', '/src/ui/fontstore.ts', '/src/ui/projects.ts', '/src/engine/media/assets.ts'].map((x) => import(x))); return { stickers: m.myStickers.value.length, looks: [...m.myLooks.value.text, ...m.myLooks.value.trans].map((x) => x.name), fonts: f.myFonts.value.map((x) => x.name), tpl: p.ownTemplates.value.map((x) => x.name), files: [...a.assets.value.values()].filter((x) => /^(video|image)$/.test(x.kind) && !x.id.includes(':')).length }; });
+  check(got.stickers === 1 && got.looks.join() === 'Mine,Love' && got.fonts.length === 1 && got.tpl[0] === 'My trip' && got.files >= 2, 'stickers, looks, fonts, templates and files arrive on another phone', JSON.stringify(got));
   await v.press('Back'); await q.locator('.draft .dr-o').first().click(); await q.waitForSelector('.ed .it.m'); await v.wait(900); await v.shot('project');
   const after = await v.project();
   check(after.layers.length === before.layers.length && after.main[0].asset === before.main[0].asset && after.layers.find((l) => l.kind === 'text').style.font === before.layers.find((l) => l.kind === 'text').style.font, 'the project is the same');

@@ -2,7 +2,7 @@
 import type { ClipAnimDef, TextAnimDef } from '@/engine/anim';
 import type { FilterDef, FxDef, SceneDef, StickerDef, TextPreset, TransDef } from './types';
 import { EFFECTS } from './effects';
-import { TRANSITIONS } from './transitions';
+import { OWN_TRANS, TRANSITIONS } from './transitions';
 import { CLIP_ANIMS } from './clipAnims';
 import { TEXT_ANIMS } from './textAnims';
 import { FILTERS } from './filters';
@@ -20,7 +20,7 @@ const index = <T extends { id: string }>(list: T[]) => {
 };
 
 export const fxById = index<FxDef>(EFFECTS);
-export const transById = index<TransDef>(TRANSITIONS);
+export const transById = index<TransDef>([...TRANSITIONS, OWN_TRANS]);
 export const clipAnimById = index<ClipAnimDef>(CLIP_ANIMS);
 export const textAnimById = index<TextAnimDef>(TEXT_ANIMS);
 export const filterById = index<FilterDef>(FILTERS);

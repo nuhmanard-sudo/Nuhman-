@@ -8,7 +8,7 @@ import { db } from '@/lib/db';
 import { openZip, packZip, ZIP_MOST, type ZipEntry } from '@/lib/zip';
 import { loadMyFonts, myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
-import { myLooks, myStickers, setStickers } from './mine';
+import { addLooks, myLooks, myStickers, setStickers, storeLooks, type Looks } from './mine';
 import { loadDrafts, promptBox, whole } from './state';
 
 /** Days a deleted project can still be brought back. */
@@ -90,7 +90,7 @@ export const templateOf = (x: OwnTemplate): TemplateDef => ({ id: 'own:' + x.id,
 
 /* ------------------------------------------------------------------ backups */
 
-interface Backup { app: 'kathrika'; v: 1; projects: Project[]; thumbs: Record<Id, string>; assets: Asset[]; fonts: Omit<MyFont, 'data' | 'raw'>[]; templates?: OwnTemplate[]; looks?: typeof myLooks.value; stickers?: Id[] }
+interface Backup { app: 'kathrika'; v: 1; projects: Project[]; thumbs: Record<Id, string>; assets: Asset[]; fonts: Omit<MyFont, 'data' | 'raw'>[]; templates?: OwnTemplate[]; looks?: Partial<Looks>; stickers?: Id[] }
 const fontsOf = (p: Project): Set<string> => { const s = new Set<string>(); every(p, (i) => { if (i.kind === 'text') { s.add(i.style.font); for (const m of i.marks ?? []) if (m.font) s.add(m.font); } }); return s; };
 
 /** Everything the given projects need in one file: photos, videos, sounds and added fonts too. Without `ids`: all projects, templates and looks. */
@@ -136,7 +136,7 @@ export async function restore(file: Blob, on: (share: number) => void): Promise<
   }
   const mine = new Set(ownTemplates.peek().map((x) => x.id)), more = (b.templates ?? []).filter((x) => !mine.has(x.id));
   if (more.length) await keep([...ownTemplates.peek(), ...more]);
-  if (b.looks) { const l = myLooks.peek(), add = <T extends { id: Id }>(x: T[], y: T[] = []) => [...x, ...y.filter((z) => !x.some((q) => q.id === z.id))]; myLooks.value = { text: add(l.text, b.looks.text), color: add(l.color, b.looks.color) }; await db.put('kv', 'looks', myLooks.peek()).catch(() => {}); }
+  if (b.looks) { addLooks(b.looks); await storeLooks(); }
   if (b.stickers?.length) setStickers([...myStickers.peek(), ...b.stickers.filter((id) => assets.peek().has(id))]);
   await loadDrafts();
   return n;

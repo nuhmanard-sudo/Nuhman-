@@ -15,6 +15,7 @@ import { fieldKey, isDrawn, maskField, usable } from './field';
 import { ID, pictureMap } from './map';
 import { fontVersion } from '../text/fonts';
 import { clipAnimById, filterById, fxById, sceneById, stickerById, textAnimById, transById } from '@/data';
+import { ownUniforms } from '@/data/transitions';
 
 /** A picture for a media layer: pixels to upload, or a procedural scene. */
 export interface FrameIn {
@@ -147,10 +148,10 @@ export class Compositor {
       const def = transById(a.trans!.id);
       const to = this.clipPicture(b, t);
       if (d > 0 && def) {
-        const next = this.g.target(this.W, this.H);
+        const next = this.g.target(this.W, this.H), at = clamp((t - b.start) / d, 0, 1), own = a.trans!.own;
         this.g.draw(this.g.program('t:' + def.id, () => transSource(def.glsl)), next, {
-          uFrom: pic.tex, uTo: to.tex, uRes: [this.W, this.H], uProg: clamp((t - b.start) / d, 0, 1), uRatio: this.W / this.H,
-          uA: def.a ?? 0, uColor: hex(def.color ?? '#ffffff'),
+          uFrom: pic.tex, uTo: to.tex, uRes: [this.W, this.H], uProg: at, uRatio: this.W / this.H,
+          uA: def.a ?? 0, uColor: hex(own?.color ?? def.color ?? '#ffffff'), ...(own && ownUniforms(own, at)),
         });
         this.g.release(pic, to);
         pic = next;

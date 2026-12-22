@@ -7,6 +7,7 @@ import { fontsIn } from '@/engine/export/export';
 import { stillFrame } from '@/engine/media/live';
 import { TEMPLATES } from '@/data/templates';
 import { TITLES } from '@/data/titles';
+import { HOWS, OWN0 } from '@/data/transitions';
 import { placeTitle } from '@/engine/ops';
 import * as D from '@/data';
 
@@ -66,6 +67,10 @@ async function sheet(o: SheetOpts): Promise<string> {
   const text = o.text ?? 'എന്റെ കേരളം';
   const long = o.dur ?? 3;
   if (o.kind === 'fx') items = D.EFFECTS.map((d) => ({ ...d, make: (i) => { const p = base(i); p.layers = [newFx(d.id, 0, long, { fx: { id: d.id, amt: d.amt ?? 0.8, speed: 1 } })]; return { p, times: o.times ?? [0.4, 1.3] }; } }));
+  if (o.kind === 'own') {
+    const all: [string, object][] = [...HOWS.map((how) => [how, { how, move: 0, blur: 0, soft: 0.15 }] as [string, object]), ['heart soft', { how: 'heart', move: 0, blur: 0, soft: 0.9 }], ['push', { how: 'line', move: 1, blur: 0.3, soft: 0 }], ['push down', { how: 'line', dir: 90, move: 1, blur: 0.6, soft: 0 }], ['corner', { how: 'line', dir: 225, move: 0.5, blur: 0.5, soft: 0.3 }], ['whip', { move: 1, blur: 1, soft: 0.2 }], ['zoom in', { move: 0, zoom: 0.8, blur: 0.8, soft: 0.3 }], ['zoom out', { move: 0, zoom: -0.8, blur: 0.8, soft: 0.3 }], ['spin', { move: 0, turn: 180, blur: 1, soft: 0.3 }], ['blur', { move: 0, blur: 1 }], ['flash', { move: 0, blur: 0, flash: 1, color: '#ffd23f' }], ['shake', { move: 0, blur: 0, shake: 1 }], ['split', { move: 0, blur: 0, split: 1 }], ['split move', { move: 0.5, split: 1 }], ['back', { how: 'line', move: 1, soft: 0, blur: 0, e: 'backOut' }]];
+    items = all.map(([id, own]) => ({ id, name: id, make: (i) => { const p = base(i, 2); p.main[0].trans = { id: 'own', dur: 1, own: { ...OWN0, ...own } }; p.main.push(newMedia(sc(i + 3), 2, { fit: 'fill', start: 1 })); return { p, times: (o.times ?? [0.2, 0.4, 0.6, 0.8]).map((x) => 1 + x) }; } }));
+  }
   if (o.kind === 'trans') items = D.TRANSITIONS.map((d) => ({ ...d, make: (i) => { const p = base(i, 2); p.main[0].trans = { id: d.id, dur: 1 }; p.main.push(newMedia(sc(i + 3), 2, { fit: 'fill', start: 1 })); return { p, times: (o.times ?? [0.2, 0.4, 0.6, 0.8]).map((x) => 1 + x) }; } }));
   if (o.kind === 'anim') items = D.CLIP_ANIMS.map((d) => ({ ...d, make: (i) => { const p = base(i, 3); p.main[0].anim = { [d.kind]: { id: d.id, dur: d.dur ?? 0.6 } }; const L = d.dur ?? 0.6; return { p, times: d.kind === 'out' ? [0.9, 0.6, 0.35, 0.1].map((x) => 3 - x * L) : [0.1, 0.35, 0.6, 0.9].map((x) => x * L) }; } }));
   if (o.kind === 'textanim') items = D.TEXT_ANIMS.map((d) => ({ ...d, make: (i) => { const p = base(i, 3); const L = d.dur ?? 0.8; p.layers = [newText(text, 0, 3, { anim: { [d.kind]: { id: d.id, dur: L } }, style: { ...structuredClone(TEXT0), size: 15 } })]; return { p, times: d.kind === 'out' ? [0.8, 0.5, 0.25].map((x) => 3 - x * L) : [0.2, 0.45, 0.75].map((x) => x * L) }; } }));

@@ -306,17 +306,26 @@ export function EasePanel() {
   if (!i) return null;
   const lt = now() - i.start, times = keyTimes(i);
   // the easing belongs to the keyframe the movement starts from
-  const at = keyAt(i, lt) ?? [...times].reverse().find((x) => x <= lt) ?? times[0], cur: Ease | undefined = at === undefined ? undefined : Object.values(i.kf!).flatMap((k) => k!).find((x) => Math.abs(x.t - at) < 0.05)?.e ?? 'inout', own = typeof cur === 'object' ? cur : null, ready = EASES.some(([e]) => JSON.stringify(e) === JSON.stringify(cur));
+  const at = keyAt(i, lt) ?? [...times].reverse().find((x) => x <= lt) ?? times[0], cur: Ease | undefined = at === undefined ? undefined : Object.values(i.kf!).flatMap((k) => k!).find((x) => Math.abs(x.t - at) < 0.05)?.e ?? 'inout';
   const put = (e: Ease, tag = '') => edit((p) => patch<AnyItem>(p, i.id, (x) => setEase(x, at!, e)), tag);
   return (
     <Sheet title={t('ease')}>
       {times.length < 2 && <p class="hint">{t('ease_none')}</p>}
-      <div class="ramps">
-        <button type="button" disabled={at === undefined} class={own && !ready ? 'on' : ''} onClick={() => put(own ?? SHAPE[(cur as NamedEase) ?? 'inout'] ?? SHAPE.inout!)}><Icon n="edit" s={22} /><span>{t('own_curve')}</span></button>
-        {EASES.map(([e, k, d]) => <button type="button" key={String(e)} disabled={at === undefined} class={JSON.stringify(cur) === JSON.stringify(e) ? 'on' : ''} onClick={() => put(e)}><svg viewBox="0 -4 48 36"><path d={d} /></svg>{k && <span>{t(k)}</span>}</button>)}
-      </div>
-      {own && <OwnCurve v={own} onV={(v) => put(v, 'ease' + i.id)} />}
+      <EaseRow v={cur} onV={(e, tag) => put(e, tag && tag + i.id)} />
     </Sheet>
+  );
+}
+/** The ready movements, and one to bend. A tag comes with a curve that is being dragged. */
+export function EaseRow({ v, onV }: { v: Ease | undefined; onV(e: Ease, tag?: string): void }) {
+  const own = typeof v === 'object' ? v : null, is = (e: Ease) => JSON.stringify(e) === JSON.stringify(v), off = v === undefined;
+  return (
+    <>
+      <div class="ramps">
+        <button type="button" disabled={off} class={own && !EASES.some(([e]) => is(e)) ? 'on' : ''} onClick={() => onV(own ?? SHAPE[(v as NamedEase) ?? 'inout'] ?? SHAPE.inout!)}><Icon n="edit" s={22} /><span>{t('own_curve')}</span></button>
+        {EASES.map(([e, k, d]) => <button type="button" key={String(e)} disabled={off} class={is(e) ? 'on' : ''} onClick={() => onV(e)}><svg viewBox="0 -4 48 36"><path d={d} /></svg>{k && <span>{t(k)}</span>}</button>)}
+      </div>
+      {own && <OwnCurve v={own} onV={(c) => onV(c, 'ease')} />}
+    </>
   );
 }
 /** Time runs to the right, movement upwards. Two handles bend the line; it may overshoot. */

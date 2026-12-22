@@ -71,7 +71,23 @@ export interface FilterRef { id: string; amt: number }
 export interface LutRef { asset: Id; amt: number }
 export interface FxRef { id: string; amt: number; speed: number; a?: number; b?: number; color?: string }
 export interface AnimRef { id: string; dur: number }
-export interface TransRef { id: string; dur: number }
+export interface TransRef { id: string; dur: number; /** How the transition somebody made looks. Only when `id` is 'own'. */ own?: OwnTrans }
+/** A transition somebody made. 0..1 where nothing else is said. */
+export interface OwnTrans {
+  /** How the new picture takes the place of the old one. */
+  how: 'fade' | 'line' | 'circle' | 'diamond' | 'star' | 'heart' | 'clock' | 'blinds' | 'blocks' | 'cloud';
+  /** Where things travel to, in degrees: 0 is to the right, 90 down. */
+  dir: number;
+  move: number;
+  /** -1..1, more than 0 goes into the picture. */
+  zoom: number;
+  /** Degrees. */
+  turn: number;
+  blur: number; soft: number;
+  flash: number; color: string;
+  shake: number; split: number;
+  e: Ease;
+}
 
 export interface ColorProps { adj?: Adjust; filter?: FilterRef; lut?: LutRef }
 

@@ -16,7 +16,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Speed** | 0.1× to 100×, curves with presets or your own points, ramps on the beat, smooth slow motion, motion blur |
 | **Picture** | Crop, turn, mirror, straighten, correct perspective, borders, masks (shapes, pen, brush, text), chroma key, blend modes, opacity, steady shaky video, remove flicker and noise, motion tracking, hide or blur an area |
 | **Colour** | 20 adjustments, HSL, curves, colour wheels, LUT files (.cube), match the colour of another clip, auto, scopes, 104 filters, also for one area only |
-| **Animation** | Keyframes for place, volume, strength and masks with ready or own easing, 117 clip animations, 158 transitions, 194 effects |
+| **Animation** | Keyframes for place, volume, strength and masks with ready or own easing, 117 clip animations, 158 transitions and a maker for your own, 194 effects |
 | **Text** | 131 looks, 115 animations, 54 titles, karaoke, vertical and curved text, a look per word, stickers, speech bubbles, drawing by hand, your own stickers |
 | **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); saved as SRT |
 | **Sound** | 46 pieces of music and 302 sound effects made by the app itself, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |

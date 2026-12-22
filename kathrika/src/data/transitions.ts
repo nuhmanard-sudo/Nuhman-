@@ -1,4 +1,5 @@
 /** Transitions between clips. See transSource in engine/gl/shaders.ts for the helpers each one can use. */
+import { ease, type OwnTrans } from '@/engine/model';
 import type { TransDef } from './types';
 
 /** Helpers shared by all transitions. Places called `p` are centred and measured in short sides of the picture; P() and U() convert from and to texture coordinates. */
@@ -402,6 +403,76 @@ t('monsoon-wash', 'Monsoon wash', 'മഴ കഴുകൽ', RICH + `
 vec4 trans(vec2 uv){ if (uProg<=0.) return A(uv); if (uProg>=1.) return B(uv); vec2 p = P(uv); float h = hill(), t = uProg*2.4, a = noise(vec2(p.x*7.,p.y*1.1-t*2.2)), b = noise(vec2(p.x*19.,p.y*1.9-t*3.6)), n = a*.62+b*.38, e = .012; float gx = (noise(vec2((p.x+e)*7.,p.y*1.1-t*2.2))-a)*.62+(noise(vec2((p.x+e)*19.,p.y*1.9-t*3.6))-b)*.38; vec2 o = vec2(gx*1.5,-.05*(n-.3))*h; float k = S((uProg*1.75-.42-uv.y*.55-(n-.5)*.75)*2.4); vec4 c = mix(Am(uv+o), Bm(uv+o), k); c.rgb = mix(c.rgb, c.rgb*vec3(.80,.93,1.)+.05, h); float st = 0.; for (int i=0;i<3;i++){ float I = float(i), m = 30.-7.*I, x = (p.x+p.y*.10)*m+I*3.7, j = floor(x); st += smoothstep(.09,.01,abs(fract(x)-.5))*smoothstep(.70,1.,fract(p.y*(1.+.25*I)-uProg*(9.+2.*I)+hash1(j+I*9.)*7.)); } return lit(c, vec3(.82,.93,1.)*(st*.55+sat(gx*9.)*.55+.30*smoothstep(.72,.95,n))*h); }`, { dur: 1.1 });
 
 export const TRANSITIONS = out;
+
+/** The one people put together themselves. What they chose comes in as numbers, see ownUniforms below. */
+export const OWN_TRANS: TransDef = {
+  id: 'own', name: 'Own', ml: 'സ്വന്തം', cat: 'own', dur: 0.8, color: '#ffffff', glsl: H + SHAPE + `
+uniform vec4 uO1, uO2, uO3; // direction x and y, distance, zoom; turn, blur, softness, kind; flash, shake, colour split, how far the movement is
+float reach(){ vec2 d = dim(); return abs(uO1.x)*d.x+abs(uO1.y)*d.y; }
+/** Where a picture is read. g: 0..1 while the old one leaves, -1..0 while the new one comes. */
+vec2 from(vec2 p, float g){ return U(rot(uO2.x*g)*(p-uO1.xy*uO1.z*reach()*g)*exp(-1.4*uO1.w*g)); }
+float ray(vec2 p){ // how far the outline of a heart is from its middle, towards p
+  vec2 u = normalize(p+1e-5); float a = .3, b = .8;
+  for (int i = 0; i < 8; i++) { float m = (a+b)*.5; if (heart(u*m)<0.) a = m; else b = m; }
+  return a;
+}
+float order(vec2 p){ // 0..1: when each place turns
+  vec2 d = dim(); float R = length(d)*.5, k = uO2.w, l = dot(p,uO1.xy)/reach()+.5;
+  if (k<1.5) return l;
+  if (k<2.5) return length(p)/R;
+  if (k<3.5) return (abs(p.x)+abs(p.y))/(d.x+d.y)*2.;
+  if (k<4.5) { float s = TAU/5., a = abs(mod(atan(p.x,-p.y)+s*.5,s)-s*.5); return length(p)/R*.46*(cos(a)+2.322*sin(a)); }
+  if (k<5.5) return length(p)/R*.396/ray(p);
+  if (k<6.5) return fract(atan(p.x,-p.y)/TAU+1.);
+  if (k<7.5) return fract(l*7.-.0001);
+  vec2 c = floor((p+d*.5)*9.);
+  if (k<8.5) return mix(hash(c+3.7), l, .35);
+  return sat((fbm(p*3.2+7.)-.22)*1.55*.75+l*.25);
+}
+float cover(float o, float e){ return uO2.w<.5 ? S((e-.5)/max(uO2.z,.004)+.5) : W(o, max(uO2.z*.7,.004), e); }
+vec4 trans(vec2 uv){
+  vec2 p = P(uv); float h = hill(), e = uO3.w, tw = uProg*43.;
+  p += uO3.y*h*.07*vec2(sin(tw)+.6*sin(tw*2.3+1.), cos(tw*1.31)+.6*cos(tw*2.9));
+  float o = order(P(uv)), still = step(abs(uO1.z)+abs(uO1.w)+abs(uO2.x), .001), blur = uO2.y, spl = uO3.z*h;
+  int n = blur*h+spl > .002 ? 16 : 1; float j = n>1 ? ign()-.5 : 0.;
+  vec4 s = vec4(0.); vec3 w = vec3(0.);
+  for (int i = 0; i < 16; i++) {
+    if (i >= n) break;
+    float f = n>1 ? (float(i)+.5+j)/float(n)-.5 : 0., q = e+f*uA*blur*.32, a = float(i)*2.399963+j*TAU;
+    vec2 at = p+still*blur*h*.09*sqrt((float(i)+.5)/float(n))*vec2(cos(a),sin(a))+spl*.09*f*(abs(uO1.z)>.001 ? uO1.xy : normalize(p+1e-4));
+    float k = cover(o, uO2.w<.5 ? q : e);
+    vec4 c = vec4(0.);
+    if (k<.999) c += Am(from(at,q))*(1.-k);
+    if (k>.001) c += Bm(from(at,q-1.))*k;
+    vec3 v = mix(vec3(1.), max(vec3(.5-f*2.4, 1.-abs(f)*2.4, .5+f*2.4), 0.), step(.001,spl));
+    s += vec4(c.rgb*v, c.a); w += v;
+  }
+  s = vec4(s.rgb/w, s.a/float(n)); s.rgb = min(s.rgb, vec3(s.a));
+  if (uO3.x>0.) { s = lit(s, uColor*uO3.x*h*1.6); s = put(s, uColor, S(uO3.x*h*1.5-.5)); }
+  return s;
+}`,
+};
+/** What the maker starts with. */
+export const OWN0: OwnTrans = { how: 'fade', dir: 180, move: 0.3, zoom: 0, turn: 0, blur: 0.5, soft: 0.5, flash: 0, color: '#ffffff', shake: 0, split: 0, e: 'inout' };
+export const HOWS: readonly OwnTrans['how'][] = ['fade', 'line', 'circle', 'diamond', 'star', 'heart', 'clock', 'blinds', 'blocks', 'cloud'];
+/** Something to be surprised by: one to three movements, now and then a flash, a shake or split colours. */
+export function ownRandom(r = Math.random): OwnTrans {
+  const one = <T,>(l: readonly T[]) => l[Math.floor(r() * l.length)], some = (chance: number, v: () => number) => (r() < chance ? Math.round(v() * 100) / 100 : 0), sign = () => (r() < 0.5 ? -1 : 1);
+  const o: OwnTrans = {
+    how: r() < 0.45 ? 'fade' : one(HOWS), dir: one([0, 45, 90, 135, 180, 225, 270, 315]), move: some(0.55, () => 0.2 + r() * 0.8), zoom: some(0.5, () => sign() * (0.25 + r() * 0.75)), turn: some(0.35, () => sign() * one([20, 45, 90, 180, 360])),
+    blur: some(0.75, () => 0.3 + r() * 0.7), soft: one([0.05, 0.2, 0.5, 0.9]), flash: some(0.3, () => 0.3 + r() * 0.7), color: one(['#ffffff', '#ffd23f', '#ff8a00', '#e5482d', '#3aa0ff', '#e05ad0']), shake: some(0.2, () => 0.3 + r() * 0.7), split: some(0.25, () => 0.3 + r() * 0.7),
+    e: one<OwnTrans['e']>(['inout', 'inout', 'out', 'backOut', [0.75, 0, 0.2, 1], [0.1, 0.9, 0.2, 1]]),
+  };
+  return o.how === 'fade' && !o.move && !o.zoom && !o.turn && !o.flash && !o.shake && !o.split ? { ...o, zoom: 0.6 } : o;
+}
+/** Its numbers at `t`, 0..1. The blur is that of a camera: as long as things move at that moment. */
+export function ownUniforms(o: OwnTrans, t: number) {
+  const a = (o.dir * Math.PI) / 180, d = 0.01, from = Math.max(0, t - d), to = Math.min(1, t + d);
+  return {
+    uO1: [Math.cos(a), Math.sin(a), o.move, o.zoom], uO2: [(o.turn * Math.PI) / 180, o.blur, o.soft, HOWS.indexOf(o.how)], uO3: [o.flash, o.shake, o.split, ease(o.e, t)],
+    uA: (ease(o.e, to) - ease(o.e, from)) / (to - from),
+  };
+}
 export const TRANSITION_CATS: [id: string, en: string, ml: string][] = [
   ['basic', 'Basic', 'അടിസ്ഥാനം'], ['camera', 'Camera', 'ക്യാമറ'], ['slide', 'Slide', 'സ്ലൈഡ്'], ['wipe', 'Wipe', 'തുടച്ചുമാറ്റൽ'],
   ['light', 'Light', 'വെളിച്ചം'], ['3d', '3D', '3D'], ['kerala', 'Kerala', 'കേരളം'], ['shape', 'Shapes', 'രൂപങ്ങൾ'], ['distort', 'Distort', 'രൂപമാറ്റം'], ['glitch', 'Glitch', 'ഗ്ലിച്ച്'],

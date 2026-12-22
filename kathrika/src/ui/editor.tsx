@@ -19,7 +19,8 @@ import { CoverPanel, LookPanel, MarkersPanel, ToolsPanel, ViewPanel } from './pa
 import { AdjustPanel } from './panels/color';
 import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePanel, EdgePanel, PlacePanel, SpeedPanel, VoicePanel, VolumePanel } from './panels/clip';
 import { DrawPanel } from './panels/draw';
-import { AnimPanel, FilterPanel, FxPanel, StickerPanel, TransPanel } from './panels/library';
+import { AnimPanel, FilterPanel, FxPanel, StickerPanel } from './panels/library';
+import { TransPanel } from './panels/trans';
 import { AreaPanel } from './panels/area';
 import { MaskPanel } from './panels/mask';
 import { BeatPanel } from './panels/beat';
