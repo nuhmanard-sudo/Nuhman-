@@ -1,0 +1,643 @@
+[
+ {
+  "id": "anek",
+  "name": "Anek",
+  "ml": "അനേക്",
+  "tag": "clean",
+  "script": "ml",
+  "files": {
+   "100 800": "anek-var.woff2"
+  }
+ },
+ {
+  "id": "manjari",
+  "name": "Manjari",
+  "ml": "മഞ്ജരി",
+  "tag": "clean",
+  "script": "ml",
+  "files": {
+   "100": "manjari-100.woff2",
+   "400": "manjari-400.woff2",
+   "700": "manjari-700.woff2"
+  }
+ },
+ {
+  "id": "noto-sans",
+  "name": "Noto Sans",
+  "ml": "നോട്ടോ സാൻസ്",
+  "tag": "clean",
+  "script": "ml",
+  "files": {
+   "400": "noto-sans-400.woff2",
+   "700": "noto-sans-700.woff2",
+   "900": "noto-sans-900.woff2"
+  }
+ },
+ {
+  "id": "gayathri",
+  "name": "Gayathri",
+  "ml": "ഗായത്രി",
+  "tag": "clean",
+  "script": "ml",
+  "files": {
+   "400": "gayathri-400.woff2",
+   "700": "gayathri-700.woff2"
+  }
+ },
+ {
+  "id": "nupuram",
+  "name": "Nupuram",
+  "ml": "നൂപുരം",
+  "tag": "clean",
+  "script": "ml",
+  "files": {
+   "300": "nupuram-300.woff2",
+   "400": "nupuram-400.woff2",
+   "700": "nupuram-700.woff2",
+   "900": "nupuram-900.woff2"
+  }
+ },
+ {
+  "id": "malini",
+  "name": "Malini",
+  "ml": "മാലിനി",
+  "tag": "clean",
+  "script": "ml",
+  "files": {
+   "400": "malini-400.woff2",
+   "700": "malini-700.woff2",
+   "900": "malini-900.woff2"
+  }
+ },
+ {
+  "id": "meera",
+  "name": "Meera New",
+  "ml": "മീര",
+  "tag": "clean",
+  "script": "ml",
+  "files": {
+   "400": "meera-400.woff2"
+  }
+ },
+ {
+  "id": "baloo",
+  "name": "Baloo Chettan",
+  "ml": "ബാലു ചേട്ടൻ",
+  "tag": "round",
+  "script": "ml",
+  "files": {
+   "400 800": "baloo-var.woff2"
+  }
+ },
+ {
+  "id": "arima",
+  "name": "Arima",
+  "ml": "അരിമ",
+  "tag": "round",
+  "script": "ml",
+  "files": {
+   "100 700": "arima-var.woff2"
+  }
+ },
+ {
+  "id": "rachana",
+  "name": "Rachana",
+  "ml": "രചന",
+  "tag": "book",
+  "script": "ml",
+  "files": {
+   "400": "rachana-400.woff2",
+   "700": "rachana-700.woff2"
+  }
+ },
+ {
+  "id": "noto-serif",
+  "name": "Noto Serif",
+  "ml": "നോട്ടോ സെരിഫ്",
+  "tag": "book",
+  "script": "ml",
+  "files": {
+   "400": "noto-serif-400.woff2",
+   "700": "noto-serif-700.woff2",
+   "900": "noto-serif-900.woff2"
+  }
+ },
+ {
+  "id": "anjali",
+  "name": "Anjali",
+  "ml": "അഞ്ജലി",
+  "tag": "book",
+  "script": "ml",
+  "files": {
+   "400": "anjali-400.woff2"
+  }
+ },
+ {
+  "id": "panmana",
+  "name": "Panmana",
+  "ml": "പന്മന",
+  "tag": "book",
+  "script": "ml",
+  "files": {
+   "400": "panmana-400.woff2"
+  }
+ },
+ {
+  "id": "tnjoy",
+  "name": "TN Joy",
+  "ml": "ടി എൻ ജോയ്",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "400": "tnjoy-400.woff2",
+   "700": "tnjoy-700.woff2",
+   "800": "tnjoy-800.woff2"
+  }
+ },
+ {
+  "id": "sundar",
+  "name": "Sundar",
+  "ml": "സുന്ദർ",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "400": "sundar-400.woff2"
+  }
+ },
+ {
+  "id": "uroob",
+  "name": "Uroob",
+  "ml": "ഉറൂബ്",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "400": "uroob-400.woff2"
+  }
+ },
+ {
+  "id": "keraleeyam",
+  "name": "Keraleeyam",
+  "ml": "കേരളീയം",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "700": "keraleeyam-700.woff2"
+  }
+ },
+ {
+  "id": "dyuthi",
+  "name": "Dyuthi",
+  "ml": "ദ്യുതി",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "400": "dyuthi-400.woff2"
+  }
+ },
+ {
+  "id": "bahadur",
+  "name": "Bahadur",
+  "ml": "ബഹദൂർ",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "700": "bahadur-700.woff2"
+  }
+ },
+ {
+  "id": "kutty",
+  "name": "Kutty",
+  "ml": "കുട്ടി",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "700": "kutty-700.woff2"
+  }
+ },
+ {
+  "id": "indira",
+  "name": "Indira",
+  "ml": "ഇന്ദിര",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "700": "indira-700.woff2"
+  }
+ },
+ {
+  "id": "keram",
+  "name": "Keram",
+  "ml": "കേരം",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "700": "keram-700.woff2"
+  }
+ },
+ {
+  "id": "chingam",
+  "name": "Chingam",
+  "ml": "ചിങ്ങം",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "400": "chingam-400.woff2"
+  }
+ },
+ {
+  "id": "nupuram-display",
+  "name": "Nupuram Display",
+  "ml": "നൂപുരം ഡിസ്പ്ലേ",
+  "tag": "title",
+  "script": "ml",
+  "files": {
+   "400": "nupuram-display-400.woff2"
+  }
+ },
+ {
+  "id": "nupuram-dots",
+  "name": "Nupuram Dots",
+  "ml": "നൂപുരം ഡോട്ട്സ്",
+  "tag": "fancy",
+  "script": "ml",
+  "files": {
+   "400": "nupuram-dots-400.woff2"
+  }
+ },
+ {
+  "id": "nupuram-color",
+  "name": "Nupuram Color",
+  "ml": "നൂപുരം കളർ",
+  "tag": "fancy",
+  "script": "ml",
+  "files": {
+   "400": "nupuram-color-400.woff2"
+  }
+ },
+ {
+  "id": "ala",
+  "name": "Ala",
+  "ml": "അല",
+  "tag": "fancy",
+  "script": "ml",
+  "files": {
+   "400": "ala-400.woff2"
+  }
+ },
+ {
+  "id": "lasya",
+  "name": "Lasya",
+  "ml": "ലാസ്യ",
+  "tag": "fancy",
+  "script": "ml",
+  "files": {
+   "400": "lasya-400.woff2"
+  }
+ },
+ {
+  "id": "thaara",
+  "name": "Thaara",
+  "ml": "താര",
+  "tag": "fancy",
+  "script": "ml",
+  "files": {
+   "400": "thaara-400.woff2"
+  }
+ },
+ {
+  "id": "chilanka",
+  "name": "Chilanka",
+  "ml": "ചിലങ്ക",
+  "tag": "hand",
+  "script": "ml",
+  "files": {
+   "400": "chilanka-400.woff2"
+  }
+ },
+ {
+  "id": "ezhuthu",
+  "name": "Ezhuthu",
+  "ml": "എഴുത്ത്",
+  "tag": "hand",
+  "script": "ml",
+  "files": {
+   "400": "ezhuthu-400.woff2"
+  }
+ },
+ {
+  "id": "karuna",
+  "name": "Karuna",
+  "ml": "കരുണ",
+  "tag": "hand",
+  "script": "ml",
+  "files": {
+   "700": "karuna-700.woff2"
+  }
+ },
+ {
+  "id": "karumbi",
+  "name": "Karumbi",
+  "ml": "കറുമ്പി",
+  "tag": "hand",
+  "script": "ml",
+  "files": {
+   "400": "karumbi-400.woff2"
+  }
+ },
+ {
+  "id": "lekha",
+  "name": "Lekha",
+  "ml": "ലേഖ",
+  "tag": "hand",
+  "script": "ml",
+  "files": {
+   "400": "lekha-400.woff2"
+  }
+ },
+ {
+  "id": "nupuram-calligraphy",
+  "name": "Nupuram Calligraphy",
+  "ml": "നൂപുരം കാലിഗ്രഫി",
+  "tag": "hand",
+  "script": "ml",
+  "files": {
+   "400": "nupuram-calligraphy-400.woff2",
+   "700": "nupuram-calligraphy-700.woff2"
+  }
+ },
+ {
+  "id": "poppins",
+  "name": "Poppins",
+  "tag": "clean",
+  "script": "latin",
+  "files": {
+   "400": "poppins-400.woff2",
+   "700": "poppins-700.woff2",
+   "900": "poppins-900.woff2"
+  }
+ },
+ {
+  "id": "montserrat",
+  "name": "Montserrat",
+  "tag": "clean",
+  "script": "latin",
+  "files": {
+   "400": "montserrat-400.woff2",
+   "700": "montserrat-700.woff2",
+   "900": "montserrat-900.woff2"
+  }
+ },
+ {
+  "id": "anton",
+  "name": "Anton",
+  "tag": "title",
+  "script": "latin",
+  "files": {
+   "400": "anton-400.woff2"
+  }
+ },
+ {
+  "id": "bebas",
+  "name": "Bebas Neue",
+  "tag": "title",
+  "script": "latin",
+  "files": {
+   "400": "bebas-400.woff2"
+  }
+ },
+ {
+  "id": "oswald",
+  "name": "Oswald",
+  "tag": "title",
+  "script": "latin",
+  "files": {
+   "400": "oswald-400.woff2",
+   "700": "oswald-700.woff2"
+  }
+ },
+ {
+  "id": "archivo-black",
+  "name": "Archivo Black",
+  "tag": "title",
+  "script": "latin",
+  "files": {
+   "400": "archivo-black-400.woff2"
+  }
+ },
+ {
+  "id": "alfa-slab",
+  "name": "Alfa Slab",
+  "tag": "title",
+  "script": "latin",
+  "files": {
+   "400": "alfa-slab-400.woff2"
+  }
+ },
+ {
+  "id": "righteous",
+  "name": "Righteous",
+  "tag": "round",
+  "script": "latin",
+  "files": {
+   "400": "righteous-400.woff2"
+  }
+ },
+ {
+  "id": "fredoka",
+  "name": "Fredoka",
+  "tag": "round",
+  "script": "latin",
+  "files": {
+   "400": "fredoka-400.woff2",
+   "700": "fredoka-700.woff2"
+  }
+ },
+ {
+  "id": "shrikhand",
+  "name": "Shrikhand",
+  "tag": "round",
+  "script": "latin",
+  "files": {
+   "400": "shrikhand-400.woff2"
+  }
+ },
+ {
+  "id": "bangers",
+  "name": "Bangers",
+  "tag": "fancy",
+  "script": "latin",
+  "files": {
+   "400": "bangers-400.woff2"
+  }
+ },
+ {
+  "id": "monoton",
+  "name": "Monoton",
+  "tag": "fancy",
+  "script": "latin",
+  "files": {
+   "400": "monoton-400.woff2"
+  }
+ },
+ {
+  "id": "orbitron",
+  "name": "Orbitron",
+  "tag": "fancy",
+  "script": "latin",
+  "files": {
+   "400": "orbitron-400.woff2",
+   "900": "orbitron-900.woff2"
+  }
+ },
+ {
+  "id": "press-start",
+  "name": "Press Start",
+  "tag": "fancy",
+  "script": "latin",
+  "files": {
+   "400": "press-start-400.woff2"
+  }
+ },
+ {
+  "id": "black-ops",
+  "name": "Black Ops",
+  "tag": "fancy",
+  "script": "latin",
+  "files": {
+   "400": "black-ops-400.woff2"
+  }
+ },
+ {
+  "id": "creepster",
+  "name": "Creepster",
+  "tag": "fancy",
+  "script": "latin",
+  "files": {
+   "400": "creepster-400.woff2"
+  }
+ },
+ {
+  "id": "limelight",
+  "name": "Limelight",
+  "tag": "fancy",
+  "script": "latin",
+  "files": {
+   "400": "limelight-400.woff2"
+  }
+ },
+ {
+  "id": "playfair",
+  "name": "Playfair Display",
+  "tag": "book",
+  "script": "latin",
+  "files": {
+   "400": "playfair-400.woff2",
+   "700": "playfair-700.woff2",
+   "900": "playfair-900.woff2"
+  }
+ },
+ {
+  "id": "abril",
+  "name": "Abril Fatface",
+  "tag": "book",
+  "script": "latin",
+  "files": {
+   "400": "abril-400.woff2"
+  }
+ },
+ {
+  "id": "cinzel",
+  "name": "Cinzel",
+  "tag": "book",
+  "script": "latin",
+  "files": {
+   "400": "cinzel-400.woff2",
+   "700": "cinzel-700.woff2"
+  }
+ },
+ {
+  "id": "special-elite",
+  "name": "Special Elite",
+  "tag": "book",
+  "script": "latin",
+  "files": {
+   "400": "special-elite-400.woff2"
+  }
+ },
+ {
+  "id": "pacifico",
+  "name": "Pacifico",
+  "tag": "hand",
+  "script": "latin",
+  "files": {
+   "400": "pacifico-400.woff2"
+  }
+ },
+ {
+  "id": "lobster",
+  "name": "Lobster",
+  "tag": "hand",
+  "script": "latin",
+  "files": {
+   "400": "lobster-400.woff2"
+  }
+ },
+ {
+  "id": "dancing",
+  "name": "Dancing Script",
+  "tag": "hand",
+  "script": "latin",
+  "files": {
+   "400": "dancing-400.woff2",
+   "700": "dancing-700.woff2"
+  }
+ },
+ {
+  "id": "great-vibes",
+  "name": "Great Vibes",
+  "tag": "hand",
+  "script": "latin",
+  "files": {
+   "400": "great-vibes-400.woff2"
+  }
+ },
+ {
+  "id": "caveat",
+  "name": "Caveat",
+  "tag": "hand",
+  "script": "latin",
+  "files": {
+   "400": "caveat-400.woff2",
+   "700": "caveat-700.woff2"
+  }
+ },
+ {
+  "id": "permanent-marker",
+  "name": "Permanent Marker",
+  "tag": "hand",
+  "script": "latin",
+  "files": {
+   "400": "permanent-marker-400.woff2"
+  }
+ },
+ {
+  "id": "amiri",
+  "name": "Amiri",
+  "tag": "book",
+  "script": "ar",
+  "files": {
+   "400": "amiri-400.woff2",
+   "700": "amiri-700.woff2"
+  }
+ },
+ {
+  "id": "reem-kufi",
+  "name": "Reem Kufi",
+  "tag": "title",
+  "script": "ar",
+  "files": {
+   "400": "reem-kufi-400.woff2",
+   "700": "reem-kufi-700.woff2"
+  }
+ }
+]

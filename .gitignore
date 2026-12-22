@@ -4,3 +4,7 @@ __pycache__/
 *.pyc
 .DS_Store
 .claude/settings.local.json
+node_modules/
+dist/
+*.log
+.vite/
