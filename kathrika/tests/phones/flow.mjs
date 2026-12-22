@@ -178,10 +178,13 @@ export async function use(u) {
   });
 
   if (u.films) await part('the camera', home, async () => {
-    await u.tap('.quick button', 'Camera'); await u.allow?.();
-    const ready = await u.until(there, '.cam-go:not([disabled])', 25000).catch(() => false);
+    await u.tap('.quick button', 'Camera'); await u.allow?.('.cam-go:not([disabled]), .cam-e', 40000);
+    const ready = await u.until(there, '.cam-go:not([disabled])', 10000).catch(() => false);
     await sleep(1500); await u.shot('camera');
-    if (!check(ready, 'the camera opens inside the app')) return void await seen('the camera');
+    if (!check(ready, 'the camera opens inside the app')) {
+      console.log('     what the page may use:', JSON.stringify(await u.run(async () => ({ devices: (await navigator.mediaDevices.enumerateDevices()).map((d) => d.kind), camera: await navigator.permissions.query({ name: 'camera' }).then((r) => r.state, String), said: document.querySelector('.cam-e')?.textContent })).catch((e) => e.message)));
+      return void await seen('the camera');
+    }
     await u.tap('.cam-go'); await sleep(3500); await u.tap('.cam-go');
     check(await u.until(there, '.cam-ok:not([disabled])', 30000).catch(() => false), 'and films'); await u.shot('filmed');
     await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');

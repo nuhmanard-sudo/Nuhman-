@@ -104,7 +104,15 @@ const u = {
     }
   },
   /** Says yes if Android asks for something. */
-  async allow() { await sleep(1200); for (let i = 0; i < 3 && !front().includes(APP + '/'); i++) { const yes = screen().find((n) => /^(while using the app|allow|only this time)/i.test(n.says)); if (yes) touch(yes.x, yes.y); await sleep(1200); } },
+  /** Says yes to whatever the phone asks, until `next` is on the page. A slow phone takes its time to ask, and it asks about the camera and the microphone one after the other. */
+  async allow(next, ms = 6000) {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(800)) {
+      if (front().includes(APP + '/')) { if (next && await Promise.race([run((sel) => !!document.querySelector(sel), next).catch(() => false), sleep(3000)])) return; continue; }
+      const l = screen(), yes = l.find((n) => /^(while using the app|allow|only this time)/i.test(n.says));
+      console.log('     the phone asks:', l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200));
+      if (yes) touch(yes.x, yes.y);
+    }
+  },
   async gallery() {
     const row = sh("content query --uri content://media/external/video/media --projection _display_name:_size:duration:width:height:relative_path").split('\n').find((x) => /Kathrika/.test(x) && !/clip\.mp4/.test(x));
     try { adb('pull', '/sdcard/Movies/Kathrika/.', out); } catch (e) { console.log('     ' + String(e.message).slice(0, 200)); }

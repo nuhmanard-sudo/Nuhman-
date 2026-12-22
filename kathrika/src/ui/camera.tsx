@@ -36,7 +36,7 @@ const next = <T,>(l: readonly T[], v: T): T => l[(l.indexOf(v) + 1) % l.length];
 const cropTo = (shape: string, w: number, h: number): Crop | undefined => { const [a, b] = shape.split(':').map(Number); if (!b || !w) return undefined; const k = a / b / (w / h); if (Math.abs(k - 1) < 0.01) return undefined; const cw = Math.min(1, k), ch = Math.min(1, 1 / k); return { x: (1 - cw) / 2, y: (1 - ch) / 2, w: cw, h: ch, turn: 0 }; };
 
 export function CameraScreen() {
-  const job = filming.value!, video = useRef<HTMLVideoElement>(null), cam = useSignal<Camera | null>(null), bad = useSignal<'' | 'cam_denied' | 'cam_none'>(''), size = useSignal<[number, number]>([0, 0]);
+  const job = filming.value!, video = useRef<HTMLVideoElement>(null), cam = useSignal<Camera | null>(null), bad = useSignal<'' | 'cam_denied' | 'cam_none' | 'cam_slow'>(''), size = useSignal<[number, number]>([0, 0]);
   const front = useSignal(false), side = useSignal(1080), mode = useSignal<'video' | 'photo'>('video'), wait = useSignal(0), shape = useSignal(''), grid = useSignal(false), light = useSignal(false), zoom = useSignal(1);
   const look = useSignal<Look>({}), strip = useSignal<'' | 'filter' | 'fx'>(''), takes = useSignal<Take[]>([]), from = useSignal(0), sec = useSignal(0), count = useSignal(0), script = useSignal(load()), writing = useSignal(false), flash = useSignal(false);
   const rec = useRef<ReturnType<typeof film> | null>(null), asked = useRef(0), serial = useRef(0), counting = useRef(0);
@@ -46,9 +46,12 @@ export function CameraScreen() {
     const mine = ++asked.current;
     closeCamera(cam.peek()); cam.value = null; bad.value = ''; light.value = false; zoom.value = 1;
     if (!canFilm()) { bad.value = 'cam_none'; return; }
+    // another app may be holding on to it, and then there is no answer at all
+    const late = setTimeout(() => { if (mine === asked.current) bad.value = 'cam_slow'; }, 12000);
     try {
-      const c = await openCamera(front.peek(), side.peek());
+      const c = await openCamera(front.peek(), side.peek()).finally(() => clearTimeout(late));
       if (mine !== asked.current) return closeCamera(c);
+      bad.value = '';
       const el = video.current!;
       el.srcObject = c.stream; void el.play().catch(() => {});
       c.stream.getVideoTracks()[0].onended = () => { if (cam.peek() === c) { void stop(); bad.value = 'cam_none'; cam.value = null; } };
