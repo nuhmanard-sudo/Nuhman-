@@ -489,7 +489,7 @@ FLOWS.fits = async () => {
     const u = await phone(`${device} ${lang}`, device, lang), { page } = u;
     await u.start(['count.mp4', 'photo.jpg']);
     await u.S(async (S) => { const a = await import('/src/ui/actions.ts'); window.AC = a; a.addText(undefined, 'കേരളം സുന്ദരം'); a.addSticker('emoji', '😊'); a.addFxLayer('vhs', 0.5); a.addSound('music:house', 'House', 8); a.setCaptions([{ start: 0, end: 1, text: 'ഒന്ന്' }, { start: 1, end: 2, text: 'രണ്ട്' }], true); S.sel.value = null; S.panel.value = null; });
-    const PANELS = [['clip', 'speed volume filter adjust fx anim crop mask edge chroma blend place steady mblur voice eq denoise silence scenes'.split(' ')], ['text', ['text:kb', 'text:look', 'text:font', 'text:style', 'text:words', 'text:hi', 'track']], ['sticker', ['sticker']], ['fx', ['fx', 'area', 'strength']], ['sound', ['beats', 'volume']], ['none', ['canvas:ratio', 'canvas:bg', 'media:main', 'sound:music', 'sound:sfx', 'sound:mine', 'sound:rec', 'titles', 'captions', 'draw', 'cover', 'markers', 'view', 'tools']]];
+    const PANELS = [['clip', 'speed volume filter adjust fx anim crop mask edge chroma blend place steady mblur voice eq denoise silence scenes'.split(' ')], ['text', ['text:kb', 'text:look', 'text:font', 'text:style', 'text:words', 'text:hi', 'track']], ['sticker', ['sticker']], ['fx', ['fx', 'area', 'strength']], ['sound', ['beats', 'volume']], ['none', ['canvas:ratio', 'canvas:bg', 'media:main', 'sound:music', 'sound:sfx sound:net', 'sound:mine', 'sound:rec', 'titles', 'captions', 'draw', 'cover', 'markers', 'view', 'tools']]];
     const bad = [];
     for (const [kind, list] of PANELS) for (const id of list) {
       const wrong = await u.S(async (S, [kind, id]) => {
@@ -554,6 +554,79 @@ FLOWS.light = async () => {
   check(left === 0 && !/Copies/.test(await row.textContent()), 'switched off, they are gone', left);
   await page.locator('.page.set .top .ib').first().click(); await page.waitForSelector('.hero'); await page.locator('.draft, .dr, .card').first().click(); await page.waitForSelector('.ed .it.m'); await u.wait(500);
   const again = await look(3.3); check(near(again.n, 99, 1) && !again.light, 'and the preview plays the file itself again', told([[3.3, again]]));
+  return u;
+};
+
+/* ---- music and sounds from the internet, with answers in place of the real sites */
+FLOWS.online = async () => {
+  const u = await phone('online'), { page, check, ctx } = u, mp3 = readFileSync(c.at('song.mp3')), asked = [];
+  let readable = true, there = true;
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  // `there`: the site answers. `readable`: it says that pages may read its files.
+  const file = (r) => {
+    const q = r.request(), part = /bytes=(\d+)-(\d*)/.exec(q.headers().range ?? ''), from = +(part?.[1] ?? 0), to = part?.[2] ? +part[2] : mp3.length - 1, body = mp3.subarray(from, to + 1);
+    asked.push(q.url());
+    if (!there) return r.abort('internetdisconnected');
+    return r.fulfill({ status: part ? 206 : 200, contentType: 'audio/mpeg', headers: { 'access-control-allow-origin': readable ? '*' : 'https://example.com', 'accept-ranges': 'bytes', 'content-length': String(body.length), ...(part ? { 'content-range': `bytes ${from}-${to}/${mp3.length}` } : {}) }, body: q.method() === 'HEAD' ? '' : body });
+  };
+  for (const site of ['incompetech.com', 'upload.wikimedia.org', 'cdn.freesound.org']) await page.route(`https://${site}/**`, file);
+  const work = (index, name, License, over = {}) => ({ index, title: `File:${name}.ogg`, videoinfo: [{ url: `https://upload.wikimedia.org/${name}.ogg`, descriptionurl: `https://commons.wikimedia.org/wiki/File:${name.replace(/ /g, '_')}.ogg`, duration: 24, mime: 'application/ogg', derivatives: [{ src: `https://upload.wikimedia.org/${name}.ogg.mp3`, type: 'audio/mpeg' }], extmetadata: { License: { value: License }, LicenseShortName: { value: License === 'cc0' ? 'CC0' : 'CC BY 3.0' }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by/3.0' }, Artist: { value: '<a href="//x">Asha</a>' } }, ...over }] });
+  const json = (r, body) => { asked.push(r.request().url()); return r.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } }); };
+  await page.route('https://commons.wikimedia.org/**', (r) => json(r, { query: { pages: [work(2, 'Bell in Thrissur', 'cc-by-3.0'), work(1, 'Bell nearby', 'cc0'), work(3, 'Shared bell', 'cc-by-sa-4.0'), work(4, 'En-us-bell', 'cc0', { duration: 1 })] } }));
+  await page.route('https://api.openverse.org/**', (r) => json(r, { page: 1, page_count: 1, results: [{ id: 'a', title: 'Bell.wav', url: 'https://cdn.freesound.org/bell.mp3', creator: 'ringer', license: 'by', license_version: '4.0', license_url: 'https://creativecommons.org/licenses/by/4.0/', foreign_landing_url: 'https://freesound.org/s/1/', duration: 3000 }] }));
+  const row = (name) => page.locator('.snd', { has: page.locator(`b:text-is("${name}")`) }), names = () => page.locator('.snds .snd b').allTextContents();
+
+  await u.start(['count.mp4']); await u.S((S) => { S.edit((p) => ({ ...p, main: p.main.map((m) => ({ ...m, muted: true })) })); }); await u.tool('Sound');
+  await page.waitForSelector('.songs-n, .snds .snd'); await u.tab('Happy'); await page.waitForSelector('.songs-n');
+  const list = await names(), order = await page.evaluate(() => [...document.querySelectorAll('.snds > *')].findIndex((e) => e.matches('.songs-n')));
+  check(order > 0 && list.indexOf('Carefree') === order && !asked.length, 'the app\'s own songs, then the online ones, with nothing loaded yet', `${order} own, then ${list[order]}`);
+  await row('Carefree').locator('.snd-p').click(); await page.waitForFunction(() => { const s = document.querySelector('.snd.on small')?.textContent ?? ''; return /^00:0[1-9]/.test(s); }, null, { timeout: 9000 });
+  await u.shot('playing');
+  const at = async () => +(await page.locator('.snd-b').inputValue());
+  await page.locator('.snd-b').evaluate((e) => { e.value = '8'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await u.wait(500);
+  check(asked[0] === 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3' && await at() > 7.9 && await at() < 10, 'an online song plays, also from another moment', `${await at()}`);
+  await row('Carefree').locator('.add').click(); await u.until((S) => S.project.value.audio.length === 1); await u.wait(300);
+  let p = await u.project(); const loaded = asked.length;
+  check(p.audio[0].name === 'Carefree' && near(p.audio[0].dur, 12, 0.1), 'and lies under the video', `${p.audio[0].name}, ${p.audio[0].dur.toFixed(1)} s`);
+  await u.none(); await u.tool('Sound'); await u.tab('Happy'); await row('Carefree').locator('.add').click(); await u.until((S) => S.project.value.audio.length === 2);
+  p = await u.project(); check(p.audio[0].asset === p.audio[1].asset && asked.length === loaded, 'a second time it is not loaded again');
+  await u.press('Undo');
+
+  // searching: only what every video may use, and the second site is asked only when the person wants it
+  await u.none(); await u.tool('Sound'); await u.tab('Music'); await page.locator('.sheet-b .chips button').first().click(); await page.locator('.sheet .find input').fill('bell'); await u.wait(200);
+  await page.locator('.seek').click(); await page.waitForSelector('.net-f'); await row('Bell nearby').waitFor();
+  check(JSON.stringify(await names()) === '["Bell nearby","Bell in Thrissur"]' && !asked.some((a) => a.includes('openverse')), 'a search finds free works only', (await names()).join(', '));
+  check(/gsrsearch=filetype%3Aaudio\+bell\+/.test(asked.find((a) => a.includes('commons.wiki'))), 'with the typed words');
+  await u.shot('found'); await u.press('Search Openverse too'); await row('Bell').waitFor();
+  check((await row('Bell').locator('small').textContent()).includes('CC BY 4.0 · ringer'), 'more of them from Openverse, with licence and maker', await row('Bell').locator('small').textContent());
+  await row('Bell in Thrissur').locator('.add').click(); await u.until((S) => S.project.value.audio.length === 2);
+  check(await page.locator('.toast').textContent().then((x) => /named/.test(x)), 'the person is told that its maker has to be named');
+
+  // a browser that may play the file but not read it
+  readable = false;
+  await u.none(); await u.tool('Sound'); await u.tab('Funny'); await row('Sneaky Snitch').locator('.add').click(); await page.waitForSelector('.box a'); await u.shot('by-hand');
+  check(await page.locator('.box a').getAttribute('href') === 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Sneaky%20Snitch.mp3', 'a file the browser may not read is opened by hand');
+  await u.files(['song.mp3'], () => page.locator('.box .btn.pri').click()); await u.until((S) => S.project.value.audio.length === 3);
+  const hand = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'), a = assetOf(S.project.value.audio[2].asset); return [a.name, a.credit?.by]; });
+  check(hand.join() === 'Sneaky Snitch,Kevin MacLeod', 'and keeps its name and maker', hand.join());
+  await u.press('Undo');
+  there = false;
+  await u.none(); await u.tool('Sound'); await u.tab('Funny'); await row('Fluffing a Duck').locator('.add').click(); await page.waitForSelector('.toast:has-text("internet")');
+  check((await u.project()).audio.length === 2, 'without a connection it says so');
+  await u.none();
+
+  // the finished video: who has to be named
+  const words = '"Carefree" Kevin MacLeod (incompetech.com)\nLicensed under Creative Commons: By Attribution 4.0 License\nhttp://creativecommons.org/licenses/by/4.0/\n\n"Bell in Thrissur" by Asha, edited\nhttps://commons.wikimedia.org/wiki/File:Bell_in_Thrissur.ogg\nLicensed under CC BY 3.0 https://creativecommons.org/licenses/by/3.0';
+  const out = await u.export('credits', async () => {
+    await page.locator('.xp .seg button', { hasText: 'Sound' }).click(); await page.waitForSelector('.xp-c'); await u.press('Show in the video'); await u.shot('names');
+  });
+  const line = (await u.project()).layers.find((l) => l.kind === 'text'), wave = pcm(out.file);
+  check(line?.text === '"Carefree" Kevin MacLeod (incompetech.com), CC BY 4.0\n"Bell in Thrissur" Asha, CC BY 3.0' && near(line.start + line.dur, 6, 0.1), 'a line with the names can be shown at the end', line?.text);
+  check(await page.locator('.xp-c p').textContent() === words, 'the words for the description stand next to the finished file', await page.locator('.xp-c p').textContent());
+  await u.press('Copy', page.locator('.xp-c')); check(await page.evaluate(() => navigator.clipboard.readText()) === words, 'and can be copied');
+  let re = 0, im = 0; for (let i = 48000; i < 96000; i++) { re += wave[i] * Math.cos((2 * Math.PI * 220 * i) / 48000); im += wave[i] * Math.sin((2 * Math.PI * 220 * i) / 48000); }
+  check((2 * Math.hypot(re, im)) / 48000 > 0.02, 'the songs are in the file', ((2 * Math.hypot(re, im)) / 48000).toFixed(3));
+  u.errors = u.errors.filter((e) => !/CORS|ERR_FAILED|ERR_INTERNET|net::|NetError/.test(e)); // the two refusals above
   return u;
 };
 

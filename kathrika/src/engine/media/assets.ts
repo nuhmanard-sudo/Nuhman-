@@ -6,6 +6,7 @@ import { uid, type Id, type MediaItem } from '../model';
 import { within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
+import type { Credit } from '@/data/audio/online';
 import { readLoop, type Loop } from './loops';
 
 export type AssetKind = 'video' | 'image' | 'audio' | 'scene' | 'lut';
@@ -26,6 +27,8 @@ export interface Asset {
   rev?: { of: Id; from: number; to: number };
   /** What it was filmed with. Clips made from it start with this. */
   look?: Look;
+  /** Who made it, for a work from the internet. */
+  credit?: Credit;
 }
 export type Look = Pick<MediaItem, 'filter' | 'fx' | 'crop'>;
 

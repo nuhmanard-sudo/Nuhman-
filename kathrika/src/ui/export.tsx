@@ -8,6 +8,7 @@ import { coverShot } from '@/engine/cover';
 import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, sizeFor, wayOf, type ExportOpts, type Result } from '@/engine/export/export';
 import { inMp4 } from '@/engine/export/ways';
 import { canShare, native, saveFile, shareFile, stayAwake } from '@/platform';
+import { Credits } from './credits';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { now, project, say, saveNow, thePlayer } from './state';
@@ -79,7 +80,7 @@ export function ExportScreen() {
   const save = async () => { const r = await saveFile(res.value!.blob, name()); if (r === 'saved' || r === 'shared') { saved.value = r; say('saved'); } else if (r !== 'cancelled') say(r === 'too_big' ? 'too_big' : 'save_failed', undefined, 5000); };
   const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); if (o === 'saved' || o === 'shared') say('saved'); else if (o !== 'cancelled') say('save_failed', undefined, 5000); };
   const close = () => { stop.current?.abort(); exporting.value = false; thePlayer()?.redraw(); };
-  const r = res.value, ratio = p.w / p.h;
+  const r = res.value, ratio = p.w / p.h, names = k === 'video' || k === 'audio';
   const note = () => {
     const w = way.value, enough = SIZES.find((s) => s > most * 0.9);
     if (w && !w.mp4) return ` ${t('size_webm')}${w.at30 ? ` ${t('size_30')}` : ''}`;
@@ -101,8 +102,9 @@ export function ExportScreen() {
               <button type="button" class="btn pri big" onClick={save}><Icon n={saved.value ? 'check' : 'download'} s={21} />{saved.value ? t('saved') : t('save_phone')}</button>
               {canShare(r.blob, name()) && <button type="button" class="btn big" onClick={async () => { if ((await shareFile(r.blob, name())) === 'failed') say('save_failed'); }}><Icon n="share" s={21} />{t('share')}</button>}
               {k === 'video' && p.cover && <button type="button" class="btn big" onClick={() => void saveCover()}><Icon n="image" s={21} />{t('save_cover')}</button>}
-              <button type="button" class="tx" onClick={() => { res.value = null; }}>{t('back')}</button>
             </div>
+            {names && <Credits p={p} />}
+            <button type="button" class="tx" onClick={() => { res.value = null; }}>{t('back')}</button>
           </>
         ) : run.value ? (
           <div class="xp-r">
@@ -134,6 +136,7 @@ export function ExportScreen() {
             {k === 'gif' && <p class="hint">{t('gif_hint')}</p>}
             {k === 'photo' && !still && <p class="hint">{t('photo_hint')}: {clock(at.current)}</p>}
             {k === 'text' && <p class="hint">{t('text_png_hint')}</p>}
+            {names && <Credits p={p} />}
             {err.value && <p class="hint bad">{t('export_failed')}. {t('try_lower')}<small>{err.value}</small></p>}
             <button type="button" class="btn pri big" onClick={go}>{t('export')}</button>
             {k !== 'photo' && k !== 'text' && <p class="hint">{t('about')} {size(estimate(p, opts))} · {clock(k === 'gif' ? opts.to! - opts.from! : end)}</p>}

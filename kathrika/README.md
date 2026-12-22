@@ -19,7 +19,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Animation** | Keyframes for place, volume, strength and masks with ready or own easing, 117 clip animations, 158 transitions and a maker for your own, 194 effects |
 | **Text** | 131 looks, 115 animations, 54 titles, karaoke, vertical and curved text, a look per word, stickers, speech bubbles, drawing by hand, your own stickers |
 | **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); split, join and move lines, find and replace words; saved as SRT |
-| **Sound** | 1,544 sound effects in 34 groups (1,242 recorded ones with an open licence, 302 made by the app itself), 46 pieces of music made by the app, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |
+| **Sound** | 1,544 sound effects in 34 groups (1,242 recorded ones with an open licence, 302 made by the app itself), 46 pieces of music made by the app, 1,442 more by Kevin MacLeod to load from the internet, search for free sounds on Wikimedia Commons and Openverse, the words to name their makers with, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |
 | **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter. In the phone's gallery, *Share* opens videos and photos straight in the app |
 | **Timeline** | Every layer shows what it has on it: how long it animates in and out, keyframes, effects, filters, highlights, speed. Sound shows its waves, the beat can be marked |
 | **Preview** | Runs on across cuts, because the next clips, words and effects are made ready before they are seen. While a phone cannot keep up, the picture gets a little smaller instead of halting. Videos that are heavy to edit (4K, or files that can only be searched in steps of seconds) get a small copy in the background, which can be switched off in the settings. The finished video always comes from the originals |
@@ -79,6 +79,7 @@ what you see is what you get.
 | `node tools/sound-lengths.mjs` | Measures the sound effects. Run it after adding or changing one |
 | `node tools/icons.mjs` | Draws the app icons and start pictures |
 | `node tools/sounds.mjs <SFX Kit> <earshot>` | Packs the recorded sound effects into `public/sounds`. Their names in both languages are in `tools/sounds/names.txt`: run it after changing them. Where the two folders come from is written in the tool |
+| `node tools/music-list.mjs <incompetech.json>` | Writes the list of the online music. Where that file comes from is written in the tool |
 | `node tools/licenses.mjs` | Collects the licences of everything others made. Run it after changing packages |
 | `python3 -I tools/build-fonts.py <Kalkandam>/fonts/unicode <folder>` | Fetches the fonts named in it, compresses them, checks their licences and finds out what each can write. `<folder>` keeps the downloads |
 | `python3 tools/check-fonts.py` | Finds Malayalam letters that a bundled font draws wrongly |
@@ -89,6 +90,7 @@ The Python tools say at their top which packages they need.
 ## Good to know
 
 - The built-in music and 302 of the sound effects are made by code and free to use in published videos. So are the recorded sound effects: 320 are in the public domain (CC0), 922 are under the MIT licence, whose text has to stay with copies of the sounds themselves and is part of the app.
+- Online music and sounds (`src/data/audio/online.ts`, `src/ui/online.ts`) need the internet once. Afterwards a piece is a file of the app like any other. Works under CC BY need their maker named: the export screen shows the words.
 - Older iPhones: the app needs iOS 16.4 or newer. On Android it needs a WebView from 2023 or newer, which the Play Store keeps up to date.
 - Making a video uses the phone's own encoder. Every size can be chosen on every phone. Where its encoder does not write 2K or 4K as MP4, the video becomes a WebM, and the export screen says so beforehand (`src/engine/export/ways.ts`).
 

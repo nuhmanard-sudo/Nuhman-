@@ -1,6 +1,7 @@
 /** Line icons on a 24 x 24 grid, drawn for this app. A leading "f:" fills the shape, "c:" is a circle (cx,cy,r), "d:" a dot. */
 const I = {
   bksp: 'M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7zM12 9.500l5 5m0-5l-5 5',
+  cloud: 'M7.2 18.500a4.200 4.200 0 01-.6-8.360A5.800 5.800 0 0117.700 9.300a4.700 4.700 0 01-.5 9.200z', out: 'M10 5H5v14h14v-5|M13.500 4H20v6.500|M20 4l-9 9',
   back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12|M18 6L6 18', check: 'M5 12.5l4.5 4.5L19 7.5', plus: 'M12 5v14|M5 12h14', minus: 'M5 12h14',
   undo: 'M8 4.5L4 8.5l4 4|M4 8.5h10a5.5 5.5 0 010 11h-3', redo: 'M16 4.5l4 4-4 4|M20 8.5H10a5.5 5.5 0 000 11h3',
   play: 'f:M8 5.2v13.6l11.2-6.8z', pause: 'f:M7 5h3.6v14H7z|f:M13.4 5H17v14h-3.6z', full: 'M4 9V4h5|M20 9V4h-5|M4 15v5h5|M20 15v5h-5',

@@ -122,6 +122,66 @@ export function onGiven(use: (read: () => Promise<File[]>) => Promise<void>) {
   look();
 }
 
+/** Why something from the internet did not come: no connection, the page may not read that site's files, asked too often, or it is not there any more. */
+export class NetError extends Error { constructor(readonly code: 'no-net' | 'blocked' | 'limit' | 'gone') { super(code); } }
+const bad = (status: number) => new NetError(status === 429 ? 'limit' : 'gone');
+interface NativeAnswer { status: number; data: unknown; headers?: Record<string, string> }
+/** The apps can fetch what a page may not, because the site does not say that pages may. */
+const nativeGet = (o: { url: string; responseType: 'blob' | 'json'; headers?: Record<string, string> }) => cap()?.Plugins.CapacitorHttp?.get({ connectTimeout: 15000, readTimeout: 30000, ...o }) as Promise<NativeAnswer> | undefined;
+/** What a failed request means. A page is not told whether the network or the other site refused, so this asks once more without wanting to read the answer. */
+async function whyNot(url: string): Promise<NetError> {
+  if (navigator.onLine === false) return new NetError('no-net');
+  return fetch(url, { method: 'HEAD', mode: 'no-cors', referrerPolicy: 'no-referrer' }).then(() => new NetError('blocked'), () => new NetError(hosted() ? 'blocked' : 'no-net'));
+}
+
+export async function fetchJson<T>(url: string, stop?: AbortSignal): Promise<T> {
+  let r: Response;
+  try { r = await fetch(url, { signal: stop, referrerPolicy: 'no-referrer' }); } catch (e) {
+    if (stop?.aborted) throw e;
+    const n = await nativeGet({ url, responseType: 'json' })?.catch(() => { throw new NetError('no-net'); });
+    if (!n) throw await whyNot(url);
+    if (n.status >= 400) throw bad(n.status);
+    return (typeof n.data === 'string' ? JSON.parse(n.data) : n.data) as T;
+  }
+  if (!r.ok) throw bad(r.status);
+  return r.json() as Promise<T>;
+}
+
+/** Reads a file from another site. `tell` gets the part that has arrived, where the size is known. */
+export async function fetchFile(url: string, tell: (part: number) => void, stop: AbortSignal): Promise<Blob> {
+  let r: Response;
+  try { r = await fetch(url, { signal: stop, referrerPolicy: 'no-referrer' }); } catch (e) {
+    if (stop.aborted) throw e;
+    if (!cap()?.Plugins.CapacitorHttp) throw await whyNot(url);
+    return nativeFile(url, tell, stop);
+  }
+  if (!r.ok) throw bad(r.status);
+  const all = +(r.headers.get('content-length') ?? 0), parts: Uint8Array<ArrayBuffer>[] = [], from = r.body?.getReader();
+  if (!from) return r.blob();
+  try {
+    for (let n = 0; ;) { const { done, value } = await from.read(); if (done) break; parts.push(value); n += value.length; if (all) tell(Math.min(1, n / all)); }
+  } catch (e) { if (stop.aborted) throw e; throw new NetError('no-net'); } // the connection broke off
+  return new Blob(parts, { type: r.headers.get('content-type') ?? '' });
+}
+/** Piece by piece, because every piece crosses from the phone to the page as text. */
+async function nativeFile(url: string, tell: (part: number) => void, stop: AbortSignal): Promise<Blob> {
+  const STEP = 2 << 20, parts: Blob[] = [];
+  let type = '';
+  for (let from = 0, all = 1; from < all;) {
+    const r = await nativeGet({ url, responseType: 'blob', headers: { Range: `bytes=${from}-${from + STEP - 1}` } })!.catch(() => { throw new NetError('no-net'); });
+    if (stop.aborted) throw new DOMException('', 'AbortError');
+    if (r.status >= 400) throw bad(r.status);
+    const of = (name: string) => Object.entries(r.headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
+    const part = await (await fetch(`data:application/octet-stream;base64,${String(r.data).replace(/\s/g, '')}`)).blob();
+    type ||= of('content-type');
+    parts.push(part); from += part.size;
+    all = r.status === 206 ? +(of('content-range').split('/')[1] ?? 0) : 0; // the whole file came at once
+    if (!part.size) break;
+    if (all) tell(from / all);
+  }
+  return new Blob(parts, { type });
+}
+
 export async function copyText(s: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(s); return true; } catch { /* older way below */ }
   const a = document.createElement('textarea');

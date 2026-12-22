@@ -9,7 +9,8 @@ import { say } from './state';
 import { Cell, Chips } from './widgets';
 
 export type Lib = 'filter' | 'fx' | 'anim' | 'textanim' | 'trans' | 'sticker' | 'look' | 'title' | 'music' | 'sfx' | 'template' | 'scene' | 'font';
-type Thing = { id: string; name: string; ml?: string; cat?: string };
+/** `cats`: more groups than one. `words`: more to find it by. */
+type Thing = { id: string; name: string; ml?: string; cat?: string; cats?: readonly string[]; words?: string };
 type Cat = readonly [string, string, string];
 type Lists = Partial<Record<Lib, readonly string[]>>;
 
@@ -40,14 +41,15 @@ export function useShelf<T extends Thing>(lib: Lib, list: readonly T[], groups: 
   const of = (ids: readonly string[]) => ids.flatMap((id) => list.find((x) => x.id === id) ?? []);
   const q = words.value?.trim().toLowerCase() ?? '', known = cat.value === '*' ? fav.length : cat.value === '~' ? recent.length : [...more, ...groups].some((c) => c[0] === cat.value);
   const at = words.value !== null ? '?' : known ? cat.value : groups[0]?.[0] ?? '';
-  const hit = (x: T) => [x.id, x.name, x.ml, ...(groups.find((c) => c[0] === x.cat) ?? [])].some((s) => s?.toLowerCase().includes(q));
-  const items = at === '?' ? (q ? list.filter(hit) : of(recent)) : at === '*' ? of(fav) : at === '~' ? of(recent) : at === 'all' ? [...list] : list.filter((x) => x.cat === at);
+  const isIn = (x: T, c: string) => x.cat === c || !!x.cats?.includes(c), named = q ? groups.filter((c) => c.some((s) => s.toLowerCase().includes(q))) : [];
+  const hit = (x: T) => [x.id, x.name, x.ml, x.words].some((s) => s?.toLowerCase().includes(q)) || named.some((c) => isIn(x, c[0]));
+  const items = at === '?' ? (q ? list.filter(hit) : of(recent)) : at === '*' ? of(fav) : at === '~' ? of(recent) : at === 'all' ? [...list] : list.filter((x) => isIn(x, at));
   const opts: (readonly [string, ComponentChildren, string?])[] = [['?', <Icon n="search" s={18} />, t('search')]];
   if (fav.length) opts.push(['*', <Icon n="star" s={18} />, t('favs')]);
   if (recent.length) opts.push(['~', t('recent')]);
   return {
     /** Category shown now; '?' while searching. */
-    at, items,
+    at, items, q,
     go: (c: string) => { words.value = null; cat.value = c; },
     tabs: <Chips opts={[...opts, ...more, ...groups.map((c) => [c[0], catOf(c)] as const)]} value={at} onPick={(v) => { if (v === '?') words.value = words.peek() === null ? '' : null; else { words.value = null; cat.value = v; } }} />,
     field: at === '?' && (
@@ -61,7 +63,7 @@ export function useShelf<T extends Thing>(lib: Lib, list: readonly T[], groups: 
 }
 
 /** A long list that grows while it is scrolled, so that opening it stays quick. Give it another `key` to begin at the top again. */
-export function Long<T>({ items, row, step = 40 }: { items: readonly T[]; row(x: T): ComponentChildren; step?: number }) {
+export function Long<T>({ items, row, step = 40 }: { items: readonly T[]; row(x: T, i: number): ComponentChildren; step?: number }) {
   const n = useSignal(step), end = useRef<HTMLElement>(null), left = items.length > n.value;
   useEffect(() => {
     const el = end.current;
