@@ -618,7 +618,7 @@ export class Compositor {
     const px = clamp(Math.ceil((h * tf.scale) / 48) * 48, 48, art ? Math.min(2048, 2048 / ar) : 768);
     const part = art?.write ? clamp(local / Math.max(0.05, art.write), 0, 1) : 1, tick = art ? Math.round(part * 600) : def?.anim ? Math.floor(local * 30) : 0;
     const key = `stk:${item.id}`;
-    const ver = `${item.sticker}|${oid(art)}|${item.text ?? ''}|${item.color ?? ''}|${px}|${tick}`;
+    const ver = `${item.sticker}|${oid(art)}|${item.text ?? ''}|${item.color ?? ''}|${px}|${tick}|${art ? 0 : fontVersion.value}`;
     let tex = this.texs.get(key);
     if (!tex || tex.ver !== ver) {
       const cv = (this.stick ??= document.createElement('canvas'));

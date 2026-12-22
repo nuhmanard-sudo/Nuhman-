@@ -1,6 +1,7 @@
 /** Development only: renders contact sheets of the content libraries so every item can be checked by eye. */
 import { Compositor, type FrameProvider } from '@/engine/gl/compositor';
 import { duration, newFx, newMedia, newProject, newSticker, newText, TEXT0, type Project } from '@/engine/model';
+import { STICKER_FONTS } from '@/data/stickers';
 import { loadFonts } from '@/engine/text/fonts';
 import { fontsIn } from '@/engine/export/export';
 import { stillFrame } from '@/engine/media/live';
@@ -74,7 +75,7 @@ async function sheet(o: SheetOpts): Promise<string> {
   if (o.only) { const want = o.only.split(','); items = items.filter((i) => want.includes(i.id)); }
   const total = items.length;
   items = items.slice(o.from ?? 0, (o.from ?? 0) + (o.count ?? 40));
-  await loadFonts([{ id: 'manjari', weight: 700 }, { id: 'anek', weight: 600 }, ...D.TEXT_PRESETS.map((x) => ({ id: x.style.font ?? 'manjari', weight: x.style.weight ?? 700 }))]);
+  await loadFonts([...STICKER_FONTS, { id: 'manjari', weight: 700 }, { id: 'anek', weight: 600 }, ...D.TEXT_PRESETS.map((x) => ({ id: x.style.font ?? 'manjari', weight: x.style.weight ?? 700 }))]);
 
   const built = items.map((it, i) => ({ it, ...it.make(i + (o.from ?? 0)) }));
   const n = Math.max(1, ...built.map((b) => b.times.length));

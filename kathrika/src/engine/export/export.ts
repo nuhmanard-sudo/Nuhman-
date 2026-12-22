@@ -11,7 +11,7 @@ import { loadFonts } from '../text/fonts';
 import { mix, prepareSounds, sounds } from '../audio/mix';
 import { SR } from '../audio/pcm';
 import { Player } from '../player';
-import * as stickerLib from '@/data/stickers';
+import { STICKER_FONTS } from '@/data/stickers';
 import { blobTarget } from './blobTarget';
 import { GifWriter } from './gif';
 
@@ -42,7 +42,7 @@ export function fontsIn(p: Project): { id: string; weight: number }[] {
     else if (i.kind === 'sticker') stickers ||= !i.art;
     else if (i.kind === 'media' && i.mask?.type === 'text') out.push({ id: i.mask.font ?? TEXT0.font, weight: i.mask.weight ?? TEXT0.weight });
   });
-  if (stickers) out.push(...((stickerLib as { STICKER_FONTS?: { id: string; weight: number }[] }).STICKER_FONTS ?? []));
+  if (stickers) out.push(...STICKER_FONTS);
   return out;
 }
 
