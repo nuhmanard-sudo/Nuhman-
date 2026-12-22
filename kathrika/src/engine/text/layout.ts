@@ -3,7 +3,8 @@ import type { Mark, TextStyle } from '../model';
 import { clusters, isJoinedScript, normalizeMalayalam, pieces, wordsIn } from '@/ml/script';
 import { codesToPua, encodeCluster } from '@/ml/legacy';
 import { leftward, levels, visual } from './bidi';
-import { fonts, mendFor, useFont, type FontUse } from './fonts';
+import { fonts, helperFor, mendFor, useFont, type FontUse } from './fonts';
+import { groupIn, needsOf, SCRIPTS, type ScriptId } from './scripts';
 
 export type Unit = 'all' | 'line' | 'word' | 'char';
 
@@ -33,17 +34,18 @@ const ctx = () => (measure ??= document.createElement('canvas').getContext('2d')
 
 /** Ink height of a font, from letters with typical risers and hangers, so centring is right for any font. */
 const metrics = new Map<string, { asc: number; desc: number }>();
-function metricsOf(u: FontUse, px: number): { asc: number; desc: number } {
-  let m = u.ready ? metrics.get(u.key) : undefined;
+function metricsOf(u: FontUse, px: number, say?: ScriptId): { asc: number; desc: number } {
+  const key = say ? `${u.key}/${say}` : u.key;
+  let m = u.ready ? metrics.get(key) : undefined;
   if (!m) {
     const c = ctx();
-    let s = 'കിമർAg';
+    let s = say ? SCRIPTS[say].say : 'കിമർAg';
     c.font = u.css;
     if (u.legacy) s = clusters('കിതൃർമ').map((k) => { const e = encodeCluster(k, u.legacy!); return e ? codesToPua(e) : ''; }).join('') || 'A';
     const b = c.measureText(s);
     m = { asc: b.actualBoundingBoxAscent / px, desc: b.actualBoundingBoxDescent / px };
-    if (!(m.asc > 0.2 && m.asc < 2)) m = { asc: 0.8, desc: 0.25 };
-    if (u.ready) metrics.set(u.key, m);
+    if (!(m.asc > 0.2 && m.asc < 3)) m = { asc: 0.8, desc: 0.25 };
+    if (u.ready) metrics.set(key, m);
   }
   return m;
 }
@@ -54,7 +56,7 @@ const sizes = new WeakMap<object, number>();
 /** Malayalam fonts differ more than twofold in how large they draw at one size. This evens them out, so changing the font keeps the text as big as it was. */
 export function fontScale(id: string, weight: number): number {
   const def = fonts.get(id);
-  if (!def || (def.script !== 'ml' && !def.hasMl)) return 1;
+  if (!def || !def.can.has('ml')) return def?.k ?? 1;
   const k = sizes.get(def);
   if (k) return k;
   const u = useFont(id, weight, false, 100), c = ctx();
@@ -89,14 +91,19 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   /** `lv`: which way it runs, as in bidi.ts. */
   type Piece = { s: string; font: string; w: number; x: number; lv: number; n: number };
   /** `tight`: no space before it. `by`: the direction of that space. `gap`: between its letters. */
-  type Word = { p: Piece[]; w: number; m: number; asc: number; desc: number; lv: number; tight?: boolean; by: number; gap: number };
+  type Word = { p: Piece[]; w: number; m: number; asc: number; desc: number; lv: number; tight?: boolean; by: number; gap: number; tall: boolean };
   let ready = u.ready;
-  /** Font of a word that has its own. */
-  const own = (m: Mark | undefined) => {
-    if (!m || !(m.k || m.font || m.weight)) return { u, asc, desc, id: st.font };
-    const id = m.font ?? st.font, wt = m.weight ?? st.weight, q = (st.size / 100) * short * fontScale(id, wt) * shrink * (m.k ?? 1), v = useFont(id, wt, st.italic, q), e = metricsOf(v, q);
+  const needs = needsOf(text);
+  /** Font of a word that has its own, or whose letters the chosen font does not have. `tall`: as high as its letters, not as those of other words. */
+  const own = (m: Mark | undefined, word: string) => {
+    const id = m?.font ?? st.font, wt = m?.weight ?? st.weight, def = fonts.get(id) ?? fonts.get('manjari')!;
+    let g = needs.size ? groupIn(word, needs) : undefined;
+    if (!g && !def.can.has('ml') && !def.legacy && /[\u0D00-\u0D7F]/.test(word)) g = 'ml'; // as large as in a Malayalam font, whatever the size of the chosen one
+    if (!g && !(m && (m.k || m.font || m.weight))) return { u, asc, desc, id: st.font, tall: false };
+    const help = g && helperFor(def, g, needs.get(g) ?? [g]), whole = g !== 'latin', by = help && whole ? help : id, tall = !!g && whole && g !== 'ml';
+    const q = (st.size / 100) * short * fontScale(by, wt) * shrink * (m?.k ?? 1), v = useFont(id, wt, st.italic, q, help, whole), e = metricsOf(v, q, tall ? needs.get(g!)![0] : undefined);
     ready &&= v.ready;
-    return { u: v, asc: e.asc * q, desc: e.desc * q, id };
+    return { u: v, asc: e.asc * q, desc: e.desc * q, id: by, tall };
   };
   const widthOf = (font: string, s: string) => { c.font = font; return c.measureText(s).width; };
   const space = widthOf(u.legacy ? u.pal : u.css, ' ') * (u.legacy ? 0.9 : 1) + gap;
@@ -115,7 +122,8 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
     return x - gap;
   };
   const shape = ({ s: word, at, tight }: { s: string; at: number; tight?: boolean }, lv: Uint8Array): Word => {
-    const n = count0++, mi = marks?.findIndex((m) => n >= m.a && n < m.b) ?? -1, f = own(marks?.[mi]), joined = isJoinedScript(word), p: Piece[] = [];
+    const n = count0++, mi = marks?.findIndex((m) => n >= m.a && n < m.b) ?? -1, f = own(marks?.[mi], word), joined = isJoinedScript(word), p: Piece[] = [];
+    let { asc: up, desc: down } = f;
     for (let a = 0, b = 0; a < word.length; a = b) {
       while (b < word.length && lv[at + b] === lv[at + a]) b++;
       const part = word.slice(a, b);
@@ -134,10 +142,11 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
         p[j++].w = end - x;
         x = end;
       }
+      if (f.tall) { const b = c.measureText(run); up = Math.max(up, b.actualBoundingBoxAscent); down = Math.max(down, b.actualBoundingBoxDescent); }
       i = j;
     }
     const between = joined ? 0 : gap; // connected letters would come apart
-    return { p, w: place(p, between), m: mi, asc: f.asc, desc: f.desc, lv: Math.min(...p.map((q) => q.lv)), tight, by: at ? lv[at - 1] : 0, gap: between };
+    return { p, w: place(p, between), m: mi, asc: up, desc: down, lv: Math.min(...p.map((q) => q.lv)), tight, by: at ? lv[at - 1] : 0, gap: between, tall: f.tall };
   };
   let count0 = 0;
 
@@ -193,7 +202,8 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   let wi = 0, i = 0, y = 0, letters = 0;
   rows.forEach((r, line) => {
     const x0 = st.align === 'l' ? 0 : st.align === 'r' ? bw - r.w : (bw - r.w) / 2, up = Math.max(0, ...r.words.map((w) => w.asc)) || asc, down = Math.max(0, ...r.words.map((w) => w.desc)) || desc;
-    y += line ? lh * Math.max(1, up / asc) : up;
+    // letters that hang low or rise high, as in Urdu's Nastaliq, push the lines apart
+    y += line ? lh * Math.max(1, up / asc, [...r.words, ...rows[line - 1].words].some((w) => w.tall) ? ((lines.at(-1)?.desc ?? desc) + up) / (asc + desc) : 0) : up;
     lines.push({ y, x: x0, w: r.w, asc: up, desc: down, rtl: r.rtl });
     // where each word stands: they are counted as they are read, but placed the way the line runs
     const row = r.words.flatMap((w, k) => (k && !w.tight ? [{ lv: w.by, w: space, k: -1 }] : []).concat({ lv: w.lv, w: w.w, k })), left: number[] = [];

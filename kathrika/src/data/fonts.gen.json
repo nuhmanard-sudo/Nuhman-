@@ -1,643 +1,314 @@
 [
- {
-  "id": "anek",
-  "name": "Anek",
-  "ml": "അനേക്",
-  "tag": "clean",
-  "script": "ml",
-  "files": {
-   "100 800": "anek-var.woff2"
-  }
- },
- {
-  "id": "manjari",
-  "name": "Manjari",
-  "ml": "മഞ്ജരി",
-  "tag": "clean",
-  "script": "ml",
-  "files": {
-   "100": "manjari-100.woff2",
-   "400": "manjari-400.woff2",
-   "700": "manjari-700.woff2"
-  }
- },
- {
-  "id": "noto-sans",
-  "name": "Noto Sans",
-  "ml": "നോട്ടോ സാൻസ്",
-  "tag": "clean",
-  "script": "ml",
-  "files": {
-   "400": "noto-sans-400.woff2",
-   "700": "noto-sans-700.woff2",
-   "900": "noto-sans-900.woff2"
-  }
- },
- {
-  "id": "gayathri",
-  "name": "Gayathri",
-  "ml": "ഗായത്രി",
-  "tag": "clean",
-  "script": "ml",
-  "files": {
-   "400": "gayathri-400.woff2",
-   "700": "gayathri-700.woff2"
-  }
- },
- {
-  "id": "nupuram",
-  "name": "Nupuram",
-  "ml": "നൂപുരം",
-  "tag": "clean",
-  "script": "ml",
-  "files": {
-   "300": "nupuram-300.woff2",
-   "400": "nupuram-400.woff2",
-   "700": "nupuram-700.woff2",
-   "900": "nupuram-900.woff2"
-  }
- },
- {
-  "id": "malini",
-  "name": "Malini",
-  "ml": "മാലിനി",
-  "tag": "clean",
-  "script": "ml",
-  "files": {
-   "400": "malini-400.woff2",
-   "700": "malini-700.woff2",
-   "900": "malini-900.woff2"
-  }
- },
- {
-  "id": "meera",
-  "name": "Meera New",
-  "ml": "മീര",
-  "tag": "clean",
-  "script": "ml",
-  "files": {
-   "400": "meera-400.woff2"
-  }
- },
- {
-  "id": "baloo",
-  "name": "Baloo Chettan",
-  "ml": "ബാലു ചേട്ടൻ",
-  "tag": "round",
-  "script": "ml",
-  "files": {
-   "400 800": "baloo-var.woff2"
-  }
- },
- {
-  "id": "arima",
-  "name": "Arima",
-  "ml": "അരിമ",
-  "tag": "round",
-  "script": "ml",
-  "files": {
-   "100 700": "arima-var.woff2"
-  }
- },
- {
-  "id": "rachana",
-  "name": "Rachana",
-  "ml": "രചന",
-  "tag": "book",
-  "script": "ml",
-  "files": {
-   "400": "rachana-400.woff2",
-   "700": "rachana-700.woff2"
-  }
- },
- {
-  "id": "noto-serif",
-  "name": "Noto Serif",
-  "ml": "നോട്ടോ സെരിഫ്",
-  "tag": "book",
-  "script": "ml",
-  "files": {
-   "400": "noto-serif-400.woff2",
-   "700": "noto-serif-700.woff2",
-   "900": "noto-serif-900.woff2"
-  }
- },
- {
-  "id": "anjali",
-  "name": "Anjali",
-  "ml": "അഞ്ജലി",
-  "tag": "book",
-  "script": "ml",
-  "files": {
-   "400": "anjali-400.woff2"
-  }
- },
- {
-  "id": "panmana",
-  "name": "Panmana",
-  "ml": "പന്മന",
-  "tag": "book",
-  "script": "ml",
-  "files": {
-   "400": "panmana-400.woff2"
-  }
- },
- {
-  "id": "tnjoy",
-  "name": "TN Joy",
-  "ml": "ടി എൻ ജോയ്",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "400": "tnjoy-400.woff2",
-   "700": "tnjoy-700.woff2",
-   "800": "tnjoy-800.woff2"
-  }
- },
- {
-  "id": "sundar",
-  "name": "Sundar",
-  "ml": "സുന്ദർ",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "400": "sundar-400.woff2"
-  }
- },
- {
-  "id": "uroob",
-  "name": "Uroob",
-  "ml": "ഉറൂബ്",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "400": "uroob-400.woff2"
-  }
- },
- {
-  "id": "keraleeyam",
-  "name": "Keraleeyam",
-  "ml": "കേരളീയം",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "700": "keraleeyam-700.woff2"
-  }
- },
- {
-  "id": "dyuthi",
-  "name": "Dyuthi",
-  "ml": "ദ്യുതി",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "400": "dyuthi-400.woff2"
-  }
- },
- {
-  "id": "bahadur",
-  "name": "Bahadur",
-  "ml": "ബഹദൂർ",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "700": "bahadur-700.woff2"
-  }
- },
- {
-  "id": "kutty",
-  "name": "Kutty",
-  "ml": "കുട്ടി",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "700": "kutty-700.woff2"
-  }
- },
- {
-  "id": "indira",
-  "name": "Indira",
-  "ml": "ഇന്ദിര",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "700": "indira-700.woff2"
-  }
- },
- {
-  "id": "keram",
-  "name": "Keram",
-  "ml": "കേരം",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "700": "keram-700.woff2"
-  }
- },
- {
-  "id": "chingam",
-  "name": "Chingam",
-  "ml": "ചിങ്ങം",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "400": "chingam-400.woff2"
-  }
- },
- {
-  "id": "nupuram-display",
-  "name": "Nupuram Display",
-  "ml": "നൂപുരം ഡിസ്പ്ലേ",
-  "tag": "title",
-  "script": "ml",
-  "files": {
-   "400": "nupuram-display-400.woff2"
-  }
- },
- {
-  "id": "nupuram-dots",
-  "name": "Nupuram Dots",
-  "ml": "നൂപുരം ഡോട്ട്സ്",
-  "tag": "fancy",
-  "script": "ml",
-  "files": {
-   "400": "nupuram-dots-400.woff2"
-  }
- },
- {
-  "id": "nupuram-color",
-  "name": "Nupuram Color",
-  "ml": "നൂപുരം കളർ",
-  "tag": "fancy",
-  "script": "ml",
-  "files": {
-   "400": "nupuram-color-400.woff2"
-  }
- },
- {
-  "id": "ala",
-  "name": "Ala",
-  "ml": "അല",
-  "tag": "fancy",
-  "script": "ml",
-  "files": {
-   "400": "ala-400.woff2"
-  }
- },
- {
-  "id": "lasya",
-  "name": "Lasya",
-  "ml": "ലാസ്യ",
-  "tag": "fancy",
-  "script": "ml",
-  "files": {
-   "400": "lasya-400.woff2"
-  }
- },
- {
-  "id": "thaara",
-  "name": "Thaara",
-  "ml": "താര",
-  "tag": "fancy",
-  "script": "ml",
-  "files": {
-   "400": "thaara-400.woff2"
-  }
- },
- {
-  "id": "chilanka",
-  "name": "Chilanka",
-  "ml": "ചിലങ്ക",
-  "tag": "hand",
-  "script": "ml",
-  "files": {
-   "400": "chilanka-400.woff2"
-  }
- },
- {
-  "id": "ezhuthu",
-  "name": "Ezhuthu",
-  "ml": "എഴുത്ത്",
-  "tag": "hand",
-  "script": "ml",
-  "files": {
-   "400": "ezhuthu-400.woff2"
-  }
- },
- {
-  "id": "karuna",
-  "name": "Karuna",
-  "ml": "കരുണ",
-  "tag": "hand",
-  "script": "ml",
-  "files": {
-   "700": "karuna-700.woff2"
-  }
- },
- {
-  "id": "karumbi",
-  "name": "Karumbi",
-  "ml": "കറുമ്പി",
-  "tag": "hand",
-  "script": "ml",
-  "files": {
-   "400": "karumbi-400.woff2"
-  }
- },
- {
-  "id": "lekha",
-  "name": "Lekha",
-  "ml": "ലേഖ",
-  "tag": "hand",
-  "script": "ml",
-  "files": {
-   "400": "lekha-400.woff2"
-  }
- },
- {
-  "id": "nupuram-calligraphy",
-  "name": "Nupuram Calligraphy",
-  "ml": "നൂപുരം കാലിഗ്രഫി",
-  "tag": "hand",
-  "script": "ml",
-  "files": {
-   "400": "nupuram-calligraphy-400.woff2",
-   "700": "nupuram-calligraphy-700.woff2"
-  }
- },
- {
-  "id": "poppins",
-  "name": "Poppins",
-  "tag": "clean",
-  "script": "latin",
-  "files": {
-   "400": "poppins-400.woff2",
-   "700": "poppins-700.woff2",
-   "900": "poppins-900.woff2"
-  }
- },
- {
-  "id": "montserrat",
-  "name": "Montserrat",
-  "tag": "clean",
-  "script": "latin",
-  "files": {
-   "400": "montserrat-400.woff2",
-   "700": "montserrat-700.woff2",
-   "900": "montserrat-900.woff2"
-  }
- },
- {
-  "id": "anton",
-  "name": "Anton",
-  "tag": "title",
-  "script": "latin",
-  "files": {
-   "400": "anton-400.woff2"
-  }
- },
- {
-  "id": "bebas",
-  "name": "Bebas Neue",
-  "tag": "title",
-  "script": "latin",
-  "files": {
-   "400": "bebas-400.woff2"
-  }
- },
- {
-  "id": "oswald",
-  "name": "Oswald",
-  "tag": "title",
-  "script": "latin",
-  "files": {
-   "400": "oswald-400.woff2",
-   "700": "oswald-700.woff2"
-  }
- },
- {
-  "id": "archivo-black",
-  "name": "Archivo Black",
-  "tag": "title",
-  "script": "latin",
-  "files": {
-   "400": "archivo-black-400.woff2"
-  }
- },
- {
-  "id": "alfa-slab",
-  "name": "Alfa Slab",
-  "tag": "title",
-  "script": "latin",
-  "files": {
-   "400": "alfa-slab-400.woff2"
-  }
- },
- {
-  "id": "righteous",
-  "name": "Righteous",
-  "tag": "round",
-  "script": "latin",
-  "files": {
-   "400": "righteous-400.woff2"
-  }
- },
- {
-  "id": "fredoka",
-  "name": "Fredoka",
-  "tag": "round",
-  "script": "latin",
-  "files": {
-   "400": "fredoka-400.woff2",
-   "700": "fredoka-700.woff2"
-  }
- },
- {
-  "id": "shrikhand",
-  "name": "Shrikhand",
-  "tag": "round",
-  "script": "latin",
-  "files": {
-   "400": "shrikhand-400.woff2"
-  }
- },
- {
-  "id": "bangers",
-  "name": "Bangers",
-  "tag": "fancy",
-  "script": "latin",
-  "files": {
-   "400": "bangers-400.woff2"
-  }
- },
- {
-  "id": "monoton",
-  "name": "Monoton",
-  "tag": "fancy",
-  "script": "latin",
-  "files": {
-   "400": "monoton-400.woff2"
-  }
- },
- {
-  "id": "orbitron",
-  "name": "Orbitron",
-  "tag": "fancy",
-  "script": "latin",
-  "files": {
-   "400": "orbitron-400.woff2",
-   "900": "orbitron-900.woff2"
-  }
- },
- {
-  "id": "press-start",
-  "name": "Press Start",
-  "tag": "fancy",
-  "script": "latin",
-  "files": {
-   "400": "press-start-400.woff2"
-  }
- },
- {
-  "id": "black-ops",
-  "name": "Black Ops",
-  "tag": "fancy",
-  "script": "latin",
-  "files": {
-   "400": "black-ops-400.woff2"
-  }
- },
- {
-  "id": "creepster",
-  "name": "Creepster",
-  "tag": "fancy",
-  "script": "latin",
-  "files": {
-   "400": "creepster-400.woff2"
-  }
- },
- {
-  "id": "limelight",
-  "name": "Limelight",
-  "tag": "fancy",
-  "script": "latin",
-  "files": {
-   "400": "limelight-400.woff2"
-  }
- },
- {
-  "id": "playfair",
-  "name": "Playfair Display",
-  "tag": "book",
-  "script": "latin",
-  "files": {
-   "400": "playfair-400.woff2",
-   "700": "playfair-700.woff2",
-   "900": "playfair-900.woff2"
-  }
- },
- {
-  "id": "abril",
-  "name": "Abril Fatface",
-  "tag": "book",
-  "script": "latin",
-  "files": {
-   "400": "abril-400.woff2"
-  }
- },
- {
-  "id": "cinzel",
-  "name": "Cinzel",
-  "tag": "book",
-  "script": "latin",
-  "files": {
-   "400": "cinzel-400.woff2",
-   "700": "cinzel-700.woff2"
-  }
- },
- {
-  "id": "special-elite",
-  "name": "Special Elite",
-  "tag": "book",
-  "script": "latin",
-  "files": {
-   "400": "special-elite-400.woff2"
-  }
- },
- {
-  "id": "pacifico",
-  "name": "Pacifico",
-  "tag": "hand",
-  "script": "latin",
-  "files": {
-   "400": "pacifico-400.woff2"
-  }
- },
- {
-  "id": "lobster",
-  "name": "Lobster",
-  "tag": "hand",
-  "script": "latin",
-  "files": {
-   "400": "lobster-400.woff2"
-  }
- },
- {
-  "id": "dancing",
-  "name": "Dancing Script",
-  "tag": "hand",
-  "script": "latin",
-  "files": {
-   "400": "dancing-400.woff2",
-   "700": "dancing-700.woff2"
-  }
- },
- {
-  "id": "great-vibes",
-  "name": "Great Vibes",
-  "tag": "hand",
-  "script": "latin",
-  "files": {
-   "400": "great-vibes-400.woff2"
-  }
- },
- {
-  "id": "caveat",
-  "name": "Caveat",
-  "tag": "hand",
-  "script": "latin",
-  "files": {
-   "400": "caveat-400.woff2",
-   "700": "caveat-700.woff2"
-  }
- },
- {
-  "id": "permanent-marker",
-  "name": "Permanent Marker",
-  "tag": "hand",
-  "script": "latin",
-  "files": {
-   "400": "permanent-marker-400.woff2"
-  }
- },
- {
-  "id": "amiri",
-  "name": "Amiri",
-  "tag": "book",
-  "script": "ar",
-  "files": {
-   "400": "amiri-400.woff2",
-   "700": "amiri-700.woff2"
-  }
- },
- {
-  "id": "reem-kufi",
-  "name": "Reem Kufi",
-  "tag": "title",
-  "script": "ar",
-  "files": {
-   "400": "reem-kufi-400.woff2",
-   "700": "reem-kufi-700.woff2"
-  }
- }
+ {"id": "anek", "name": "Anek", "ml": "അനേക്", "tag": "clean", "script": "ml", "files": {"100 800": "anek-var.woff2"}, "can": "latin west"},
+ {"id": "manjari", "name": "Manjari", "ml": "മഞ്ജരി", "tag": "clean", "script": "ml", "files": {"100": "manjari-100.woff2", "400": "manjari-400.woff2", "700": "manjari-700.woff2"}, "can": "latin west"},
+ {"id": "noto-sans", "name": "Noto Sans", "ml": "നോട്ടോ സാൻസ്", "tag": "clean", "script": "ml", "files": {"400": "noto-sans-400.woff2", "700": "noto-sans-700.woff2", "900": "noto-sans-900.woff2"}, "can": ""},
+ {"id": "gayathri", "name": "Gayathri", "ml": "ഗായത്രി", "tag": "clean", "script": "ml", "files": {"400": "gayathri-400.woff2", "700": "gayathri-700.woff2"}, "can": "latin west"},
+ {"id": "nupuram", "name": "Nupuram", "ml": "നൂപുരം", "tag": "clean", "script": "ml", "files": {"300": "nupuram-300.woff2", "400": "nupuram-400.woff2", "700": "nupuram-700.woff2", "900": "nupuram-900.woff2"}, "can": "latin west latx"},
+ {"id": "malini", "name": "Malini", "ml": "മാലിനി", "tag": "clean", "script": "ml", "files": {"400": "malini-400.woff2", "700": "malini-700.woff2", "900": "malini-900.woff2"}, "can": "latin west latx"},
+ {"id": "meera", "name": "Meera New", "ml": "മീര", "tag": "clean", "script": "ml", "files": {"400": "meera-400.woff2"}, "can": "latin"},
+ {"id": "baloo", "name": "Baloo Chettan", "ml": "ബാലു ചേട്ടൻ", "tag": "round", "script": "ml", "files": {"400 800": "baloo-var.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "arima", "name": "Arima", "ml": "അരിമ", "tag": "round", "script": "ml", "files": {"100 700": "arima-var.woff2"}, "can": "latin west viet aze latx grek taml"},
+ {"id": "rachana", "name": "Rachana", "ml": "രചന", "tag": "book", "script": "ml", "files": {"400": "rachana-400.woff2", "700": "rachana-700.woff2"}, "can": "latin west"},
+ {"id": "noto-serif", "name": "Noto Serif", "ml": "നോട്ടോ സെരിഫ്", "tag": "book", "script": "ml", "files": {"400": "noto-serif-400.woff2", "700": "noto-serif-700.woff2", "900": "noto-serif-900.woff2"}, "can": ""},
+ {"id": "anjali", "name": "Anjali", "ml": "അഞ്ജലി", "tag": "book", "script": "ml", "files": {"400": "anjali-400.woff2"}, "can": "latin west"},
+ {"id": "panmana", "name": "Panmana", "ml": "പന്മന", "tag": "book", "script": "ml", "files": {"400": "panmana-400.woff2"}, "can": "latin west"},
+ {"id": "tnjoy", "name": "TN Joy", "ml": "ടി എൻ ജോയ്", "tag": "title", "script": "ml", "files": {"400": "tnjoy-400.woff2", "700": "tnjoy-700.woff2", "800": "tnjoy-800.woff2"}, "can": "latin"},
+ {"id": "sundar", "name": "Sundar", "ml": "സുന്ദർ", "tag": "title", "script": "ml", "files": {"400": "sundar-400.woff2"}, "can": "latin west"},
+ {"id": "uroob", "name": "Uroob", "ml": "ഉറൂബ്", "tag": "title", "script": "ml", "files": {"400": "uroob-400.woff2"}, "can": "latin"},
+ {"id": "keraleeyam", "name": "Keraleeyam", "ml": "കേരളീയം", "tag": "title", "script": "ml", "files": {"700": "keraleeyam-700.woff2"}, "can": "latin west"},
+ {"id": "dyuthi", "name": "Dyuthi", "ml": "ദ്യുതി", "tag": "title", "script": "ml", "files": {"400": "dyuthi-400.woff2"}, "can": "latin west"},
+ {"id": "bahadur", "name": "Bahadur", "ml": "ബഹദൂർ", "tag": "title", "script": "ml", "files": {"700": "bahadur-700.woff2"}, "can": "latin"},
+ {"id": "kutty", "name": "Kutty", "ml": "കുട്ടി", "tag": "title", "script": "ml", "files": {"700": "kutty-700.woff2"}, "can": "latin"},
+ {"id": "indira", "name": "Indira", "ml": "ഇന്ദിര", "tag": "title", "script": "ml", "files": {"700": "indira-700.woff2"}, "can": "latin"},
+ {"id": "keram", "name": "Keram", "ml": "കേരം", "tag": "title", "script": "ml", "files": {"700": "keram-700.woff2"}, "can": "latin"},
+ {"id": "chingam", "name": "Chingam", "ml": "ചിങ്ങം", "tag": "title", "script": "ml", "files": {"400": "chingam-400.woff2"}, "can": "latin"},
+ {"id": "nupuram-display", "name": "Nupuram Display", "ml": "നൂപുരം ഡിസ്പ്ലേ", "tag": "title", "script": "ml", "files": {"400": "nupuram-display-400.woff2"}, "can": "latin west latx"},
+ {"id": "nupuram-dots", "name": "Nupuram Dots", "ml": "നൂപുരം ഡോട്ട്സ്", "tag": "fancy", "script": "ml", "files": {"400": "nupuram-dots-400.woff2"}, "can": "latin west latx"},
+ {"id": "nupuram-color", "name": "Nupuram Color", "ml": "നൂപുരം കളർ", "tag": "fancy", "script": "ml", "files": {"400": "nupuram-color-400.woff2"}, "can": "latin west latx"},
+ {"id": "ala", "name": "Ala", "ml": "അല", "tag": "fancy", "script": "ml", "files": {"400": "ala-400.woff2"}, "can": "latin"},
+ {"id": "lasya", "name": "Lasya", "ml": "ലാസ്യ", "tag": "fancy", "script": "ml", "files": {"400": "lasya-400.woff2"}, "can": "latin"},
+ {"id": "thaara", "name": "Thaara", "ml": "താര", "tag": "fancy", "script": "ml", "files": {"400": "thaara-400.woff2"}, "can": "latin west"},
+ {"id": "chilanka", "name": "Chilanka", "ml": "ചിലങ്ക", "tag": "hand", "script": "ml", "files": {"400": "chilanka-400.woff2"}, "can": "latin west"},
+ {"id": "ezhuthu", "name": "Ezhuthu", "ml": "എഴുത്ത്", "tag": "hand", "script": "ml", "files": {"400": "ezhuthu-400.woff2"}, "can": "latin"},
+ {"id": "karuna", "name": "Karuna", "ml": "കരുണ", "tag": "hand", "script": "ml", "files": {"700": "karuna-700.woff2"}, "can": "latin"},
+ {"id": "karumbi", "name": "Karumbi", "ml": "കറുമ്പി", "tag": "hand", "script": "ml", "files": {"400": "karumbi-400.woff2"}, "can": "latin west"},
+ {"id": "lekha", "name": "Lekha", "ml": "ലേഖ", "tag": "hand", "script": "ml", "files": {"400": "lekha-400.woff2"}, "can": "latin"},
+ {"id": "nupuram-calligraphy", "name": "Nupuram Calligraphy", "ml": "നൂപുരം കാലിഗ്രഫി", "tag": "hand", "script": "ml", "files": {"400": "nupuram-calligraphy-400.woff2", "700": "nupuram-calligraphy-700.woff2"}, "can": "latin west latx"},
+ {"id": "poppins", "name": "Poppins", "tag": "clean", "script": "latin", "files": {"400": "poppins-400.woff2", "700": "poppins-700.woff2", "900": "poppins-900.woff2"}, "can": "latin west aze latx deva"},
+ {"id": "montserrat", "name": "Montserrat", "tag": "clean", "script": "latin", "files": {"400": "montserrat-400.woff2", "700": "montserrat-700.woff2", "900": "montserrat-900.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "inter", "name": "Inter", "tag": "clean", "script": "latin", "files": {"400": "inter-400.woff2", "700": "inter-700.woff2", "900": "inter-900.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl grek"},
+ {"id": "raleway", "name": "Raleway", "tag": "clean", "script": "latin", "files": {"400": "raleway-400.woff2", "700": "raleway-700.woff2", "900": "raleway-900.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "league-spartan", "name": "League Spartan", "tag": "clean", "script": "latin", "files": {"400": "league-spartan-400.woff2", "700": "league-spartan-700.woff2", "900": "league-spartan-900.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "barlow", "name": "Barlow Condensed", "tag": "clean", "script": "latin", "files": {"400": "barlow-400.woff2", "700": "barlow-700.woff2", "900": "barlow-900.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "josefin", "name": "Josefin Sans", "tag": "clean", "script": "latin", "files": {"400": "josefin-400.woff2", "700": "josefin-700.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "space-grotesk", "name": "Space Grotesk", "tag": "clean", "script": "latin", "files": {"400": "space-grotesk-400.woff2", "700": "space-grotesk-700.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "anton", "name": "Anton", "tag": "title", "script": "latin", "files": {"400": "anton-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "bebas", "name": "Bebas Neue", "tag": "title", "script": "latin", "files": {"400": "bebas-400.woff2"}, "can": "latin west latx"},
+ {"id": "oswald", "name": "Oswald", "tag": "title", "script": "latin", "files": {"400": "oswald-400.woff2", "700": "oswald-700.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "archivo-black", "name": "Archivo Black", "tag": "title", "script": "latin", "files": {"400": "archivo-black-400.woff2"}, "can": "latin west latx"},
+ {"id": "alfa-slab", "name": "Alfa Slab", "tag": "title", "script": "latin", "files": {"400": "alfa-slab-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "bungee", "name": "Bungee", "tag": "title", "script": "latin", "files": {"400": "bungee-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "teko", "name": "Teko", "tag": "title", "script": "latin", "files": {"400": "teko-400.woff2", "700": "teko-700.woff2"}, "can": "latin west deva"},
+ {"id": "russo", "name": "Russo One", "tag": "title", "script": "latin", "files": {"400": "russo-400.woff2"}, "can": "latin west ukr srb cyrl"},
+ {"id": "staatliches", "name": "Staatliches", "tag": "title", "script": "latin", "files": {"400": "staatliches-400.woff2"}, "can": "latin west latx"},
+ {"id": "passion-one", "name": "Passion One", "tag": "title", "script": "latin", "files": {"400": "passion-one-400.woff2", "700": "passion-one-700.woff2", "900": "passion-one-900.woff2"}, "can": "latin west"},
+ {"id": "fugaz", "name": "Fugaz One", "tag": "title", "script": "latin", "files": {"400": "fugaz-400.woff2"}, "can": "latin west"},
+ {"id": "rubik-mono", "name": "Rubik Mono", "tag": "title", "script": "latin", "files": {"400": "rubik-mono-400.woff2"}, "can": "latin ukr srb cyrl hebr"},
+ {"id": "sigmar", "name": "Sigmar", "tag": "title", "script": "latin", "files": {"400": "sigmar-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "righteous", "name": "Righteous", "tag": "round", "script": "latin", "files": {"400": "righteous-400.woff2"}, "can": "latin west"},
+ {"id": "fredoka", "name": "Fredoka", "tag": "round", "script": "latin", "files": {"400": "fredoka-400.woff2", "700": "fredoka-700.woff2"}, "can": "latin west hebr"},
+ {"id": "shrikhand", "name": "Shrikhand", "tag": "round", "script": "latin", "files": {"400": "shrikhand-400.woff2"}, "can": "latin west gujr"},
+ {"id": "quicksand", "name": "Quicksand", "tag": "round", "script": "latin", "files": {"400": "quicksand-400.woff2", "700": "quicksand-700.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "nunito", "name": "Nunito", "tag": "round", "script": "latin", "files": {"400": "nunito-400.woff2", "700": "nunito-700.woff2", "900": "nunito-900.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "comfortaa", "name": "Comfortaa", "tag": "round", "script": "latin", "files": {"400": "comfortaa-400.woff2", "700": "comfortaa-700.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl grek"},
+ {"id": "lilita", "name": "Lilita One", "tag": "round", "script": "latin", "files": {"400": "lilita-400.woff2"}, "can": "latin west"},
+ {"id": "titan", "name": "Titan One", "tag": "round", "script": "latin", "files": {"400": "titan-400.woff2"}, "can": "latin west"},
+ {"id": "bangers", "name": "Bangers", "tag": "fancy", "script": "latin", "files": {"400": "bangers-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "monoton", "name": "Monoton", "tag": "fancy", "script": "latin", "files": {"400": "monoton-400.woff2"}, "can": "latin west"},
+ {"id": "orbitron", "name": "Orbitron", "tag": "fancy", "script": "latin", "files": {"400": "orbitron-400.woff2", "900": "orbitron-900.woff2"}, "can": "latin"},
+ {"id": "press-start", "name": "Press Start", "tag": "fancy", "script": "latin", "files": {"400": "press-start-400.woff2"}, "can": "latin west cyrx ukr srb cyrl grek"},
+ {"id": "black-ops", "name": "Black Ops", "tag": "fancy", "script": "latin", "files": {"400": "black-ops-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "creepster", "name": "Creepster", "tag": "fancy", "script": "latin", "files": {"400": "creepster-400.woff2"}, "can": "latin west"},
+ {"id": "limelight", "name": "Limelight", "tag": "fancy", "script": "latin", "files": {"400": "limelight-400.woff2"}, "can": "latin west"},
+ {"id": "luckiest-guy", "name": "Luckiest Guy", "tag": "fancy", "script": "latin", "files": {"400": "luckiest-guy-400.woff2"}, "can": "latin west"},
+ {"id": "bungee-shade", "name": "Bungee Shade", "tag": "fancy", "script": "latin", "files": {"400": "bungee-shade-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "audiowide", "name": "Audiowide", "tag": "fancy", "script": "latin", "files": {"400": "audiowide-400.woff2"}, "can": "latin west"},
+ {"id": "rubik-glitch", "name": "Rubik Glitch", "tag": "fancy", "script": "latin", "files": {"400": "rubik-glitch-400.woff2"}, "can": "latin west latx cyrx ukr srb cyrl hebr"},
+ {"id": "rubik-wet", "name": "Rubik Wet Paint", "tag": "fancy", "script": "latin", "files": {"400": "rubik-wet-400.woff2"}, "can": "latin west latx cyrx ukr srb cyrl hebr"},
+ {"id": "faster-one", "name": "Faster One", "tag": "fancy", "script": "latin", "files": {"400": "faster-one-400.woff2"}, "can": "latin west latx"},
+ {"id": "metal-mania", "name": "Metal Mania", "tag": "fancy", "script": "latin", "files": {"400": "metal-mania-400.woff2"}, "can": "latin west"},
+ {"id": "nosifer", "name": "Nosifer", "tag": "fancy", "script": "latin", "files": {"400": "nosifer-400.woff2"}, "can": "latin west"},
+ {"id": "vt323", "name": "VT323", "tag": "fancy", "script": "latin", "files": {"400": "vt323-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "rye", "name": "Rye", "tag": "fancy", "script": "latin", "files": {"400": "rye-400.woff2"}, "can": "latin west"},
+ {"id": "unifraktur", "name": "Unifraktur", "tag": "fancy", "script": "latin", "files": {"400": "unifraktur-400.woff2"}, "can": "latin west"},
+ {"id": "playfair", "name": "Playfair Display", "tag": "book", "script": "latin", "files": {"400": "playfair-400.woff2", "700": "playfair-700.woff2", "900": "playfair-900.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "abril", "name": "Abril Fatface", "tag": "book", "script": "latin", "files": {"400": "abril-400.woff2"}, "can": "latin west latx"},
+ {"id": "cinzel", "name": "Cinzel", "tag": "book", "script": "latin", "files": {"400": "cinzel-400.woff2", "700": "cinzel-700.woff2"}, "can": "latin west latx"},
+ {"id": "special-elite", "name": "Special Elite", "tag": "book", "script": "latin", "files": {"400": "special-elite-400.woff2"}, "can": "latin west"},
+ {"id": "dm-serif", "name": "DM Serif Display", "tag": "book", "script": "latin", "files": {"400": "dm-serif-400.woff2"}, "can": "latin west latx"},
+ {"id": "lora", "name": "Lora", "tag": "book", "script": "latin", "files": {"400": "lora-400.woff2", "700": "lora-700.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "cormorant", "name": "Cormorant Garamond", "tag": "book", "script": "latin", "files": {"400": "cormorant-400.woff2", "700": "cormorant-700.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "yeseva", "name": "Yeseva One", "tag": "book", "script": "latin", "files": {"400": "yeseva-400.woff2"}, "can": "latin west viet latx cyrx ukr srb cyrl"},
+ {"id": "bodoni", "name": "Bodoni Moda", "tag": "book", "script": "latin", "files": {"400": "bodoni-400.woff2", "700": "bodoni-700.woff2", "900": "bodoni-900.woff2"}, "can": "latin west latx"},
+ {"id": "cinzel-deco", "name": "Cinzel Decorative", "tag": "book", "script": "latin", "files": {"400": "cinzel-deco-400.woff2", "700": "cinzel-deco-700.woff2"}, "can": "latin west latx"},
+ {"id": "pacifico", "name": "Pacifico", "tag": "hand", "script": "latin", "files": {"400": "pacifico-400.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "lobster", "name": "Lobster", "tag": "hand", "script": "latin", "files": {"400": "lobster-400.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl"},
+ {"id": "dancing", "name": "Dancing Script", "tag": "hand", "script": "latin", "files": {"400": "dancing-400.woff2", "700": "dancing-700.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "great-vibes", "name": "Great Vibes", "tag": "hand", "script": "latin", "files": {"400": "great-vibes-400.woff2"}, "can": "latin west viet aze latx ukr srb cyrl"},
+ {"id": "caveat", "name": "Caveat", "tag": "hand", "script": "latin", "files": {"400": "caveat-400.woff2", "700": "caveat-700.woff2"}, "can": "latin west aze latx cyrx ukr srb cyrl"},
+ {"id": "permanent-marker", "name": "Permanent Marker", "tag": "hand", "script": "latin", "files": {"400": "permanent-marker-400.woff2"}, "can": "latin west"},
+ {"id": "satisfy", "name": "Satisfy", "tag": "hand", "script": "latin", "files": {"400": "satisfy-400.woff2"}, "can": "latin west"},
+ {"id": "sacramento", "name": "Sacramento", "tag": "hand", "script": "latin", "files": {"400": "sacramento-400.woff2"}, "can": "latin west"},
+ {"id": "kaushan", "name": "Kaushan Script", "tag": "hand", "script": "latin", "files": {"400": "kaushan-400.woff2"}, "can": "latin west aze latx"},
+ {"id": "allura", "name": "Allura", "tag": "hand", "script": "latin", "files": {"400": "allura-400.woff2"}, "can": "latin west viet aze latx"},
+ {"id": "parisienne", "name": "Parisienne", "tag": "hand", "script": "latin", "files": {"400": "parisienne-400.woff2"}, "can": "latin west"},
+ {"id": "indie-flower", "name": "Indie Flower", "tag": "hand", "script": "latin", "files": {"400": "indie-flower-400.woff2"}, "can": "latin west"},
+ {"id": "shadows", "name": "Shadows Into Light", "tag": "hand", "script": "latin", "files": {"400": "shadows-400.woff2"}, "can": "latin west"},
+ {"id": "amatic", "name": "Amatic SC", "tag": "hand", "script": "latin", "files": {"400": "amatic-400.woff2", "700": "amatic-700.woff2"}, "can": "latin west viet aze latx ukr srb cyrl hebr"},
+ {"id": "patrick", "name": "Patrick Hand", "tag": "hand", "script": "latin", "files": {"400": "patrick-400.woff2"}, "can": "latin west viet latx"},
+ {"id": "courgette", "name": "Courgette", "tag": "hand", "script": "latin", "files": {"400": "courgette-400.woff2"}, "can": "latin west"},
+ {"id": "yellowtail", "name": "Yellowtail", "tag": "hand", "script": "latin", "files": {"400": "yellowtail-400.woff2"}, "can": "latin west"},
+ {"id": "rock-salt", "name": "Rock Salt", "tag": "hand", "script": "latin", "files": {"400": "rock-salt-400.woff2"}, "can": "latin west"},
+ {"id": "playball", "name": "Playball", "tag": "hand", "script": "latin", "files": {"400": "playball-400.woff2"}, "can": "latin west viet"},
+ {"id": "cairo", "name": "Cairo", "tag": "clean", "script": "ar", "files": {"400": "cairo-400.woff2", "700": "cairo-700.woff2", "900": "cairo-900.woff2"}, "can": "latin west latx urd fas ar"},
+ {"id": "tajawal", "name": "Tajawal", "tag": "clean", "script": "ar", "files": {"400": "tajawal-400.woff2", "700": "tajawal-700.woff2", "900": "tajawal-900.woff2"}, "can": "latin west ar", "k": 1.05},
+ {"id": "almarai", "name": "Almarai", "tag": "clean", "script": "ar", "files": {"400": "almarai-400.woff2", "700": "almarai-700.woff2"}, "can": "latin urd fas ar", "k": 0.97},
+ {"id": "plex-arabic", "name": "Plex Sans Arabic", "tag": "clean", "script": "ar", "files": {"400": "plex-arabic-400.woff2", "700": "plex-arabic-700.woff2"}, "can": "latin west snd pus ckb urd fas ar", "k": 1.07},
+ {"id": "noto-arabic", "name": "Noto Sans Arabic", "tag": "clean", "script": "ar", "files": {"400": "noto-arabic-400.woff2", "700": "noto-arabic-700.woff2", "900": "noto-arabic-900.woff2"}, "can": "latin west latx snd pus ckb urd fas ar", "k": 1.03},
+ {"id": "readex", "name": "Readex Pro", "tag": "clean", "script": "ar", "files": {"400": "readex-400.woff2", "700": "readex-700.woff2"}, "can": "latin west viet aze latx ar", "k": 0.96},
+ {"id": "alexandria", "name": "Alexandria", "tag": "clean", "script": "ar", "files": {"400": "alexandria-400.woff2", "700": "alexandria-700.woff2", "900": "alexandria-900.woff2"}, "can": "latin west viet aze latx urd fas ar", "k": 0.92},
+ {"id": "vazirmatn", "name": "Vazirmatn", "tag": "clean", "script": "ar", "files": {"400": "vazirmatn-400.woff2", "700": "vazirmatn-700.woff2", "900": "vazirmatn-900.woff2"}, "can": "latin west aze latx pus ckb urd fas ar", "k": 1.07},
+ {"id": "mada", "name": "Mada", "tag": "clean", "script": "ar", "files": {"400": "mada-400.woff2", "700": "mada-700.woff2"}, "can": "latin west aze latx snd pus ckb urd fas ar", "k": 1.41},
+ {"id": "fustat", "name": "Fustat", "tag": "clean", "script": "ar", "files": {"400": "fustat-400.woff2", "700": "fustat-700.woff2"}, "can": "latin west latx snd pus ckb urd fas ar", "k": 0.98},
+ {"id": "beiruti", "name": "Beiruti", "tag": "clean", "script": "ar", "files": {"400": "beiruti-400.woff2", "700": "beiruti-700.woff2"}, "can": "latin west viet latx pus ckb urd fas ar", "k": 1.25},
+ {"id": "zain", "name": "Zain", "tag": "clean", "script": "ar", "files": {"400": "zain-400.woff2", "700": "zain-700.woff2"}, "can": "latin west ckb urd fas ar", "k": 0.93},
+ {"id": "estedad", "name": "Estedad", "tag": "clean", "script": "ar", "files": {"400": "estedad-400.woff2", "700": "estedad-700.woff2"}, "can": "latin west viet aze latx snd pus ckb urd fas ar", "k": 1.13},
+ {"id": "rubik", "name": "Rubik", "tag": "clean", "script": "ar", "files": {"400": "rubik-400.woff2", "700": "rubik-700.woff2", "900": "rubik-900.woff2"}, "can": "latin west latx cyrx ukr srb cyrl fas ar hebr", "k": 1.04},
+ {"id": "baloo-arabic", "name": "Baloo Bhaijaan", "tag": "round", "script": "ar", "files": {"400": "baloo-arabic-400.woff2", "700": "baloo-arabic-700.woff2"}, "can": "latin west viet aze latx urd fas ar", "k": 1.11},
+ {"id": "marhey", "name": "Marhey", "tag": "round", "script": "ar", "files": {"400": "marhey-400.woff2", "700": "marhey-700.woff2"}, "can": "latin west latx ckb urd fas ar", "k": 1.02},
+ {"id": "lemonada", "name": "Lemonada", "tag": "round", "script": "ar", "files": {"400": "lemonada-400.woff2", "700": "lemonada-700.woff2"}, "can": "latin west viet latx urd fas ar", "k": 0.81},
+ {"id": "lalezar", "name": "Lalezar", "tag": "title", "script": "ar", "files": {"400": "lalezar-400.woff2"}, "can": "latin west viet latx urd fas ar", "k": 1.15},
+ {"id": "reem-kufi", "name": "Reem Kufi", "tag": "title", "script": "ar", "files": {"400": "reem-kufi-400.woff2", "700": "reem-kufi-700.woff2"}, "can": "latin west viet aze latx ckb urd fas ar", "k": 0.88},
+ {"id": "noto-kufi", "name": "Noto Kufi", "tag": "title", "script": "ar", "files": {"400": "noto-kufi-400.woff2", "700": "noto-kufi-700.woff2", "900": "noto-kufi-900.woff2"}, "can": "latin west latx snd pus ckb urd fas ar", "k": 0.98},
+ {"id": "changa", "name": "Changa", "tag": "title", "script": "ar", "files": {"400": "changa-400.woff2", "700": "changa-700.woff2"}, "can": "latin west latx urd fas ar", "k": 0.99},
+ {"id": "kufam", "name": "Kufam", "tag": "title", "script": "ar", "files": {"400": "kufam-400.woff2", "700": "kufam-700.woff2"}, "can": "latin west viet aze latx snd pus ckb urd fas ar", "k": 0.96},
+ {"id": "el-messiri", "name": "El Messiri", "tag": "title", "script": "ar", "files": {"400": "el-messiri-400.woff2", "700": "el-messiri-700.woff2"}, "can": "latin west ukr srb cyrl urd fas ar", "k": 1.03},
+ {"id": "jomhuria", "name": "Jomhuria", "tag": "title", "script": "ar", "files": {"400": "jomhuria-400.woff2"}, "can": "latin west snd pus ckb urd fas ar", "k": 1.64},
+ {"id": "rakkas", "name": "Rakkas", "tag": "title", "script": "ar", "files": {"400": "rakkas-400.woff2"}, "can": "latin west urd fas ar", "k": 1.28},
+ {"id": "katibeh", "name": "Katibeh", "tag": "title", "script": "ar", "files": {"400": "katibeh-400.woff2"}, "can": "latin west latx snd pus ckb urd fas ar", "k": 1.25},
+ {"id": "badeen", "name": "Badeen", "tag": "title", "script": "ar", "files": {"400": "badeen-400.woff2"}, "can": "latin west latx urd fas ar", "k": 1.02},
+ {"id": "amiri", "name": "Amiri", "tag": "book", "script": "ar", "files": {"400": "amiri-400.woff2", "700": "amiri-700.woff2"}, "can": "latin west snd pus ckb urd fas ar", "k": 1.07},
+ {"id": "scheherazade", "name": "Scheherazade", "tag": "book", "script": "ar", "files": {"400": "scheherazade-400.woff2", "700": "scheherazade-700.woff2"}, "can": "latin west snd pus ckb urd fas ar", "k": 1.06},
+ {"id": "noto-naskh", "name": "Noto Naskh", "tag": "book", "script": "ar", "files": {"400": "noto-naskh-400.woff2", "700": "noto-naskh-700.woff2"}, "can": "latin west snd pus ckb urd fas ar", "k": 1.14},
+ {"id": "markazi", "name": "Markazi", "tag": "book", "script": "ar", "files": {"400": "markazi-400.woff2", "700": "markazi-700.woff2"}, "can": "latin west viet aze latx urd fas ar", "k": 1.31},
+ {"id": "harmattan", "name": "Harmattan", "tag": "book", "script": "ar", "files": {"400": "harmattan-400.woff2", "700": "harmattan-700.woff2"}, "can": "latin west snd pus ckb urd fas ar", "k": 1.28},
+ {"id": "lateef", "name": "Lateef", "tag": "book", "script": "ar", "files": {"400": "lateef-400.woff2", "700": "lateef-700.woff2"}, "can": "latin west snd pus ckb urd fas ar", "k": 1.54},
+ {"id": "mirza", "name": "Mirza", "tag": "book", "script": "ar", "files": {"400": "mirza-400.woff2", "700": "mirza-700.woff2"}, "can": "latin west latx snd pus ckb urd fas ar", "k": 1.28},
+ {"id": "parastoo", "name": "Parastoo", "tag": "book", "script": "ar", "files": {"400": "parastoo-400.woff2", "700": "parastoo-700.woff2"}, "can": "latin west viet aze latx ckb fas ar", "k": 1.4},
+ {"id": "alkalami", "name": "Alkalami", "tag": "book", "script": "ar", "files": {"400": "alkalami-400.woff2"}, "can": "latin west ar", "k": 1.2},
+ {"id": "amiri-quran", "name": "Amiri Quran", "tag": "book", "script": "ar", "files": {"400": "amiri-quran-400.woff2"}, "can": "latin ar", "k": 1.07},
+ {"id": "aref-ruqaa", "name": "Aref Ruqaa", "tag": "hand", "script": "ar", "files": {"400": "aref-ruqaa-400.woff2", "700": "aref-ruqaa-700.woff2"}, "can": "latin west ckb fas ar", "k": 1.17},
+ {"id": "noto-nastaliq", "name": "Noto Nastaliq", "tag": "hand", "script": "ar", "files": {"400": "noto-nastaliq-400.woff2", "700": "noto-nastaliq-700.woff2"}, "can": "latin west latx pus urd fas ar"},
+ {"id": "gulzar", "name": "Gulzar", "tag": "hand", "script": "ar", "files": {"400": "gulzar-400.woff2"}, "can": "latin west urd fas ar", "k": 0.97},
+ {"id": "playpen-arabic", "name": "Playpen Arabic", "tag": "hand", "script": "ar", "files": {"400": "playpen-arabic-400.woff2", "700": "playpen-arabic-700.woff2"}, "can": "latin west ckb urd fas ar", "k": 1.02},
+ {"id": "ruwudu", "name": "Ruwudu", "tag": "hand", "script": "ar", "files": {"400": "ruwudu-400.woff2", "700": "ruwudu-700.woff2"}, "can": "latin west ar", "k": 1.14},
+ {"id": "vibes", "name": "Vibes", "tag": "hand", "script": "ar", "files": {"400": "vibes-400.woff2"}, "can": "latin west fas ar", "k": 1.37},
+ {"id": "blaka", "name": "Blaka", "tag": "fancy", "script": "ar", "files": {"400": "blaka-400.woff2"}, "can": "latin west latx urd fas ar", "k": 1.26},
+ {"id": "blaka-hollow", "name": "Blaka Hollow", "tag": "fancy", "script": "ar", "files": {"400": "blaka-hollow-400.woff2"}, "can": "latin west latx urd fas ar", "k": 1.26},
+ {"id": "qahiri", "name": "Qahiri", "tag": "fancy", "script": "ar", "files": {"400": "qahiri-400.woff2"}, "can": "latin urd fas ar", "k": 1.21},
+ {"id": "handjet", "name": "Handjet", "tag": "fancy", "script": "ar", "files": {"400": "handjet-400.woff2", "700": "handjet-700.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl grek urd fas ar hebr armn", "k": 1.33},
+ {"id": "blaka-ink", "name": "Blaka Ink", "tag": "fancy", "script": "ar", "files": {"400": "blaka-ink-400.woff2"}, "can": "latin west latx urd fas ar", "k": 1.26},
+ {"id": "reem-kufi-ink", "name": "Reem Kufi Ink", "tag": "fancy", "script": "ar", "files": {"400": "reem-kufi-ink-400.woff2"}, "can": "latin west viet aze latx ckb urd fas ar", "k": 0.88},
+ {"id": "aref-ruqaa-ink", "name": "Aref Ruqaa Ink", "tag": "fancy", "script": "ar", "files": {"400": "aref-ruqaa-ink-400.woff2", "700": "aref-ruqaa-ink-700.woff2"}, "can": "latin west ckb fas ar", "k": 1.17},
+ {"id": "cairo-play", "name": "Cairo Play", "tag": "fancy", "script": "ar", "files": {"700": "cairo-play-700.woff2"}, "can": "latin west latx urd fas ar", "k": 0.96},
+ {"id": "noto-deva", "name": "Noto Sans", "tag": "clean", "script": "deva", "files": {"400": "noto-deva-400.woff2", "700": "noto-deva-700.woff2", "900": "noto-deva-900.woff2"}, "can": "latin west deva"},
+ {"id": "hind", "name": "Hind", "tag": "clean", "script": "deva", "files": {"400": "hind-400.woff2", "700": "hind-700.woff2"}, "can": "latin west latx deva", "k": 1.02},
+ {"id": "akshar", "name": "Akshar", "tag": "title", "script": "deva", "files": {"400": "akshar-400.woff2", "700": "akshar-700.woff2"}, "can": "latin west latx deva", "k": 1.06},
+ {"id": "khand", "name": "Khand", "tag": "title", "script": "deva", "files": {"700": "khand-700.woff2"}, "can": "latin west latx deva", "k": 1.06},
+ {"id": "yatra", "name": "Yatra One", "tag": "title", "script": "deva", "files": {"400": "yatra-400.woff2"}, "can": "latin west latx deva", "k": 0.94},
+ {"id": "rozha", "name": "Rozha One", "tag": "title", "script": "deva", "files": {"400": "rozha-400.woff2"}, "can": "latin west deva", "k": 1.08},
+ {"id": "baloo-deva", "name": "Baloo", "tag": "round", "script": "deva", "files": {"400": "baloo-deva-400.woff2", "700": "baloo-deva-700.woff2"}, "can": "latin west viet aze latx deva", "k": 1.02},
+ {"id": "martel", "name": "Martel", "tag": "book", "script": "deva", "files": {"400": "martel-400.woff2", "700": "martel-700.woff2"}, "can": "latin west deva", "k": 0.93},
+ {"id": "tiro-deva", "name": "Tiro", "tag": "book", "script": "deva", "files": {"400": "tiro-deva-400.woff2"}, "can": "latin west deva", "k": 0.99},
+ {"id": "modak", "name": "Modak", "tag": "fancy", "script": "deva", "files": {"400": "modak-400.woff2"}, "can": "latin west latx deva", "k": 0.98},
+ {"id": "sarpanch", "name": "Sarpanch", "tag": "fancy", "script": "deva", "files": {"400": "sarpanch-400.woff2", "900": "sarpanch-900.woff2"}, "can": "latin west latx deva", "k": 0.84},
+ {"id": "tillana", "name": "Tillana", "tag": "fancy", "script": "deva", "files": {"400": "tillana-400.woff2"}, "can": "latin west latx deva", "k": 1.08},
+ {"id": "kalam", "name": "Kalam", "tag": "hand", "script": "deva", "files": {"400": "kalam-400.woff2"}, "can": "latin west latx deva", "k": 0.98},
+ {"id": "amita", "name": "Amita", "tag": "hand", "script": "deva", "files": {"400": "amita-400.woff2"}, "can": "latin west latx deva", "k": 0.91},
+ {"id": "noto-taml", "name": "Noto Sans", "tag": "clean", "script": "taml", "files": {"400": "noto-taml-400.woff2", "700": "noto-taml-700.woff2", "900": "noto-taml-900.woff2"}, "can": "latin west latx taml"},
+ {"id": "catamaran", "name": "Catamaran", "tag": "clean", "script": "taml", "files": {"400": "catamaran-400.woff2", "700": "catamaran-700.woff2", "900": "catamaran-900.woff2"}, "can": "latin west latx taml", "k": 1.07},
+ {"id": "anek-taml", "name": "Anek", "tag": "clean", "script": "taml", "files": {"400": "anek-taml-400.woff2", "700": "anek-taml-700.woff2"}, "can": "latin west taml", "k": 1.04},
+ {"id": "hind-taml", "name": "Hind Madurai", "tag": "clean", "script": "taml", "files": {"400": "hind-taml-400.woff2", "700": "hind-taml-700.woff2"}, "can": "latin west latx taml", "k": 1.07},
+ {"id": "pavanam", "name": "Pavanam", "tag": "clean", "script": "taml", "files": {"400": "pavanam-400.woff2"}, "can": "latin west taml", "k": 1.21},
+ {"id": "meera-inimai", "name": "Meera Inimai", "tag": "clean", "script": "taml", "files": {"400": "meera-inimai-400.woff2"}, "can": "latin west taml", "k": 1.07},
+ {"id": "coiny", "name": "Coiny", "tag": "title", "script": "taml", "files": {"400": "coiny-400.woff2"}, "can": "latin west viet aze latx taml", "k": 0.97},
+ {"id": "baloo-taml", "name": "Baloo Thambi", "tag": "round", "script": "taml", "files": {"400": "baloo-taml-400.woff2", "700": "baloo-taml-700.woff2"}, "can": "latin west viet aze latx taml", "k": 1.06},
+ {"id": "noto-serif-taml", "name": "Noto Serif", "tag": "book", "script": "taml", "files": {"400": "noto-serif-taml-400.woff2", "700": "noto-serif-taml-700.woff2", "900": "noto-serif-taml-900.woff2"}, "can": "latin west latx taml", "k": 0.97},
+ {"id": "tiro-taml", "name": "Tiro", "tag": "book", "script": "taml", "files": {"400": "tiro-taml-400.woff2"}, "can": "latin west taml", "k": 1.01},
+ {"id": "kavivanar", "name": "Kavivanar", "tag": "hand", "script": "taml", "files": {"400": "kavivanar-400.woff2"}, "can": "latin west taml", "k": 1.11},
+ {"id": "noto-telu", "name": "Noto Sans", "tag": "clean", "script": "telu", "files": {"400": "noto-telu-400.woff2", "700": "noto-telu-700.woff2", "900": "noto-telu-900.woff2"}, "can": "latin west latx telu"},
+ {"id": "hind-telu", "name": "Hind Guntur", "tag": "clean", "script": "telu", "files": {"400": "hind-telu-400.woff2", "700": "hind-telu-700.woff2"}, "can": "latin west latx telu", "k": 0.97},
+ {"id": "ntr", "name": "NTR", "tag": "clean", "script": "telu", "files": {"400": "ntr-400.woff2"}, "can": "latin telu", "k": 1.04},
+ {"id": "ramabhadra", "name": "Ramabhadra", "tag": "title", "script": "telu", "files": {"400": "ramabhadra-400.woff2"}, "can": "latin telu", "k": 1.21},
+ {"id": "suravaram", "name": "Suravaram", "tag": "title", "script": "telu", "files": {"400": "suravaram-400.woff2"}, "can": "latin telu", "k": 1.12},
+ {"id": "ramaraja", "name": "Ramaraja", "tag": "title", "script": "telu", "files": {"400": "ramaraja-400.woff2"}, "can": "latin telu", "k": 1.13},
+ {"id": "baloo-telu", "name": "Baloo Tammudu", "tag": "round", "script": "telu", "files": {"400": "baloo-telu-400.woff2", "700": "baloo-telu-700.woff2"}, "can": "latin west viet aze latx telu", "k": 0.89},
+ {"id": "noto-serif-telu", "name": "Noto Serif", "tag": "book", "script": "telu", "files": {"400": "noto-serif-telu-400.woff2", "700": "noto-serif-telu-700.woff2", "900": "noto-serif-telu-900.woff2"}, "can": "latin west latx telu", "k": 1.03},
+ {"id": "gurajada", "name": "Gurajada", "tag": "book", "script": "telu", "files": {"400": "gurajada-400.woff2"}, "can": "latin west latx telu", "k": 1.17},
+ {"id": "ravi-prakash", "name": "Ravi Prakash", "tag": "fancy", "script": "telu", "files": {"400": "ravi-prakash-400.woff2"}, "can": "latin telu", "k": 1.23},
+ {"id": "tenali", "name": "Tenali Ramakrishna", "tag": "fancy", "script": "telu", "files": {"400": "tenali-400.woff2"}, "can": "latin telu", "k": 1.19},
+ {"id": "lakki-reddy", "name": "Lakki Reddy", "tag": "hand", "script": "telu", "files": {"400": "lakki-reddy-400.woff2"}, "can": "latin telu", "k": 1.01},
+ {"id": "noto-knda", "name": "Noto Sans", "tag": "clean", "script": "knda", "files": {"400": "noto-knda-400.woff2", "700": "noto-knda-700.woff2", "900": "noto-knda-900.woff2"}, "can": "latin west knda"},
+ {"id": "anek-knda", "name": "Anek", "tag": "title", "script": "knda", "files": {"400": "anek-knda-400.woff2", "700": "anek-knda-700.woff2"}, "can": "latin west knda", "k": 1.01},
+ {"id": "baloo-knda", "name": "Baloo Tamma", "tag": "round", "script": "knda", "files": {"400": "baloo-knda-400.woff2", "700": "baloo-knda-700.woff2"}, "can": "latin west viet aze latx knda"},
+ {"id": "noto-serif-knda", "name": "Noto Serif", "tag": "book", "script": "knda", "files": {"400": "noto-serif-knda-400.woff2", "700": "noto-serif-knda-700.woff2", "900": "noto-serif-knda-900.woff2"}, "can": "latin west latx knda", "k": 1.02},
+ {"id": "tiro-knda", "name": "Tiro", "tag": "book", "script": "knda", "files": {"400": "tiro-knda-400.woff2"}, "can": "latin west knda"},
+ {"id": "benne", "name": "Benne", "tag": "book", "script": "knda", "files": {"400": "benne-400.woff2"}, "can": "latin west knda", "k": 1.11},
+ {"id": "akaya", "name": "Akaya", "tag": "fancy", "script": "knda", "files": {"400": "akaya-400.woff2"}, "can": "latin west latx knda", "k": 1.12},
+ {"id": "hubballi", "name": "Hubballi", "tag": "hand", "script": "knda", "files": {"400": "hubballi-400.woff2"}, "can": "latin west latx knda", "k": 1.2},
+ {"id": "noto-beng", "name": "Noto Sans", "tag": "clean", "script": "beng", "files": {"400": "noto-beng-400.woff2", "700": "noto-beng-700.woff2", "900": "noto-beng-900.woff2"}, "can": "latin west beng"},
+ {"id": "hind-beng", "name": "Hind Siliguri", "tag": "clean", "script": "beng", "files": {"400": "hind-beng-400.woff2", "700": "hind-beng-700.woff2"}, "can": "latin west latx beng", "k": 1.03},
+ {"id": "mina", "name": "Mina", "tag": "clean", "script": "beng", "files": {"400": "mina-400.woff2", "700": "mina-700.woff2"}, "can": "latin west beng"},
+ {"id": "anek-beng", "name": "Anek", "tag": "title", "script": "beng", "files": {"400": "anek-beng-400.woff2", "700": "anek-beng-700.woff2"}, "can": "latin west beng", "k": 0.99},
+ {"id": "baloo-beng", "name": "Baloo Da", "tag": "round", "script": "beng", "files": {"400": "baloo-beng-400.woff2", "700": "baloo-beng-700.woff2"}, "can": "latin west viet aze latx beng", "k": 1.02},
+ {"id": "noto-serif-beng", "name": "Noto Serif", "tag": "book", "script": "beng", "files": {"400": "noto-serif-beng-400.woff2", "700": "noto-serif-beng-700.woff2"}, "can": "latin west beng", "k": 1.06},
+ {"id": "tiro-beng", "name": "Tiro", "tag": "book", "script": "beng", "files": {"400": "tiro-beng-400.woff2"}, "can": "latin west beng", "k": 1.03},
+ {"id": "atma", "name": "Atma", "tag": "fancy", "script": "beng", "files": {"400": "atma-400.woff2", "700": "atma-700.woff2"}, "can": "latin west latx beng", "k": 1.12},
+ {"id": "galada", "name": "Galada", "tag": "hand", "script": "beng", "files": {"400": "galada-400.woff2"}, "can": "latin west beng", "k": 1.01},
+ {"id": "noto-gujr", "name": "Noto Sans", "tag": "clean", "script": "gujr", "files": {"400": "noto-gujr-400.woff2", "700": "noto-gujr-700.woff2", "900": "noto-gujr-900.woff2"}, "can": "latin west latx gujr"},
+ {"id": "hind-gujr", "name": "Hind Vadodara", "tag": "clean", "script": "gujr", "files": {"400": "hind-gujr-400.woff2", "700": "hind-gujr-700.woff2"}, "can": "latin west latx gujr", "k": 0.95},
+ {"id": "kumar", "name": "Kumar One", "tag": "title", "script": "gujr", "files": {"400": "kumar-400.woff2"}, "can": "latin west gujr", "k": 0.85},
+ {"id": "baloo-gujr", "name": "Baloo Bhai", "tag": "round", "script": "gujr", "files": {"400": "baloo-gujr-400.woff2", "700": "baloo-gujr-700.woff2"}, "can": "latin west viet aze latx gujr", "k": 0.99},
+ {"id": "noto-serif-gujr", "name": "Noto Serif", "tag": "book", "script": "gujr", "files": {"400": "noto-serif-gujr-400.woff2", "700": "noto-serif-gujr-700.woff2"}, "can": "latin west latx gujr", "k": 1.03},
+ {"id": "rasa", "name": "Rasa", "tag": "book", "script": "gujr", "files": {"400": "rasa-400.woff2", "700": "rasa-700.woff2"}, "can": "latin west viet aze latx gujr", "k": 1.17},
+ {"id": "mogra", "name": "Mogra", "tag": "fancy", "script": "gujr", "files": {"400": "mogra-400.woff2"}, "can": "latin west gujr", "k": 0.92},
+ {"id": "farsan", "name": "Farsan", "tag": "hand", "script": "gujr", "files": {"400": "farsan-400.woff2"}, "can": "latin west viet aze latx gujr", "k": 1.15},
+ {"id": "noto-guru", "name": "Noto Sans", "tag": "clean", "script": "guru", "files": {"400": "noto-guru-400.woff2", "700": "noto-guru-700.woff2", "900": "noto-guru-900.woff2"}, "can": "latin west latx guru"},
+ {"id": "mukta-guru", "name": "Mukta Mahee", "tag": "clean", "script": "guru", "files": {"400": "mukta-guru-400.woff2", "700": "mukta-guru-700.woff2"}, "can": "latin west latx guru", "k": 1.07},
+ {"id": "anek-guru", "name": "Anek", "tag": "title", "script": "guru", "files": {"400": "anek-guru-400.woff2", "700": "anek-guru-700.woff2"}, "can": "latin west guru"},
+ {"id": "baloo-guru", "name": "Baloo Paaji", "tag": "round", "script": "guru", "files": {"400": "baloo-guru-400.woff2", "700": "baloo-guru-700.woff2"}, "can": "latin west viet aze latx guru", "k": 1.04},
+ {"id": "noto-serif-guru", "name": "Noto Serif", "tag": "book", "script": "guru", "files": {"400": "noto-serif-guru-400.woff2", "700": "noto-serif-guru-700.woff2", "900": "noto-serif-guru-900.woff2"}, "can": "latin west latx guru", "k": 0.97},
+ {"id": "tiro-guru", "name": "Tiro", "tag": "book", "script": "guru", "files": {"400": "tiro-guru-400.woff2"}, "can": "latin west guru", "k": 0.99},
+ {"id": "langar", "name": "Langar", "tag": "fancy", "script": "guru", "files": {"400": "langar-400.woff2"}, "can": "latin west latx guru", "k": 0.91},
+ {"id": "noto-orya", "name": "Noto Sans", "tag": "clean", "script": "orya", "files": {"400": "noto-orya-400.woff2", "700": "noto-orya-700.woff2", "900": "noto-orya-900.woff2"}, "can": "latin west orya"},
+ {"id": "anek-orya", "name": "Anek", "tag": "title", "script": "orya", "files": {"400": "anek-orya-400.woff2", "700": "anek-orya-700.woff2"}, "can": "latin west orya", "k": 0.95},
+ {"id": "baloo-orya", "name": "Baloo Bhaina", "tag": "round", "script": "orya", "files": {"400": "baloo-orya-400.woff2", "700": "baloo-orya-700.woff2"}, "can": "latin west viet aze latx orya", "k": 0.97},
+ {"id": "noto-serif-orya", "name": "Noto Serif", "tag": "book", "script": "orya", "files": {"400": "noto-serif-orya-400.woff2", "700": "noto-serif-orya-700.woff2"}, "can": "latin west latx orya", "k": 1.07},
+ {"id": "noto-sinh", "name": "Noto Sans", "tag": "clean", "script": "sinh", "files": {"400": "noto-sinh-400.woff2", "700": "noto-sinh-700.woff2", "900": "noto-sinh-900.woff2"}, "can": "latin west latx sinh"},
+ {"id": "gemunu", "name": "Gemunu Libre", "tag": "title", "script": "sinh", "files": {"400": "gemunu-400.woff2", "700": "gemunu-700.woff2"}, "can": "latin west latx sinh", "k": 1.4},
+ {"id": "stick-no-bills", "name": "Stick No Bills", "tag": "fancy", "script": "sinh", "files": {"400": "stick-no-bills-400.woff2", "700": "stick-no-bills-700.woff2"}, "can": "latin west latx sinh", "k": 1.2},
+ {"id": "yaldevi", "name": "Yaldevi", "tag": "clean", "script": "sinh", "files": {"400": "yaldevi-400.woff2", "700": "yaldevi-700.woff2"}, "can": "latin west latx sinh", "k": 1.08},
+ {"id": "abhaya", "name": "Abhaya Libre", "tag": "book", "script": "sinh", "files": {"400": "abhaya-400.woff2", "700": "abhaya-700.woff2"}, "can": "latin west latx sinh", "k": 1.42},
+ {"id": "noto-serif-sinh", "name": "Noto Serif", "tag": "book", "script": "sinh", "files": {"400": "noto-serif-sinh-400.woff2", "700": "noto-serif-sinh-700.woff2", "900": "noto-serif-sinh-900.woff2"}, "can": "latin west latx sinh", "k": 1.02},
+ {"id": "noto-olck", "name": "Noto Sans", "tag": "clean", "script": "olck", "files": {"400": "noto-olck-400.woff2", "700": "noto-olck-700.woff2"}, "can": "latin west latx olck"},
+ {"id": "noto-mtei", "name": "Noto Sans", "tag": "clean", "script": "mtei", "files": {"400": "noto-mtei-400.woff2", "700": "noto-mtei-700.woff2", "900": "noto-mtei-900.woff2"}, "can": "latin west latx mtei"},
+ {"id": "noto-thaa", "name": "Noto Sans", "tag": "clean", "script": "thaa", "files": {"400": "noto-thaa-400.woff2", "700": "noto-thaa-700.woff2", "900": "noto-thaa-900.woff2"}, "can": "latin west latx thaa"},
+ {"id": "noto-syrc", "name": "Noto Sans", "tag": "clean", "script": "syrc", "files": {"400": "noto-syrc-400.woff2", "700": "noto-syrc-700.woff2", "900": "noto-syrc-900.woff2"}, "can": "latin west latx syrc"},
+ {"id": "noto-syrc-east", "name": "Eastern", "tag": "book", "script": "syrc", "files": {"400": "noto-syrc-east-400.woff2", "700": "noto-syrc-east-700.woff2"}, "can": "latin west latx syrc", "k": 1.05},
+ {"id": "noto-syrc-west", "name": "Western", "tag": "book", "script": "syrc", "files": {"400": "noto-syrc-west-400.woff2", "700": "noto-syrc-west-700.woff2"}, "can": "latin west syrc", "k": 1.14},
+ {"id": "noto-tibt", "name": "Noto Serif", "tag": "book", "script": "tibt", "files": {"400": "noto-tibt-400.woff2", "700": "noto-tibt-700.woff2"}, "can": "latin west latx tibt"},
+ {"id": "noto-tfng", "name": "Noto Sans", "tag": "clean", "script": "tfng", "files": {"400": "noto-tfng-400.woff2"}, "can": "latin west latx tfng"},
+ {"id": "heebo", "name": "Heebo", "tag": "clean", "script": "hebr", "files": {"400": "heebo-400.woff2", "700": "heebo-700.woff2", "900": "heebo-900.woff2"}, "can": "latin west latx hebr"},
+ {"id": "assistant", "name": "Assistant", "tag": "clean", "script": "hebr", "files": {"400": "assistant-400.woff2", "700": "assistant-700.woff2"}, "can": "latin west hebr", "k": 1.06},
+ {"id": "secular", "name": "Secular One", "tag": "title", "script": "hebr", "files": {"400": "secular-400.woff2"}, "can": "latin west latx hebr", "k": 1.05},
+ {"id": "karantina", "name": "Karantina", "tag": "title", "script": "hebr", "files": {"400": "karantina-400.woff2", "700": "karantina-700.woff2"}, "can": "latin west hebr", "k": 1.37},
+ {"id": "varela", "name": "Varela Round", "tag": "round", "script": "hebr", "files": {"400": "varela-400.woff2"}, "can": "latin west viet aze latx hebr", "k": 0.96},
+ {"id": "frank-ruhl", "name": "Frank Ruhl Libre", "tag": "book", "script": "hebr", "files": {"400": "frank-ruhl-400.woff2", "700": "frank-ruhl-700.woff2", "900": "frank-ruhl-900.woff2"}, "can": "latin west latx hebr", "k": 1.07},
+ {"id": "suez", "name": "Suez One", "tag": "book", "script": "hebr", "files": {"400": "suez-400.woff2"}, "can": "latin west latx hebr", "k": 1.01},
+ {"id": "commissioner", "name": "Commissioner", "tag": "clean", "script": "grek", "files": {"400": "commissioner-400.woff2", "700": "commissioner-700.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl grek"},
+ {"id": "play", "name": "Play", "tag": "clean", "script": "grek", "files": {"400": "play-400.woff2", "700": "play-700.woff2"}, "can": "latin west viet latx cyrx ukr srb cyrl grek", "k": 1.07},
+ {"id": "advent", "name": "Advent Pro", "tag": "title", "script": "grek", "files": {"400": "advent-400.woff2", "700": "advent-700.woff2", "900": "advent-900.woff2"}, "can": "latin west latx cyrx ukr srb cyrl grek", "k": 1.17},
+ {"id": "roboto-slab", "name": "Roboto Slab", "tag": "book", "script": "grek", "files": {"400": "roboto-slab-400.woff2", "700": "roboto-slab-700.woff2", "900": "roboto-slab-900.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl grek", "k": 0.99},
+ {"id": "alegreya", "name": "Alegreya", "tag": "book", "script": "grek", "files": {"400": "alegreya-400.woff2", "700": "alegreya-700.woff2"}, "can": "latin west viet aze latx cyrx ukr srb cyrl grek", "k": 1.09},
+ {"id": "gfs-didot", "name": "GFS Didot", "tag": "book", "script": "grek", "files": {"400": "gfs-didot-400.woff2"}, "can": "latin west viet grek", "k": 1.02},
+ {"id": "mynerve", "name": "Mynerve", "tag": "hand", "script": "grek", "files": {"400": "mynerve-400.woff2"}, "can": "latin west viet aze latx grek", "k": 1.03},
+ {"id": "noto-thai", "name": "Noto Sans", "tag": "clean", "script": "thai", "files": {"400": "noto-thai-400.woff2", "700": "noto-thai-700.woff2", "900": "noto-thai-900.woff2"}, "can": "latin west latx thai"},
+ {"id": "kanit", "name": "Kanit", "tag": "clean", "script": "thai", "files": {"400": "kanit-400.woff2", "700": "kanit-700.woff2", "900": "kanit-900.woff2"}, "can": "latin west viet aze latx thai"},
+ {"id": "prompt", "name": "Prompt", "tag": "clean", "script": "thai", "files": {"400": "prompt-400.woff2", "700": "prompt-700.woff2"}, "can": "latin west viet aze latx thai", "k": 0.98},
+ {"id": "sarabun", "name": "Sarabun", "tag": "clean", "script": "thai", "files": {"400": "sarabun-400.woff2", "700": "sarabun-700.woff2"}, "can": "latin west viet aze latx thai", "k": 0.95},
+ {"id": "chonburi", "name": "Chonburi", "tag": "title", "script": "thai", "files": {"400": "chonburi-400.woff2"}, "can": "latin west viet aze latx thai", "k": 0.87},
+ {"id": "mitr", "name": "Mitr", "tag": "round", "script": "thai", "files": {"400": "mitr-400.woff2", "700": "mitr-700.woff2"}, "can": "latin west viet aze latx thai"},
+ {"id": "noto-serif-thai", "name": "Noto Serif", "tag": "book", "script": "thai", "files": {"400": "noto-serif-thai-400.woff2", "700": "noto-serif-thai-700.woff2", "900": "noto-serif-thai-900.woff2"}, "can": "latin west latx thai", "k": 0.95},
+ {"id": "pattaya", "name": "Pattaya", "tag": "fancy", "script": "thai", "files": {"400": "pattaya-400.woff2"}, "can": "latin west viet aze latx ukr srb cyrl thai", "k": 1.02},
+ {"id": "srisakdi", "name": "Srisakdi", "tag": "fancy", "script": "thai", "files": {"400": "srisakdi-400.woff2", "700": "srisakdi-700.woff2"}, "can": "latin west viet aze latx thai", "k": 1.04},
+ {"id": "itim", "name": "Itim", "tag": "hand", "script": "thai", "files": {"400": "itim-400.woff2"}, "can": "latin west viet aze latx thai", "k": 1.08},
+ {"id": "sriracha", "name": "Sriracha", "tag": "hand", "script": "thai", "files": {"400": "sriracha-400.woff2"}, "can": "latin west viet aze latx thai", "k": 0.96},
+ {"id": "mali", "name": "Mali", "tag": "hand", "script": "thai", "files": {"400": "mali-400.woff2", "700": "mali-700.woff2"}, "can": "latin west viet aze latx thai", "k": 0.88},
+ {"id": "charm", "name": "Charm", "tag": "hand", "script": "thai", "files": {"400": "charm-400.woff2", "700": "charm-700.woff2"}, "can": "latin west viet aze latx thai", "k": 0.97},
+ {"id": "noto-khmr", "name": "Noto Sans", "tag": "clean", "script": "khmr", "files": {"400": "noto-khmr-400.woff2", "700": "noto-khmr-700.woff2", "900": "noto-khmr-900.woff2"}, "can": "latin west latx khmr"},
+ {"id": "koulen", "name": "Koulen", "tag": "title", "script": "khmr", "files": {"400": "koulen-400.woff2"}, "can": "latin khmr", "k": 0.9},
+ {"id": "bokor", "name": "Bokor", "tag": "title", "script": "khmr", "files": {"400": "bokor-400.woff2"}, "can": "latin khmr", "k": 0.91},
+ {"id": "battambang", "name": "Battambang", "tag": "book", "script": "khmr", "files": {"400": "battambang-400.woff2", "700": "battambang-700.woff2", "900": "battambang-900.woff2"}, "can": "latin khmr", "k": 0.98},
+ {"id": "hanuman", "name": "Hanuman", "tag": "book", "script": "khmr", "files": {"400": "hanuman-400.woff2", "700": "hanuman-700.woff2", "900": "hanuman-900.woff2"}, "can": "latin khmr", "k": 0.96},
+ {"id": "noto-serif-khmr", "name": "Noto Serif", "tag": "book", "script": "khmr", "files": {"400": "noto-serif-khmr-400.woff2", "700": "noto-serif-khmr-700.woff2"}, "can": "latin west latx khmr", "k": 0.9},
+ {"id": "moul", "name": "Moul", "tag": "fancy", "script": "khmr", "files": {"400": "moul-400.woff2"}, "can": "latin khmr", "k": 0.76},
+ {"id": "dangrek", "name": "Dangrek", "tag": "fancy", "script": "khmr", "files": {"400": "dangrek-400.woff2"}, "can": "latin khmr", "k": 0.93},
+ {"id": "fasthand", "name": "Fasthand", "tag": "hand", "script": "khmr", "files": {"400": "fasthand-400.woff2"}, "can": "latin khmr", "k": 0.76},
+ {"id": "noto-laoo", "name": "Noto Sans", "tag": "clean", "script": "laoo", "files": {"400": "noto-laoo-400.woff2", "700": "noto-laoo-700.woff2", "900": "noto-laoo-900.woff2"}, "can": "latin west latx laoo"},
+ {"id": "noto-serif-laoo", "name": "Noto Serif", "tag": "book", "script": "laoo", "files": {"400": "noto-serif-laoo-400.woff2", "700": "noto-serif-laoo-700.woff2", "900": "noto-serif-laoo-900.woff2"}, "can": "latin west latx laoo", "k": 0.98},
+ {"id": "noto-mymr", "name": "Noto Sans", "tag": "clean", "script": "mymr", "files": {"400": "noto-mymr-400.woff2", "700": "noto-mymr-700.woff2", "900": "noto-mymr-900.woff2"}, "can": "latin west latx mymr"},
+ {"id": "padauk", "name": "Padauk", "tag": "round", "script": "mymr", "files": {"400": "padauk-400.woff2", "700": "padauk-700.woff2"}, "can": "latin west mymr", "k": 1.18},
+ {"id": "noto-serif-mymr", "name": "Noto Serif", "tag": "book", "script": "mymr", "files": {"400": "noto-serif-mymr-400.woff2", "700": "noto-serif-mymr-700.woff2"}, "can": "mymr", "k": 1.02},
+ {"id": "noto-ethi", "name": "Noto Sans", "tag": "clean", "script": "ethi", "files": {"400": "noto-ethi-400.woff2", "700": "noto-ethi-700.woff2", "900": "noto-ethi-900.woff2"}, "can": "latin west latx ethi"},
+ {"id": "noto-serif-ethi", "name": "Noto Serif", "tag": "book", "script": "ethi", "files": {"400": "noto-serif-ethi-400.woff2", "700": "noto-serif-ethi-700.woff2"}, "can": "latin west latx ethi", "k": 0.97},
+ {"id": "abyssinica", "name": "Abyssinica", "tag": "hand", "script": "ethi", "files": {"400": "abyssinica-400.woff2"}, "can": "latin west ethi", "k": 1.1},
+ {"id": "noto-geor", "name": "Noto Sans", "tag": "clean", "script": "geor", "files": {"400": "noto-geor-400.woff2", "700": "noto-geor-700.woff2", "900": "noto-geor-900.woff2"}, "can": "latin west latx geor"},
+ {"id": "noto-serif-geor", "name": "Noto Serif", "tag": "book", "script": "geor", "files": {"400": "noto-serif-geor-400.woff2", "700": "noto-serif-geor-700.woff2", "900": "noto-serif-geor-900.woff2"}, "can": "latin west latx geor", "k": 0.99},
+ {"id": "gowun", "name": "Gowun Dodum", "tag": "clean", "script": "kore", "files": {"400": "gowun-400.woff2"}, "can": "latin west viet aze latx kore"},
+ {"id": "black-han", "name": "Black Han Sans", "tag": "title", "script": "kore", "files": {"400": "black-han-400.woff2"}, "can": "latin kore", "k": 1.11},
+ {"id": "do-hyeon", "name": "Do Hyeon", "tag": "title", "script": "kore", "files": {"400": "do-hyeon-400.woff2"}, "can": "latin kore", "k": 1.16},
+ {"id": "jua", "name": "Jua", "tag": "round", "script": "kore", "files": {"400": "jua-400.woff2"}, "can": "latin kore", "k": 1.08},
+ {"id": "dongle", "name": "Dongle", "tag": "round", "script": "kore", "files": {"400": "dongle-400.woff2", "700": "dongle-700.woff2"}, "can": "latin west viet aze latx kore", "k": 1.83},
+ {"id": "nanum-myeongjo", "name": "Nanum Myeongjo", "tag": "book", "script": "kore", "files": {"700": "nanum-myeongjo-700.woff2"}, "can": "latin kore", "k": 0.94},
+ {"id": "gugi", "name": "Gugi", "tag": "fancy", "script": "kore", "files": {"400": "gugi-400.woff2"}, "can": "latin kore", "k": 0.97},
+ {"id": "gaegu", "name": "Gaegu", "tag": "hand", "script": "kore", "files": {"400": "gaegu-400.woff2", "700": "gaegu-700.woff2"}, "can": "latin kore", "k": 1.31},
+ {"id": "nanum-pen", "name": "Nanum Pen", "tag": "hand", "script": "kore", "files": {"400": "nanum-pen-400.woff2"}, "can": "latin kore", "k": 1.49},
+ {"id": "rocknroll", "name": "RocknRoll One", "tag": "round", "script": "jpan", "files": {"400": "rocknroll-400.woff2"}, "can": "latin west cyrl jpan"},
+ {"id": "dela", "name": "Dela Gothic", "tag": "title", "script": "jpan", "files": {"400": "dela-400.woff2"}, "can": "latin west viet latx ukr srb cyrl grek jpan", "k": 1.05},
+ {"id": "dotgothic", "name": "DotGothic16", "tag": "fancy", "script": "jpan", "files": {"400": "dotgothic-400.woff2"}, "can": "latin west cyrl jpan", "k": 0.99},
+ {"id": "yusei", "name": "Yusei Magic", "tag": "hand", "script": "jpan", "files": {"400": "yusei-400.woff2"}, "can": "latin west jpan", "k": 1.11},
+ {"id": "zcool-kuaile", "name": "ZCOOL KuaiLe", "tag": "round", "script": "hans", "files": {"400": "zcool-kuaile-400.woff2"}, "can": "latin hans"},
+ {"id": "zcool-huangyou", "name": "ZCOOL HuangYou", "tag": "title", "script": "hans", "files": {"400": "zcool-huangyou-400.woff2"}, "can": "latin hans", "k": 1.05},
+ {"id": "noto-armn", "name": "Noto Sans", "tag": "clean", "script": "armn", "files": {"400": "noto-armn-400.woff2", "700": "noto-armn-700.woff2", "900": "noto-armn-900.woff2"}, "can": "latin west latx armn"},
+ {"id": "noto-serif-armn", "name": "Noto Serif", "tag": "book", "script": "armn", "files": {"400": "noto-serif-armn-400.woff2", "700": "noto-serif-armn-700.woff2", "900": "noto-serif-armn-900.woff2"}, "can": "latin west latx armn", "k": 1.01}
 ]

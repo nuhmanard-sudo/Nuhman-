@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 import bundled from '@/data/fonts.gen.json';
 import type { LegacyFontInfo } from '@/ml/legacy';
 import type { ImportedFont } from '@/ml/sfnt';
+import { needsOf, type Needs, type ScriptId } from './scripts';
 
 export type FontTag = 'clean' | 'round' | 'book' | 'title' | 'fancy' | 'hand' | 'mine';
 export interface FontDef {
@@ -10,18 +11,23 @@ export interface FontDef {
   name: string;
   ml?: string;
   tag: FontTag;
-  script: 'ml' | 'latin' | 'ar';
+  /** The writing it was made for; 'phone' for the letters that the phone itself has. */
+  script: ScriptId | 'phone';
+  /** Every writing it can be used for. */
+  can: ReadonlySet<string>;
   /** weight or "min max" for variable fonts -> file name (bundled) or '' (loaded from memory). */
   files: Record<string, string>;
   legacy?: LegacyFontInfo;
   custom?: boolean;
-  /** Imported fonts: which scripts they can write. */
-  hasMl?: boolean;
-  hasLatin?: boolean;
+  /** How much larger it has to be drawn to look as large as the first font of its writing. */
+  k?: number;
 }
 
+/** Not a font of ours: whatever the phone writes with. For the languages whose fonts are too large to bring along. */
+const PHONE = 'phone';
 export const fonts = new Map<string, FontDef>();
-for (const f of bundled as unknown as FontDef[]) fonts.set(f.id, f);
+for (const f of bundled as unknown as (Omit<FontDef, 'can'> & { can: string })[]) fonts.set(f.id, { ...f, can: new Set([...(f.script === 'ml' ? ['ml'] : []), ...f.can.split(' ')]) });
+fonts.set(PHONE, { id: PHONE, name: 'Phone letters', ml: 'ഫോണിലെ അക്ഷരം', tag: 'clean', script: 'phone', can: new Set(['kore', 'jpan', 'hans', 'hant']), files: {} });
 
 /** Goes up whenever a face finishes loading, so text drawn with a stand-in is redrawn. */
 export const fontVersion = signal(0);
@@ -64,8 +70,10 @@ export function requestFont(id: string, weight: number): boolean {
   const k = `${id}/${key}`;
   const f = faces.get(k);
   if (f) return f.state !== 'loading';
-  if (!def.files[key]) return true; // custom faces are registered when they are added
-  const face = new FontFace(`k-${id}`, `url("${new URL(`fonts/${def.files[key]}`, document.baseURI).href}")`, { weight: key });
+  if (!def.files[key]) return true; // custom faces are registered when they are added, and the phone has its own
+  // a font of a single weight says that it has them all: made bold by the browser, its letters would run together
+  const alone = def.script !== 'ml' && Object.keys(def.files).length === 1;
+  const face = new FontFace(`k-${id}`, `url("${new URL(`fonts/${def.files[key]}`, document.baseURI).href}")`, { weight: alone ? '100 900' : key });
   track(k, face);
   return false;
 }
@@ -74,7 +82,7 @@ function track(k: string, face: FontFace): Promise<void> {
   const entry = { state: 'loading' as 'loading' | 'ready' | 'failed', done: Promise.resolve() };
   entry.done = face.load().then(
     () => { document.fonts.add(face); entry.state = 'ready'; fontVersion.value++; },
-    () => { entry.state = 'failed'; },
+    () => { entry.state = 'failed'; setTimeout(() => faces.delete(k), 15000); }, // asked for again when it is next drawn, perhaps with a connection
   );
   faces.set(k, entry);
   return entry.done;
@@ -82,33 +90,61 @@ function track(k: string, face: FontFace): Promise<void> {
 
 const palOf = (def: FontDef): string | null => {
   if (def.legacy) return LATIN_PAL[def.tag];
-  if (def.custom) return def.hasMl ? (def.hasLatin ? null : LATIN_PAL[def.tag]) : ML_PAL[def.tag];
-  return def.script === 'ml' ? null : ML_PAL[def.tag];
+  if (def.custom) return def.can.has('ml') ? (def.can.has('latin') ? null : LATIN_PAL[def.tag]) : ML_PAL[def.tag];
+  return def.script === 'ml' || def.script === 'phone' ? null : ML_PAL[def.tag];
 };
 
-export interface FontUse { css: string; pal: string; legacy?: LegacyFontInfo; ready: boolean; key: string }
+const helpers = new Map<string, string | null>();
+/** The font that writes `group` when `def` cannot write all that is needed: one of the same style if there is one. Fancy fonts have little in common with each other, a strong plain one suits them better. */
+export function helperFor(def: FontDef, group: ScriptId, needs: readonly ScriptId[]): string | null {
+  if (group === 'ml') return def.can.has('ml') || def.legacy ? null : ML_PAL[def.tag];
+  if (needs.every((n) => def.can.has(n))) return null;
+  const tag = def.tag === 'mine' ? 'clean' : def.tag === 'fancy' ? 'title' : def.tag, key = `${tag}/${needs}`;
+  let id = helpers.get(key);
+  if (id === undefined) {
+    const home = group === 'cyrl' ? 'latin' : group, l = [...fonts.values()].filter((f) => f.script === home && !f.custom), full = (n: number, t?: FontTag) => l.find((f) => (!t || f.tag === t) && needs.filter((x) => f.can.has(x)).length >= n);
+    let hit: FontDef | undefined;
+    for (let n = needs.length; n && !hit; n--) hit = full(n, tag) ?? full(n, 'clean') ?? full(n);
+    helpers.set(key, (id = hit?.id ?? null));
+  }
+  return id;
+}
 
-/** CSS font strings for a size in px. `pal` draws the letters a legacy font cannot. */
-export function useFont(id: string, weight: number, italic: boolean | undefined, px: number): FontUse {
+export interface FontUse { css: string; pal: string; legacy?: LegacyFontInfo; ready: boolean; key: string }
+const quoted = (id: string) => (id === PHONE ? 'system-ui,sans-serif' : `"k-${id}"`);
+
+/**
+ * CSS font strings for a size in px. `pal` draws the letters a legacy font cannot. `help` is a second font: with `whole` it writes
+ * everything it can, so that no word is put together from two fonts, otherwise only the letters that the first one lacks.
+ */
+export function useFont(id: string, weight: number, italic: boolean | undefined, px: number, help?: string | null, whole = true): FontUse {
   const def = fonts.get(id) ?? fonts.get('manjari')!;
   const pal = palOf(def);
   let ready = requestFont(def.id, weight);
   if (pal) ready = requestFont(pal, weight) && ready;
-  const slant = italic ? 'italic ' : '';
-  const tail = `${pal ? `"k-${pal}",` : ''}"k-manjari","k-poppins",${EMOJI},sans-serif`;
+  if (help) ready = requestFont(help, weight) && ready;
+  const slant = italic ? 'italic ' : '', size = `${slant}${weight} ${px}px `;
+  const tail = `${help && !whole ? `"k-${help}",` : ''}${pal ? `"k-${pal}",` : ''}"k-manjari","k-poppins",${EMOJI},sans-serif`;
   return {
-    css: `${slant}${weight} ${px}px "k-${def.id}",${tail}`,
-    pal: `${slant}${weight} ${px}px ${tail}`,
-    legacy: def.legacy, ready, key: `${def.id}/${weight}/${italic ? 1 : 0}`,
+    css: `${size}${help && whole ? `"k-${help}",` : ''}${quoted(def.id)},${tail}`,
+    pal: size + tail,
+    legacy: help && whole ? undefined : def.legacy, ready, key: `${help ? `${help}${whole ? '>' : '<'}` : ''}${def.id}/${weight}/${italic ? 1 : 0}`,
   };
 }
 
-/** Waits until every listed font is usable. Used before export and thumbnails. */
-export async function loadFonts(list: { id: string; weight: number }[]): Promise<void> {
+/** The fonts that a text needs beside its own. */
+export function helpersOf(id: string, needs: Needs): string[] {
+  const def = fonts.get(id) ?? fonts.get('manjari')!, out: string[] = [];
+  for (const [group, n] of needs) { const h = helperFor(def, group, n); if (h) out.push(h); }
+  return out;
+}
+
+/** Waits until every listed font is usable, with those that help it to write `text`. Used before export and thumbnails. */
+export async function loadFonts(list: { id: string; weight: number; text?: string }[]): Promise<void> {
   const jobs: Promise<void>[] = [];
-  for (const { id, weight } of list) {
+  for (const { id, weight, text } of list) {
     const def = fonts.get(id) ?? fonts.get('manjari')!;
-    for (const f of [def.id, palOf(def), 'manjari']) {
+    for (const f of [def.id, palOf(def), 'manjari', ...(text ? helpersOf(def.id, needsOf(text)) : [])]) {
       if (!f) continue;
       requestFont(f, weight);
       const e = faces.get(`${f}/${weightKey(fonts.get(f)!, weight)}`);
@@ -119,12 +155,11 @@ export async function loadFonts(list: { id: string; weight: number }[]): Promise
 }
 
 /** Registers imported files. Several weights of one family become one entry. */
-export async function addCustomFont(id: string, name: string, f: Pick<ImportedFont, 'enc' | 'codes' | 'weight' | 'malayalam' | 'latin'>, data: ArrayBuffer): Promise<FontDef> {
+export async function addCustomFont(id: string, name: string, f: Pick<ImportedFont, 'enc' | 'codes' | 'weight' | 'can'>, data: ArrayBuffer): Promise<FontDef> {
   const codes = new Set(f.codes);
   const old = fonts.get(id);
   const def: FontDef = old ?? {
-    id, name, tag: 'mine', script: f.malayalam || f.enc !== 'unicode' ? 'ml' : 'latin', files: {}, custom: true,
-    hasMl: f.malayalam || f.enc !== 'unicode', hasLatin: f.latin,
+    id, name, tag: 'mine', script: f.can.find((s) => s !== 'latin' && s !== 'west') ?? 'latin', can: new Set(f.can), files: {}, custom: true,
     legacy: f.enc === 'unicode' ? undefined : { enc: f.enc, has: (c) => codes.has(c) },
   };
   const w = String(f.weight);

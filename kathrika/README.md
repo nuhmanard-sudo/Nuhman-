@@ -34,6 +34,14 @@ Left out on purpose: tools that need AI (automatic captions, background removal,
   way, for use in other programs.
 - 35 Malayalam fonts are included. All keep joined letters together in animations and karaoke.
 
+### Other languages
+
+- 312 font families are included, among them 76 for English and 51 for Arabic. All have an open licence.
+- Text can be in any language. A word with letters that the chosen font does not have is written by a font of the same kind that has them, whole words at a time.
+- *Add a language* puts the fonts for one of 87 more languages beside the Malayalam, English and Arabic ones. A language that is not in the list can be added with its
+  name, a word and a font file.
+- Arabic, Urdu, Hebrew and other languages that run from right to left are highlighted and animated in the order they are read.
+
 ## Working on it
 
 Needs [Node.js](https://nodejs.org) 22 or newer (24 for the phone apps).
@@ -53,7 +61,7 @@ The browser tests need [Playwright](https://playwright.dev) with Chromium, and f
 | --- | --- |
 | `src/engine` | The project format (`model.ts`), all editing steps (`ops.ts`), drawing with WebGL2 (`gl/`), video and sound (`media/`, `audio/`), export |
 | `src/ml` | Malayalam: FML and ML-TT code, Manglish, reading font files |
-| `src/data` | Everything to choose from: templates, effects, transitions, filters, animations, stickers, sounds, music |
+| `src/data` | Everything to choose from: templates, effects, transitions, filters, animations, stickers, sounds, music, fonts, languages. `scripts.json` says which letters each writing needs |
 | `src/ui` | The screens. All words in English and Malayalam are in `i18n.ts` |
 | `src/platform` | What differs between a phone app, a web page and a claude.ai page |
 | `android`, `ios` | The two apps around the web page |
@@ -69,7 +77,7 @@ what you see is what you get.
 | `node tools/sound-lengths.mjs` | Measures the sound effects. Run it after adding or changing one |
 | `node tools/icons.mjs` | Draws the app icons and start pictures |
 | `node tools/licenses.mjs` | Collects the licences of everything others made. Run it after changing packages |
-| `python3 tools/build-fonts.py` | Compresses the bundled fonts and writes down their names |
+| `python3 -I tools/build-fonts.py <Kalkandam>/fonts/unicode <folder>` | Fetches the fonts named in it, compresses them, checks their licences and finds out what each can write. `<folder>` keeps the downloads |
 | `python3 tools/check-fonts.py` | Finds Malayalam letters that a bundled font draws wrongly |
 | `python3 tools/build-words.py` | Makes the word list for Manglish |
 

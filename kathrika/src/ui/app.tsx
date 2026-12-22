@@ -2,6 +2,7 @@ import { useEffect, useErrorBoundary } from 'preact/hooks';
 import { CameraScreen, filming } from './camera';
 import { Editor } from './editor';
 import { FmlPage, FontsPage } from './fontpages';
+import { LanguagesPage } from './languages';
 import { Home } from './home';
 import { lang, t } from './i18n';
 import { SettingsPage } from './settings';
@@ -20,6 +21,7 @@ export function App() {
       {s === 'home' && <Home />}
       {s === 'templates' && <Templates />}
       {s === 'fonts' && <FontsPage />}
+      {s === 'langs' && <LanguagesPage />}
       {s === 'fml' && <FmlPage />}
       {s === 'settings' && <SettingsPage />}
       {s === 'edit' && <Editor />}

@@ -8,7 +8,7 @@ import { catOf, nameOf, t } from './i18n';
 import { say } from './state';
 import { Cell, Chips } from './widgets';
 
-export type Lib = 'filter' | 'fx' | 'anim' | 'textanim' | 'trans' | 'sticker' | 'look' | 'title' | 'music' | 'sfx' | 'template' | 'scene';
+export type Lib = 'filter' | 'fx' | 'anim' | 'textanim' | 'trans' | 'sticker' | 'look' | 'title' | 'music' | 'sfx' | 'template' | 'scene' | 'font';
 type Thing = { id: string; name: string; ml?: string; cat?: string };
 type Cat = readonly [string, string, string];
 type Lists = Partial<Record<Lib, readonly string[]>>;

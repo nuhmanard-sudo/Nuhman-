@@ -1,6 +1,7 @@
 /** The person's own fonts, and FML text for use outside this app. */
 import { useSignal } from '@preact/signals';
 import { fonts } from '@/engine/text/fonts';
+import { SCRIPTS } from '@/engine/text/scripts';
 import { fromLegacyText, toLegacyText } from '@/ml/legacy';
 import { isMalayalam } from '@/ml/script';
 import { copyText } from '@/platform';
@@ -23,7 +24,7 @@ export function FontsPage() {
       {list.some((f) => f.unsure) && <p class="hint">{t('font_enc')}</p>}
       <div class="flist">{list.map((f) => { const d = fonts.get(f.id); return d && (
         <div key={f.id + f.enc}>
-          <FontCell f={d} on={false} text={d.hasMl ? 'മലയാളം കത്രിക' : f.name} onClick={() => {}} />
+          <FontCell f={d} on={false} text={d.can.has('ml') ? 'മലയാളം കത്രിക' : d.script === 'latin' || d.script === 'phone' ? f.name : SCRIPTS[d.script].say} onClick={() => {}} />
           <select class="in" aria-label={t('font_enc')} value={f.enc} onChange={(e) => void retype(f.id, e.currentTarget.value as 'ml').catch(() => say('font_failed'))}><option value="ml">FML / ML-TT</option><option value="mlb">MLB / ML-KV</option><option value="unicode">{t('enc_uni')}</option></select>
           <IconBtn n="trash" label={`${t('delete')}: ${f.name}`} onClick={async () => { if (await confirmBox(`${t('delete')}: ${f.name}?`, t('delete'), true)) await dropFont(f.id); }} s={20} />
         </div>

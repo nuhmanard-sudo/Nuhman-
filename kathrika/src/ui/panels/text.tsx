@@ -7,6 +7,7 @@ import { newProject, newText, TEXT0, type Mark, type Paint, type Project, type T
 import { patch, remove } from '@/engine/ops';
 import { hasRtl, wayOf } from '@/engine/text/bidi';
 import { fonts, fontVersion, weightsOf, type FontDef } from '@/engine/text/fonts';
+import { needsOf, SCRIPTS } from '@/engine/text/scripts';
 import { keepMarks, markWords, wordsOf } from '@/engine/text/layout';
 import { toLegacyText } from '@/ml/legacy';
 import { isMalayalam } from '@/ml/script';
@@ -14,14 +15,16 @@ import { copyText } from '@/platform';
 import { captionsOf } from '@/engine/captions';
 import { addFontFiles, myFonts } from '../fontstore';
 import { Icon } from '../icons';
-import { lang, nameOf, t } from '../i18n';
+import { catOf, lang, nameOf, t } from '../i18n';
 import { MalayalamKeys } from '../keyboard';
+import { addLang, fontsFor, langOf, missing, tabs, writtenIn, type Tab } from '../langs';
+import { Languages } from '../languages';
 import { fromPasted, loadWords, manglish, words } from '../malayalam';
-import { busy, edit, panel, project, say, seal, sel, selected } from '../state';
+import { busy, edit, panel, prefs, project, say, seal, sel, selected } from '../state';
 import { dropLook, keepLook, myLooks } from '../mine';
-import { Item, useShelf } from '../shelf';
+import { Item, star, starred, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
-import { cats, Cell, chooseFiles, Chips, ColorRow, Seg, Sheet, Slider, Toggle } from '../widgets';
+import { cats, Cell, chooseFiles, Chips, ColorRow, IconBtn, Seg, Sheet, Slider, Toggle, useHold } from '../widgets';
 
 type Mode = 'phone' | 'ml' | 'manglish';
 const keep = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.' + k, v); return localStorage.getItem('kathrika.' + k); } catch { return null; } };
@@ -152,36 +155,53 @@ function Looks({ i }: { i: TextItem }) {
   );
 }
 
-const TAGS: [string, string, string][] = [['ml', 'Malayalam', 'മലയാളം'], ['mine', 'My fonts', 'എന്റേത്'], ['clean', 'Clean', 'വൃത്തിയുള്ളത്'], ['title', 'Title', 'തലക്കെട്ട്'], ['fancy', 'Fancy', 'അലങ്കാരം'], ['round', 'Round', 'ഉരുണ്ടത്'], ['book', 'Book', 'പുസ്തകം'], ['hand', 'Handwriting', 'കൈയെഴുത്ത്'], ['latin', 'English', 'ഇംഗ്ലീഷ്'], ['ar', 'Arabic', 'അറബി']];
+const STYLES: [string, string, string][] = [['', 'All', 'എല്ലാം'], ['clean', 'Clean', 'വൃത്തിയുള്ളത്'], ['title', 'Title', 'തലക്കെട്ട്'], ['fancy', 'Fancy', 'അലങ്കാരം'], ['round', 'Round', 'ഉരുണ്ടത്'], ['book', 'Book', 'പുസ്തകം'], ['hand', 'Handwriting', 'കൈയെഴുത്ത്']];
+/** Words that show a font: those of the text where it can write them, else a greeting in the language that is looked through. */
+const shown = (f: FontDef, text: string, tab?: Tab) => {
+  const needs = [...needsOf(text).values()].flat(), fits = tab?.need ? writtenIn(text, tab.need) : f.can.has('ml') ? isMalayalam(text) : f.can.has('latin') && /[A-Za-z]/.test(text);
+  return fits && needs.every((n) => f.can.has(n)) ? text : tab?.say || (f.can.has('ml') ? 'മലയാളം' : f.script === 'latin' || f.script === 'phone' || f.custom ? f.name : SCRIPTS[f.script].say);
+};
 export function FontList({ value, sample, onPick }: { value: string; sample: string; onPick(f: FontDef): void }) {
   void myFonts.value; void fontVersion.value;
-  const cur = fonts.get(value), cat = useSignal(cur?.custom ? 'mine' : cur?.script === 'latin' ? 'latin' : 'ml');
-  const list = [...fonts.values()].filter((f) => (cat.value === 'mine' ? f.custom : cat.value === 'ml' ? f.script === 'ml' : cat.value === 'latin' || cat.value === 'ar' ? f.script === cat.value && !f.custom : f.tag === cat.value && f.script === 'ml'));
-  const text = short(sample, 10);
+  const cur = fonts.get(value), l = tabs.value, style = useSignal(''), adding = useSignal(false), text = short(sample, 10), miss = missing(sample);
+  const shelf = useShelf<FontDef>('font', [...fonts.values()], l.map((x) => [x.id, x.name, x.name] as const), [['mine', t('my_fonts')]], langOf(sample, cur));
+  const tab = l.find((x) => x.id === shelf.at), all = tab ? fontsFor(tab) : shelf.at === 'mine' ? [...fonts.values()].filter((f) => f.custom) : shelf.items, many = !!tab && all.length > 8;
+  const styles = STYLES.filter(([k]) => !k || all.some((f) => f.tag === k)), at = many && styles.some(([k]) => k === style.value) ? style.value : '', list = at ? all.filter((f) => f.tag === at) : all;
+  if (adding.value) return <><div class="row"><IconBtn n="back" label={t('back')} onClick={() => { adding.value = false; }} /><b class="ttl">{t('add_lang')}</b></div><Languages done={(id) => { adding.value = false; shelf.go(id); }} /></>;
   return (
     <>
-      <div class="row"><Chips opts={cats(TAGS)} value={cat.value} onPick={(v) => { cat.value = v; }} /></div>
+      <div class="row">{shelf.tabs}<IconBtn n="globe" label={t('add_lang')} onClick={() => { adding.value = true; }} /></div>
+      {shelf.field}
+      {many && <div class="row"><Chips opts={styles.map((s) => [s[0], catOf(s)] as const)} value={at} onPick={(v) => { style.value = v; }} /></div>}
+      {miss && <button type="button" class="li miss" onClick={() => { addLang(miss.id); shelf.go(miss.id); }}><Icon n="globe" s={20} /><span>{miss.own}<small>{t('lang_miss')}</small></span><b class="pill on">{t('add')}</b></button>}
       <div class="fonts">
-        <button type="button" class="font add" onClick={async () => { const got = await importFonts(); if (got) { cat.value = 'mine'; onPick(fonts.get(got)!); } }}><Icon n="plus" s={20} /><span>{t('import_font')}</span></button>
-        {list.map((f) => <FontCell key={f.id} f={f} on={f.id === value} text={f.script === 'latin' && !f.hasMl ? (/[A-Za-z]/.test(text) ? text : f.name) : f.script === 'ar' ? 'السلام' : isMalayalam(text) ? text : 'മലയാളം'} onClick={() => onPick(f)} />)}
+        {shelf.at !== '?' && shelf.at !== '*' && shelf.at !== '~' && (
+          <>
+            <button type="button" class="font add" onClick={async () => { const [got] = await importFonts(); if (got) { shelf.go('mine'); onPick(fonts.get(got)!); } }}><Icon n="plus" s={20} /><span>{t('import_font')}</span></button>
+            {!prefs.value.langs.length && <button type="button" class="font add" onClick={() => { adding.value = true; }}><Icon n="globe" s={20} /><span>{t('add_lang')}</span></button>}
+          </>
+        )}
+        {list.map((f) => <FontCell key={f.id} f={f} on={f.id === value} text={shown(f, text, tab)} onClick={() => { used('font', f.id); onPick(f); }} />)}
       </div>
-      {cat.value === 'mine' && <p class="hint">{t('fonts_hint')}</p>}
+      {shelf.at === 'mine' && <p class="hint">{t('fonts_hint')}</p>}
     </>
   );
 }
+/** Tap uses it, press and hold keeps it as a favourite. */
 export function FontCell({ f, on, text, onClick }: { f: FontDef; on: boolean; text: string; onClick(): void }) {
-  const w = nearest(f, 700), p = useMemo(() => newProject({ w: 640, h: 200, bg: { t: 'color', c: on ? '#34322e' : '#242427' }, layers: [newText(text, 0, 1, { style: { ...structuredClone(TEXT0), font: f.id, weight: w, size: 44, width: 5, shadow: undefined } })] }), [f, text, w, on]);
-  return <button type="button" class={`font ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick}><Thumb p={p} w={150} h={47} /><small>{(lang.value === 'ml' && f.ml) || f.name}{f.legacy ? ' · FML' : ''}</small></button>;
+  const hold = useHold(() => star('font', f.id), onClick);
+  const w = nearest(f, 700), p = useMemo(() => newProject({ w: 640, h: 200, bg: { t: 'color', c: on ? '#34322e' : '#242427' }, layers: [newText(text, 0, 1, { style: { ...structuredClone(TEXT0), font: f.id, weight: w, size: 44, width: 0.94, fit: 1, shadow: undefined } })] }), [f, text, w, on]);
+  return <button type="button" class={`font ${on ? 'on' : ''}`} aria-pressed={on} {...hold}><Thumb p={p} w={150} h={47} />{starred('font', f.id) && <i class="cell-s"><Icon n="star" s={13} /></i>}<small>{(lang.value === 'ml' && f.ml) || f.name}{f.legacy ? ' · FML' : ''}</small></button>;
 }
-/** Asks for font files and adds them. Returns the first new font. */
-export async function importFonts(): Promise<string | null> {
+/** Asks for font files and adds them. Returns the new fonts; with `known` also those that were there before. */
+export async function importFonts(known = false): Promise<string[]> {
   const files = await chooseFiles(FONT_FILES);
-  if (!files.length) return null;
+  if (!files.length) return [];
   busy.value = { text: t('import_font'), done: 0 };
-  const { added, failed } = await addFontFiles(files, (d) => { busy.value = { text: t('import_font'), done: d }; });
+  const { added, failed, had } = await addFontFiles(files, (d) => { busy.value = { text: t('import_font'), done: d }; });
   busy.value = null;
   say([added.length ? `${t('fonts_added')}: ${added.length}` : '', failed.length ? `${t('font_failed')}: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` +${failed.length - 3}` : ''}` : ''].filter(Boolean).join('. ') || t('done'), undefined, failed.length ? 6000 : 2600);
-  return added[0]?.id ?? null;
+  return [...added, ...(known ? had : [])].map((f) => f.id);
 }
 
 /* ------------------------------------------------------------------ styling */

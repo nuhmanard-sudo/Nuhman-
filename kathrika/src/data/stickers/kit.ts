@@ -1,6 +1,7 @@
 /** Drawing helpers shared by the stickers. The box is 100 units high, y runs down, light comes from the top left. */
 import { hasRtl, leftward } from '@/engine/text/bidi';
-import { requestFont } from '@/engine/text/fonts';
+import { helpersOf, requestFont } from '@/engine/text/fonts';
+import { needsOf } from '@/engine/text/scripts';
 import { pieces } from '@/ml/script';
 import type { StickerDef } from '../types';
 
@@ -67,7 +68,7 @@ const REST = '"k-manjari","Noto Sans Malayalam","Apple Color Emoji","Noto Color 
 /** Malayalam partner of the Latin families, for when somebody types Malayalam into them. */
 const PAL: Partial<Record<FontId, FontId>> = { poppins: 'baloo', anton: 'tnjoy', bangers: 'tnjoy', fredoka: 'baloo', pacifico: 'chilanka', 'permanent-marker': 'nupuram' };
 /** The font for `ctx.font`. Asks for the file as well, so that a sticker that is drawn too early gets its letters a moment later. */
-const css = (f: FontId, px: number) => { requestFont(f, FONTS[f]); return `${FONTS[f]} ${px}px "k-${f}",${REST}`; };
+const css = (f: FontId, px: number, text: string) => { const l = [f, ...helpersOf(f, needsOf(text))]; for (const id of l) requestFont(id, FONTS[f]); return `${FONTS[f]} ${px}px ${l.map((id) => `"k-${id}",`).join('')}${REST}`; };
 const family = (text: string, f: FontId): FontId => (/[\u0d00-\u0d7f]/.test(text) && PAL[f]) || f;
 
 export interface Word {
@@ -88,7 +89,7 @@ export const glyphs = (s: string, spaces = false): string[] => {
 interface Laid { lines: string[]; size: number; w: number; up: number; down: number; lead: number }
 
 function lay(c: Ctx, text: string, o: Word, font: FontId): Laid {
-  c.font = css(font, 100);
+  c.font = css(font, 100, text);
   const words = text.trim().split(/\s+/), width = (s: string) => { const m = c.measureText(s); return max(m.actualBoundingBoxLeft + m.actualBoundingBoxRight, 1); };
   let best: Laid | null = null; const all = width(words.join(' '));
   for (let n = 1; n <= min(o.lines ?? 1, words.length); n++) {
@@ -187,7 +188,7 @@ export class Pen {
     const { c } = this, s = text.trim(); if (!s) return [0, 0];
     let lw = o.line ? o.lw ?? 5 : 0, deep = o.deep ?? 0; const font = family(s, o.font ?? 'tnjoy'), L = lay(c, o.as?.trim() || s, { ...o, w: o.w - lw, h: o.h - lw - deep }, font), k = L.size; lw = min(lw, k * 27); deep = min(deep, k * 22);
     const H = (L.up + L.down + L.lead * (L.lines.length - 1)) * k, top = -(H + deep) / 2; if (o.as?.trim()) L.lines = [s];
-    c.save(); c.translate((o.x ?? 0) - ((o.side ?? 0) * (L.w * k + lw)) / 2, o.y ?? 0); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.font = css(font, 100); c.direction = leftward(s) ? 'rtl' : 'ltr'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    c.save(); c.translate((o.x ?? 0) - ((o.side ?? 0) * (L.w * k + lw)) / 2, o.y ?? 0); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.font = css(font, 100, s); c.direction = leftward(s) ? 'rtl' : 'ltr'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     let real = 0; const each = (how: 'fillText' | 'strokeText', dy: number) => L.lines.forEach((r, i) => { const m = c.measureText(r), a = m.actualBoundingBoxLeft, b = m.actualBoundingBoxRight; real = max(real, a + b); c[how](r, (a - b) / 2 + ((o.side ?? 0) * (L.w - a - b)) / 2, top / k + dy / k + L.up + i * L.lead); });
     if (this.edge) { c.strokeStyle = c.fillStyle = this.tone; c.lineWidth = (lw + (this.edge * 2) / this.k) / k; for (let d = 0; d <= deep; d += 2) each('strokeText', d); each('fillText', 0); }
     else {

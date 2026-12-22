@@ -130,7 +130,7 @@ describe('which kind of font a file is', () => {
 
   test('an ordinary English font stays one, also with mathematical signs in it', () => {
     const f = importFont(font([...range(0x21, 0x7e), ...range(0xa1, 0xff), 0x2260, 0x221e, 0x2202, ...legacyCodesOf('mlb').filter((c) => c > 0xff)], (c) => any(base.get(c) ?? c)), 'Arial.ttf');
-    expect([f.enc, f.unsure, f.latin]).toEqual(['unicode', false, true]);
+    expect([f.enc, f.unsure, f.can.includes('latin')]).toEqual(['unicode', false, true]);
   });
   test('fonts with Malayalam in place of other letters are told apart', () => {
     expect(importFont(font([...range(0x21, 0x7e), ...range(0xa1, 0xff)], any, 'Nila', [0x2d, 0xad]), 'nila.ttf').enc).toBe('ml');

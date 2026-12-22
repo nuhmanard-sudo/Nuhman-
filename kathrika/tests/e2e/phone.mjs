@@ -231,6 +231,39 @@ FLOWS.backup = async () => {
   return v;
 };
 
+/* ---- languages: fonts that help out, adding one from the list and one that is not in it */
+FLOWS.langs = async () => {
+  const u = await phone('langs'), { page, check } = u, font = readFileSync(execFileSync('fc-match', ['-f', '%{file}', 'sans:fontformat=TrueType']).toString());
+  await u.start(['photo.jpg']); await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('नमस्ते दुनिया'); await u.tab('Font'); await u.wait(500);
+  /** The font that the first letter is really written with. */
+  const writes = () => u.S(async (S) => {
+    const [{ layoutText }, { fonts, loadFonts }] = await Promise.all(['layout', 'fonts'].map((x) => import(`/src/engine/text/${x}.ts`))), { text, style } = S.project.value.layers[0];
+    await loadFonts([{ id: style.font, weight: style.weight, text }]);
+    const l = layoutText(text, style, 1080, 1080), id = l.syls[0].font.match(/"k-([\w-]+)"/)[1];
+    return { id, script: fonts.get(id).script, chosen: style.font, ready: l.ready && document.fonts.check(l.syls[0].font, text) };
+  });
+  const a = await writes(); await u.shot('helper');
+  check(a.ready && a.script === 'deva' && a.chosen !== a.id, 'a Malayalam font has Hindi written by a font that can', JSON.stringify(a));
+  await page.locator('.miss').click(); await u.until((S) => S.prefs.value.langs.includes('hi')); await u.wait(600);
+  await page.locator('.sheet .fonts .font:not(.add)').nth(4).click(); await u.wait(400);
+  const b = await writes(); await u.shot('hindi');
+  check(b.script === 'deva' && b.chosen === b.id, 'the language of the text is offered, and its fonts can be chosen', JSON.stringify(b));
+  const add = () => page.locator('.sheet .ib[aria-label="Add a language"]').click();
+  await add(); await page.locator('.lgs .find input').fill('japan'); await page.locator('.lg').first().click(); await u.wait(500);
+  check(await page.locator('.sheet .fonts .font:not(.add)').count() >= 5 && (await u.S((S) => S.prefs.value.langs.join())) === 'hi,ja', 'a language is added from the list');
+  await add(); await page.locator('.lgx .btn').click(); await page.locator('.lgs.form input').first().fill('Kodava'); await page.locator('.lgs.form input').nth(1).fill('ಕೊಡವ');
+  await u.files([{ name: 'My font.ttf', mimeType: 'font/ttf', buffer: font }], () => page.locator('.lgs.form > .btn').click()); await page.waitForSelector('.lgs.form .hint', { timeout: 30000 });
+  await page.locator('.lgs.form .btn.pri').click(); await u.wait(600); await u.shot('own-language');
+  const own = await u.S(async (S) => { const { tabs, fontsFor } = await import('/src/ui/langs.ts'), l = tabs.value.at(-1), f = fontsFor(l); return { name: l.name, first: !!f[0].custom, knda: f.filter((x) => x.script === 'knda').length }; });
+  check(own.name === 'Kodava' && own.first && own.knda >= 8, 'and one that is not in the list, with a font file', JSON.stringify(own));
+  await u.done(); await u.back(); await u.press('Settings'); await page.locator('.li', { hasText: 'Languages' }).click(); await u.wait(400); await u.shot('languages');
+  const before = await page.locator('.lg.on').count(); await page.locator('.lg.on', { hasText: 'Hindi' }).click(); await u.wait(200);
+  await page.reload(); await page.waitForSelector('.hero');
+  const kept = await u.S((S) => [S.prefs.value.langs.join(), S.prefs.value.ownLangs.length]);
+  check(before === 3 && kept[0] === 'ja' && kept[1] === 1, 'they can be taken away again, and are still there the next time', JSON.stringify([before, kept]));
+  return u;
+};
+
 /* ---- voice recording, captions, silences, matching sound */
 FLOWS.sound = async () => {
   const u = await phone('sound'), { page, check } = u;

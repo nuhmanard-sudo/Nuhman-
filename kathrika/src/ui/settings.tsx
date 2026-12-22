@@ -10,6 +10,7 @@ import { chooseFiles } from './files';
 import { myFonts } from './fontstore';
 import { Icon, Logo } from './icons';
 import { lang, setLang, t } from './i18n';
+import { tabs } from './langs';
 import { backup, clearUnused, restore, unusedFiles } from './projects';
 import { busy, confirmBox, drafts, loadDrafts, prefs, say, screen, setPref } from './state';
 import { IconBtn, Seg, Slider, Toggle } from './widgets';
@@ -39,6 +40,12 @@ const CREDITS: [string, string][] = [
   ['Mediabunny', 'MPL-2.0'], ['FFmpeg (AAC)', 'LGPL-2.1'], ['Preact, fflate', 'MIT'], ['Capacitor', 'MIT'],
 ];
 
+/** The names of all fonts. There are hundreds, so they stay folded in. */
+function FontNames() {
+  const l = [...fonts.values()].filter((f) => !f.custom && f.script !== 'phone').map((f) => f.name);
+  return <details><summary>{t('font')}: {l.length}<small>SIL Open Font License 1.1, Apache License 2.0</small></summary><p>{l.join(', ')}</p></details>;
+}
+
 /** The licences word for word. They are long, so they are only read when someone asks. */
 function LicenceTexts() {
   const text = useSignal('');
@@ -58,6 +65,7 @@ export function SettingsPage() {
         <h2>{t('editing')}</h2>
         <Slider label={t('photo_len')} value={p.photo} min={0.5} max={10} step={0.5} def={3} unit="s" onInput={(photo) => setPref({ photo })} />
         <Toggle label={t('snap')} on={p.snap} onSet={(snap) => setPref({ snap })} />
+        <button type="button" class="li" onClick={() => { screen.value = 'langs'; }}><Icon n="globe" s={21} /><span>{t('langs')}<small>{tabs.value.map((x) => x.name).join(' · ')}</small></span><Icon n="next" s={18} /></button>
         <button type="button" class="li" onClick={() => { screen.value = 'fonts'; }}><Icon n="font" s={21} /><span>{t('my_fonts')}<small>{myFonts.value.length ? `${myFonts.value.length} · ${size(letters)}` : t('fonts_hint')}</small></span><Icon n="next" s={18} /></button>
       </section>
       <section>
@@ -71,7 +79,7 @@ export function SettingsPage() {
       <section class="abt">
         <h2>{t('about')}</h2>
         <div class="li"><Logo s={26} /><span>{lang.value === 'ml' ? 'കത്രിക' : 'Kathrika'} {version}<small>{t('free_sounds')}</small></span></div>
-        <details><summary>{t('credits')}</summary><p>{[...fonts.values()].filter((f) => !myFonts.value.some((m) => m.id === f.id)).map((f) => f.name).join(', ')}<small>SIL Open Font License 1.1, Apache License 2.0</small></p>{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
+        <details><summary>{t('credits')}</summary><FontNames />{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>
     </div>
   );

@@ -2,7 +2,7 @@
 import {
   AudioBufferSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, type AudioCodec, type VideoCodec,
 } from 'mediabunny';
-import { duration, every, TEXT0, type Project } from '../model';
+import { duration, every, TEXT0, type Mark, type Project } from '../model';
 import { breathe, Cancelled } from '../stop';
 import { COVER_TIME, coverShot } from '../cover';
 import { Compositor } from '../gl/compositor';
@@ -37,15 +37,15 @@ export const estimate = (p: Project, o: ExportOpts): number => {
   return o.kind === 'audio' ? (d * 192000) / 8 : o.kind === 'gif' ? w * h * o.fps * d * 0.32 : (d * (rateOf(w, h, o) + 192000)) / 8;
 };
 
-export function fontsIn(p: Project): { id: string; weight: number }[] {
-  const out: { id: string; weight: number }[] = [];
+export function fontsIn(p: Project): { id: string; weight: number; text?: string }[] {
+  const out: { id: string; weight: number; text?: string }[] = [], said: string[] = [];
   let stickers = false;
   every(p, (i) => {
-    if (i.kind === 'text') { out.push({ id: i.style.font, weight: i.style.weight }); for (const m of i.marks ?? []) if (m.font || m.weight) out.push({ id: m.font ?? i.style.font, weight: m.weight ?? i.style.weight }); }
-    else if (i.kind === 'sticker') stickers ||= !i.art;
-    else if (i.kind === 'media' && i.mask?.type === 'text') out.push({ id: i.mask.font ?? TEXT0.font, weight: i.mask.weight ?? TEXT0.weight });
+    if (i.kind === 'text') for (const { font = i.style.font, weight = i.style.weight } of [{}, ...(i.marks ?? [])] as Partial<Mark>[]) out.push({ id: font, weight, text: i.text });
+    else if (i.kind === 'sticker' && !i.art) { stickers = true; if (i.text) said.push(i.text); }
+    else if (i.kind === 'media' && i.mask?.type === 'text') out.push({ id: i.mask.font ?? TEXT0.font, weight: i.mask.weight ?? TEXT0.weight, text: i.mask.text });
   });
-  if (stickers) out.push(...STICKER_FONTS);
+  if (stickers) out.push(...STICKER_FONTS.map((f) => ({ ...f, text: said.join(' ') })));
   return out;
 }
 

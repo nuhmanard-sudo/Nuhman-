@@ -6,8 +6,9 @@ import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
 import { Player } from '@/engine/player';
 import { t, type Str } from './i18n';
+import type { OwnLang } from './langs';
 
-export type Screen = 'settings' | 'home' | 'templates' | 'fonts' | 'fml' | 'edit';
+export type Screen = 'settings' | 'home' | 'templates' | 'fonts' | 'langs' | 'fml' | 'edit';
 export const screen = signal<Screen>('home');
 export const project = signal<Project | null>(null);
 export const sel = signal<Id | null>(null);
@@ -49,8 +50,10 @@ export interface Prefs {
   guide: 'off' | 'thirds' | 'grid' | 'safe';
   /** Seconds a photo gets when it is added. */
   photo: number;
+  /** Languages whose fonts stand beside Malayalam, English and Arabic, and those the person described. */
+  langs: string[]; ownLangs: OwnLang[];
 }
-const PREFS: Prefs = { snap: true, guide: 'off', photo: 3 };
+const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, langs: [], ownLangs: [] };
 export const prefs = signal<Prefs>((() => { try { return { ...PREFS, ...JSON.parse(localStorage.getItem('kathrika.prefs') ?? '{}') }; } catch { return PREFS; } })());
 export function setPref(d: Partial<Prefs>) { prefs.value = { ...prefs.peek(), ...d }; try { localStorage.setItem('kathrika.prefs', JSON.stringify(prefs.peek())); } catch { /* only for now, then */ } }
 

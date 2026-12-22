@@ -3,6 +3,7 @@
  * font, and rebuilds legacy fonts so browsers draw them reliably (see puaOf in legacy.ts).
  */
 import { unzipSync, unzlibSync } from 'fflate';
+import { writable, type ScriptId } from '@/engine/text/scripts';
 import { legacyCodesOf, puaOf, type LegacyEnc } from './legacy';
 
 export interface ImportedFont {
@@ -14,8 +15,8 @@ export interface ImportedFont {
   unsure: boolean;
   /** Legacy codes the font can draw. Empty for Unicode fonts. */
   codes: number[];
-  malayalam: boolean;
-  latin: boolean;
+  /** What it can write, Malayalam first. */
+  can: ScriptId[];
   data: ArrayBuffer;
 }
 
@@ -148,7 +149,7 @@ export function importFont(bytes: Uint8Array, fileName = '', force?: ImportedFon
   const family = names[16] || names[1] || file || 'Font';
   const style = `${names[17] || ''} ${names[2] || ''} ${names[4] || ''} ${file}`;
 
-  const malayalam = cmap.uni.has(0x0d15) && cmap.uni.has(0x0d2e);
+  const malayalam = cmap.uni.has(0x0d15) && cmap.uni.has(0x0d2e), others = writable((c) => cmap.uni.has(c), 0.85).filter((s) => s !== 'ml' && s !== 'latin' && s !== 'west');
   const byCode = new Map<number, number>();
   for (const [c, g] of cmap.uni) byCode.set(c, g);
   if (!byCode.size) for (const [c, g] of cmap.sym) byCode.set(c >= 0xf000 && c <= 0xf0ff ? c - 0xf000 : c, g);
@@ -160,7 +161,7 @@ export function importFont(bytes: Uint8Array, fileName = '', force?: ImportedFon
   let enc: ImportedFont['enc'] = 'unicode';
   let unsure = false;
   if (force) enc = force;
-  else if (!malayalam) {
+  else if (!malayalam && !others.length) {
     const label = `${family} ${names[4] || ''} ${file}`, width = widthOf(f), latin = ACCENTS.filter(([a, b]) => drawn(a) && drawn(b) && width(byCode.get(a)) === width(byCode.get(b))).length >= 6;
     // MLB fonts are told by their characters: file names such as MLBH0NTT (ML + Bhavana) look the same
     if (latin) enc = 'unicode';
@@ -181,7 +182,8 @@ export function importFont(bytes: Uint8Array, fileName = '', force?: ImportedFon
   if (weight <= 500 && /bold|heavy|black/i.test(style)) weight = 700;
   const italic = /italic|oblique/i.test(style) || !!(view(f.tables.get('head')!).getUint16(44) & 2);
 
-  const info = { family, weight, italic, enc, unsure, malayalam, latin: enc === 'unicode' ? byCode.has(0x61) : enc === 'mlb' };
+  const latin: ScriptId[] = byCode.has(0x61) ? ['latin'] : [], can: ScriptId[] = enc === 'unicode' ? [...(malayalam ? ['ml' as const] : []), ...others, ...latin] : ['ml', ...(enc === 'mlb' ? ['latin' as const] : [])];
+  const info = { family, weight, italic, enc, unsure, can };
   if (enc === 'unicode') {
     const data = f.tables.get('OS/2') && cmap.uni.size ? bytes.slice().buffer : build(f, byCode);
     return { ...info, codes: [], data: data as ArrayBuffer };
