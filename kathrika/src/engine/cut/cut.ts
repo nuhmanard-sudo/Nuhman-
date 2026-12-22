@@ -2,14 +2,14 @@
 import { signal } from '@preact/signals';
 import { deflateSync, inflateSync } from 'fflate';
 import { db } from '@/lib/db';
-import { clamp, srcSpan, type Cut, type CutStroke, type Id, type MediaItem } from '../model';
+import { clamp, cutAnew, every, srcSpan, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '../model';
 import { breathe, Cancelled, within } from '../stop';
 import { assetOf, bitmapOf, ensureBitmap, loopOf } from '../media/assets';
 import { picAt } from '../media/loops';
 import { look, type Job } from '../media/watch';
 import { trace } from '../gl/field';
-import { calm, lights, resize, shape } from './mask';
-import type { Found, Shot, What, Wish } from './find';
+import { calm, deepest, lights, resize, shape } from './mask';
+import type { About, Found, Shot, What, Wish } from './find';
 import type { Way } from './net';
 import type { Ask } from './worker';
 
@@ -33,6 +33,15 @@ const PHOTO = 1024, FILM = 512, FINE = 720;
 /** Twice as many pictures a second would take twice as long and show nothing more. */
 const GAP = 1 / 31;
 const FOREVER = 1e9;
+/** Less than this share of the picture is nothing. */
+export const NOTHING_THERE = 5e-4;
+
+export interface CutJob extends Job {
+  /** The moment to begin with, in seconds of the file: what is being looked at comes first. */
+  first?: number;
+  /** Told every now and then how much was found so far, as a share of the picture that shows most of it. */
+  seen?(share: number): void;
+}
 
 export const canCut = (m: Pick<MediaItem, 'asset' | 'sub'>): boolean => { const a = assetOf(m.asset); return !m.sub && (a?.kind === 'video' || a?.kind === 'image'); };
 const isFilm = (id: Id) => assetOf(id)?.kind === 'video' || !!assetOf(id)?.loop;
@@ -74,6 +83,10 @@ async function keep(key: string, asset: Id, l: Stretch[]) {
 const stretchOf = (m: MediaItem, l: Stretch[] | undefined) => l?.find((s) => covered(s, rangeOf(m)));
 /** True when something still has to be worked out before this clip looks as it should. */
 export const lacksCut = async (m: MediaItem): Promise<boolean> => !!m.cut && canCut(m) && !(m.cut.what === 'tap' && !m.cut.at?.length) && !stretchOf(m, await load(keyOf(m, m.cut)));
+/** Every clip that is to be cut out, also inside combined ones. */
+export function cutClips(p: Project): MediaItem[] { const l: MediaItem[] = []; every(p, (i) => { if (i.kind === 'media' && i.cut && !i.off) l.push(i); }); return l; }
+/** Two clips with the same one need the same masks, as far as they show the same part of a file. */
+export const cutKey = (m: MediaItem): string => (m.cut ? keyOf(m, m.cut) : '');
 /** What is known about a clip's cut-out. */
 export function cutInfo(m: MediaItem): { what: What; share: number } | undefined { return m.cut && stretchOf(m, known.get(keyOf(m, m.cut))); }
 
@@ -88,7 +101,7 @@ type Answer = Found & { way: Way | null };
 class Hand {
   private n = 0;
   private waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>();
-  private constructor(private w: Worker | null, private here: { find(s: Shot, o: Wish): Promise<Found>; crowd(s: Shot): Promise<boolean>; way: Way | null; free(): void } | null) {
+  private constructor(private w: Worker | null, private here: { find(s: Shot, o: Wish): Promise<Found>; about(s: Shot): Promise<About>; way: Way | null; free(): void } | null) {
     if (!w) return;
     w.onmessage = (e: MessageEvent<{ id: number; out?: unknown; err?: string }>) => { const x = this.waiting.get(e.data.id); this.waiting.delete(e.data.id); if (e.data.err) x?.no(new Error(e.data.err)); else x?.ok(e.data.out); };
     w.onerror = (e) => { for (const x of this.waiting.values()) x.no(new Error(e.message || 'worker')); this.waiting.clear(); };
@@ -111,19 +124,25 @@ class Hand {
     if (r.way && r.way !== way) { way = r.way; try { localStorage.setItem(WAY, r.way); } catch { /* no storage here */ } }
     return r;
   }
-  crowd(shot: Shot): Promise<boolean> { return this.here ? this.here.crowd(shot) : this.ask({ op: 'crowd', shot }, [shot.px.buffer as ArrayBuffer]); }
+  about(shot: Shot): Promise<About> { return this.here ? this.here.about(shot) : this.ask({ op: 'about', shot }, [shot.px.buffer as ArrayBuffer]); }
   get alone() { return !this.w; }
-  close() { this.w?.terminate(); this.here?.free(); }
+  close() { this.w?.terminate(); this.here?.free(); for (const x of this.waiting.values()) x.no(new Cancelled()); this.waiting.clear(); }
 }
-let hands: Hand[] = [], resting: ReturnType<typeof setTimeout> | undefined;
-/** `n` helpers. They stay for a while, since loading the networks takes a moment. */
+let hands: Hand[] = [], resting: ReturnType<typeof setTimeout> | undefined, using = 0, broken = false;
+/** `n` helpers. */
 async function crew(n: number): Promise<Hand[]> {
-  clearTimeout(resting);
   if (!hands.length) hands.push(await Hand.make());
   if (!hands[0].alone) while (hands.length < n) hands.push(await Hand.make());
   return hands.slice(0, n);
 }
-const dismiss = (soon: boolean) => { clearTimeout(resting); resting = setTimeout(() => { hands.forEach((h) => h.close()); hands = []; }, soon ? 0 : 40000); };
+/** Helpers stay for a while after their work, since loading the networks takes a moment. When something broke they go at once, and the next ones start anew. */
+async function withCrew<T>(work: () => Promise<T>): Promise<T> {
+  clearTimeout(resting);
+  using++;
+  try { return await work(); } catch (e) { if (!(e instanceof Cancelled)) broken = true; throw e; } finally { if (!--using) { if (broken) letGo(); else resting = setTimeout(letGo, 40000); } }
+}
+/** Gives their memory back, unless they are at work. */
+function letGo() { clearTimeout(resting); if (using) return; hands.forEach((h) => h.close()); hands = []; broken = false; }
 
 /* ------------------------------------------------------------------ working it out */
 
@@ -138,6 +157,8 @@ class Packer {
   /** The last mask as it was found, to go on from there. */
   private two: { row: Row; m: Uint8Array; look: Uint8Array }[] = [];
   between(t: number) { this.rows.push({ t, z: null, share: 0 }); }
+  /** What is settled by now. The very first mask counts as well, although it may still change a little. */
+  settled(): Row[] { const q = this.two, last = q[q.length - 1]; return !last ? [] : q.length < 2 ? [{ ...last.row, z: packed(last.m) }] : this.rows.slice(0, this.rows.indexOf(last.row)); }
   add(t: number, m: Uint8Array, look: Uint8Array, share: number) {
     const row: Row = { t, z: null, share }, q = this.two;
     this.rows.push(row);
@@ -192,113 +213,235 @@ const aborted = <T>(stop: AbortSignal, p: Promise<T>) => new Promise<T>((ok, no)
 type Go = (from: number, to: number, side: number, see: (d: ImageData, t: number) => void | Promise<void>, job: Job) => Promise<void>;
 function wayThrough(id: Id): Go {
   if (!assetOf(id)?.loop) return (from, to, side, see, job) => look(id, from, to, side, () => see, job);
-  return async (from, to, side, see, { on, stop }) => {
+  return async (from, to, side, see, { on, stop, rest }) => {
     const l = loopOf(id, () => {})!, a = Math.max(0, Math.ceil(from)), b = Math.min(l.ends.length, to);
-    for (let n = a; n < b; n++) { await see(drawn(l.pic(n, 'cut') as CanvasImageSource, l.w, l.h, side), n); on((n - a) / (b - a)); await breathe(); if (stop.aborted) throw new Cancelled(); }
+    for (let n = a; n < b; n++) { await rest?.(); if (stop.aborted) throw new Cancelled(); await see(drawn(l.pic(n, 'cut') as CanvasImageSource, l.w, l.h, side), n); on((n - a) / (b - a)); await breathe(); if (stop.aborted) throw new Cancelled(); }
   };
 }
 
-/** Whether a video is about people, from a few pictures of it. */
-async function peopled(go: Go, from: number, to: number, hand: Hand, job: Job): Promise<boolean> {
-  const seen: boolean[] = [];
-  for (const k of [0.3, 0.7, 0.5]) {
-    if (seen.length === 2 && seen[0] === seen[1]) break;
-    const t = from + (to - from) * k;
+/** How bright a picture is all over, on a small grid, and how far two such pictures are apart (0 to 255). */
+const tinyOf = (l: Uint8Array, w: number, h: number) => resize(l, w, h, 24, 24), apart = (a: Float32Array, b: Float32Array) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+interface Look { is: About; tiny: Float32Array }
+/**
+ * What a video is about on the whole, and at `from`, where the work begins. Two pictures that agree are enough for the whole. One look can be wrong, so
+ * people need a second one in the same scene. Nobody there yet, in a scene that does have people later on, still counts as people.
+ */
+async function subject(go: Go, from: number, [a, b]: number[], next: number, hand: Hand, job: Job): Promise<{ what: What; first: What }> {
+  const glance = async (t: number): Promise<Look | null> => {
     let d: ImageData | null = null;
     const once = new AbortController();
-    await go(t, Math.max(t + 0.35, t + 1e-3), 256, (x) => { d ??= x; once.abort(); }, { on: () => {}, stop: once.signal }).catch(() => {});
+    await go(t, t + 0.35, 256, (x) => { d ??= x; once.abort(); }, { on: () => {}, stop: once.signal }).catch(() => {});
     if (job.stop.aborted) throw new Cancelled();
-    if (d) seen.push(await aborted(job.stop, hand.crowd(shot(d))));
-  }
-  return seen.filter((v) => v).length * 2 > seen.length;
+    const p = d as ImageData | null;
+    return p && { tiny: tinyOf(lights(p.data), p.width, p.height), is: await aborted(job.stop, hand.about(shot(p))) };
+  };
+  const here = await glance(from), seen = here ? [here] : [], people = () => seen.filter((x) => x.is === 'people').length;
+  for (const k of [0.3, 0.7, 0.5]) { if (people() > 1 || seen.length - people() > 1) break; const x = await glance(a + (b - a) * k); if (x) seen.push(x); }
+  const what: What = people() * 2 > seen.length ? 'people' : 'thing', same = seen.some((x) => x !== here && x.is === 'people' && apart(x.tiny, here!.tiny) < 30);
+  if (!here?.is) return { what, first: what };
+  return { what, first: same || (here.is === 'people' && (await glance(from + next))?.is !== 'thing') ? 'people' : 'thing' };
 }
-
+/** A picture on its way: its brightness, the same on a small grid, and the points that were tapped in it. */
+interface Pic { d: ImageData; t: number; lk: Uint8Array; tiny: Float32Array; here: [number, number][] }
 /** The mask of a picture close by. `age` counts for how long the thing has not been seen. */
 interface Near { mask: Uint8Array; w: number; h: number; age: number }
-/** A video. `old` is what is known already; it is only made longer. */
-async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: Job): Promise<Stretch> {
+/** Stopped, with what was there by then. */
+class Partly extends Cancelled { constructor(readonly s: Stretch) { super(); } }
+/** A video. `old` is what is known already; it is only made longer. `part` gets what is there while the rest is still being worked out. */
+async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob, part: (s: Stretch) => void): Promise<Stretch> {
   const a = assetOf(m.asset)!, go = wayThrough(m.asset), loop = a.loop ? (await ensureBitmap(m.asset), loopOf(m.asset, () => {})) : null, { stop } = job;
   let [lo, hi] = rangeOf(m);
   // a little more than asked for, so small trims later need no second pass
   if (loop) hi = loop.ends.length; else { lo = Math.max(0, lo - 0.5); hi = Math.min(a.dur || hi, hi + 0.5); }
-  const [first] = await crew(1), what: What = old?.what ?? (c.what !== 'auto' ? c.what : (await peopled(go, loop ? 0 : m.in, loop ? hi : hi - 0.5, first, job)) ? 'people' : 'thing');
-  const taps = what === 'tap' ? (c.at ?? []).map(([x, y, t]) => ({ x, y, t: loop ? picAt(loop, t) : t })).sort((x, y) => x.t - y.t) : [];
-  // what was tapped is followed from there in both directions
-  const from = taps.length ? clamp(taps[0].t - (loop ? 0 : 0.01), 0, hi) : lo;
+  const taps = c.what === 'tap' ? (c.at ?? []).map(([x, y, t]) => ({ x, y, t: loop ? picAt(loop, t) : t })).sort((x, y) => x.t - y.t) : [];
+  // what was tapped is followed from there in both directions, and what is looked at comes first
+  const from = taps.length ? clamp(taps[0].t - (loop ? 0 : 0.01), 0, hi) : job.first === undefined ? lo : clamp(loop ? picAt(loop, job.first) : job.first, lo, hi - (loop ? 1 : 0.3));
   if (old) { lo = Math.min(lo, old.from); hi = Math.max(hi, old.to); } else if (taps.length) { lo = Math.min(lo, from); hi = Math.max(hi, from + (loop ? 1 : 0.2)); }
-  const parts: { a: number; b: number; back?: boolean; near?: Near }[] = [], edge = (i: number): Near | undefined => (old && what !== 'people' ? { mask: single(old, i), w: old.w, h: old.h, age: 0 } : undefined);
+  // with `auto` the clip is about what most of its pictures show, and a scene that begins with a cut is judged for itself
+  const auto = c.what === 'auto', [first] = await crew(1), about = auto && !old ? await subject(go, from, loop ? [0, hi] : [m.in, hi - 0.5], loop ? 6 : 0.4, first, job) : null;
+  const what: What = old?.what ?? about?.what ?? (c.what as What), kind0 = about?.first ?? what, heavy = !!c.fine || what !== 'people' || kind0 !== 'people';
+  const parts: { a: number; b: number; back?: boolean; near?: Near }[] = [], edge = (i: number): Near | undefined => (old && (auto || what !== 'people') ? { mask: single(old, i), w: old.w, h: old.h, age: 0 } : undefined);
   // a stretch that gets longer goes on from its first and last picture, not from the times it was asked for
   if (!old) parts.push({ a: from, b: hi }); else if (hi > old.to + 1e-3) parts.push({ a: old.t[old.t.length - 1], b: hi, near: edge(old.at.length - 2) });
   if (lo < (old?.from ?? from) - 1e-3) parts.push({ a: lo, b: old?.t[0] ?? from, back: true, near: edge(0) });
 
-  const rows: Row[] = old ? rowsOf(old) : [], whole = parts.reduce((s, p) => s + p.b - p.a, 0) || 1, side = c.fine ? FINE : FILM, quiet: Job = { on: () => {}, stop };
+  const rows: Row[] = old ? rowsOf(old) : [], whole = parts.reduce((s, p) => s + p.b - p.a, 0) || 1, side = c.fine ? FINE : FILM, quiet: Job = { on: () => {}, stop, rest: job.rest };
   let done = 0, size = { w: old?.w ?? 0, h: old?.h ?? 0 }, team: Hand[] = [], start: Promise<Near | null> | undefined;
   const free: Hand[] = [], waiting: ((h: Hand) => void)[] = [];
   const give = (h: Hand) => { const w = waiting.shift(); if (w) w(h); else free.push(h); }, take = () => new Promise<Hand>((ok) => { const h = free.pop(); if (h) ok(h); else waiting.push(ok); });
   give(first); team = [first];
+  /** The part being gone through, and how far it has got. */
+  const now: { p?: (typeof parts)[number]; pack?: Packer; at?: number } = {};
+  let most = 0, told = -1e9;
+  const all = (l: Row[], a: number, b: number) => { const seen = new Set<number>(), own = l.filter((r) => { const k = Math.round(r.t * 2000); return !seen.has(k) && !!seen.add(k); }); return joined(own, size.w, size.h, what, a, b); };
+  /** Everything there is by now, in one piece. */
+  const sofar = (p: (typeof parts)[number], l: Row[], at: number) => all([...rows, ...l], p.back ? at : old?.from ?? p.a, p.back ? hi : at);
 
-  for (const p of parts) {
-    const pack = new Packer(), open: Promise<unknown>[] = [], say = (t: number) => job.on(clamp((done + (p.back ? p.b - t : t - p.a)) / whole, 0, 1));
+  const through = async (p: (typeof parts)[number]) => {
+    const pack = new Packer(), open: Promise<unknown>[] = [], say = (t: number) => {
+      if (stop.aborted) return;
+      now.at = t;
+      job.on(clamp((done + (p.back ? p.b - t : t - p.a)) / whole, 0, 1));
+      const l = pack.settled();
+      if (l.length && performance.now() - told > (told < 0 ? 0 : 900)) { told = performance.now(); part(sofar(p, l, p.back ? Math.min(...l.map((r) => r.t)) : Math.max(...l.map((r) => r.t)))); job.seen?.(most); }
+    };
+    Object.assign(now, { p, pack, at: undefined });
     // `near` is the mask the next pictures start from. In the second direction that is the one of the first picture in the first direction
-    let chain: Promise<unknown> = Promise.resolve(), near: Promise<Near | null> = p.near ? Promise.resolve(p.near) : p.back && start ? start : Promise.resolve(null), since = 1e9, searched = -1e9, n = 0, small: Float32Array | null = null;
-    const one = async (d: ImageData, t: number) => {
-      size = { w: d.width, h: d.height };
-      const lk = lights(d.data), tiny = resize(lk, d.width, d.height, 24, 24), jump = !!small && tiny.reduce((s, v, i) => s + Math.abs(v - small![i]), 0) / 576 > 40, here = taps.filter((x) => Math.abs(x.t - t) < (loop ? 0.5 : 0.034)).map(({ x, y }): [number, number] => [x, y]);
-      small = tiny;
-      // every picture of a person stands for itself. A thing is followed from one to the next; those in between can be done at the same time by the others
-      const link = what !== 'people' && (since >= team.length - 1 || here.length > 0 || (jump && what === 'thing')), before = jump && what === 'thing' ? Promise.resolve(null) : near, search = link && (jump || n - searched >= 12);
+    let chain: Promise<unknown> = Promise.resolve(), near: Promise<Near | null> = p.near ? Promise.resolve(p.near) : p.back && start ? start : Promise.resolve(null), since = 1e9, searched = -1e9, n = 0;
+    /** The scene: what it is about, and when to look whether somebody has come into view after all. That needs two looks in a row. */
+    let kind = kind0, again = kind0 !== what && what === 'people' ? 12 : Infinity, votes = 0;
+    // for how many pictures nobody has been seen, and what the last one with somebody looked like
+    const gone: { n: number; last: Float32Array | null } = { n: 0, last: null };
+    const ask = (x: Pic) => aborted(stop, first.about(shot(copyOf(x.d))));
+    const one = async ({ d, t, lk, tiny, here }: Pic, fresh: boolean) => {
+      // every picture of a person stands for itself. A thing is followed from one to the next; those in between can be done at the same time by the others,
+      // but not with the graphics chip, which there is only one of
+      const as = kind, alone = as !== 'people' && way !== 'cpu', link = as !== 'people' && (since >= (alone ? 0 : team.length - 1) || here.length > 0 || fresh), before = fresh ? Promise.resolve(null) : near, search = link && (fresh || n - searched >= 12);
       since = link ? 0 : since + 1;
       if (search) searched = n;
       n++;
       const r = (async () => {
-        const like = what === 'people' ? null : await before, h = await take();
-        try { return { f: await h.find(shot(d), { what, film: true, fine: c.fine, like: like ?? undefined, taps: here, search }), like }; } finally { give(h); }
+        const like = as === 'people' ? null : await before, h = alone ? first : await take();
+        try { if (stop.aborted) throw new Cancelled(); return { f: await h.find(shot(d), { what: as, film: true, fine: c.fine, like: like ?? undefined, taps: here, search }), like }; } finally { if (!alone) give(h); }
       })();
       r.catch(() => {});
-      if (link) { near = r.then(({ f, like }) => (f.share > 5e-4 ? { mask: f.mask, w: d.width, h: d.height, age: 0 } : like && like.age < 6 ? { ...like, age: like.age + 1 } : null)); near.catch(() => {}); if (!p.back && !p.near) start ??= near; }
-      chain = chain.then(async () => { const { f } = await r; pack.add(t, f.mask, lk, f.share); say(t); });
+      if (link) { near = r.then(({ f, like }) => (f.share > 5e-4 ? { mask: f.mask, w: d.width, h: d.height, age: 0 } : like && like.age < 6 ? { ...like, age: like.age + 1 } : null)); near.catch(() => {}); if (!p.back && !p.near && n === 1) start = near; }
+      chain = chain.then(async () => { const { f } = await r; most = Math.max(most, f.share); if (f.share > 0.002) Object.assign(gone, { n: 0, last: tiny }); else gone.n++; pack.add(t, f.mask, lk, f.share); say(t); });
       chain.catch(() => {});
       open.push(chain);
       if (team.length === 1 && n === 1) { // the first one finds out how fast this device is at what, and then the others come
-        if (!way && (c.fine || what !== 'people')) await aborted(stop, r);
-        team = await crew((c.fine || what !== 'people') && way === 'gpu' ? 1 : clamp(Math.floor((navigator.hardwareConcurrency || 4) / 2), 1, 3));
+        if (!way && heavy) await aborted(stop, r);
+        team = await crew(heavy && way === 'gpu' ? 1 : clamp(Math.floor((navigator.hardwareConcurrency || 4) / 2), 1, 3));
         team.slice(1).forEach(give);
       }
       if (open.length >= team.length * 2 + 1) await aborted(stop, open.shift()!);
     };
+    // the first pictures of a new scene are held back until it is clear what it is about
+    let held: Pic[] | null = null, small: Float32Array | null = null, usual = 6;
+    const scene = async () => {
+      const l = held!;
+      held = null;
+      let is = await ask(l[0]);
+      if (is === 'people') for (const i of new Set([l.length >> 1, l.length - 1])) if (i && (await ask(l[i])) === 'thing') { is = 'thing'; break; }
+      kind = is ?? what; votes = 0; gone.n = 0; again = kind !== what && what === 'people' ? n + 12 : Infinity;
+      for (const [i, x] of l.entries()) await one(x, !i);
+    };
+    const see = async (d: ImageData, t: number) => {
+      const lk = lights(d.data), x: Pic = { d, t, lk, tiny: tinyOf(lk, d.width, d.height), here: taps.filter((q) => Math.abs(q.t - t) < (loop ? 0.5 : 0.034)).map(({ x, y }): [number, number] => [x, y]) };
+      const step = small ? apart(x.tiny, small) : 0, jump = step > 40 || (step > 20 && step > 4 * usual);
+      if (!small) size = { w: d.width, h: d.height };
+      small = x.tiny;
+      usual += (step - usual) * 0.2;
+      if (!auto) return one(x, jump && what === 'thing');
+      // where an earlier stretch goes on, what was cut out at its end goes on, too
+      if (old && !n && !held) kind = (await ask(x)) === 'people' ? 'people' : single(old, p.back ? 0 : old.at.length - 2).some((v) => v > 127) ? 'thing' : what;
+      // a soft change of scenes has no jump, but nobody is seen any more and everything looks different
+      else if (jump || (!held && kind === 'people' && gone.n > 8 && gone.last && apart(gone.last, x.tiny) > 30)) { if (held) await scene(); held = [x]; return; }
+      if (held) { held.push(x); if (held.length >= 12) await scene(); return; }
+      if (n >= again) { votes = (await ask(x)) === 'people' ? votes + 1 : 0; again = n + (votes ? 4 : 12); if (votes > 1) { kind = 'people'; again = Infinity; } }
+      return one(x, false);
+    };
     let last = -1;
-    const apart = (t: number) => { if (!loop && last >= 0 && t - last < GAP) { pack.between(t); return false; } last = t; return true; };
-    if (!p.back) await go(p.a, p.b, side, async (d, t) => { if ((!old || t > p.a + 1e-3) && apart(t)) await one(d, t); }, quiet);
+    const far = (t: number) => { if (!loop && last >= 0 && t - last < GAP) { pack.between(t); return false; } last = t; return true; };
+    if (!p.back) await go(p.a, p.b, side, async (d, t) => { if ((!old || t > p.a + 1e-3) && far(t)) await see(d, t); }, quiet);
     else for (let b = p.b, step = loop ? 24 : 0.8; b > p.a + 1e-3; b -= step) { // backwards: a handful of pictures is read at a time and gone through from its end
       const group: { d: ImageData; t: number }[] = [], a = Math.max(p.a, b - step);
       last = -1;
-      await go(a, b, side, (d, t) => { if (t < b - 1e-4 && (t >= a - 1e-4 || a <= p.a) && apart(t)) group.push({ d, t }); }, quiet);
-      for (const x of group.reverse()) await one(x.d, x.t);
+      await go(a, b, side, (d, t) => { if (t < b - 1e-4 && (t >= a - 1e-4 || a <= p.a) && far(t)) group.push({ d, t }); }, quiet);
+      for (const x of group.reverse()) await see(x.d, x.t);
     }
+    if (held) await scene();
     await aborted(stop, chain);
     rows.push(...pack.end());
     done += p.b - p.a;
+  };
+  try { for (const p of parts) await through(p); } catch (e) {
+    const { p, pack, at } = now;
+    if (!(e instanceof Cancelled) || loop || !p || !pack || at === undefined) throw e;
+    throw new Partly(sofar(p, pack.end().filter((r) => (p.back ? r.t >= at - 1e-6 : r.t <= at + 1e-6)), at));
   }
-  const seen = new Set<number>(), own = rows.filter((r) => { const k = Math.round(r.t * 2000); return !seen.has(k) && !!seen.add(k); });
-  return joined(own, size.w, size.h, what, loop ? 0 : lo, loop ? FOREVER : hi);
+  job.seen?.(most);
+  return loop ? all(rows, 0, FOREVER) : all(rows, lo, hi);
 }
 
 const busyWith = new Map<string, Promise<unknown>>();
 /** Works out what a clip still lacks. Tells what was found. */
-export async function cutClip(m: MediaItem, job: Job): Promise<{ what: What; share: number }> {
+export async function cutClip(m: MediaItem, job: CutJob): Promise<{ what: What; share: number }> {
   const c = m.cut!, key = keyOf(m, c);
   await busyWith.get(key)?.catch(() => {}); // the same thing is being done already
   const l = await load(key), have = stretchOf(m, l);
   if (have) return have;
   const range = rangeOf(m), near = l.find((s) => s.from <= range[1] + 0.5 && s.to >= range[0] - 0.5);
-  const work = isFilm(m.asset) ? film(m, c, near, job) : photo(m.asset, c, job);
+  const withThis = (s: Stretch) => [...known.get(key)!.filter((o) => o !== near && !(o.from >= s.from && o.to <= s.to)), s], put = (s: Stretch) => keep(key, m.asset, withThis(s));
+  const work = withCrew(() => (isFilm(m.asset) ? film(m, c, near, job, (s) => { known.set(key, withThis(s)); cutVersion.value++; }) : photo(m.asset, c, job)));
   busyWith.set(key, work);
   try {
     const s = await work;
-    await keep(key, m.asset, [...l.filter((o) => o !== near && !(o.from >= s.from && o.to <= s.to)), s]);
-    dismiss(false);
+    await put(s);
     return s;
-  } catch (e) { dismiss(true); throw e; } finally { busyWith.delete(key); }
+  } catch (e) {
+    if (e instanceof Partly) await put(e.s); // so that nothing has to be done twice
+    throw e;
+  } finally { if (busyWith.get(key) === work) busyWith.delete(key); }
+}
+/** Everything that is still lacking, before a film is made. `failed` hears of clips that keep their background, because this device cannot do it. */
+export async function cutAll(clips: MediaItem[], { on, stop }: Job, failed: (m: MediaItem) => void): Promise<void> {
+  const l: MediaItem[] = [], long = (m: MediaItem) => (isFilm(m.asset) ? Math.max(0.5, srcSpan(m)) : 0.5);
+  for (const m of clips) if (await lacksCut(m)) l.push(m);
+  if (!l.length) return;
+  const whole = l.reduce((s, m) => s + long(m), 0);
+  let done = 0;
+  for (const m of l) {
+    try { await cutClip(m, { on: (d) => on((done + d * long(m)) / whole), stop }); } catch (e) { if (e instanceof Cancelled || stop.aborted) throw e; console.error(e); failed(m); }
+    done += long(m);
+  }
+  letGo(); // the film needs the memory
+}
+/** Only what a single picture of the clip needs, at time `t` of its file. */
+export async function cutMoment(m: MediaItem, t: number, stop: AbortSignal): Promise<void> {
+  if (!(await lacksCut(m)) || cutAt(m, t, 0, true)) return;
+  const near = m.cut!.what !== 'tap' || !isFilm(m.asset) || m.cut!.at!.some((p) => Math.abs(p[2] - t) < 0.034);
+  await (near ? cutHere(m, t, null, stop) : cutClip(m, { on: () => {}, stop }));
+}
+
+/**
+ * Only the picture at time `t` of the file, for somebody who points at things: they see at once what was understood, and the rest of the clip follows
+ * later. `was` is the clip before the last tap; what it had found there stays. Gives the share of the picture that was found.
+ */
+export async function cutHere(m: MediaItem, t: number, was: MediaItem | null, stop: AbortSignal): Promise<number> {
+  if (!isFilm(m.asset)) return (await cutClip(m, { on: () => {}, stop })).share;
+  const c = m.cut!, key = keyOf(m, c), side = c.fine ? FINE : FILM, last = was?.cut && was.cut.what === 'tap' ? plain(was, t) : undefined;
+  if (assetOf(m.asset)!.loop) { await ensureBitmap(m.asset); t = picAt(loopOf(m.asset, () => {})!, t); }
+  let d: ImageData | null = null, at = t;
+  const once = new AbortController();
+  await wayThrough(m.asset)(t, t + 0.35, side, (x, s) => { if (d) return; d = x; at = s; once.abort(); }, { on: () => {}, stop: once.signal }).catch(() => {});
+  if (stop.aborted) throw new Cancelled();
+  const pic = d as ImageData | null;
+  if (!pic) throw new Error('no picture');
+  const taps = (c.at ?? []).filter((p) => Math.abs((assetOf(m.asset)!.loop ? picAt(loopOf(m.asset, () => {})!, p[2]) : p[2]) - at) < 0.034).map(([x, y]): [number, number] => [x, y]);
+  const f = await withCrew(async () => {
+    const [hand] = await crew(1), what = c.what !== 'auto' ? c.what : ((await aborted(stop, hand.about(shot(copyOf(pic))))) ?? 'thing');
+    return aborted(stop, hand.find(shot(pic), { what, film: true, fine: c.fine, taps, like: last && { mask: last.v, w: last.w, h: last.h } }));
+  });
+  await load(key);
+  if (f.share > NOTHING_THERE) { known.set(key, [...known.get(key)!, joined([{ t: at, z: packed(f.mask), share: f.share }], pic.width, pic.height, f.what, at, at)]); cutVersion.value++; }
+  return f.share;
+}
+/** The mask as it was found, before anything was changed by hand. */
+const plain = (m: MediaItem, t: number) => cutAt({ ...m, cut: { ...m.cut!, grow: undefined, soft: undefined, brush: undefined } }, t);
+/** Pixels go to the helper for good, so whoever needs them twice sends a copy. */
+const copyOf = (d: ImageData) => new ImageData(d.data.slice(), d.width, d.height);
+/** The cut-out for a still picture taken from a clip at time `t`: it looks as the clip did at that moment. */
+export async function stillCut(m: MediaItem, t: number, still: Id): Promise<Cut | undefined> {
+  if (!m.cut || still === m.asset) return m.cut;
+  const s = plain(m, t);
+  if (!s) return cutAnew(m.cut);
+  // points deep inside it stand for those that were tapped somewhere else in the film
+  const at = m.cut.what === 'tap' ? deepest(resize(s.v, s.w, s.h, s.w, s.h, 1, 1, undefined, 1 / 255), s.w, s.h, 3, 0.4).map(([x, y]): [number, number, number] => [+x.toFixed(3), +y.toFixed(3), 0]) : undefined;
+  if (at && !at.length) return cutAnew(m.cut);
+  const c: Cut = { ...m.cut, at };
+  await keep(keyOf({ asset: still }, c), still, [joined([{ t: 0, z: packed(s.v), share: s.v.reduce((n, v) => n + +(v > 127), 0) / s.v.length }], s.w, s.h, cutInfo(m)?.what ?? 'thing', 0, FOREVER)]);
+  return c;
 }
 
 /* ------------------------------------------------------------------ handing them out */
@@ -316,19 +459,27 @@ function remember(key: string, make: () => Uint8Array): Uint8Array {
 function single(s: Stretch, n: number): Uint8Array { const o = inflateSync(s.z.subarray(s.at[n], s.at[n + 1]), { out: new Uint8Array(s.w * s.h) }); for (let i = 0; i < o.length; i++) o[i] = o[i] >= 63 ? 255 : o[i] << 2; return o; }
 
 const NOTHING: CutMask = { w: 1, h: 1, v: new Uint8Array(1), ver: '' };
+/** Other masks of the same file that will do until the right ones are there: those of the other quality, and those from before the last tap. */
+function instead(m: MediaItem, c: Cut): Cut[] {
+  const l: Cut[] = [], film = isFilm(m.asset);
+  if (film) l.push({ ...c, fine: !c.fine });
+  if (c.what === 'tap') for (let n = (c.at?.length ?? 0) - 1; n > 0 && l.length < 8; n--) { const at = c.at!.slice(0, n); l.push({ ...c, at }); if (film) l.push({ ...c, at, fine: !c.fine }); }
+  return l;
+}
 /**
- * The mask of a clip at time `t` of its file, or undefined while there is none. `mix`: share of the following picture.
- * `peek` only tells whether there is one.
+ * The mask of a clip at time `t` of its file, or undefined while there is none, or when nothing was found in the whole clip. `mix`: share of the following
+ * picture. `peek` only tells whether there is one.
  */
 export function cutAt(m: MediaItem, t: number, mix = 0, peek = false): CutMask | undefined {
   const c = m.cut;
   if (!c || !canCut(m)) return undefined;
-  const key = keyOf(m, c), l = known.get(key);
-  if (!l) { void load(key); return undefined; }
   const a = assetOf(m.asset);
   if (a?.loop) { const p = loopOf(m.asset, () => cutVersion.value++); if (!p) return undefined; t = picAt(p, t); }
-  const s = l.find((x) => x.from <= t + 0.06 && x.to >= t - 0.06);
-  if (!s?.t.length) return undefined;
+  let key = keyOf(m, c);
+  const at = (k: string): Stretch | undefined => { const l = known.get(k); if (!l) void load(k); return l?.find((x) => x.from <= t + 0.06 && x.to >= t - 0.06 && x.t.length); };
+  let s = at(key);
+  if (!s) for (const o of instead(m, c)) { const k = keyOf(m, o); s = at(k); if (s) { key = k; break; } }
+  if (!s || s.share < NOTHING_THERE) return undefined;
   if (peek) return NOTHING;
   let i = 0, j = s.t.length - 1;
   while (i < j) { const q = (i + j + 1) >> 1; if (s.t[q] <= t + 0.004) i = q; else j = q - 1; }

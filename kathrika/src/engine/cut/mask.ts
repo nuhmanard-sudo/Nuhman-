@@ -161,10 +161,10 @@ export function stays(m: Float32Array, last: Float32Array, w: number, h: number,
   const [sw, sh] = coarse(w, h), was = each(resize(last, w, h, sw, sh), (v) => +(v > 0.5)), wide = blurBox(was, sw, sh, Math.max(1, Math.round(far * 128))), near = blurBox(was, sw, sh, 2);
   return pieces(m, w, h, (v, i) => v > 0.35 && wide[i] > 1e-6, (all) => all.filter((p) => p.reduce((n, i) => n + +(near[i] > 1e-6), 0) > 0.3 * p.length));
 }
-/** Only the main piece, and those that count at least `least` of what it counts: their size times how certain `sure` is about them. */
-export function mains(m: Float32Array, sure: Float32Array, w: number, h: number, least: number): Float32Array {
-  const c = resize(sure, w, h, ...coarse(w, h)), count = (p: Int32Array) => p.reduce((s, i) => s + c[i] * c[i], 0);
-  return pieces(m, w, h, (v) => v > 0.35, (all) => { const n = all.map(count), most = Math.max(0, ...n); return all.filter((_, i) => n[i] >= least * most); });
+/** Only the main piece, those that count at least `least` of what it counts (their size times how certain `sure` is about them), and those at one of the points `at`. */
+export function mains(m: Float32Array, sure: Float32Array, w: number, h: number, least: number, at: Pt[] = []): Float32Array {
+  const [sw, sh] = coarse(w, h), c = resize(sure, w, h, sw, sh), count = (p: Int32Array) => p.reduce((s, i) => s + c[i] * c[i], 0), own = new Set(at.map(([x, y]) => clamp(Math.floor(y * sh), 0, sh - 1) * sw + clamp(Math.floor(x * sw), 0, sw - 1)));
+  return pieces(m, w, h, (v) => v > 0.35, (all) => { const n = all.map(count), most = Math.max(0, ...n); return all.filter((p, i) => n[i] >= least * most || (own.size && p.some((q) => own.has(q)))); });
 }
 /** Share of the picture that belongs to a mask. */
 export const share = (m: ArrayLike<number>, mid = 0.5) => { let n = 0; for (let i = 0; i < m.length; i++) if (m[i] > mid) n++; return n / m.length; };

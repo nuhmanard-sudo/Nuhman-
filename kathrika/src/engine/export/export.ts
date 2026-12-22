@@ -5,7 +5,8 @@ import { breathe, Cancelled } from '../stop';
 import { COVER_TIME, coverShot } from '../cover';
 import { Compositor } from '../gl/compositor';
 import { ExportFrames } from '../media/decode';
-import { lutOf } from '../media/assets';
+import { assetOf, lutOf } from '../media/assets';
+import { cutAll, cutClips } from '../cut/cut';
 import { loadFonts } from '../text/fonts';
 import { mix, prepareSounds, sounds } from '../audio/mix';
 import { SR } from '../audio/pcm';
@@ -17,8 +18,8 @@ import { asked, inMp4, track, waysFor, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
-export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[] }
-export type Progress = (p: { stage: 'sound' | 'render' | 'finish'; done: number; left?: number }) => void;
+export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[] }
+export type Progress = (p: { stage: 'sound' | 'cut' | 'render' | 'finish'; done: number; left?: number }) => void;
 export { Cancelled };
 
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
@@ -108,14 +109,15 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
     paused = performance.now();
   };
   try {
-    await frames.stills();
-    await front?.stills();
+    await frames.stills({ on: (done) => on({ stage: 'cut', done }), stop });
+    await front?.stills({ on: () => {}, stop });
+    began = paused = performance.now();
     if (o.kind === 'gif') {
       const gif = new GifWriter(w, h), delay = Math.max(2, Math.round(100 / o.fps));
       const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
       const x = c2.getContext('2d', { willReadFrequently: true })!;
       for (let i = 0; i < n; i++) { await draw(i); x.drawImage(comp.canvas as HTMLCanvasElement, 0, 0); gif.add(x.getImageData(0, 0, w, h).data, delay); await report(i + 1); }
-      return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing] };
+      return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing], uncut: [...frames.uncut] };
     }
 
     for (const way of ways) { const r = await write(way, way === ways[ways.length - 1]); if (r) return r; }
@@ -170,7 +172,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
       return null;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm';
-    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...frames.missing] };
+    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...frames.missing], uncut: [...frames.uncut] };
   }
 }
 
@@ -199,6 +201,8 @@ async function audioOnly(p: Project, from: number, len: number, on: Progress, ch
 async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: number, from: number, to: number, on: Progress, stop: AbortSignal): Promise<Result> {
   const type = ['video/mp4;codecs=avc1.42E028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t));
   if (!type) throw new Error('no-encoder');
+  const uncut: string[] = [];
+  await cutAll(cutClips(p), { on: (done) => on({ stage: 'cut', done }), stop }, (m) => uncut.push(assetOf(m.asset)?.name ?? m.asset));
   await loadFonts(fontsIn(p));
   const canvas = document.createElement('canvas');
   const player = new Player(canvas, { size: [w, h] });
@@ -222,7 +226,7 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
     rec.stop();
     await ended;
     const mime = type.split(';')[0];
-    return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [] };
+    return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [], uncut };
   } finally { player.dispose(); }
 }
 

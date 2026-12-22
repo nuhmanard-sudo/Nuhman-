@@ -17,7 +17,7 @@ export async function followOn(p: Project, hide: ReadonlySet<Id>, box: { x: numb
   const fps = Math.min(30, p.fps), n = Math.max(2, Math.round((to - from) * fps)), frames = new ExportFrames(p, fps, from, to, [p.w * k, p.h * k]), found: (Found & { t: number })[] = [];
   let f: Follower | null = null, W = 1, H = 1, bad = 0, lost = false, last = performance.now();
   try {
-    await frames.stills();
+    await frames.stills({ on: () => {}, stop }, false); // what is followed can be seen with its background as well
     for (let i = 0; i < n; i++) {
       const t = from + i / fps;
       await frames.prepare(t);

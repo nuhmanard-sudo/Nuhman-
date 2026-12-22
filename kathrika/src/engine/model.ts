@@ -143,10 +143,12 @@ export interface Cut {
   invert?: boolean;
   /** Painted by hand, in shares of the upright picture. `w` is a share of its longer side. */
   brush?: CutStroke[];
-  /** What becomes of the rest. Without it, one sees through. */
+  /** What becomes of the rest, and how strongly, 0..1. Without it, one sees through. */
   back?: { how: 'blur' | 'grey' | 'dark' | 'color'; amt: number; c?: string };
 }
 export interface CutStroke { add?: boolean; w: number; p: number[] }
+/** The same way of cutting out for another file. What was tapped on and painted belongs to one picture only. */
+export const cutAnew = (c: Cut | undefined): Cut | undefined => c && { ...c, what: c.what === 'tap' ? 'auto' : c.what, at: undefined, brush: undefined };
 
 export interface MediaItem extends Item, ColorProps, SoundProps {
   kind: 'media';

@@ -7,19 +7,20 @@ import { breathe, Cancelled } from '../stop';
 import { assetOf, blobOf, openInput, seekTo, videoElement } from './assets';
 import { between, evenLight, findCuts, greyOf, Meter, steadyPath, type Steady, type Track } from './motion';
 
-export interface Job { on(done: number): void; stop: AbortSignal }
+export interface Job { on(done: number): void; stop: AbortSignal; /** Waits while the phone has something more urgent to do. */ rest?(): Promise<void> }
 
 /**
  * Small upright pictures of a video, in order. `begin` is called again if a second way of reading has to start over.
  * What it gives gets every picture and may take its time.
  */
-export async function look(id: Id, from: number, to: number, side: number, begin: () => (d: ImageData, t: number) => void | Promise<void>, { on, stop }: Job) {
+export async function look(id: Id, from: number, to: number, side: number, begin: () => (d: ImageData, t: number) => void | Promise<void>, { on, stop, rest }: Job) {
   const a = assetOf(id)!, k = side / Math.max(a.w, a.h), w = Math.max(16, Math.round(a.w * k)), h = Math.max(16, Math.round(a.h * k));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const x = c.getContext('2d', { willReadFrequently: true })!;
   let last = performance.now();
   const see = async (src: CanvasImageSource, t: number, f: (d: ImageData, t: number) => void | Promise<void>) => {
+    if (rest) { await rest(); if (stop.aborted) throw new Cancelled(); }
     x.drawImage(src, 0, 0, w, h);
     await f(x.getImageData(0, 0, w, h), t);
     if (performance.now() - last > 50) { on(clamp((t - from) / (to - from), 0, 1)); await breathe(); last = performance.now(); }

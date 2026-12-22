@@ -1,13 +1,13 @@
 /** Exact frames for export, decoded in order. Falls back to seeking a <video> when the browser cannot decode the file directly. */
 import { VideoSampleSink, type VideoSample } from 'mediabunny';
 import { covers, every, inner, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
-import { cutAt, cutClip, lacksCut } from '../cut/cut';
+import { cutAll, cutAt, cutClips, cutMoment } from '../cut/cut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, seekTo, videoElement } from './assets';
 import { stillFrame } from './live';
 import { route, Sides } from './sides';
-import { needsWatching, readings, watchClip } from './watch';
-import { within } from '../stop';
+import { needsWatching, readings, watchClip, type Job } from './watch';
+import { Cancelled, within } from '../stop';
 
 /** Asked for a moment later than the frame begins, so rounding never picks the one before. */
 const SLIP = 2e-4;
@@ -96,6 +96,8 @@ export class ExportFrames {
   private kept = new Set<Id>();
   /** Files that could not be read at all, by name. */
   readonly missing = new Set<string>();
+  /** Files whose background could not be taken away. */
+  readonly uncut = new Set<string>();
   /** `size` is that of the finished picture, which photos are read for. */
   constructor(private p: Project, private fps: number, private from: number, private to: number, size: [w: number, h: number] = [p.w, p.h]) { this.sides = new Sides(p, size, 1.25); }
 
@@ -115,8 +117,8 @@ export class ExportFrames {
   }
 
   /** Loads what is needed all the time. Photos come when it is their turn: those of a long slideshow would not fit into a phone's memory together. */
-  async stills() {
-    const need = new Set<Id>(), luts = new Set<Id>(), shaky: MediaItem[] = [], cut: MediaItem[] = [];
+  async stills(job: Job = { on: () => {}, stop: new AbortController().signal }, cut = true) {
+    const need = new Set<Id>(), luts = new Set<Id>(), shaky: MediaItem[] = [];
     const back = (b: Background | undefined) => { if (b?.t === 'image') need.add(b.asset); };
     back(this.p.bg);
     every(this.p, (m, q) => {
@@ -125,14 +127,24 @@ export class ExportFrames {
       if (m.kind !== 'media') return;
       if (m.sub) back(m.bg);
       if (needsWatching(m)) shaky.push(m);
-      if (m.cut) cut.push(m);
     });
     this.always = [...need];
     this.keep([]);
-    const job = { on: () => {}, stop: new AbortController().signal };
-    for (const m of shaky) await watchClip(m, job).catch(() => {}); // normally known already
-    for (const m of cut) if (await lacksCut(m)) await cutClip(m, job).catch(() => {});
+    for (const m of shaky) await watchClip(m, { ...job, on: () => {} }).catch(() => {}); // normally known already
+    if (cut) await this.cutouts(job);
+    if (job.stop.aborted) throw new Cancelled();
     await Promise.all([...[...need].map((id) => this.photo(behind(id))), ...[...luts].map((id) => ensureLut(id).catch(() => {}))]);
+  }
+
+  /** Finds out what is still not known of the clips that lose their background. */
+  private async cutouts(job: Job) {
+    const lost = (m: MediaItem) => this.uncut.add(assetOf(m.asset)?.name ?? m.asset);
+    if (this.to - this.from < 1.5 / this.fps) { // a single picture
+      for (const { m, at, wait } of shown(this.p, this.from, 0)) if (m.cut && !wait) await cutMoment(m, srcTime(m, at), job.stop).catch((e) => { if (!(e instanceof Cancelled)) { console.error(e); lost(m); } });
+      return;
+    }
+    const seen = <T extends { start: number; dur: number }>(l: T[]) => l.filter((i) => i.start < this.to && i.start + i.dur > this.from);
+    await cutAll(cutClips({ ...this.p, main: seen(this.p.main), layers: seen(this.p.layers) }), job, lost);
   }
 
   private keep(soon: Id[]) { for (const id of this.kept) held.delete(id); this.kept = new Set([...this.always, ...soon]); for (const id of this.kept) held.add(id); }

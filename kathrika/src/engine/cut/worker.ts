@@ -5,12 +5,12 @@ import type { Way } from './net';
 export type Ask =
   | { op: 'start'; at: string; way: Way | null; gpu: boolean }
   | { op: 'find'; shot: Shot; wish: Wish }
-  | { op: 'crowd'; shot: Shot };
+  | { op: 'about'; shot: Shot };
 
 let finder: Finder, line: Promise<unknown> = Promise.resolve();
 async function answer(r: Ask): Promise<unknown> {
   if (r.op === 'start') { finder = new Finder(r.at, r.way, r.gpu); return null; }
-  if (r.op === 'crowd') return finder.crowd(r.shot);
+  if (r.op === 'about') return finder.about(r.shot);
   return { ...(await finder.find(r.shot, r.wish)), way: finder.way };
 }
 self.onmessage = (e: MessageEvent<Ask & { id: number }>) => {

@@ -74,6 +74,11 @@ describe('masks', () => {
     const w = 128, h = 128, m = boxes(w, h, [10, 10, 50, 50], [70, 10, 100, 50], [70, 80, 100, 120]), sure = boxes(w, h, [10, 10, 50, 50], [70, 10, 100, 50, 0.4], [70, 80, 100, 120]), k = mains(m, sure, w, h, 0.35);
     expect([at(k, w, 30, 30), at(k, w, 85, 30), at(k, w, 85, 100)]).toEqual([1, 0, 1]);
   });
+  it('lose the specks beside them, but not what somebody pointed at', () => {
+    const m = boxes(256, 256, [40, 40, 200, 200], [230, 230, 238, 238], [10, 230, 18, 238]), left = (at?: [number, number][]) => { const o = mains(m, m, 256, 256, 0.02, at); return [[100, 100], [234, 234], [14, 234]].map(([x, y]) => at0(o, x, y)); }, at0 = (o: Float32Array, x: number, y: number) => Math.round(at(o, 256, x, y));
+    expect(left()).toEqual([1, 0, 0]);
+    expect(left([[14 / 256, 234 / 256]])).toEqual([1, 0, 1]);
+  });
   it('stop flickering where the picture stands still', () => {
     const px = (v: number) => lights(new Uint8Array(16).fill(v)), on = new Uint8Array(4).fill(255), off = new Uint8Array(4);
     expect([...calm(on, off, on, px(90), px(90), px(90))]).toEqual([255, 255, 255, 255]);

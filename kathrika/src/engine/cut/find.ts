@@ -10,6 +10,7 @@ import { within } from '../stop';
 import { Net, type NetName, type Way } from './net';
 
 export type What = 'people' | 'thing' | 'tap';
+export type About = 'people' | 'thing' | null;
 /** An upright picture, four bytes for every point. */
 export interface Shot { w: number; h: number; px: Uint8ClampedArray }
 export interface Wish {
@@ -30,6 +31,8 @@ export interface Found { mask: Uint8Array; what: What; /** Share of the picture 
 const TAP = 512, QUICK = 384, THING = 224, PEOPLE = 256;
 const one = (l: Float32Array) => { let a = Infinity, b = -Infinity; for (const v of l) { if (v < a) a = v; if (v > b) b = v; } return each(l, (v) => (v - a) / Math.max(1e-6, b - a)); };
 
+/** Without the specks beside it. */
+const tidy = (m: Float32Array, sure: Float32Array, at?: Pt[], least = 0.015) => mains(m, sure, TAP, TAP, least, at);
 export class Finder {
   private nets = new Map<string, Promise<Net>>();
   /** Points of a side the tap network works with. */
@@ -92,10 +95,13 @@ export class Finder {
   /** Many pictures are coming, so it is worth finding out which engine is faster. */
   private many = false;
 
-  /** Whether a picture is about people. The network for people takes a cat for one now and then, so what stands out has to agree. */
-  async crowd(s: Shot): Promise<boolean> {
-    const p = await this.people(s), n = share(p);
-    return n > 0.02 && alike(p, resize(await this.thing(s), THING, THING, PEOPLE, PEOPLE)) > 0.5;
+  /**
+   * What a picture is about; null when nothing stands out. The network for people takes half a cat for one now and then, so what stands out has to agree.
+   * With people it does by 0.77 and more. When in doubt it is a thing: people are followed well as one, too.
+   */
+  async about(s: Shot): Promise<About> {
+    const p = await this.people(s), t = resize(await this.thing(s), THING, THING, PEOPLE, PEOPLE);
+    return share(p) > 0.02 && alike(p, t) > 0.72 ? 'people' : share(t) > 0.01 ? 'thing' : null;
   }
 
   async find(s: Shot, o: Wish): Promise<Found> {
@@ -108,7 +114,7 @@ export class Finder {
     const p = own && resize(own, PEOPLE, PEOPLE, TAP, TAP);
     if (o.what === 'people' && p && (some > 0.004 || o.film)) {
       const m = each(p, (v) => ramp(v, 0.3, 0.8));
-      return done(some > 0.002 ? await this.finer(s, p, m, 0.55) : m, 'people');
+      return done(some > 0.002 ? tidy(await this.finer(s, p, m, 0.55), p) : m, 'people');
     }
     return done(await this.standing(s, o, p, last), 'thing');
   }
@@ -135,7 +141,7 @@ export class Finder {
     // a person's dark clothes are often missed
     if (p && share(each(p, (v, i) => Math.min(v, a[i]))) > 0.6 * share(p)) for (let i = 0; i < a.length; i++) a[i] = Math.max(a[i], p[i] * ramp(a[i], 0.04, 0.2));
     const m = await this.finer(s, a, each(a, (v) => ramp(v, 0.2, 0.8)), 0.6);
-    if (!o.film) return m;
+    if (!o.film) return tidy(m, a);
     // only what can be followed well: small pieces beside it soon stick to something else
     const main = mains(m, a, TAP, TAP, 0.35);
     return (await this.follow(s, main, 0.5)) ?? main;
@@ -146,10 +152,10 @@ export class Finder {
     if (last && !taps.length) return (await this.follow(s, last)) ?? new Float32Array(TAP * TAP);
     const all = [...taps, ...(last ? deepest(last, TAP, TAP, 4, 0.4) : [])];
     if (!all.length) return new Float32Array(TAP * TAP);
-    const a = await this.tap(s, all), box = boxOf(a, TAP, TAP), m = each(a, (v) => ramp(v, 0.2, 0.8));
+    const a = await this.tap(s, all), box = boxOf(a, TAP, TAP), m = tidy(each(a, (v) => ramp(v, 0.2, 0.8)), a, all, 0.06);
     if (!box || (box[2] - box[0]) * (box[3] - box[1]) > 0.6) return m;
     const b = await this.tap(s, [...taps, ...deepest(a, TAP, TAP, 4)], box);
-    return alike(a, b) > 0.75 ? each(b, (v) => ramp(v, 0.2, 0.8)) : m;
+    return alike(a, b) > 0.75 ? tidy(each(b, (v) => ramp(v, 0.2, 0.8)), b, all, 0.06) : m;
   }
 
   /** The same thing in a picture close by. Null when it is gone, or not at least so much `like` before. */

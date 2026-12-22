@@ -42,5 +42,7 @@ export function pictureMap(part: Part, sw: number, sh: number, l: Look): M3 {
   if (kx || ky) m = mul(m, lean(kx, ky));
   return mul(m, [w, 0, x, 0, h, y, 0, 0, 1]);
 }
+/** The way back. */
+export const inverse = (m: M3): M3 => [m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4], m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5], m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3]];
 /** Where a point goes. */
 export const through = (m: M3, u: number, v: number): [number, number] => { const d = m[6] * u + m[7] * v + m[8]; return [(m[0] * u + m[1] * v + m[2]) / d, (m[3] * u + m[4] * v + m[5]) / d]; };

@@ -87,6 +87,17 @@ export function mediaBox(item: MediaItem, sw: number, sh: number, W: number, H: 
   return { w: cw * k, h: ch * k, cw, ch };
 }
 
+/** What shows of the upright picture, `sw` x `sh` points large: its crop, and in the window of a collage as much as its shape can show. */
+export function shownPart(c: MediaItem, sw: number, sh: number, box: { cw: number; ch: number }): { x: number; y: number; w: number; h: number } {
+  let { x, y, w, h } = c.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  if (c.frame) {
+    const side = (c.crop?.turn ?? 0) % 2 === 1, a = (side ? box.ch : box.cw) / (sw * w), b = (side ? box.cw : box.ch) / (sh * h);
+    const [ox, oy] = turnBack(c.pan?.x ?? 0, c.pan?.y ?? 0, c.crop?.turn ?? 0);
+    x += (w * (1 - a) * (1 + ox)) / 2; y += (h * (1 - b) * (1 + oy)) / 2; w *= a; h *= b;
+  }
+  return { x, y, w, h };
+}
+
 const blurry = (o: Pose) => o.blur > 0.001 || Math.abs(o.mx) > 0.001 || Math.abs(o.my) > 0.001 || Math.abs(o.zoom) > 0.001;
 
 /** A direction in the picture as shown, in terms of the file before it was turned. */
@@ -320,19 +331,14 @@ export class Compositor {
     }
     if (!tex) { this.ok = false; return null; }
 
-    let { x, y, w, h } = c.crop ?? { x: 0, y: 0, w: 1, h: 1 };
-    if (c.frame) { // the middle of the picture, as much of it as the window's shape can show
-      const side = (c.crop?.turn ?? 0) % 2 === 1, a = (side ? box.ch : box.cw) / (sw * w), b = (side ? box.cw : box.ch) / (sh * h);
-      const [ox, oy] = turnBack(c.pan?.x ?? 0, c.pan?.y ?? 0, c.crop?.turn ?? 0);
-      x += (w * (1 - a) * (1 + ox)) / 2; y += (h * (1 - b) * (1 + oy)) / 2; w *= a; h *= b;
-    }
+    const part = shownPart(c, sw, sh, box);
     const str = strengthAt(c, local), look = { crop: c.crop, flipX: c.tf.flipX, flipY: c.tf.flipY, stab: f.stab };
     const l: Layer = { w: box.w, h: box.h, pic: null, from: sceneT, make: { tex, w: lw, h: lh, c: this.o.original ? {} : c, str, big: !!this.o.fine && dense < 0.87, extra: {
-      uMap: pictureMap({ x, y, w, h }, sw, sh, { ...look, rot: f.rot }), uGain: f.gain ?? 0,
+      uMap: pictureMap(part, sw, sh, { ...look, rot: f.rot }), uGain: f.gain ?? 0,
       ...(tex2 ? { uTex2: tex2, uMix: mix } : {}),
       ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
     } } };
-    if (f.cut && !this.o.original) this.cutting(l, c, f.cut, pictureMap({ x, y, w, h }, sw, sh, look), Math.max(sw, sh) / 1024, box);
+    if (f.cut && !this.o.original) this.cutting(l, c, f.cut, pictureMap(part, sw, sh, look), Math.max(sw, sh) / 1024, box);
     if (c.fx && !this.o.original && str > 0.002) for (const r of c.fx) l.pic = this.runFx(this.picture(l), str < 1 ? { ...r, amt: r.amt * str } : r, local, local / c.dur);
     return l;
   }
@@ -402,6 +408,7 @@ export class Compositor {
 
   private poseOf(item: MediaItem | StickerItem, t: number): Pose {
     const o = pose();
+    if (this.o.ghost === item.id) return o; // it holds still for the finger
     const local = t - item.start;
     for (const a of activeAnims(item.anim, local, item.dur, clipAnimById)) a.def.fn(o, a.p, a.t);
     return o;

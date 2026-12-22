@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pictureMap, through, toView, type Look } from '@/engine/gl/map';
+import { inverse, pictureMap, through, toView, type Look } from '@/engine/gl/map';
 
 const near = (a: [number, number], b: [number, number]) => { expect(a[0]).toBeCloseTo(b[0], 9); expect(a[1]).toBeCloseTo(b[1], 9); };
 const ALL = { x: 0, y: 0, w: 1, h: 1 }, W = 1920, H = 1080;
@@ -41,6 +41,10 @@ describe('from the shown picture to its file', () => {
       const l: Look = { crop: { ...part, turn, tilt }, flipX, flipY: turn === 2, rot, stab: [0.02, -0.01, 0.04, 1.12] }, m = pictureMap(part, W, H, l);
       for (const [u, v] of [[0, 0], [0.5, 0.5], [0.9, 0.2]]) near(through(m, u, v), byHand(part, l, u, v));
     }
+  });
+  it('goes back the same way', () => {
+    const m = pictureMap({ x: 0.1, y: 0.05, w: 0.8, h: 0.75 }, 1600, 900, { crop: { x: 0.1, y: 0.2, w: 0.6, h: 0.5, turn: 3, tilt: 9, kx: 30, ky: -20 }, flipX: true }), b = inverse(m);
+    for (const [u, v] of [[0, 0], [0.3, 0.8], [1, 0.5]]) { const [x, y] = through(b, ...through(m, u, v)); expect(x).toBeCloseTo(u, 6); expect(y).toBeCloseTo(v, 6); }
   });
   it('leaves no empty corners, and perspective widens the far side', () => {
     for (const [tilt, kx, ky] of [[30, 0, 0], [0, 100, -100], [-12, -40, 70]]) {
