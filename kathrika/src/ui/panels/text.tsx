@@ -10,7 +10,7 @@ import { keepMarks, markWords, wordsOf } from '@/engine/text/layout';
 import { toLegacyText } from '@/ml/legacy';
 import { isMalayalam } from '@/ml/script';
 import { copyText } from '@/platform';
-import { captionsOf } from '../actions';
+import { captionsOf } from '@/engine/captions';
 import { addFontFiles, myFonts } from '../fontstore';
 import { Icon } from '../icons';
 import { lang, nameOf, t } from '../i18n';

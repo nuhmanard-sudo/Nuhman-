@@ -12,6 +12,7 @@ import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage'
 import { assetOf, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
 import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
 import { titleById } from '@/data/titles';
+import { captionsOf } from '@/engine/captions';
 import { grabStill, reverseClip } from '@/engine/media/tools';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import type { Cue } from '@/lib/cues';
@@ -395,7 +396,6 @@ export function muteMain() {
 
 /* ------------------------------------------------------------------ captions */
 
-export const captionsOf = (p: Project): TextItem[] => p.layers.filter((l): l is TextItem => l.kind === 'text' && !!l.cap).sort((a, b) => a.start - b.start);
 export function setCaptions(cues: Cue[], keep = false) {
   const p = project.peek();
   if (!p || !cues.length) return;

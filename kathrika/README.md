@@ -18,7 +18,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Colour** | 20 adjustments, HSL, curves, colour wheels, LUT files (.cube), match the colour of another clip, auto, scopes, 104 filters, also for one area only |
 | **Animation** | Keyframes for place, volume, strength and masks with ready or own easing, 117 clip animations, 158 transitions and a maker for your own, 194 effects |
 | **Text** | 131 looks, 115 animations, 54 titles, karaoke, vertical and curved text, a look per word, stickers, speech bubbles, drawing by hand, your own stickers |
-| **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); saved as SRT |
+| **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); split, join and move lines, find and replace words; saved as SRT |
 | **Sound** | 46 pieces of music and 302 sound effects made by the app itself, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |
 | **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter |
 | **Saving** | MP4 up to 4K and 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG |

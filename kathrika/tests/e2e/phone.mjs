@@ -240,6 +240,17 @@ FLOWS.sound = async () => {
   const cues = p.layers.filter((l) => l.cap).sort((a, b) => a.start - b.start);
   check(cues.length === 3 && cues[1].start - cues[0].start > 0.4 && cues[2].start > cues[1].start && cues[2].text === 'മൂന്നാം വരി', 'captions tapped in time', cues.map((x) => x.start.toFixed(2)).join(' '));
   await u.shot('captions');
+  // the list: a line is cut at the cursor, joined again, all lines move together, words change everywhere
+  const lines = async () => (await u.project()).layers.filter((l) => l.cap).sort((a, b) => a.start - b.start), last = page.locator('.cues textarea').last();
+  await last.click(); await last.evaluate((e) => e.setSelectionRange(8, 8)); await u.press('Split here');
+  let cut = await lines();
+  check(cut.length === 4 && cut[2].text === 'മൂന്നാം' && cut[3].text === 'വരി' && near(cut[2].start + cut[2].dur, cut[3].start, 0.001) && await page.evaluate(() => document.activeElement.value === 'വരി'), 'a line is cut in two at the cursor', cut.map((l) => l.text).join(' | '));
+  await page.locator('.cues textarea').nth(2).click(); await u.press('Join with next'); await u.press('+0.1 s'); await u.press('+0.1 s');
+  cut = await lines();
+  check(cut.length === 3 && cut[2].text === cues[2].text && cut.every((l, k) => near(l.start, cues[k].start + 0.2, 0.001)), 'joined again, and all lines move together', cut.map((l) => l.start.toFixed(2)).join(' '));
+  await u.press('Find and replace'); await page.locator('.cue-f input').first().fill('വരി'); await page.locator('.cue-f input').last().fill('പാദം'); await page.locator('.cue-f button').click(); await u.wait(200);
+  check((await lines()).every((l) => l.text.endsWith('പാദം')), 'words are replaced in every line');
+  await u.press('Undo');
   const srt = await u.saved(() => u.press('Save SRT'), 'out.srt'), txt = readFileSync(srt.file, 'utf8');
   check((txt.match(/-->/g) ?? []).length === 3 && txt.includes('രണ്ടാം വരി'), 'are saved as SRT', srt.name);
   writeFileSync(c.at('in.srt'), '1\n00:00:00,500 --> 00:00:01,500\nഹലോ\n\n2\n00:00:02,000 --> 00:00:03,000\nവീണ്ടും\nകാണാം\n');

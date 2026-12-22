@@ -418,10 +418,13 @@ select.in{width:auto;padding-right:6px}
 .rec button i{width:66px;height:66px;border-radius:50%;background:var(--acc);transition:.15s}
 .rec .on i{width:32px;height:32px;border-radius:8px}
 .rec p{color:var(--tx2);text-align:center}
-.cues>div{display:flex;gap:6px;align-items:center;padding:3px 0}
+.cues>div{display:grid;grid-template-columns:52px minmax(0,1fr);gap:6px;align-items:center;padding:3px 0}
 .cues>div.on .in{background:var(--s3)}
 .cues .in{resize:none;field-sizing:content}
-.cues button{width:52px;min-height:44px;color:var(--tx3);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.cues>div>button{min-height:44px;color:var(--tx3);font-size:12px;font-variant-numeric:tabular-nums}
+.cues .wrap{grid-column:1/-1;justify-content:flex-end;padding-bottom:6px}
+.cue-m{padding:6px 0;color:var(--tx2);font-size:14px}.cue-m span{margin-right:auto}
+.cue-f{padding-top:6px}.cue-f .in{flex:1;min-width:0}
 .tap{display:flex;flex-direction:column;gap:10px;height:100%}
 .tapbig{flex:1;min-height:150px;border-radius:16px;background:var(--s2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;position:relative;touch-action:none}
 .tapbig:active{background:var(--s3)}

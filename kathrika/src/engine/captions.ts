@@ -1,0 +1,44 @@
+/** Caption lines as a list: cut in two, joined, and words changed in all of them at once. */
+import { clamp, MIN_DUR, type Id, type Mark, type Project, type TextItem } from './model';
+import { find, move, patch, remove, split } from './ops';
+import { keepMarks, wordsOf } from './text/layout';
+
+export const captionsOf = (p: Project): TextItem[] => p.layers.filter((l): l is TextItem => l.kind === 'text' && !!l.cap).sort((a, b) => a.start - b.start);
+
+/** The marks on the words `from`..`to`, counted from the first of them. */
+const part = (marks: readonly Mark[] | undefined, from: number, to: number): Mark[] | undefined => {
+  const out = marks?.map((m) => ({ ...m, a: Math.max(m.a, from) - from, b: Math.min(m.b, to) - from })).filter((m) => m.b > m.a);
+  return out?.length ? out : undefined;
+};
+
+/** Cuts a line in two at a letter. The time is shared out by the length of the parts, and both keep look and animation. */
+export function splitLine(p: Project, id: Id, at: number): { p: Project; right: Id } | null {
+  const i = find(p, id)?.item;
+  if (i?.kind !== 'text') return null;
+  const l = i.text.slice(0, at).trim(), r = i.text.slice(at).trim(), least = MIN_DUR * 1.1, long = (s: string) => s.length + 2;
+  if (!l || !r || i.dur < least * 2) return null;
+  const s = split(p, id, i.start + clamp((i.dur * long(l)) / (long(l) + long(r)), least, i.dur - least));
+  if (!s) return null;
+  const n = wordsOf(i.text).length;
+  const q = patch<TextItem>(s.p, id, (x) => ({ ...x, text: l, marks: part(i.marks, 0, wordsOf(l).length), anim: i.anim }));
+  return { p: patch<TextItem>(q, s.right, (x) => ({ ...x, text: r, marks: part(i.marks, n - wordsOf(r).length, n), anim: i.anim })), right: s.right };
+}
+
+/** Makes one line of two. It lasts until the second one ends. */
+export function joinLines(p: Project, a: Id, b: Id): Project {
+  const x = find(p, a)?.item, y = find(p, b)?.item;
+  if (x?.kind !== 'text' || y?.kind !== 'text') return p;
+  const n = wordsOf(x.text).length, marks = [...(x.marks ?? []), ...(y.marks ?? []).map((m) => ({ ...m, a: m.a + n, b: m.b + n }))];
+  const q = patch<TextItem>(remove(p, [b]), a, (i) => ({ ...i, text: `${x.text.trim()} ${y.text.trim()}`.trim(), marks: marks.length ? marks : undefined, dur: Math.max(i.start + i.dur, y.start + y.dur) - i.start }));
+  return move(q, a, x.start); // another text may stand where it is longer now
+}
+
+const wanted = (s: string) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+export const countWords = (list: readonly TextItem[], what: string): number => (what ? list.reduce((n, i) => n + (i.text.match(wanted(what))?.length ?? 0), 0) : 0);
+/** Puts other words in place of some. A line with nothing left in it goes. */
+export function replaceWords(p: Project, ids: readonly Id[], what: string, to: string): Project {
+  if (!what) return p;
+  let q = p;
+  for (const id of ids) q = patch<TextItem>(q, id, (i) => { const text = i.text.replace(wanted(what), () => to); return text === i.text ? i : { ...i, text, marks: keepMarks(i.text, text, i.marks) }; });
+  return remove(q, ids.filter((id) => { const i = find(q, id)?.item; return i?.kind === 'text' && !i.text.trim(); }));
+}

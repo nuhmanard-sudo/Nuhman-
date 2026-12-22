@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { captionsOf, countWords, joinLines, replaceWords, splitLine } from '@/engine/captions';
+import { newProject, newText, type Project, type TextItem } from '@/engine/model';
+import { addLayer } from '@/engine/ops';
+
+const with3 = (): Project => [['one two three four', 1, 4], ['അഞ്ച് ആറ്', 5, 2], ['um', 8, 1]].reduce((p, [text, start, dur], n) => addLayer(p, newText(text as string, start as number, dur as number, { id: `t${n}`, cap: true })), newProject());
+const lines = (p: Project) => captionsOf(p).map((l) => [l.text, +l.start.toFixed(2), +l.dur.toFixed(2)]);
+
+describe('caption lines', () => {
+  it('are cut at a letter, the time shared out by length', () => {
+    const p = with3(), s = splitLine(p, 't0', 7)!;
+    // "one two" and "three four": 9 and 12 parts of four seconds
+    expect(lines(s.p).slice(0, 2)).toEqual([['one two', 1, 1.71], ['three four', 2.71, 2.29]]);
+    expect(captionsOf(s.p)[1].id).toBe(s.right);
+    expect(captionsOf(s.p).every((l) => l.cap)).toBe(true);
+    for (const at of [0, 18, 99]) expect(splitLine(p, 't0', at)).toBeNull();
+  });
+  it('keep animation and the look of single words when cut', () => {
+    const p0 = with3(), anim = { in: { id: 'fade', dur: 0.4 } }, marks = [{ a: 1, b: 3, c: '#ff0000' }], p = { ...p0, layers: p0.layers.map((l) => (l.id === 't0' ? ({ ...l, anim, marks } as TextItem) : l)) };
+    const [a, b] = captionsOf(splitLine(p, 't0', 7)!.p);
+    expect([a.anim, b.anim]).toEqual([anim, anim]);
+    expect([a.marks, b.marks]).toEqual([[{ a: 1, b: 2, c: '#ff0000' }], [{ a: 0, b: 1, c: '#ff0000' }]]);
+    // the same words again, and a cut inside a word
+    const q = { ...p0, layers: p0.layers.map((l) => (l.id === 't0' ? ({ ...l, text: 'la la la la', marks: [{ a: 3, b: 4, c: '#ff0000' }] } as TextItem) : l)) };
+    expect(captionsOf(splitLine(q, 't0', 5)!.p).slice(0, 2).map((l) => l.marks)).toEqual([undefined, [{ a: 1, b: 2, c: '#ff0000' }]]);
+    expect(captionsOf(splitLine(q, 't0', 10)!.p).slice(0, 2).map((l) => [l.text, l.marks])).toEqual([['la la la l', [{ a: 3, b: 4, c: '#ff0000' }]], ['a', [{ a: 0, b: 1, c: '#ff0000' }]]]);
+  });
+  it('are joined with the next one', () => {
+    const p0 = with3(), p = { ...p0, layers: p0.layers.map((l) => (l.id === 't1' ? ({ ...l, marks: [{ a: 1, b: 2, c: '#00ff00' }] } as TextItem) : l)) }, q = joinLines(p, 't0', 't1');
+    expect(lines(q)).toEqual([['one two three four അഞ്ച് ആറ്', 1, 6], ['um', 8, 1]]);
+    expect(captionsOf(q)[0].marks).toEqual([{ a: 5, b: 6, c: '#00ff00' }]);
+  });
+  it('make room for a text that stands between them', () => {
+    const p = addLayer(with3(), newText('between', 7.1, 0.5, { id: 'b' })), q = joinLines(p, 't1', 't2'), at = (id: string) => q.layers.find((l) => l.id === id)!;
+    expect(at('t1').dur).toBeCloseTo(4);
+    expect(at('t1').lane).not.toBe(at('b').lane);
+  });
+  it('have words replaced in all of them; empty lines go', () => {
+    const p = with3(), all = captionsOf(p), ids = all.map((l) => l.id);
+    expect([countWords(all, 'T'), countWords(all, 'ആറ്'), countWords(all, '.'), countWords(all, '')]).toEqual([2, 1, 0, 0]);
+    expect(lines(replaceWords(p, ids, 'TWO', '$& 2')).map((l) => l[0])).toEqual(['one $& 2 three four', 'അഞ്ച് ആറ്', 'um']);
+    expect(lines(replaceWords(p, ids, 'um', '')).map((l) => l[0])).toEqual(['one two three four', 'അഞ്ച് ആറ്']);
+    expect(replaceWords(p, ids, '', 'x')).toBe(p);
+  });
+});

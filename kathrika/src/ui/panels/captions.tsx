@@ -1,12 +1,14 @@
-/** Lyrics and captions: paste the lines, then tap along with the song. Reads SRT, VTT, LRC and ASS, writes SRT. */
+/** Lyrics and captions: paste the lines, tap along with the song, mend them in a list. Reads SRT, VTT, LRC and ASS, writes SRT. */
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { duration, type TextItem } from '@/engine/model';
-import { patch, remove } from '@/engine/ops';
+import { captionsOf, countWords, joinLines, replaceWords, splitLine } from '@/engine/captions';
+import { duration, type Id, type TextItem } from '@/engine/model';
+import { moveAll, patch, remove } from '@/engine/ops';
 import { parseCues, toSrt, type Cue } from '@/lib/cues';
+import { keepMarks } from '@/engine/text/layout';
 import { isMalayalam } from '@/ml/script';
 import { haptic, hosted, saveFile } from '@/platform';
-import { captionsOf, setCaptions } from '../actions';
+import { setCaptions } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
 import { fromPasted } from '../malayalam';
@@ -15,7 +17,7 @@ import { clock } from '../timeline';
 import { chooseFiles, Sheet } from '../widgets';
 
 export function CaptionsPanel() {
-  const p = project.value!, list = captionsOf(p), page = useSignal<'list' | 'write' | 'tap'>(list.length ? 'list' : 'write'), text = useSignal('');
+  const p = project.value!, list = captionsOf(p), page = useSignal<'list' | 'write' | 'tap'>(list.length ? 'list' : 'write'), text = useSignal(''), finding = useSignal(false);
   const lines = text.value.split('\n').map((l) => l.trim()).filter(Boolean);
   const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false); if (!f) return; const s = await f.text(), cues = parseCues(s); if (cues.length) { setCaptions(cues); page.value = 'list'; } else if (s.trim()) { text.value = s; page.value = 'write'; } };
   const even = () => {
@@ -45,8 +47,11 @@ export function CaptionsPanel() {
             <button type="button" class="pill" onClick={() => { const c = list[0]; if (c) { sel.value = c.id; thePlayer()?.seek(c.start + 0.05); panel.value = { id: 'text', tab: 'look' }; } }}><Icon n="style" s={18} />{t('cap_style')}</button>
             <button type="button" class="pill" onClick={save}><Icon n="download" s={17} />{t('cap_save')}</button>
             <button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('cap_open')}</button>
+            <button type="button" class={`pill ${finding.value ? 'on' : ''}`} aria-pressed={finding.value} onClick={() => { finding.value = !finding.value; }}><Icon n="search" s={17} />{t('find_replace')}</button>
             <button type="button" class="pill" onClick={() => { edit((q) => remove(q, list.map((c) => c.id))); page.value = 'write'; }}><Icon n="trash" s={17} />{t('clear')}</button>
           </div>
+          {finding.value && <Finder list={list} />}
+          <div class="row cue-m"><span>{t('cap_shift')}</span>{[-0.1, 0.1].map((d) => <button key={d} type="button" class="pill" onClick={() => edit((q) => moveAll(q, list.map((c) => c.id), d), 'cues')}>{d < 0 ? '−' : '+'}0.1 s</button>)}</div>
           <CueList list={list} />
         </>
       )}
@@ -54,10 +59,48 @@ export function CaptionsPanel() {
   );
 }
 
+const tenths = (s: number) => { const n = Math.round(s * 10); return `${clock(n / 10)}.${n % 10}`; };
+
+/** Puts other words in place of some in every line. */
+function Finder({ list }: { list: TextItem[] }) {
+  const what = useSignal(''), to = useSignal(''), n = countWords(list, what.value);
+  return (
+    <form class="row cue-f" onSubmit={(e) => { e.preventDefault(); if (n) edit((p) => replaceWords(p, list.map((c) => c.id), what.peek(), to.peek())); }}>
+      <input class="in" value={what.value} placeholder={t('find')} aria-label={t('find')} onInput={(e) => { what.value = e.currentTarget.value; }} />
+      <input class="in" value={to.value} placeholder={t('replace_with')} aria-label={t('replace_with')} onInput={(e) => { to.value = e.currentTarget.value; }} />
+      <button type="submit" class="pill pri" disabled={!n}>{t('replace')}{n ? ` · ${n}` : ''}</button>
+    </form>
+  );
+}
+
 function CueList({ list }: { list: TextItem[] }) {
+  const open = useSignal<Id>(''), next = useRef<{ id: Id; at: number } | null>(null); // the line with tools under it, and where the cursor goes after one was used
   const time = thePlayer()?.time.value ?? 0, box = useRef<HTMLDivElement>(null), cur = list.find((c) => time >= c.start && time < c.start + c.dur)?.id;
   useEffect(() => { if (cur && !box.current?.contains(document.activeElement)) box.current?.querySelector(`[data-c="${cur}"]`)?.scrollIntoView({ block: 'nearest' }); }, [cur]);
-  return <div class="cues" ref={box}>{list.map((c) => <div key={c.id} data-c={c.id} class={c.id === cur ? 'on' : ''}><button type="button" onClick={() => thePlayer()?.seek(c.start + 0.02)}>{clock(c.start)}</button><textarea class="in" rows={c.text.split('\n').length} value={c.text} aria-label={t('text')} onFocus={() => thePlayer()?.seek(c.start + 0.02)} onInput={(e) => { const v = e.currentTarget.value; edit((p) => patch<TextItem>(p, c.id, (x) => ({ ...x, text: v })), 'cue' + c.id); }} onBlur={seal} /></div>)}</div>;
+  const words = (id: Id) => box.current?.querySelector<HTMLTextAreaElement>(`[data-c="${id}"] textarea`);
+  useEffect(() => { const w = next.current, el = w && words(w.id); if (!el) return; next.current = null; el.focus(); el.setSelectionRange(w.at, w.at); });
+  const cut = (c: TextItem) => { const s = splitLine(project.peek()!, c.id, words(c.id)?.selectionStart ?? 0); if (!s) return say('cap_split_hint'); seal(); edit(s.p); next.current = { id: s.right, at: 0 }; };
+  const join = (c: TextItem, n: TextItem) => { seal(); edit((p) => joinLines(p, c.id, n.id)); next.current = { id: c.id, at: c.text.trim().length }; };
+  return (
+    <div class="cues" ref={box}>
+      {list.map((c, k) => (
+        <div key={c.id} data-c={c.id} class={c.id === cur ? 'on' : ''}>
+          <button type="button" onClick={() => thePlayer()?.seek(c.start + 0.02)}>{tenths(c.start)}</button>
+          <textarea class="in" rows={c.text.split('\n').length} value={c.text} aria-label={t('text')} onBlur={seal}
+            onFocus={(e) => { const row = e.currentTarget.parentElement; open.value = c.id; thePlayer()?.seek(c.start + 0.02); setTimeout(() => row?.scrollIntoView({ block: 'nearest' }), 350); /* once the keyboard is up */ }}
+            onInput={(e) => { const v = e.currentTarget.value; edit((p) => patch<TextItem>(p, c.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) })), 'cue' + c.id); }} />
+          {/* the words keep the keyboard while these are touched */}
+          {open.value === c.id && (
+            <div class="wrap" onMouseDown={(e) => e.preventDefault()}>
+              <button type="button" class="pill" onClick={() => cut(c)}><Icon n="split" s={17} />{t('cap_split')}</button>
+              {list[k + 1] && <button type="button" class="pill" onClick={() => join(c, list[k + 1])}><Icon n="combine" s={17} />{t('cap_join')}</button>}
+              <button type="button" class="pill" aria-label={t('delete')} onClick={() => { seal(); edit((p) => remove(p, [c.id])); }}><Icon n="trash" s={17} /></button>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Plays from the line; every tap starts the next line. */
