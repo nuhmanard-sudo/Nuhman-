@@ -2,8 +2,8 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { VOICES } from '@/engine/audio/dsp';
-import { PATTERNS } from '@/engine/gl/compositor';
-import { clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AudioItem, type Background, type Blend, type Crop, type Ease, type Mask, type MediaItem, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
+import { mediaBox, PATTERNS } from '@/engine/gl/compositor';
+import { clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type Mask, type MediaItem, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { applyAll, find, keyAt, patch, place, setCanvas, setEase, setSpeed } from '@/engine/ops';
 import { sourceSize } from '../geometry';
 import { Icon } from '../icons';
@@ -119,7 +119,7 @@ export function CropPanel() {
     const p = project.value, c = p && (find(p, id)?.item as MediaItem | undefined);
     if (!p || !c) return;
     const [sw, sh] = sourceSize(p, { ...c, crop: undefined }), [w, h] = turn % 2 ? [sh, sw] : [sw, sh], k = 1080 / Math.min(w, h);
-    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, crop: { x: 0, y: 0, w: 1, h: 1, turn }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, cutout: undefined }] };
+    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, crop: { x: 0, y: 0, w: 1, h: 1, turn }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, cutout: undefined, frame: undefined, edge: undefined }] };
   }, [id, turn, i?.tf.flipX, i?.tf.flipY]);
   useEffect(() => () => { view.value = null; }, []);
   if (!i) return null;
@@ -190,6 +190,45 @@ export function MaskPanel() {
         {MASKS.map(([id, d]) => <Cell key={id} on={m?.type === id} onClick={() => setClip({ mask: m ? { ...m, type: id } : { type: id, x: 0, y: 0, w: 0.6, h: id === 'band' ? 0.4 : 0.6, rot: 0, feather: 0, round: id === 'rect' ? 0.15 : 0, invert: false } })}><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d={d} /></svg></Cell>)}
       </div>
       {m && <div class="ctl"><Slider label={t('feather')} value={Math.round(m.feather * 100)} min={0} max={100} onInput={(v) => set({ feather: v / 100 }, 'mf')} />{m.type === 'rect' && <Slider label={t('round')} value={Math.round(m.round * 100)} min={0} max={100} onInput={(v) => set({ round: v / 100 }, 'mr')} />}<Slider label={t('rotation')} value={Math.round(m.rot)} min={-180} max={180} unit="°" onInput={(v) => set({ rot: v }, 'mt')} /><Toggle label={t('invert')} on={m.invert} onSet={(v) => set({ invert: v })} /></div>}
+    </Sheet>
+  );
+}
+
+const EDGES: { id: string; en: string; ml: string; e: Edge; round?: number }[] = [
+  { id: 'white', en: 'White', ml: 'വെള്ള', e: { c: '#ffffff', w: 1.6 } },
+  { id: 'card', en: 'Photo card', ml: 'ഫോട്ടോ കാർഡ്', e: { c: '#fdfbf5', w: 2.4, foot: 7, shadow: 55 } },
+  { id: 'soft', en: 'Rounded', ml: 'ഉരുണ്ടത്', e: { c: '#ffffff', w: 0, shadow: 60 }, round: 0.14 },
+  { id: 'black', en: 'Black', ml: 'കറുപ്പ്', e: { c: '#111111', w: 1.6 } },
+  { id: 'gold', en: 'Gold', ml: 'സ്വർണം', e: { c: '#c9a227', w: 1 } },
+  { id: 'red', en: 'Red', ml: 'ചുവപ്പ്', e: { c: '#e5482d', w: 2 }, round: 0.12 },
+];
+/** Border, corners, shadow, and a fixed shape for the picture. */
+export function EdgePanel() {
+  const i = selected.value as MediaItem | null, p = project.value;
+  if (!i || !p) return null;
+  const e = i.edge, set = (d: Partial<Edge>, tag = '') => setClip({ edge: { c: '#ffffff', w: 0, ...e, ...d } }, tag);
+  const full = i.mask?.type === 'rect' && i.mask.w === 1 && i.mask.h === 1, round = full ? i.mask!.round : 0;
+  const corners = (r: number): Partial<MediaItem> => (i.mask && !full ? {} : { mask: r ? { type: 'rect', x: 0, y: 0, w: 1, h: 1, rot: 0, feather: 0, round: r, invert: false } : undefined });
+  const now = i.frame ? (i.frame[0] * p.w) / (i.frame[1] * p.h) : 0;
+  const shape = (v: string) => {
+    if (v === 'free') return setClip({ frame: undefined });
+    const [x, y] = v.split(':').map(Number), a = x / y, b = mediaBox(i, ...sourceSize(p, i), p.w, p.h), k = Math.min(b.w / a, b.h);
+    setClip({ frame: [(k * a) / p.w, k / p.h] });
+  };
+  const RAT = ['1:1', '4:5', '3:4', '9:16', '4:3', '16:9'];
+  return (
+    <Sheet title={t('border')} onReset={e || i.frame ? () => setClip({ edge: undefined, frame: undefined, ...corners(0) }) : undefined}>
+      <div class="grid txt">
+        <NoneCell on={!e} onClick={() => setClip({ edge: undefined, ...corners(0) })} />
+        {EDGES.map((x) => <Cell key={x.id} name={lang.value === 'ml' ? x.ml : x.en} on={!!e && e.c === x.e.c && e.w === x.e.w && e.foot === x.e.foot} onClick={() => setClip({ edge: x.e, ...corners(x.round ?? 0) })}><i class="edge" style={{ borderColor: x.e.c, borderWidth: Math.max(0, Math.round(x.e.w * 1.7)), borderBottomWidth: Math.round((x.e.w + (x.e.foot ?? 0)) * 1.4), borderRadius: x.round ? 8 : 0 }} /></Cell>)}
+      </div>
+      <Chips opts={[['free', t('free')], ...RAT.map((x) => [x, x] as [string, string])]} value={RAT.find((r) => { const [x, y] = r.split(':').map(Number); return Math.abs(x / y - now) < 0.01; }) ?? 'free'} onPick={shape} />
+      <div class="ctl">
+        {(!i.mask || full) && <Slider label={t('round')} value={Math.round(round * 100)} min={0} max={100} onInput={(v) => setClip({ edge: e ?? { c: '#ffffff', w: 0 }, ...corners(v / 100) }, 'er')} />}
+        <Slider label={t('thick')} value={Math.round((e?.w ?? 0) * 10)} min={0} max={80} onInput={(v) => set({ w: v / 10 }, 'ew')} />
+        <Slider label={t('shadow')} value={e?.shadow ?? 0} min={0} max={100} onInput={(v) => set({ shadow: v }, 'es')} />
+        <ColorRow value={e?.c} onPick={(c) => set({ c, w: e?.w || 1.6 }, 'ec')} />
+      </div>
     </Sheet>
   );
 }

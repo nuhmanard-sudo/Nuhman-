@@ -223,6 +223,7 @@ select.in{width:auto;padding-right:6px}
 .cell em{position:absolute;right:4px;bottom:4px;font-style:normal;font-size:11px;background:#000a;border-radius:4px;padding:1px 4px}
 .cell b{position:absolute;right:4px;top:4px;min-width:22px;height:22px;border-radius:11px;background:var(--pri);color:var(--pri-t);display:grid;place-items:center;font-size:12px}
 .pickbig .cell-p{background:var(--pri);color:var(--pri-t)}
+.edge{width:44px;height:52px;border-style:solid;border-color:#fff;background:linear-gradient(160deg,#f2b56b,#c4525a 55%,#4a3b78);box-shadow:0 3px 8px #0007}
 .fillc{position:absolute;inset:0}
 .float{position:sticky;bottom:4px;width:100%;margin-top:8px;box-shadow:0 4px 16px #000a}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));column-gap:24px}

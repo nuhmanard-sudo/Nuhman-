@@ -74,7 +74,8 @@ vec4 blurred(vec2 uv){
   }
   return s/n;
 }
-float heart(vec2 p){ p.y = .32-p.y*1.05; p.x = abs(p.x); p*=1.15;
+/* tip at (0,0), top at y 1.1, sides at x .6 */
+float heart(vec2 p){ p.x = abs(p.x);
   if (p.y+p.x>1.) return sqrt(dot(p-vec2(.25,.75),p-vec2(.25,.75)))-sqrt(2.)/4.;
   float m = max(p.x+p.y,0.); return sqrt(min(dot(p-vec2(0.,1.),p-vec2(0.,1.)), dot(p-.5*m,p-.5*m)))*sign(p.x-p.y); }
 float star(vec2 p, float r){ const vec2 k1=vec2(.809016994,-.587785252), k2=vec2(-k1.x,k1.y); p.y=-p.y; p.x=abs(p.x);
@@ -90,7 +91,7 @@ float maskAt(vec2 uv){
   else if (uMask==2) d = abs(p.y)-hs.y;
   else if (uMask==3) d = (length(p/hs)-1.)*min(hs.x,hs.y);
   else if (uMask==4) { float r = uMaskB.w*min(hs.x,hs.y); d = box(p, hs-r)-r; }
-  else if (uMask==5) d = heart(p/(hs*1.75)+vec2(0.,.17))*min(hs.x,hs.y)*1.75;
+  else if (uMask==5) { vec2 k = hs/vec2(.6036,.5518), q = p/k; d = heart(vec2(q.x,.5518-q.y))*min(k.x,k.y); }
   else if (uMask==6) d = star(p/(hs*1.05),1.)*min(hs.x,hs.y);
   else d = (abs(p.x)/hs.x+abs(p.y)/hs.y-1.)*min(hs.x,hs.y)*.7;
   float f = max(uMaskB.z*.5, 1.2/uSize.y);

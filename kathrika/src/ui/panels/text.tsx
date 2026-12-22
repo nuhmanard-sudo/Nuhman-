@@ -104,9 +104,11 @@ function Writer({ i }: { i: TextItem }) {
 /* ------------------------------------------------------------------ looks and fonts */
 
 const short = (s: string, n: number) => { const w = s.trim().split(/\s+/); let o = ''; for (const x of w) { if (o && (o + ' ' + x).length > n) break; o += (o ? ' ' : '') + x; } return o.slice(0, n + 8) || 'മലയാളം'; };
-const sampleOf = (text: string, st: TextStyle, blend?: TextItem['blend'], bg = '#2b2b30'): Project => newProject({ w: 480, h: 270, bg: { t: 'color', c: bg }, layers: [newText(text, 0, 1, { style: st, blend })] });
+const light = (p: Paint) => { const c = p.t === 'solid' ? p.c : p.c[p.c.length >> 1]; return (parseInt(c.slice(1, 3), 16) * 2 + parseInt(c.slice(3, 5), 16) * 5 + parseInt(c.slice(5, 7), 16)) / 8; };
+/** Dark lettering is shown on a light ground, everything else on a dark one. */
+const sampleOf = (text: string, st: TextStyle, blend?: TextItem['blend']): Project => newProject({ w: 480, h: 270, bg: { t: 'color', c: light(st.fill) < 90 && !st.bg && !st.strokes ? '#d8d2c6' : '#2b2b30' }, layers: [newText(text, 0, 1, { style: st, blend })] });
 /** Applies a look but leaves size, place and font choice of the person alone where the look does not set them. */
-export const withLook = (st: TextStyle, look: Partial<TextStyle>): TextStyle => ({ ...structuredClone(TEXT0), size: st.size, width: st.width, align: st.align, font: st.font, weight: st.weight, shadow: undefined, ...structuredClone(look) });
+export const withLook = (st: TextStyle, look: Partial<TextStyle>): TextStyle => ({ ...structuredClone(TEXT0), size: st.size, width: st.width, fit: st.fit, align: st.align, font: st.font, weight: st.weight, shadow: undefined, ...structuredClone(look) });
 
 function Looks({ i }: { i: TextItem }) {
   const cat = useSignal(TEXT_PRESET_CATS[0][0]), text = short(i.text, 9);
@@ -120,7 +122,7 @@ function Looks({ i }: { i: TextItem }) {
   );
 }
 
-const TAGS: [string, string, string][] = [['ml', 'Malayalam', 'മലയാളം'], ['mine', 'My fonts', 'എന്റേത്'], ['title', 'Title', 'തലക്കെട്ട്'], ['round', 'Round', 'ഉരുണ്ടത്'], ['book', 'Book', 'പുസ്തകം'], ['hand', 'Handwriting', 'കൈയെഴുത്ത്'], ['latin', 'English', 'ഇംഗ്ലീഷ്'], ['ar', 'Arabic', 'അറബി']];
+const TAGS: [string, string, string][] = [['ml', 'Malayalam', 'മലയാളം'], ['mine', 'My fonts', 'എന്റേത്'], ['clean', 'Clean', 'വൃത്തിയുള്ളത്'], ['title', 'Title', 'തലക്കെട്ട്'], ['fancy', 'Fancy', 'അലങ്കാരം'], ['round', 'Round', 'ഉരുണ്ടത്'], ['book', 'Book', 'പുസ്തകം'], ['hand', 'Handwriting', 'കൈയെഴുത്ത്'], ['latin', 'English', 'ഇംഗ്ലീഷ്'], ['ar', 'Arabic', 'അറബി']];
 export function FontList({ value, sample, onPick }: { value: string; sample: string; onPick(f: FontDef): void }) {
   void myFonts.value; void fontVersion.value;
   const cur = fonts.get(value), cat = useSignal(cur?.custom ? 'mine' : cur?.script === 'latin' ? 'latin' : 'ml');
@@ -189,7 +191,7 @@ function StyleTab({ i }: { i: TextItem }) {
         <div class="ctl">
           <div class="row acts"><Seg small opts={[['l', <Icon n="left" s={18} />], ['c', <Icon n="center" s={18} />], ['r', <Icon n="right" s={18} />]]} value={s.align} onPick={(v) => set({ align: v })} /><button type="button" class={`pill ${s.italic ? 'on' : ''}`} onClick={() => set({ italic: !s.italic || undefined })}><i>I</i></button><button type="button" class={`pill ${s.under ? 'on' : ''}`} onClick={() => set({ under: !s.under || undefined })}><u>U</u></button><button type="button" class={`pill ${s.upper ? 'on' : ''}`} onClick={() => set({ upper: !s.upper || undefined })}>AA</button></div>
           {f && weightsOf(f).length > 1 && <Chips opts={weightsOf(f).map((w) => [String(w), String(w)] as [string, string])} value={String(s.weight)} onPick={(w) => set({ weight: +w })} />}
-          <Slider label={t('size')} value={s.size} min={2} max={40} step={0.5} def={9} onInput={(v) => set({ size: v }, 'sz')} />
+          <Slider label={t('size')} value={s.size} min={2} max={70} step={0.5} def={9} onInput={(v) => set({ size: v, fit: undefined }, 'sz')} />
           <Slider label={t('spacing')} value={P(s.spacing)} min={-10} max={60} onInput={(v) => set({ spacing: v / 100 }, 'ls')} />
           <Slider label={t('line_gap')} value={P(s.line)} min={70} max={250} def={125} onInput={(v) => set({ line: v / 100 }, 'lh')} />
           <Slider label={t('text_width')} value={P(s.width)} min={12} max={150} def={86} onInput={(v) => set({ width: v / 100 }, 'lw')} />

@@ -49,6 +49,7 @@ export const PATTERNS = ['', '', 'dots', 'stripes', 'checks', 'grid', 'spot', 'r
 const UNITS: Unit[] = ['all', 'line', 'word', 'char'];
 const RAD = Math.PI / 180;
 const FULL = [0, 0, 1, 1] as const;
+const NONE = [0, 0, 0, 0];
 
 const ids = new WeakMap<object, number>();
 let nextId = 1;
@@ -56,11 +57,18 @@ const oid = (o: object | undefined): number => { if (!o) return 0; let i = ids.g
 
 /** Size of a media layer on a W x H canvas at scale 1. */
 export function mediaBox(item: MediaItem, sw: number, sh: number, W: number, H: number): { w: number; h: number; cw: number; ch: number } {
-  const c = item.crop;
+  const c = item.crop, f = item.frame;
   let cw = sw * (c?.w ?? 1), ch = sh * (c?.h ?? 1);
   if (c && c.turn % 2) [cw, ch] = [ch, cw];
+  if (f) { const w = f[0] * W, h = f[1] * H, k = Math.max(w / cw, h / ch); return { w, h, cw: w / k, ch: h / k }; }
   const k = (item.fit === 'fill' ? Math.max : Math.min)(W / cw, H / ch);
   return { w: cw * k, h: ch * k, cw, ch };
+}
+
+/** Room a border adds around a layer, in canvas pixels. */
+export function edgeRoom(item: MediaItem, W: number, H: number): { b: number; foot: number } {
+  const u = Math.min(W, H) / 100;
+  return { b: (item.edge?.w ?? 0) * u, foot: (item.edge?.foot ?? 0) * u };
 }
 
 export class Compositor {
@@ -154,7 +162,7 @@ export class Compositor {
       const k = Math.max(W / clip.w, H / clip.h) * 1.08;
       g.clear(small, [0, 0, 0, 1]);
       this.quad(small, clip.pic.tex, { cx: small.w / 2, cy: small.h / 2, w: (clip.w * k) / 4, h: (clip.h * k) / 4 }, null, { W: small.w, H: small.h });
-      const soft = this.blur(small.tex, small.w, small.h, Math.max(2, (bg.amt / 100) * small.h * 0.09));
+      const soft = this.blur(small.tex, small.w, small.h, Math.max(2, bg.amt * small.h * 0.09));
       g.clear(to, [0, 0, 0, 1]);
       this.quad(to, soft.tex, { cx: W / 2, cy: H / 2, w: W, h: H }, null, { tint: [0, 0, 0, 0.18] });
       g.release(small, soft);
@@ -229,8 +237,12 @@ export class Compositor {
 
     // stored rotation of the file and the person's own turns are one operation for the shader
     const turn = (((f.rot ?? 0) + (c.crop?.turn ?? 0)) % 4) as 0 | 1 | 2 | 3;
-    const cr = c.crop ?? { x: 0, y: 0, w: 1, h: 1 };
-    const crop = turnRect([cr.x, cr.y, cr.w, cr.h], f.rot ?? 0);
+    let { x, y, w, h } = c.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+    if (c.frame) { // the middle of the picture, as much of it as the window's shape can show
+      const side = (c.crop?.turn ?? 0) % 2 === 1, a = (side ? box.ch : box.cw) / (sw * w), b = (side ? box.cw : box.ch) / (sh * h);
+      x += (w * (1 - a)) / 2; y += (h * (1 - b)) / 2; w *= a; h *= b;
+    }
+    const crop = turnRect([x, y, w, h], f.rot ?? 0);
     let pic = this.grade(tex, lw, lh, this.o.original ? {} : c, {
       uCrop: crop, uTurn: turn, uMirror: [c.tf.flipX ? 1 : 0, c.tf.flipY ? 1 : 0], uStab: f.stab ?? [0, 0, 0, 0],
       ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
@@ -289,11 +301,39 @@ export class Compositor {
 
   private place(to: Target, l: { pic: Target; w: number; h: number }, c: MediaItem | StickerItem, t: number) {
     const o = this.poseOf(c, t);
-    let pic = l.pic;
+    let { pic, w, h } = l, mask = c.kind === 'media' ? c.mask : undefined;
     if (o.fx && o.fxAmt > 0) pic = this.runFx(pic, { id: o.fx, amt: o.fxAmt, speed: 1 }, t - c.start, 1 - o.fxAmt, true);
+    if (c.kind === 'media' && c.edge) {
+      const k = this.card(pic, w, h, c);
+      if (pic !== l.pic) this.g.release(pic);
+      ({ pic, w, h } = k); mask = undefined;
+    }
     const tf = tfAt(c, t - c.start);
-    this.quad(to, pic.tex, this.rect(l.w, l.h, tf, o), o, { op: tf.opacity, blend: c.blend, mask: 'mask' in c ? c.mask : undefined, rot: tf.rot });
+    this.quad(to, pic.tex, this.rect(w, h, tf, o), o, { op: tf.opacity, blend: c.blend, mask, rot: tf.rot });
     if (pic !== l.pic) this.g.release(pic);
+  }
+
+  /** The picture with its border and shadow as one layer, so animations move them together. */
+  private card(pic: Target, w: number, h: number, c: MediaItem): { pic: Target; w: number; h: number } {
+    const { g } = this, u = Math.min(this.W, this.H) / 100, { b, foot } = edgeRoom(c, this.W, this.H), sh = c.edge!.shadow ?? 0, pad = sh ? 5 * u : 0;
+    const ow = w + 2 * b, oh = h + 2 * b + foot, tw = ow + 2 * pad, th = oh + 2 * pad, q = pic.w / w;
+    const m = c.mask && c.mask.type !== 'line' && c.mask.type !== 'band' ? c.mask : undefined;
+    // the outer corners are rounder than the picture's by the width of the border
+    const outer: Mask | undefined = m && { ...m, feather: 0, round: m.type === 'rect' ? Math.min(1, ((m.round * Math.min(w * m.w, h * m.h)) / 2 + b) / (Math.min(ow * m.w, oh * m.h) / 2)) : m.round };
+    const at = (k: number, dy: number, qw: number, qh: number) => ({ cx: (tw * k) / 2, cy: (th / 2 + dy) * k, w: qw * k, h: qh * k });
+    const out = g.target(Math.max(2, Math.round(tw * q)), Math.max(2, Math.round(th * q))), size = { W: out.w, H: out.h };
+    g.clear(out);
+    if (sh) {
+      const k = q / 2, s = g.target(Math.max(2, Math.round(tw * k)), Math.max(2, Math.round(th * k)));
+      g.clear(s);
+      this.quad(s, this.solid(), at(k, u, ow, oh), null, { W: s.w, H: s.h, mask: outer, tint: [0, 0, 0, 1], op: Math.min(1, sh / 100) });
+      const soft = this.blur(s.tex, s.w, s.h, Math.max(2, 1.6 * u * k));
+      this.quad(out, soft.tex, at(q, 0, tw, th), null, size);
+      g.release(s, soft);
+    }
+    if (b || foot) this.quad(out, this.solid(), at(q, 0, ow, oh), null, { ...size, mask: outer, tint: [...hex(c.edge!.c), 1] });
+    this.quad(out, pic.tex, at(q, -foot / 2, w, h), null, { ...size, mask: c.mask });
+    return { pic: out, w: tw, h: th };
   }
 
   private rect(w: number, h: number, tf: Transform, o: Pose) {
@@ -468,7 +508,8 @@ export class Compositor {
 
     for (const layer of ['under', 'fill'] as const) s.cells.forEach((cell, i) => {
       const uv = cell[layer];
-      if (uv) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv, rot: tf.rot + cell.rot / RAD });
+      // a colour wave runs over the letters, not over their outline and shadow
+      if (uv) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv, rot: tf.rot + cell.rot / RAD, tint: layer === 'under' && !item.style.hollow ? NONE : undefined });
     });
     if (kar && kar.mode !== 'box') s.cells.forEach((cell, i) => {
       if (!cell.hi) return;

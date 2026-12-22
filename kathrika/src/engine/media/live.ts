@@ -42,7 +42,8 @@ export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: numb
   if (m.asset.startsWith('scene:')) {
     const [id, q] = m.asset.slice(6).split('?');
     const turned = (m.crop?.turn ?? 0) % 2 === 1;
-    return { key: m.asset, w: turned ? p.h : p.w, h: turned ? p.w : p.h, scene: { id, t: srcT, seed: 1, colors: q ? q.split(',').map((c) => '#' + c) : undefined } };
+    const w = p.w * (m.frame?.[0] ?? 1), h = p.h * (m.frame?.[1] ?? 1);
+    return { key: m.asset, w: turned ? h : w, h: turned ? w : h, scene: { id, t: srcT, seed: 1, colors: q ? q.split(',').map((c) => '#' + c) : undefined } };
   }
   if (m.asset.startsWith('color:')) return { key: m.asset, w: p.w, h: p.h, src: swatch(m.asset.slice(6)), ver: 1 };
   const a = assetOf(m.asset);

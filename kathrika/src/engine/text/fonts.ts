@@ -26,6 +26,10 @@ for (const f of bundled as unknown as FontDef[]) fonts.set(f.id, f);
 /** Goes up whenever a face finishes loading, so text drawn with a stand-in is redrawn. */
 export const fontVersion = signal(0);
 
+/** Syllables a bundled font draws with a letter missing, as found by tools/check-fonts.py, and a spelling it draws in full. */
+const MENDS: Record<string, [RegExp, string]> = { ezhuthu: [/യ്തു/g, 'യ്\u200Cതു'] };
+export const mendFor = (id: string, s: string): string => { const m = MENDS[id]; return m ? s.replace(m[0], m[1]) : s; };
+
 /** Malayalam and Latin partners for fonts that only cover one of the two. */
 const ML_PAL: Record<FontTag, string> = { clean: 'manjari', round: 'baloo', book: 'rachana', title: 'tnjoy', fancy: 'nupuram', hand: 'chilanka', mine: 'manjari' };
 const LATIN_PAL: Record<FontTag, string> = { clean: 'poppins', round: 'fredoka', book: 'playfair', title: 'oswald', fancy: 'righteous', hand: 'caveat', mine: 'poppins' };

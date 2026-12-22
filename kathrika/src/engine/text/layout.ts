@@ -2,7 +2,7 @@
 import type { TextStyle } from '../model';
 import { clusters, isJoinedScript, isRtl, normalizeMalayalam } from '@/ml/script';
 import { codesToPua, encodeCluster } from '@/ml/legacy';
-import { useFont, type FontUse } from './fonts';
+import { fonts, mendFor, useFont, type FontUse } from './fonts';
 
 export type Unit = 'all' | 'line' | 'word' | 'char';
 
@@ -37,13 +37,42 @@ function metricsOf(u: FontUse, px: number): { asc: number; desc: number } {
   return m;
 }
 
-export function layoutText(text: string, st: TextStyle, W: number, short: number): Layout {
-  const px = (st.size / 100) * short;
+/** Letter area of Manjari, the size every Malayalam font is brought to. */
+const BODY = 0.679;
+const sizes = new WeakMap<object, number>();
+/** Malayalam fonts differ more than twofold in how large they draw at one size. This evens them out, so changing the font keeps the text as big as it was. */
+export function fontScale(id: string, weight: number): number {
+  const def = fonts.get(id);
+  if (!def || (def.script !== 'ml' && !def.hasMl)) return 1;
+  const k = sizes.get(def);
+  if (k) return k;
+  const u = useFont(id, weight, false, 100), c = ctx();
+  if (!u.ready) return 1;
+  c.font = u.css;
+  let h = 0, w = 0, n = 0;
+  for (const ch of 'കനമരളവതപ') {
+    const e = u.legacy ? encodeCluster(ch, u.legacy) : null;
+    if (u.legacy && !e) continue;
+    const b = c.measureText(e ? codesToPua(e) : ch);
+    h += b.actualBoundingBoxAscent + b.actualBoundingBoxDescent; w += b.width; n++;
+  }
+  const area = n ? Math.sqrt((h / n) * (w / n)) / 100 : 0, s = area > 0.05 ? Math.max(0.72, Math.min(1.9, BODY / area)) : 1;
+  sizes.set(def, s);
+  return s;
+}
+
+/** Smallest share of the chosen size that text shrinks to before a long word is broken in two. */
+const LEAST = 0.4;
+
+export function layoutText(text: string, st: TextStyle, W: number, short: number, shrink = 1): Layout {
+  const px = (st.size / 100) * short * fontScale(st.font, st.weight) * shrink;
   const u = useFont(st.font, st.weight, st.italic, px);
   const c = ctx();
   const { asc: A, desc: D } = metricsOf(u, px);
   const asc = A * px, desc = D * px, lh = px * st.line, gap = st.spacing * px;
   const max = Math.max(px, st.width * W);
+  // text that was made smaller to fit may come out a hair wider than planned; that is no reason to break a word
+  const most = shrink < 1 && shrink > LEAST ? max * 1.04 : max;
 
   type Piece = { s: string; font: string; w: number; x: number };
   type Word = { p: Piece[]; w: number };
@@ -54,7 +83,7 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
     const cl = isJoinedScript(word) ? [word] : clusters(word);
     const p: Piece[] = cl.map((s) => {
       const codes = u.legacy ? encodeCluster(s, u.legacy) : null;
-      return { s: codes ? codesToPua(codes) : s, font: u.legacy && !codes ? u.pal : u.css, w: 0, x: 0 };
+      return { s: codes ? codesToPua(codes) : mendFor(st.font, s), font: u.legacy && !codes ? u.pal : u.css, w: 0, x: 0 };
     });
     // positions come from growing prefixes, so kerning and ligatures between syllables are kept
     let x = 0;
@@ -75,13 +104,31 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   };
 
   const src = normalizeMalayalam(st.upper ? text.toLocaleUpperCase('en') : text);
+  const paras = src.split('\n').map((s) => ({ words: s.split(/[ \t\u00A0]+/).filter(Boolean).map(shape), rtl: isRtl(s) }));
+
+  if (shrink === 1) {
+    // widths grow evenly with the size, so the size that fits is found without measuring again
+    const wide = Math.max(1, ...paras.flatMap((p) => p.words.map((w) => w.w)));
+    const count = (k: number) => {
+      let n = 0;
+      for (const p of paras) {
+        let w = 0;
+        n++;
+        for (const q of p.words) { if (w && (w + space + q.w) * k > max) { n++; w = 0; } w += (w ? space : 0) + q.w; }
+      }
+      return n;
+    };
+    let k = Math.min(1, max / wide);
+    if (st.fit) while (k > LEAST && count(k) * k > st.fit + 0.001) k -= 0.015;
+    if (k < 0.999) return layoutText(text, st, W, short, Math.max(LEAST, k * 0.998));
+  }
+
   const rows: { words: Word[]; w: number; rtl: boolean }[] = [];
-  for (const para of src.split('\n')) {
+  for (const para of paras) {
     let row: Word[] = [], w = 0;
-    const flush = () => { rows.push({ words: row, w, rtl: isRtl(para) }); row = []; w = 0; };
-    for (const raw of para.split(/[ \t\u00A0]+/).filter(Boolean)) {
-      let word = shape(raw);
-      while (word.w > max && word.p.length > 1) { // a single word wider than the line
+    const flush = () => { rows.push({ words: row, w, rtl: para.rtl }); row = []; w = 0; };
+    for (let word of para.words) {
+      while (word.w > most && word.p.length > 1) { // a single word wider than the line, even when small
         if (row.length) flush();
         let k = word.p.findIndex((q) => q.x + q.w > max);
         if (k < 1) k = 1;
@@ -92,7 +139,7 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
         rest.forEach((q) => (q.x -= dx));
         word = { p: rest, w: word.w - dx };
       }
-      if (row.length && w + space + word.w > max) flush();
+      if (row.length && w + space + word.w > (st.fit ? most : max)) flush();
       w += (row.length ? space : 0) + word.w;
       row.push(word);
     }

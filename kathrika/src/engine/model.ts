@@ -67,6 +67,9 @@ export interface SoundProps {
 
 export interface Crop { x: number; y: number; w: number; h: number; turn: 0 | 1 | 2 | 3 }
 
+/** Border around a picture. Sizes are percent of the canvas's short side; `foot` is extra room below, as on an instant photo. */
+export interface Edge { c: string; w: number; foot?: number; shadow?: number }
+
 export interface Item { id: Id; start: number; dur: number; lane: number }
 
 export interface MediaItem extends Item, ColorProps, SoundProps {
@@ -81,6 +84,9 @@ export interface MediaItem extends Item, ColorProps, SoundProps {
   tf: Transform; kf?: Keyframes;
   fit: 'fit' | 'fill';
   crop?: Crop; mask?: Mask; chroma?: Chroma; blend?: Blend;
+  /** A window of fixed shape, in fractions of the canvas. Whatever is put in fills it, so collages keep their shape. */
+  frame?: [w: number, h: number];
+  edge?: Edge;
   fx?: FxRef[];
   anim?: { in?: AnimRef; out?: AnimRef; loop?: AnimRef };
   cutout?: { on: boolean; feather: number; outline?: string; width?: number };
@@ -105,6 +111,8 @@ export interface TextStyle {
   hollow?: boolean; upper?: boolean; under?: boolean;
   /** Longest line as a fraction of the canvas width. */
   width: number;
+  /** Room for this many lines at full size. Longer words are drawn smaller instead of growing out of their place, as in templates. */
+  fit?: number;
   /** Arc, -100..100. */
   curve?: number;
 }
@@ -149,7 +157,7 @@ export type AnyItem = LayerItem | AudioItem;
 export type Background =
   | { t: 'color'; c: string }
   | { t: 'grad'; c: string[]; a: number }
-  | { t: 'blur'; amt: number }
+  | { t: 'blur'; /** 0..1 */ amt: number }
   | { t: 'pattern'; id: string; c: string[] }
   | { t: 'image'; asset: Id };
 

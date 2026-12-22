@@ -43,7 +43,7 @@ function tools(i: AnyItem, main: boolean): Tool[] {
         anim,
         { icon: 'filter', label: 'filters', run: open('filter') }, { icon: 'adjust', label: 'adjust', run: open('adjust') }, { icon: 'fx', label: 'effects', run: open('fx') },
         del,
-        { icon: 'crop', label: 'crop', run: open('crop') }, { icon: 'mask', label: 'mask', run: open('mask') }, { icon: 'chroma', label: 'chroma', run: open('chroma') }, blend, { icon: 'opacity', label: 'opacity', run: open('blend') }, place, ...kf,
+        { icon: 'crop', label: 'crop', run: open('crop') }, { icon: 'mask', label: 'mask', run: open('mask') }, { icon: 'border', label: 'border', run: open('edge') }, { icon: 'chroma', label: 'chroma', run: open('chroma') }, blend, { icon: 'opacity', label: 'opacity', run: open('blend') }, place, ...kf,
         ...(sound ? [{ icon: 'voice', label: 'voice', run: open('voice') }, { icon: 'denoise', label: 'denoise', run: open('denoise') }, { icon: 'extract', label: 'extract', run: detachSel, off: i.muted }] as Tool[] : []),
         { icon: 'replace', label: 'replace', run: open('media', 'replace') }, { icon: 'freeze', label: 'freeze', run: () => void freezeSel() },
         ...(video ? [{ icon: 'reverse', label: 'reverse', run: () => void reverseSel(), on: !!a.rev } as Tool] : []),

@@ -14,7 +14,7 @@ import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
 import { AdjustPanel } from './panels/color';
-import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePanel, MaskPanel, PlacePanel, SpeedPanel, VoicePanel, VolumePanel } from './panels/clip';
+import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePanel, EdgePanel, MaskPanel, PlacePanel, SpeedPanel, VoicePanel, VolumePanel } from './panels/clip';
 import { AnimPanel, FilterPanel, FxPanel, StickerPanel, TransPanel } from './panels/library';
 import { BeatsPanel, MediaPanel, SoundPanel } from './panels/media';
 import { CaptionsPanel } from './panels/captions';
@@ -22,7 +22,7 @@ import { TextPanel } from './panels/text';
 
 const PANELS: Record<string, () => unknown> = {
   media: MediaPanel, sound: SoundPanel, text: TextPanel, sticker: StickerPanel, fx: FxPanel, filter: FilterPanel, adjust: AdjustPanel, anim: AnimPanel, trans: TransPanel,
-  speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
+  speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, edge: EdgePanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
 };
 /** Panels that need room for a grid or a keyboard. */
 const TALL = new Set(['media', 'sound', 'text', 'sticker', 'adjust', 'captions']);
