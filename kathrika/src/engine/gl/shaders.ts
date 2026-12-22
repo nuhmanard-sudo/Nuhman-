@@ -142,18 +142,54 @@ void main(){
   oC = vec4(m*c.a + b.rgb*(1.-c.a), c.a + b.a*(1.-c.a));
 }`;
 
-/** Crop, mirror, chroma key, detail and colour, in one pass at the size the layer is shown. */
-export const PREP_FS = LIB + `
-uniform sampler2D uTex, uTex2, uSoftTex; uniform sampler3D uLut;
-uniform float uMix, uGain, uNr; // share of the second picture; brightness correction; noise reduction
+/** What a picture may need besides being cropped and turned. A clip only gets the parts it uses, so a plain one costs next to nothing. */
+const PARTS = { b: 'CUBIC', m: 'MIX', g: 'GAIN', n: 'CALM', k: 'KEY', s: 'SHARP', d: 'SOFT', l: 'LUT', v: 'VIGN', r: 'GRAIN', '@': 'PLACED' } as const;
+/** Crop, mirror, chroma key, detail and colour, in one pass at the size the layer is shown. With `@` it is drawn at its place on the canvas straight away. */
+export const prepSource = (parts: string) => LIB + [...parts].map((x) => `#define ${PARTS[x as keyof typeof PARTS]}\n`).join('') + `
+#if defined(GAIN)||defined(CALM)||defined(KEY)||defined(SHARP)||defined(SOFT)||defined(LUT)||defined(VIGN)||defined(GRAIN)
+#define COLOUR
+#endif
+uniform sampler2D uTex;
 uniform mat3 uMap;        // from the shown picture to its file
 uniform vec2 uRes;
-uniform float uLutOn, uLutSize, uTime;
+uniform float uAlpha;
+#ifdef MIX
+uniform sampler2D uTex2; uniform float uMix; // the next picture and its share
+#endif
+uniform float uGain, uNr; // brightness correction; noise reduction
+uniform sampler2D uSoftTex; uniform sampler3D uLut; uniform float uLutOn, uLutSize, uTime;
 uniform vec4 uDetail;     // sharpen, clarity, dehaze, glow
 uniform vec2 uVig;        // vignette, grain
-uniform vec4 uKey, uKeyB; // key colour + on; similarity, smoothness, spill
+uniform vec4 uKey, uKeyB; // key colour; similarity, smoothness, spill
 vec2 srcUV(vec2 uv){ vec3 q = uMap*vec3(uv,1.); return q.xy/q.z; }
-vec4 tex(vec2 uv){ uv = srcUV(uv); vec4 a = texture(uTex, uv); return uMix>0. ? mix(a, texture(uTex2, uv), uMix) : a; }
+vec4 tex(vec2 uv){
+  uv = srcUV(uv); vec4 a = texture(uTex, uv);
+#ifdef MIX
+  a = mix(a, texture(uTex2, uv), uMix);
+#endif
+  return a;
+}
+#ifdef CUBIC
+/* Catmull-Rom: a picture that is made larger stays crisp instead of turning soft. The four corners count for next to nothing and are left out. */
+vec4 crisp(sampler2D s, vec2 uv){
+  vec2 z = vec2(textureSize(s, 0)), p = uv*z, c = floor(p-.5)+.5, f = p-c;
+  vec2 w0 = f*(-.5+f*(1.-.5*f)), w1 = 1.+f*f*(1.5*f-2.5), w2 = f*(.5+f*(2.-1.5*f)), w3 = f*f*(.5*f-.5), w = w1+w2;
+  vec2 a = (c-1.)/z, b = (c+w2/w)/z, d = (c+2.)/z;
+  float k0 = w.x*w0.y, k1 = w0.x*w.y, k2 = w.x*w.y, k3 = w3.x*w.y, k4 = w.x*w3.y;
+  vec4 r = (texture(s, vec2(b.x,a.y))*k0+texture(s, vec2(a.x,b.y))*k1+texture(s, b)*k2+texture(s, vec2(d.x,b.y))*k3+texture(s, vec2(b.x,d.y))*k4)/(k0+k1+k2+k3+k4);
+  r = clamp(r, 0., 1.); return vec4(min(r.rgb, r.a), r.a);
+}
+vec4 best(vec2 uv){
+  uv = srcUV(uv); vec4 a = crisp(uTex, uv);
+#ifdef MIX
+  a = mix(a, crisp(uTex2, uv), uMix);
+#endif
+  return a;
+}
+#else
+#define best tex
+#endif
+#ifdef CALM
 /* average of the neighbours that look alike, so edges stay sharp */
 vec3 calm(vec2 uv, vec3 c, vec2 px){
   float s = uNr*uNr*.05+2e-4, n = 1.; vec3 a = c;
@@ -164,43 +200,61 @@ vec3 calm(vec2 uv, vec3 c, vec2 px){
   }
   return a/n;
 }
+#endif
+#ifdef KEY
 vec2 cbcr(vec3 c){ return vec2(-.1687*c.r-.3313*c.g+.5*c.b, .5*c.r-.4187*c.g-.0813*c.b); }
 float keyAlpha(vec3 c){ float d = distance(cbcr(c), cbcr(uKey.rgb)); return smoothstep(uKeyB.x, uKeyB.x+uKeyB.y+.002, d); }
+#endif
 void main(){
-  vec4 t = tex(vUV);
+  vec4 t = best(vUV);
+#ifdef COLOUR
   vec3 c = t.a>0. ? t.rgb/t.a : vec3(0.);
   float a = t.a;
   vec2 px = 1./uRes;
-  if (uNr>0.) c = calm(vUV, c, px);
-  if (uGain>0.) c *= uGain;
-  if (uKey.a>.5) {
-    float k = keyAlpha(c);
-    k = min(k, .25*(keyAlpha(tex(vUV+vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV-vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV+vec2(0.,px.y)).rgb)+keyAlpha(tex(vUV-vec2(0.,px.y)).rgb))+.25);
-    a *= k;
-    vec3 kc = uKey.rgb; float mx = max(kc.r,max(kc.g,kc.b));
-    vec3 dom = step(vec3(mx-1e-3), kc);
-    float other = dot(c, 1.-dom)/max(dot(1.-dom,vec3(1.)),1.), own = dot(c,dom)/max(dot(dom,vec3(1.)),1.);
-    c -= dom*max(own-other,0.)*uKeyB.z*(1.-smoothstep(0.,.5,abs(k-1.))*0.);
-  }
-  if (uDetail.x!=0.) {
-    vec3 n = tex(vUV+vec2(px.x,0.)).rgb+tex(vUV-vec2(px.x,0.)).rgb+tex(vUV+vec2(0.,px.y)).rgb+tex(vUV-vec2(0.,px.y)).rgb;
-    c += (c-n*.25)*uDetail.x;
-  }
-  if (uDetail.y!=0. || uDetail.z!=0. || uDetail.w>0.) {
-    vec3 s = texture(uSoftTex, vUV).rgb;
-    float l = luma(c), mid = 1.-pow(abs(2.*l-1.),2.);
-    c += (l-luma(s))*uDetail.y*mid;
-    if (uDetail.z!=0.) { float dark = min(s.r,min(s.g,s.b)); float tr = 1.-clamp(dark,0.,.92)*uDetail.z; c = (c-.92*(1.-tr))/max(tr,.12); }
-    if (uDetail.w>0.) { vec3 g = max(s-.35,0.)*1.5; c = screen(clamp(c,0.,1.), g*uDetail.w); }
-  }
+#ifdef CALM
+  c = calm(vUV, c, px);
+#endif
+#ifdef GAIN
+  c *= uGain;
+#endif
+#ifdef KEY
+  float k = keyAlpha(c);
+  k = min(k, .25*(keyAlpha(tex(vUV+vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV-vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV+vec2(0.,px.y)).rgb)+keyAlpha(tex(vUV-vec2(0.,px.y)).rgb))+.25);
+  a *= k;
+  vec3 kc = uKey.rgb; float mx = max(kc.r,max(kc.g,kc.b));
+  vec3 dom = step(vec3(mx-1e-3), kc);
+  float other = dot(c, 1.-dom)/max(dot(1.-dom,vec3(1.)),1.), own = dot(c,dom)/max(dot(dom,vec3(1.)),1.);
+  c -= dom*max(own-other,0.)*uKeyB.z;
+#endif
+#ifdef SHARP
+  vec3 n = tex(vUV+vec2(px.x,0.)).rgb+tex(vUV-vec2(px.x,0.)).rgb+tex(vUV+vec2(0.,px.y)).rgb+tex(vUV-vec2(0.,px.y)).rgb;
+  c += (c-n*.25)*uDetail.x;
+#endif
+#ifdef SOFT
+  vec3 s = texture(uSoftTex, vUV).rgb;
+  float l = luma(c), mid = 1.-pow(abs(2.*l-1.),2.);
+  c += (l-luma(s))*uDetail.y*mid;
+  if (uDetail.z!=0.) { float dark = min(s.r,min(s.g,s.b)); float tr = 1.-clamp(dark,0.,.92)*uDetail.z; c = (c-.92*(1.-tr))/max(tr,.12); }
+  if (uDetail.w>0.) { vec3 g = max(s-.35,0.)*1.5; c = screen(clamp(c,0.,1.), g*uDetail.w); }
+#endif
   c = clamp(c,0.,1.);
-  if (uLutOn>0.) c = mix(c, texture(uLut, c*(uLutSize-1.)/uLutSize+.5/uLutSize).rgb, uLutOn);
-  if (uVig.x!=0.) { vec2 q = (vUV-.5)*vec2(1.,1.); float v = smoothstep(.25,.85,length(q)*1.25); c = uVig.x>0. ? c*(1.-v*uVig.x) : mix(c, vec3(1.), v*-uVig.x); }
-  if (uVig.y>0.) { float g = hash(floor(vUV*uRes/max(uRes.y/900.,1.))+fract(uTime*7.13)*613.)-.5; c += g*uVig.y*(1.-.6*luma(c)); }
-  oC = vec4(clamp(c,0.,1.)*a, a);
+#ifdef LUT
+  c = mix(c, texture(uLut, c*(uLutSize-1.)/uLutSize+.5/uLutSize).rgb, uLutOn);
+#endif
+#ifdef VIGN
+  vec2 q = vUV-.5; float v = smoothstep(.25,.85,length(q)*1.25); c = uVig.x>0. ? c*(1.-v*uVig.x) : mix(c, vec3(1.), v*-uVig.x);
+#endif
+#ifdef GRAIN
+  float g = hash(floor(vUV*uRes/max(uRes.y/900.,1.))+fract(uTime*7.13)*613.)-.5; c += g*uVig.y*(1.-.6*luma(c));
+#endif
+  t = vec4(clamp(c,0.,1.)*a, a);
+#endif
+#ifdef PLACED
+  vec2 fw = max(fwidth(vUV), 1e-5), e = clamp(min(vUV,1.-vUV)/fw+.5, 0., 1.); // soft edges, as QUAD_FS makes them
+  t *= e.x*e.y*uAlpha;
+#endif
+  oC = t;
 }`;
-
-export const COPY_FS = LIB + `uniform sampler2D uTex; void main(){ oC = texture(uTex, vUV); }`;
 
 /** Dual-filter blur: cheap, wide and free of banding. */
 export const DOWN_FS = LIB + `uniform sampler2D uTex; uniform vec2 uPx;

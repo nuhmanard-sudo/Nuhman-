@@ -1,16 +1,30 @@
-/** Thin WebGL2 layer: programs with typed uniforms, a pool of render targets, texture uploads. */
+/**
+ * Thin WebGL2 layer: programs with typed uniforms, a pool of render targets, texture uploads.
+ * Drawing is written down first and carried out at the end of a picture. By then it is known what the picture is made of, so it can go straight
+ * to the canvas instead of being copied there, and nothing is drawn at all when it would look like the last one.
+ */
 
-export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
+export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer | null; w: number; h: number; id: number }
 export interface Tex { tex: WebGLTexture; w: number; h: number; ver: number | string; mip?: boolean; used: number }
 export type Uniform = number | boolean | readonly number[] | Float32Array | WebGLTexture | null | undefined;
 type Setter = (v: Uniform, unit: { n: number }) => void;
-export interface Prog { p: WebGLProgram; set: Map<string, { fn: Setter; zero: Uniform }> }
+export interface Prog {
+  p: WebGLProgram; set: Map<string, { fn: Setter; zero: Uniform }>;
+  /** Covers the whole target. */
+  full: boolean;
+  /** Asks where on the target it is, so it only comes out right in a target of its own: the canvas is upside down. */
+  own: boolean;
+}
+/** One quad, or with `prog` null one colour all over. */
+interface Step { prog: Prog | null; to: Target; u: Record<string, Uniform>; c?: readonly number[]; over: boolean }
+interface Made { p: WebGLProgram; shaders: WebGLShader[]; full: boolean; own: boolean }
 
 const HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D;\n';
 
 /** Every texture in the engine keeps its first row at v = 0, so (0,0) is the top left corner. */
 const VS = HEAD + `in vec2 aPos; out vec2 vUV; uniform float uFlip;
 void main(){ vUV = aPos; vec2 p = aPos * 2. - 1.; gl_Position = vec4(p.x, uFlip > .5 ? -p.y : p.y, 0., 1.); }`;
+const COPY = 'in vec2 vUV; out vec4 oC; uniform sampler2D uTex; void main(){ oC = texture(uTex, vUV); }';
 
 export class Gl {
   readonly gl: WebGL2RenderingContext;
@@ -18,7 +32,18 @@ export class Gl {
   lost = false;
   frame = 0;
   private progs = new Map<string, Prog>();
+  private making = new Map<string, Made>();
   private free: Target[] = [];
+  private made = 0;
+  private steps: Step[] = [];
+  /** Part of this picture had to be drawn early. */
+  private torn = false;
+  /** What the canvas shows, as the list of everything that went into it. */
+  private shown: unknown[] | null = null;
+  private readonly screen: Target = { tex: null as unknown as WebGLTexture, fbo: null, w: 1, h: 1, id: 0 };
+  /** Goes up whenever a texture gets another picture. */
+  private stamps = new WeakMap<object, number>();
+  private stamp = 0;
   private quad!: WebGLVertexArrayObject;
   private empty!: WebGLTexture;
   private empty3d!: WebGLTexture;
@@ -40,7 +65,11 @@ export class Gl {
   private init() {
     const { gl } = this;
     this.progs.clear();
+    this.making.clear();
     this.free = [];
+    this.steps = [];
+    this.shown = null;
+    gl.getExtension('KHR_parallel_shader_compile');
     this.quad = gl.createVertexArray()!;
     gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -56,22 +85,34 @@ export class Gl {
     this.empty3d = this.lut3d(undefined, 1, new Uint16Array(4));
   }
 
-  /** Compiles on first use. `fs` is only read when the key is new. */
-  program(key: string, fs: () => string, vs: string = VS): Prog {
-    const hit = this.progs.get(key);
-    if (hit) return hit;
-    const { gl } = this;
-    const p = gl.createProgram()!;
-    const src = HEAD + fs();
-    const shaders = ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, src]] as const).map(([type, code]) => {
+  /** Hands a program to the graphics driver. It works on it in the background until somebody asks for the result. */
+  private make(src: string, vs: string): Made {
+    const { gl } = this, p = gl.createProgram()!;
+    const shaders = ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, HEAD + src]] as const).map(([type, code]) => {
       const s = gl.createShader(type)!;
-      gl.shaderSource(s, code.startsWith('#version') ? code : HEAD + code);
+      gl.shaderSource(s, code);
       gl.compileShader(s);
       gl.attachShader(p, s);
       return s;
     });
     gl.bindAttribLocation(p, 0, 'aPos');
     gl.linkProgram(p);
+    return { p, shaders, full: vs === VS, own: vs === VS && /gl_FragCoord|dFd[xy]/.test(src) };
+  }
+
+  /** Gets a program ready that will be needed soon, so nothing halts when it is. False if it was there already. */
+  warm(key: string, fs: () => string, vs: string = VS): boolean {
+    if (this.lost || this.progs.has(key) || this.making.has(key)) return false;
+    this.making.set(key, this.make(fs(), vs));
+    return true;
+  }
+
+  /** Compiles on first use. `fs` is only read when the key is new. */
+  program(key: string, fs: () => string, vs: string = VS): Prog {
+    const hit = this.progs.get(key);
+    if (hit) return hit;
+    const { gl } = this, { p, shaders, full, own } = this.making.get(key) ?? this.make(fs(), vs);
+    this.making.delete(key);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
       const log = shaders.map((s) => gl.getShaderInfoLog(s)).join('\n') + gl.getProgramInfoLog(p);
       throw new Error(`shader ${key}: ${log}`);
@@ -84,7 +125,7 @@ export class Gl {
       const name = u.name.replace(/\[0\]$/, '');
       set.set(name, this.setter(u.type, gl.getUniformLocation(p, u.name)!, u.size));
     }
-    const prog = { p, set };
+    const prog = { p, set, full, own };
     this.progs.set(key, prog);
     return prog;
   }
@@ -114,25 +155,96 @@ export class Gl {
     }
   }
 
-  /** Draws one quad into `to`, or to the canvas when null. */
-  draw(prog: Prog, to: Target | null, uniforms: Record<string, Uniform>, blend: 'none' | 'over' = 'none') {
+  /** Starts a new picture. */
+  begin() {
+    this.frame++;
+    this.steps = [];
+    this.torn = false;
+    this.free.sort((a, b) => a.id - b.id); // the same picture gets the same targets, or it could not be recognised
+  }
+
+  /** Asks for one quad in `to`. Nothing happens before `show`, `run` or `read`. */
+  draw(prog: Prog, to: Target, u: Record<string, Uniform>, blend: 'none' | 'over' = 'none') { this.steps.push({ prog, to, u, over: blend === 'over' }); }
+  clear(to: Target, c: readonly number[] = [0, 0, 0, 0]) { this.steps.push({ prog: null, to, u: {}, c, over: false }); }
+  copy(from: Target, to: Target) { this.draw(this.program('copy', () => COPY), to, { uTex: from.tex }); }
+
+  /** Carries out everything asked for so far. */
+  run() {
+    const { steps } = this;
+    this.steps = [];
+    for (const s of steps) this.step(s);
+    // those that were not needed this time come first; the pictures of a 4K film are so large that only a few can wait
+    let bytes = 0;
+    for (const t of this.free) bytes += t.w * t.h * 4;
+    while (this.free.length > 14 || (bytes > 180e6 && this.free.length > 3)) {
+      const t = this.free.shift()!;
+      bytes -= t.w * t.h * 4;
+      this.gl.deleteFramebuffer(t.fbo);
+      this.gl.deleteTexture(t.tex);
+    }
+  }
+
+  private step({ prog, to, u, c, over }: Step) {
     const { gl } = this;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, to ? to.fbo : null);
-    gl.viewport(0, 0, to ? to.w : this.canvas.width, to ? to.h : this.canvas.height);
-    if (blend === 'over') { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
+    if (!prog) { gl.clearColor(c![0], c![1], c![2], c![3]); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    gl.viewport(0, 0, to.w, to.h);
+    if (over) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else {
+      gl.disable(gl.BLEND);
+      // phones draw in small tiles and would first fetch what is there, only to have it painted over
+      if (prog.full) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [to.fbo ? gl.COLOR_ATTACHMENT0 : gl.COLOR]);
+    }
     gl.useProgram(prog.p);
     const unit = { n: 0 };
     // uniform state survives between draws, so anything not given is reset instead of leaking from the last use
-    for (const [name, u] of prog.set) u.fn(name === 'uFlip' ? (to ? 0 : 1) : uniforms[name] ?? u.zero, unit);
+    for (const [name, s] of prog.set) s.fn(name === 'uFlip' ? (to.fbo ? 0 : 1) : u[name] ?? s.zero, unit);
     gl.bindVertexArray(this.quad);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  clear(to: Target, c: readonly number[] = [0, 0, 0, 0]) {
-    const { gl } = this;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
-    gl.clearColor(c[0], c[1], c[2], c[3]);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+  /** Puts a finished picture on the canvas. With `lazy` nothing is done when the canvas shows just that already; the answer is then false. */
+  show(pic: Target, lazy = false): boolean {
+    const on = this.screen;
+    on.w = this.canvas.width; on.h = this.canvas.height;
+    if (!this.straight(pic, on)) this.copy(pic, on);
+    const now = this.torn ? null : this.listed(), was = this.shown;
+    this.shown = now;
+    if (lazy && now && was && now.length === was.length && now.every((v, i) => Object.is(v, was[i]))) { this.steps = []; this.run(); return false; }
+    this.run();
+    return true;
+  }
+  /** The canvas was emptied. */
+  forget() { this.shown = null; }
+
+  /** Lets everything that makes up this picture be drawn on the canvas itself. Not possible when one of the steps looks at what the others left. */
+  private straight(pic: Target, on: Target): boolean {
+    const { steps } = this;
+    if (pic.w !== on.w || pic.h !== on.h) return false;
+    let first = steps.length - 1;
+    for (; first >= 0; first--) {
+      const { prog, to, u, over } = steps[first];
+      for (const k in u) if (u[k] === pic.tex) return false;
+      if (to !== pic) continue;
+      if (prog?.own) return false;
+      if (!prog || (prog.full && !over)) break; // covers whatever was there before
+    }
+    if (first < 0) return false;
+    for (const s of steps.slice(first)) if (s.to === pic) s.to = on;
+    return true;
+  }
+
+  private listed(): unknown[] {
+    const out: unknown[] = [];
+    for (const { prog, to, u, c, over } of this.steps) {
+      out.push(prog, to.id, to.w, to.h, over);
+      if (c) out.push(...c);
+      if (prog) for (const [name, { zero }] of prog.set) {
+        const v = u[name] ?? zero;
+        if (Array.isArray(v) || v instanceof Float32Array) for (const x of v) out.push(x);
+        else { out.push(v); if (typeof v === 'object' && v) out.push(this.stamps.get(v)); }
+      }
+    }
+    return out;
   }
 
   /** Borrow a render target. Give it back with `release`. */
@@ -150,16 +262,11 @@ export class Gl {
     const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return { tex, fbo, w, h };
+    return { tex, fbo, w, h, id: ++this.made };
   }
 
   release(...ts: (Target | null | undefined)[]) {
     for (const t of ts) if (t && !this.free.includes(t)) this.free.push(t);
-    while (this.free.length > 14) {
-      const t = this.free.shift()!;
-      this.gl.deleteFramebuffer(t.fbo);
-      this.gl.deleteTexture(t.tex);
-    }
   }
 
   private params(mip: boolean) {
@@ -170,13 +277,20 @@ export class Gl {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
+  /** A texture is about to get another picture: whatever still needs the one it has goes first. */
+  private renew(old: Tex | undefined): WebGLTexture {
+    if (old && this.steps.some(({ u }) => { for (const k in u) if (u[k] === old.tex) return true; return false; })) { this.torn = true; this.run(); }
+    const tex = old?.tex ?? this.gl.createTexture()!;
+    this.stamps.set(tex, ++this.stamp);
+    return tex;
+  }
+
   /** Creates or refreshes a texture from an image, canvas, video or VideoFrame. */
   upload(old: Tex | undefined, src: TexImageSource, w: number, h: number, ver: number | string, mip = false): Tex {
-    const { gl } = this;
-    const tex = old?.tex ?? gl.createTexture()!;
+    const { gl } = this, tex = this.renew(old);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    if (!old) this.params(mip);
+    if (!old || !!old.mip !== mip) this.params(mip);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -186,7 +300,7 @@ export class Gl {
 
   /** One channel of plain numbers, smoothed between points. */
   field(old: Tex | undefined, data: Float32Array, w: number, h: number, ver: number | string): Tex {
-    const { gl } = this, tex = old?.tex ?? gl.createTexture()!;
+    const { gl } = this, tex = this.renew(old);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     if (!old) this.params(false);
@@ -207,6 +321,7 @@ export class Gl {
 
   read(from: Target): Uint8Array {
     const { gl } = this;
+    this.run();
     const out = new Uint8Array(from.w * from.h * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, from.fbo);
     gl.readPixels(0, 0, from.w, from.h, gl.RGBA, gl.UNSIGNED_BYTE, out);

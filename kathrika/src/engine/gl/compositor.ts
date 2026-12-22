@@ -4,8 +4,8 @@ import {
   type AdjustItem, type Background, type Blend, type ColorProps, type FxItem, type FxRef, type Id, type LayerItem, type Mark, type Mask, type MediaItem,
   type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
 } from '../model';
-import { Gl, type Target, type Tex } from './gl';
-import { BG_FS, COPY_FS, DOWN_FS, fxSource, PREP_FS, QUAD_FS, QUAD_VS, sceneSource, transSource, UP_FS } from './shaders';
+import { Gl, type Target, type Tex, type Uniform } from './gl';
+import { BG_FS, DOWN_FS, fxSource, prepSource, QUAD_FS, QUAD_VS, sceneSource, transSource, UP_FS } from './shaders';
 import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
 import { bake, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
@@ -53,6 +53,10 @@ export interface RenderOpts {
   /** Show the picture before any colour or effects. */
   original?: boolean;
   lut?: (asset: Id) => LutData | undefined;
+  /** Draw nothing when the canvas already shows just this picture. `fresh` tells. */
+  lazy?: boolean;
+  /** Take more care with pictures that are made larger or much smaller. For finished films and photos. */
+  fine?: boolean;
 }
 
 const BLENDS: Blend[] = ['normal', 'multiply', 'screen', 'overlay', 'softlight', 'hardlight', 'dodge', 'burn', 'darken', 'lighten', 'difference', 'exclusion', 'add', 'subtract', 'linearburn', 'hue', 'saturation', 'color', 'luminosity'];
@@ -77,6 +81,8 @@ export function mediaBox(item: MediaItem, sw: number, sh: number, W: number, H: 
   return { w: cw * k, h: ch * k, cw, ch };
 }
 
+const blurry = (o: Pose) => o.blur > 0.001 || Math.abs(o.mx) > 0.001 || Math.abs(o.my) > 0.001 || Math.abs(o.zoom) > 0.001;
+
 /** A direction in the picture as shown, in terms of the file before it was turned. */
 const turnBack = (x: number, y: number, turn: number): [number, number] => (turn === 1 ? [y, -x] : turn === 2 ? [-x, -y] : turn === 3 ? [-y, x] : [x, y]);
 
@@ -86,9 +92,15 @@ export function edgeRoom(item: MediaItem, W: number, H: number): { b: number; fo
   return { b: (item.edge?.w ?? 0) * u, foot: (item.edge?.foot ?? 0) * u };
 }
 
+/** A clip's picture at its place in the pipeline. Most are only made once it is known where they go, so they can be drawn right there. */
+interface Layer { w: number; h: number; pic: Target | null; make: { tex: WebGLTexture; w: number; h: number; c: ColorProps; extra: Record<string, Uniform>; str: number; big: boolean }; from: Target | null }
+type Box = { cx: number; cy: number; w: number; h: number };
+
 export class Compositor {
   readonly g: Gl;
   W = 1; H = 1;
+  /** False when the last `render` found its picture on the canvas already. */
+  fresh = true;
   private texs = new Map<string, Tex>();
   private luts = new Map<string, { tex: WebGLTexture; used: number }>();
   private sprites = new Map<string, { s: Sprite; used: number }>();
@@ -108,8 +120,7 @@ export class Compositor {
 
   resize(w: number, h: number) {
     w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h));
-    if (this.canvas.width !== w) this.canvas.width = w;
-    if (this.canvas.height !== h) this.canvas.height = h;
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.g.forget(); }
     this.W = w; this.H = h;
   }
 
@@ -117,7 +128,7 @@ export class Compositor {
   render(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): boolean {
     const pic = this.compose(p, t, frames, o);
     if (!pic) return false;
-    this.g.draw(this.g.program('copy', () => COPY_FS), null, { uTex: pic.tex });
+    this.fresh = this.g.show(pic, o.lazy);
     this.g.release(pic);
     this.sweep();
     return this.ok;
@@ -126,7 +137,7 @@ export class Compositor {
   /** Same picture, kept off screen. The caller releases it. */
   compose(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): Target | null {
     if (this.g.lost) return null;
-    this.g.frame++;
+    this.g.begin();
     this.p = p; this.t = t; this.frames = frames; this.o = o; this.ok = true;
     return this.stack(p, t);
   }
@@ -175,19 +186,18 @@ export class Compositor {
     const out = g.target(W, H);
     const layer = c && !c.off && !this.o.hide?.has(c.id) ? this.prep(c, t) : null;
     this.background(out, c?.bg ?? this.p.bg, layer);
-    if (c && layer) this.place(out, layer, c, t);
-    if (layer) g.release(layer.pic);
+    if (c && layer) { this.place(out, layer, c, t); this.done(layer); }
     return out;
   }
 
-  private background(to: Target, bg: Background, clip: { pic: Target; w: number; h: number } | null) {
+  private background(to: Target, bg: Background, clip: Layer | null) {
     const { g, W, H } = this;
     if (this.o.transparent) return g.clear(to);
     if (bg.t === 'blur' && clip) {
       const small = g.target(W / 4, H / 4);
       const k = Math.max(W / clip.w, H / clip.h) * 1.08;
       g.clear(small, [0, 0, 0, 1]);
-      this.quad(small, clip.pic.tex, { cx: small.w / 2, cy: small.h / 2, w: (clip.w * k) / 4, h: (clip.h * k) / 4 }, null, { W: small.w, H: small.h });
+      this.quad(small, this.picture(clip).tex, { cx: small.w / 2, cy: small.h / 2, w: (clip.w * k) / 4, h: (clip.h * k) / 4 }, null, { W: small.w, H: small.h });
       const soft = this.blur(small.tex, small.w, small.h, Math.max(2, bg.amt * small.h * 0.09));
       g.clear(to, [0, 0, 0, 1]);
       this.quad(to, soft.tex, { cx: W / 2, cy: H / 2, w: W, h: H }, null, { tint: [0, 0, 0, 0.18] });
@@ -203,6 +213,7 @@ export class Compositor {
     }
     const cs = bg.t === 'color' ? [bg.c] : bg.t === 'grad' || bg.t === 'pattern' ? bg.c : ['#000000'];
     const kind = bg.t === 'grad' ? 1 : bg.t === 'pattern' ? Math.max(0, PATTERNS.indexOf(bg.id)) : 0;
+    if (!kind) return g.clear(to, [...hex(cs[0]), 1]);
     g.draw(g.program('bg', () => BG_FS), to, {
       uC0: hexA(cs[0]), uC1: hexA(cs[1] ?? cs[0]), uC2: hexA(cs[2] ?? cs[cs.length - 1]), uKind: kind, uN: cs.length,
       uAngle: (bg.t === 'grad' ? bg.a : 0) * RAD, uRes: [W, H],
@@ -212,7 +223,7 @@ export class Compositor {
   /* ---------------------------------------------------------------- media */
 
   /** Uploads the picture if it changed. Null for scenes. */
-  private texture(f: FrameIn): WebGLTexture | null {
+  private texture(f: FrameIn, mip = !!f.still): WebGLTexture | null {
     if (f.exact === false) this.ok = false;
     if (!f.src) return null;
     const old = this.texs.get(f.key);
@@ -220,7 +231,7 @@ export class Compositor {
     let into = old;
     if (old && f.mix !== undefined && !f.then) { into = this.texs.get(f.key + '~'); this.texs.set(f.key + '~', old); } // the picture before this one is still needed
     try {
-      const t = this.g.upload(into, f.src, f.w, f.h, f.ver ?? 0, f.still);
+      const t = this.g.upload(into, f.src, f.w, f.h, f.ver ?? 0, mip);
       this.texs.set(f.key, t);
       return t.tex;
     } catch {
@@ -241,7 +252,7 @@ export class Compositor {
   }
 
   /** The clip's own picture: cropped, keyed, graded and with its effects, at the size it is shown. */
-  private prep(c: MediaItem, t: number): { pic: Target; w: number; h: number } | null {
+  private prep(c: MediaItem, t: number): Layer | null {
     const { g, W, H } = this;
     const local = t - c.start;
     const f = this.frames(c, srcTime(c, local), this.p);
@@ -255,15 +266,18 @@ export class Compositor {
     const q = Math.min(step, Math.max(cap, 0.25), (Math.max(W, H) * 1.6) / Math.max(box.w, box.h));
     const lw = Math.max(2, Math.round(box.w * q)), lh = Math.max(2, Math.round(box.h * q));
 
-    let tex = this.texture(f), sceneT: Target | null = null, tex2: WebGLTexture | undefined, mix = 0;
+    // points of the file for each point of the canvas
+    const dense = f.scene || f.sub ? 1 : box.cw / box.w / show, mip = f.still || (this.o.fine && dense > 2.1);
+
+    let tex = this.texture(f, mip), sceneT: Target | null = null, tex2: WebGLTexture | undefined, mix = 0;
     if (f.scene || f.sub) {
       const big = c.crop ? Math.max(1 / c.crop.w, 1 / c.crop.h) : 1, side = (c.crop?.turn ?? 0) % 2 === 1;
-      const pw = Math.min(2048, (side ? lh : lw) * big), ph = Math.min(2048, (side ? lw : lh) * big);
+      const pw = Math.min(this.room, (side ? lh : lw) * big), ph = Math.min(this.room, (side ? lw : lh) * big);
       sceneT = f.sub ? this.nested(f.sub.p, f.sub.t, pw, ph) : this.scene(f, pw, ph);
       tex = sceneT?.tex ?? null;
     }
     if (tex && f.mix !== undefined) {
-      if (f.then) { tex2 = this.texture({ key: f.then.key, src: f.then.src, ver: f.then.ver, w: f.w, h: f.h }) ?? undefined; mix = tex2 ? f.mix : 0; }
+      if (f.then) { tex2 = this.texture({ key: f.then.key, src: f.then.src, ver: f.then.ver, w: f.w, h: f.h }, mip) ?? undefined; mix = tex2 ? f.mix : 0; }
       else { const last = this.texs.get(f.key + '~'); if (last) { last.used = g.frame; tex2 = tex; tex = last.tex; mix = Math.max(0.001, f.mix); } }
     }
     if (!tex) { this.ok = false; return null; }
@@ -275,17 +289,19 @@ export class Compositor {
       x += (w * (1 - a) * (1 + ox)) / 2; y += (h * (1 - b) * (1 + oy)) / 2; w *= a; h *= b;
     }
     const str = strengthAt(c, local);
-    let pic = this.grade(tex, lw, lh, this.o.original ? {} : c, {
+    const l: Layer = { w: box.w, h: box.h, pic: null, from: sceneT, make: { tex, w: lw, h: lh, c: this.o.original ? {} : c, str, big: !!this.o.fine && dense < 0.87, extra: {
       uMap: pictureMap({ x, y, w, h }, sw, sh, { crop: c.crop, flipX: c.tf.flipX, flipY: c.tf.flipY, rot: f.rot, stab: f.stab }), uGain: f.gain ?? 0,
       ...(tex2 ? { uTex2: tex2, uMix: mix } : {}),
       ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
-    }, str);
-    g.release(sceneT);
-    if (c.fx && !this.o.original && str > 0.002) for (const r of c.fx) pic = this.runFx(pic, str < 1 ? { ...r, amt: r.amt * str } : r, local, local / c.dur);
-    return { pic, w: box.w, h: box.h };
+    } } };
+    if (c.fx && !this.o.original && str > 0.002) for (const r of c.fx) l.pic = this.runFx(this.picture(l), str < 1 ? { ...r, amt: r.amt * str } : r, local, local / c.dur);
+    return l;
   }
+  private picture(l: Layer): Target { const m = l.make; return (l.pic ??= this.grade(m.tex, m.w, m.h, m.c, m.extra, m.str, m.big)); }
+  private done(l: Layer) { this.g.release(l.pic, l.from); }
 
-  private grade(tex: WebGLTexture, w: number, h: number, c: ColorProps, extra: Record<string, number[] | number | WebGLTexture> = {}, str = 1): Target {
+  /** Crop, key colour, detail and colour. With `at` the result is put at that place in a target instead of being a picture of its own. */
+  private grade(tex: WebGLTexture, w: number, h: number, c: ColorProps, extra: Record<string, Uniform> = {}, str = 1, big = false, at?: { to: Target; spot: Record<string, Uniform>; op: number }): Target {
     const { g } = this;
     const a = c.adj ?? {}, f = c.filter && filterById(c.filter.id);
     const amt = c.filter?.amt ?? 0;
@@ -293,19 +309,20 @@ export class Compositor {
     const sum = (k: 'sharp' | 'clar' | 'dehaze' | 'vig' | 'grain' | 'glow') => (((a[k] ?? 0) + (f?.r[k] ?? 0) * amt) / 100) * str;
     const detail = [sum('sharp') * 1.6, sum('clar') * 0.9, sum('dehaze') * 0.75, sum('glow')];
     const lut = str > 0.002 ? this.lut(c) : null;
-    const base = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra };
+    const base: Record<string, Uniform> = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra }, vig = sum('vig'), grain = sum('grain') * 0.28;
+    const own = `${base.uMix ? 'm' : ''}${base.uGain ? 'g' : ''}${base.uNr as number > 0 ? 'n' : ''}${base.uKey ? 'k' : ''}`, wide = detail[1] || detail[2] || detail[3];
+    const prep = (parts: string) => g.program('prep:' + parts, () => prepSource(parts), parts.endsWith('@') ? QUAD_VS : undefined);
     let soft: Target | null = null;
-    if (detail[1] || detail[2] || detail[3]) {
+    if (wide) {
       const small = g.target(w / 2, h / 2);
-      g.draw(g.program('prep', () => PREP_FS), small, { ...base, uRes: [small.w, small.h] });
+      g.draw(prep(own), small, { ...base, uRes: [small.w, small.h] });
       soft = this.blur(small.tex, small.w, small.h, small.h * 0.035);
       g.release(small);
     }
-    const out = g.target(w, h);
-    g.draw(g.program('prep', () => PREP_FS), out, {
-      ...base, uSoftTex: soft?.tex, uDetail: detail, uVig: [sum('vig'), sum('grain') * 0.28], uTime: this.t,
-      uLut: lut?.tex, uLutOn: lut ? str : 0, uLutSize: lut?.n ?? LUT_N,
-    });
+    const out = at?.to ?? g.target(w, h);
+    g.draw(prep(`${big ? 'b' : ''}${own}${detail[0] ? 's' : ''}${wide ? 'd' : ''}${lut ? 'l' : ''}${vig ? 'v' : ''}${grain > 0 ? 'r' : ''}${at ? '@' : ''}`), out, {
+      ...base, uSoftTex: soft?.tex, uDetail: detail, uVig: [vig, grain], uTime: this.t, uLut: lut?.tex, uLutOn: str, uLutSize: lut?.n ?? LUT_N, ...at?.spot, uAlpha: at?.op,
+    }, at ? 'over' : 'none');
     g.release(soft);
     return out;
   }
@@ -332,21 +349,29 @@ export class Compositor {
     return o;
   }
 
-  private place(to: Target, l: { pic: Target; w: number; h: number }, c: MediaItem | StickerItem, t: number) {
+  private place(to: Target, l: Layer, c: MediaItem, t: number) {
     const o = this.poseOf(c, t);
     const local = t - c.start;
-    let { pic, w, h } = l, mask = c.kind === 'media' ? maskAt(c, local) : undefined;
+    let mask = maskAt(c, local);
     if (mask && !usable(mask)) mask = undefined;
+    const tf = tfAt(c, local);
+    // without a mask, a border or anything else that needs the finished picture, it is made where it belongs
+    if (!l.pic && !mask && !c.edge && !c.mblur && !(o.fx && o.fxAmt > 0) && !o.reveal && !(o.tint[3] > 0) && !blurry(o) && (c.blend ?? 'normal') === 'normal') {
+      const r = this.rect(l.w, l.h, tf, o), op = tf.opacity * o.op, m = l.make;
+      if (Math.abs(r.w) >= 0.5 && Math.abs(r.h) >= 0.5 && op > 0.002) this.grade(m.tex, m.w, m.h, m.c, m.extra, m.str, m.big, { to, spot: this.spot(r, o, tf.rot), op });
+      return;
+    }
+    const own = this.picture(l);
+    let { w, h } = l, pic = own;
     if (o.fx && o.fxAmt > 0) pic = this.runFx(pic, { id: o.fx, amt: o.fxAmt, speed: 1 }, local, 1 - o.fxAmt, true);
-    if (c.kind === 'media' && c.edge) {
+    if (c.edge) {
       const k = this.card(pic, w, h, c, mask);
-      if (pic !== l.pic) this.g.release(pic);
+      if (pic !== own) this.g.release(pic);
       ({ pic, w, h } = k); mask = undefined;
     }
-    const tf = tfAt(c, local);
-    if (c.kind === 'media' && c.mblur) this.trail(o, c, w, h, tf, t);
+    if (c.mblur) this.trail(o, c, w, h, tf, t);
     this.quad(to, pic.tex, this.rect(w, h, tf, o), o, { op: tf.opacity, blend: c.blend, mask, rot: tf.rot });
-    if (pic !== l.pic) this.g.release(pic);
+    if (pic !== own) this.g.release(pic);
   }
 
   /** Motion blur: how far the layer moves and grows while the shutter is open. */
@@ -384,7 +409,7 @@ export class Compositor {
     return { pic: out, w: tw, h: th };
   }
 
-  private rect(w: number, h: number, tf: Transform, o: Pose) {
+  private rect(w: number, h: number, tf: Transform, o: Pose): Box {
     return { cx: this.W * (0.5 + tf.x + o.x), cy: this.H * (0.5 + tf.y + o.y), w: w * tf.scale * o.s * o.sx, h: h * tf.scale * o.s * o.sy };
   }
 
@@ -392,13 +417,21 @@ export class Compositor {
     const l = this.prep(c, this.t);
     if (!l) return;
     this.place(to, l, c, this.t);
-    this.g.release(l.pic);
+    this.done(l);
   }
 
   /* ---------------------------------------------------------------- drawing */
 
+  /** Where a layer goes, for QUAD_VS. */
+  private spot(r: Box, o: Pose | null, rot = 0, W = this.W, H = this.H, pad = 0): Record<string, Uniform> {
+    return {
+      uCanvas: [W, H], uSize: [Math.abs(r.w), Math.abs(r.h)], uCenter: [r.cx, r.cy], uPivot: o ? [o.px, o.py] : [0, 0], uSkew: o ? [o.kx, o.ky] : [0, 0],
+      uRot: [(o?.rx ?? 0) * RAD, (o?.ry ?? 0) * RAD, (rot + (o?.rot ?? 0)) * RAD], uPersp: Math.max(W, H) * 1.5, uPad: pad,
+    };
+  }
+
   private quad(
-    to: Target, tex: WebGLTexture, r: { cx: number; cy: number; w: number; h: number }, o: Pose | null,
+    to: Target, tex: WebGLTexture, r: Box, o: Pose | null,
     x: { op?: number; blend?: Blend; mask?: Mask; rot?: number; uv?: readonly number[]; tint?: number[]; W?: number; H?: number; prog?: number; reveal?: number; soft?: number } = {},
   ) {
     const { g } = this;
@@ -408,17 +441,14 @@ export class Compositor {
     const W = x.W ?? this.W, H = x.H ?? this.H;
     const blend = Math.max(0, BLENDS.indexOf(x.blend ?? 'normal'));
     let back: Target | null = null;
-    if (blend) { back = g.target(to.w, to.h); g.draw(g.program('copy', () => COPY_FS), back, { uTex: to.tex }); }
-    const blurry = o && (o.blur > 0.001 || Math.abs(o.mx) > 0.001 || Math.abs(o.my) > 0.001 || Math.abs(o.zoom) > 0.001);
+    if (blend) { back = g.target(to.w, to.h); g.copy(to, back); }
+    const soft = o && blurry(o);
     const m = x.mask, drawn = m && isDrawn(m) ? this.field(m, Math.abs(r.w * m.w) / Math.max(1, Math.abs(r.h * m.h))) : null;
     const uv = x.uv ?? FULL;
     const src = [r.w < 0 ? uv[2] : uv[0], r.h < 0 ? uv[3] : uv[1], r.w < 0 ? uv[0] : uv[2], r.h < 0 ? uv[1] : uv[3]];
     g.draw(g.program('quad', () => QUAD_FS, QUAD_VS), to, {
-      uTex: tex, uBack: back?.tex, uCanvas: [W, H], uSize: [Math.abs(r.w), Math.abs(r.h)], uCenter: [r.cx, r.cy],
-      uPivot: o ? [o.px, o.py] : [0, 0], uSkew: o ? [o.kx, o.ky] : [0, 0],
-      uRot: [(o?.rx ?? 0) * RAD, (o?.ry ?? 0) * RAD, ((x.rot ?? 0) + (o?.rot ?? 0)) * RAD], uPersp: Math.max(W, H) * 1.5,
-      uPad: blurry ? Math.min(0.6, o!.blur + Math.max(Math.abs(o!.mx), Math.abs(o!.my)) * 0.5) : 0,
-      uSrc: src, uAlpha: op, uBlend: blend, uTaps: blurry ? 26 : 0, uBlur: o ? [o.blur, o.mx, o.my, o.zoom] : [0, 0, 0, 0],
+      uTex: tex, uBack: back?.tex, ...this.spot(r, o, x.rot, W, H, soft ? Math.min(0.6, o.blur + Math.max(Math.abs(o.mx), Math.abs(o.my)) * 0.5) : 0),
+      uSrc: src, uAlpha: op, uBlend: blend, uTaps: soft ? 26 : 0, uBlur: o ? [o.blur, o.mx, o.my, o.zoom] : [0, 0, 0, 0],
       uMask: drawn ? 8 : m ? MASKS.indexOf(m.type) + 1 : 0, uMaskTex: drawn, uMaskA: m ? [m.x, m.y, 0, 0] : [0, 0, 0, 0], uMaskB: m ? [m.w, m.h, m.feather, m.round] : [0, 0, 0, 0],
       uMaskInv: m?.invert ? 1 : 0, uMaskRot: (m?.rot ?? 0) * RAD,
       uReveal: x.reveal ?? o?.reveal ?? 0, uProg: x.prog ?? o?.prog ?? 1, uSoft: x.soft ?? o?.soft ?? 0.05, uTint: x.tint ?? o?.tint ?? [0, 0, 0, 0],
@@ -495,6 +525,9 @@ export class Compositor {
     return pic;
   }
 
+  /** Largest side of the pictures that are made on the way: scenes, words, drawings. More for 2K and 4K, so that they stay sharp there. */
+  private get room() { return Math.max(this.W, this.H) > 2100 ? Math.min(4096, this.g.maxTex) : 2048; }
+
   /* ---------------------------------------------------------------- text */
 
   layout(item: { text: string; style: TextStyle; marks?: Mark[] }, p: Project): Layout {
@@ -513,7 +546,7 @@ export class Compositor {
     const key = `${item.text}\u0001${oid(item.style)}\u0001${item.marks ? oid(item.marks) : ''}\u0001${unit}\u0001${step.toFixed(3)}\u0001${hi ?? ''}\u0001${this.p.w}x${this.p.h}\u0001${fontVersion.value}`;
     let e = this.sprites.get(key);
     if (!e) {
-      e = { s: buildSprite(L, item.style, unit, step, hi, item.marks), used: 0 };
+      e = { s: buildSprite(L, item.style, unit, step, hi, item.marks, this.room), used: 0 };
       this.sprites.set(key, e);
       const c = e.s.canvas;
       this.texs.set('txt:' + key, this.g.upload(undefined, c, c.width, c.height, 1));
@@ -628,7 +661,7 @@ export class Compositor {
     const local = this.t - item.start;
     const tf = tfAt(item, local);
     const { w: w0, h: h0 } = stickerSize(item, this.p), h = h0 * (this.W / this.p.w), w = w0 * (this.W / this.p.w), ar = w / h;
-    const px = clamp(Math.ceil((h * tf.scale) / 48) * 48, 48, art ? Math.min(2048, 2048 / ar) : 768);
+    const px = clamp(Math.ceil((h * tf.scale) / 48) * 48, 48, art ? Math.min(this.room, this.room / ar) : Math.max(768, Math.min(this.W, this.H) * 0.7));
     const part = art?.write ? clamp(local / Math.max(0.05, art.write), 0, 1) : 1, tick = art ? Math.round(part * 600) : def?.anim ? Math.floor(local * 30) : 0;
     const key = `stk:${item.id}`;
     const ver = `${item.sticker}|${oid(art)}|${item.text ?? ''}|${item.color ?? ''}|${px}|${tick}|${art ? 0 : fontVersion.value}`;
@@ -677,7 +710,7 @@ export class Compositor {
     if (!pic) return null;
     const k = size / Math.max(pic.w, pic.h);
     const small = this.g.target(pic.w * k, pic.h * k);
-    this.g.draw(this.g.program('copy', () => COPY_FS), small, { uTex: pic.tex });
+    this.g.copy(pic, small);
     const px = this.g.read(small);
     this.g.release(pic, small);
     return { px, w: small.w, h: small.h };

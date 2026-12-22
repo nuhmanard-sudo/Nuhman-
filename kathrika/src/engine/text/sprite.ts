@@ -45,7 +45,7 @@ function reach(st: TextStyle, px: number): number {
 let paper: CanvasRenderingContext2D | null = null;
 const ruler = () => { if (!paper) { paper = document.createElement('canvas').getContext('2d')!; paper.textAlign = 'left'; } return paper; };
 
-export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number, hiColor?: string, marks?: readonly Mark[]): Sprite {
+export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number, hiColor?: string, marks?: readonly Mark[], room = 2048): Sprite {
   const pad = reach(st, L.px), curve = st.vert ? 0 : st.curve;
   if (curve && unit !== 'char') unit = 'char';
 
@@ -81,7 +81,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     g.dy = Math.max(g.dy ?? extra, Math.ceil(Math.max(g.y0 - d.y + m.actualBoundingBoxAscent, d.y + m.actualBoundingBoxDescent - g.y1)));
   }
   // shelf packing; the scale drops until everything fits a texture every phone supports
-  const MAXW = 2048, MAXH = 4096;
+  const MAXW = room, MAXH = 4096, most = room > 2048 ? 15e6 : 7e6;
   let place: { x: number; y: number; w: number; h: number }[][] = [];
   let aw = 0, ah = 0;
   for (;; scale *= 0.8) {
@@ -99,7 +99,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       place.push(row);
     }
     ah = y + shelf;
-    if ((ok && ah <= MAXH && aw * ah < 7e6) || scale < 0.05) break;
+    if ((ok && ah <= MAXH && aw * ah < most) || scale < 0.05) break;
   }
 
   // plates get their own strip at the bottom
