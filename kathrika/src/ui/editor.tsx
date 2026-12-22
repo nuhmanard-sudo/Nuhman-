@@ -15,6 +15,7 @@ import { canRedo, canUndo, chooseNone, closeProject, edit, full, glError, leave,
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
+import { CutoutPanel } from './panels/cutout';
 import { CoverPanel, LookPanel, MarkersPanel, ToolsPanel, ViewPanel } from './panels/arrange';
 import { AdjustPanel } from './panels/color';
 import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePanel, EdgePanel, PlacePanel, SpeedPanel, VoicePanel, VolumePanel } from './panels/clip';
@@ -35,14 +36,14 @@ import { TextPanel } from './panels/text';
 
 const PANELS: Record<string, () => unknown> = {
   media: MediaPanel, sound: SoundPanel, text: TextPanel, sticker: StickerPanel, fx: FxPanel, filter: FilterPanel, adjust: AdjustPanel, anim: AnimPanel, trans: TransPanel,
-  speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, edge: EdgePanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
+  speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, edge: EdgePanel, cutout: CutoutPanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
   tools: ToolsPanel, view: ViewPanel, markers: MarkersPanel, look: LookPanel, cover: CoverPanel,
   steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel, titles: TitlePanel, collage: CollagePanel, area: AreaPanel, beat: BeatPanel,
 };
 /** Panels that need room for a grid or a keyboard. */
 const TALL = new Set(['media', 'sound', 'text', 'titles', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
 /** Tools for the chosen item, whose effect is seen in the picture. */
-const SHOWS = new Set(['text', 'sticker', 'fx', 'filter', 'adjust', 'speed', 'crop', 'mask', 'edge', 'chroma', 'blend', 'place', 'steady', 'mblur', 'strength', 'area', 'look']);
+const SHOWS = new Set(['text', 'sticker', 'fx', 'filter', 'adjust', 'speed', 'crop', 'mask', 'edge', 'cutout', 'chroma', 'blend', 'place', 'steady', 'mblur', 'strength', 'area', 'look']);
 
 export function Editor() {
   const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1);

@@ -1,6 +1,7 @@
 /** The row of tools at the bottom. It changes with what is selected. */
 import { computed } from '@preact/signals';
 import { stickerById } from '@/data';
+import { canCut } from '@/engine/cut/cut';
 import { assetOf, isLoop } from '@/engine/media/assets';
 import type { AdjustItem, AnyItem, FxItem, Id, Project } from '@/engine/model';
 import { find, hasKeys, markerAt, patch } from '@/engine/ops';
@@ -14,8 +15,8 @@ import { PICTURES } from './actions';
 import { swapping } from './preview';
 import { signsOf } from './signs';
 import { adding, chooseNone, clipAtHead, clipboard, edit, lookFrom, multi, onMain, panel, project, say, sel, selected, thePlayer } from './state';
-
 import { Strip } from './widgets';
+
 export type Group = 'add' | 'cut' | 'look' | 'shape' | 'sound' | 'order';
 export interface Tool { g: Group; icon: IconName; label: Str; run(): void; off?: boolean; on?: boolean; warn?: boolean; /** Something was already done with it to the chosen layer. */ used?: boolean }
 const tool = (g: Group, icon: IconName, label: Str, run: () => void, more?: Partial<Tool>): Tool => ({ g, icon, label, run, ...more });
@@ -59,16 +60,16 @@ function toolsFor(i: AnyItem, main: boolean): Tool[] {
   const over = (all?: boolean) => tool('order', 'layers', 'over_all', () => edit((p) => patch<FxItem | AdjustItem>(p, i.id, (x) => ({ ...x, all: !x.all || undefined }))), { on: !!all });
   switch (i.kind) {
     case 'media': {
-      const a = assetOf(i.asset), video = a?.kind === 'video', file = video && !i.sub, sound = video && a.audio, k = project.value!.main.findIndex((m) => m.id === i.id), last = project.value!.main.length - 1;
+      const a = assetOf(i.asset), video = a?.kind === 'video', file = video && !i.sub, sound = video && a.audio, k = project.value!.main.findIndex((m) => m.id === i.id), last = project.value!.main.length - 1, cutout = when(canCut(i), open('look', 'cutout', 'cutout', 'cutout'));
       if (i.cell !== undefined && project.value!.collage) return [
         tool('order', 'replace', 'swap', () => { swapping.value = i.id; }, { on: swapping.value === i.id }), open('cut', 'image', 'replace', 'media', 'replace'), open('add', 'collage', 'layouts', 'collage'),
-        ...when(sound, open('sound', 'volume', 'volume', 'volume')), ...when(video, open('cut', 'speed', 'speed', 'speed')), open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), del,
+        ...when(sound, open('sound', 'volume', 'volume', 'volume')), ...when(video, open('cut', 'speed', 'speed', 'speed')), open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), ...cutout, del,
         open('shape', 'crop', 'crop', 'crop'), anim, open('look', 'chroma', 'chroma', 'chroma'), open('look', 'opacity', 'opacity', 'blend'), ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')), ...ends, ...common(i),
       ];
       return [
         split, ...when(i.sub, tool('order', 'edit', 'open_in', openCombined), tool('order', 'apart', 'uncombine', apartSel)),
         ...when(video || isLoop(i.asset), open('cut', 'speed', 'speed', 'speed')), ...when(sound, open('sound', 'volume', 'volume', 'volume')),
-        anim, open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), del, ...ends,
+        anim, open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), ...cutout, del, ...ends,
         open('shape', 'crop', 'crop', 'crop'), open('shape', 'mask', 'mask', 'mask'), open('shape', 'border', 'border', 'edge'), open('look', 'chroma', 'chroma', 'chroma'), blend, open('look', 'opacity', 'opacity', 'blend'), place, ...kf,
         ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')),
         ...when(file, open('look', 'steady', 'steady', 'steady')), open('look', 'mblur', 'mblur', 'mblur'), ...when(!main, track),

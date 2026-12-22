@@ -43,7 +43,7 @@ function wholeSide(p: Project): number {
 
 export function ExportScreen() {
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(+(memo('short') ?? 1080)), fps = useSignal(+(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number } | null>(null), res = useSignal<Result | null>(null), err = useSignal(''), url = useSignal(''), saved = useSignal(''), stop = useRef<AbortController | null>(null), at = useRef(now());
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), err = useSignal(''), url = useSignal(''), saved = useSignal(''), stop = useRef<AbortController | null>(null), at = useRef(now());
   useEffect(() => { void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => stop.current?.abort(); }, []);
   useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
   const k = kind.value, end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
@@ -70,7 +70,7 @@ export function ExportScreen() {
       if (k === 'photo' || k === 'text') {
         const s = still ? side.value : Math.min(2160, Math.max(short.value, 1080)), flat = k === 'photo' && !(still && png.value), blob = await exportFrame(p, at.current, s, k === 'text', flat ? 'image/jpeg' : 'image/png'), [w, h] = sizeFor(p, s);
         res.value = { blob, ext: flat ? 'jpg' : 'png', mime: blob.type, w, h, missing: [] };
-      } else res.value = await exportProject(p, opts, (x) => { run.value = { done: x.stage === 'sound' ? x.done * 0.05 : x.stage === 'finish' ? 1 : 0.05 + x.done * 0.95, left: x.left }; }, stop.current.signal);
+      } else res.value = await exportProject(p, opts, (x) => { run.value = x.stage === 'cut' ? { done: x.done, cut: true } : { done: x.stage === 'sound' ? x.done * 0.05 : x.stage === 'finish' ? 1 : 0.05 + x.done * 0.95, left: x.left }; }, stop.current.signal);
       try { navigator.vibrate?.([30, 60, 30]); } catch { /* no motor */ }
     } catch (e) { if (!(e instanceof Cancelled)) { console.error(e); err.value = (e as Error).message || 'error'; } }
     sleep();
@@ -98,6 +98,7 @@ export function ExportScreen() {
             </div>
             <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}</p>
             {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.join(', ')}</p>}
+            {!!r.uncut?.length && <p class="hint bad">{t('cut_left')}: {r.uncut.join(', ')}</p>}
             <div class="xp-a">
               <button type="button" class="btn pri big" onClick={save}><Icon n={saved.value ? 'check' : 'download'} s={21} />{saved.value ? t('saved') : t('save_phone')}</button>
               {canShare(r.blob, name()) && <button type="button" class="btn big" onClick={async () => { if ((await shareFile(r.blob, name())) === 'failed') say('save_failed'); }}><Icon n="share" s={21} />{t('share')}</button>}
@@ -109,7 +110,7 @@ export function ExportScreen() {
         ) : run.value ? (
           <div class="xp-r">
             <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" /><circle cx="60" cy="60" r="52" class="p" stroke-dasharray={`${run.value.done * 326.7} 400`} /></svg><b>{Math.round(run.value.done * 100)}%</b></div>
-            <p>{run.value.left !== undefined ? `${clock(run.value.left)} ${t('left')}` : ' '}</p>
+            <p>{run.value.cut ? t('cutting') : run.value.left !== undefined ? `${clock(run.value.left)} ${t('left')}` : ' '}</p>
             <p class="hint">{t('keep_open')}</p>
             <button type="button" class="btn" onClick={() => stop.current?.abort()}>{t('cancel')}</button>
           </div>

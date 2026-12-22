@@ -15,6 +15,7 @@ import { addMediaFlow, addText, muteMain } from './actions';
 import { toggleChosen } from './arrange';
 import { clock } from './clock';
 import { Motion, Signs, waves } from './signs';
+import { CutBar } from './panels/cutout';
 
 const H: Record<'main' | Group, number> = { main: 54, over: 42, text: 30, fx: 30, audio: 38 };
 const GAP = 5, RULER = 22;
@@ -248,7 +249,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
   };
   return (
     <div class={`it k-${i.kind} ${main ? 'm' : ''} ${on || many ? 'on' : ''} ${moving ? 'mv' : ''} ${w < 26 ? 'thin' : ''} ${i.off ? 'off' : ''}`} style={{ left: x, top: y, width: w, height: h }} onClick={pick} onPointerDown={press} onContextMenu={(e) => e.preventDefault()}>
-      <div class={`it-b ${waves(i) ? 'wv' : ''}`}><Body i={i} w={w} h={h} x={pad + i.start * k} /><Motion i={i} w={w} k={k} a={a - pad - i.start * k} b={b - pad - i.start * k} keys={!on} /></div>
+      <div class={`it-b ${waves(i) ? 'wv' : ''}`}><Body i={i} w={w} h={h} x={pad + i.start * k} /><Motion i={i} w={w} k={k} a={a - pad - i.start * k} b={b - pad - i.start * k} keys={!on} />{i.kind === 'media' && <CutBar id={i.id} />}</div>
       {(i.off || i.lock || i.group) && <span class="st">{i.group && <Icon n="group" s={12} />}{i.lock && <Icon n="lock" s={12} />}{i.off && <Icon n="eyeoff" s={12} />}</span>}
       {on && !lift.value && !i.lock && <><i class="h l" onPointerDown={edge('l')} /><i class="h r" onPointerDown={edge('r')} /><Keys i={i} c={c} /></>}
       {on && <span class="len">{i.dur.toFixed(1)}s</span>}

@@ -357,6 +357,24 @@ select.in{width:auto;padding-right:6px}
 .sheet .ok{color:var(--pri)}
 .sheet-b{flex:1;min-height:0;overflow:auto;padding:8px 14px calc(14px + var(--sab));overscroll-behavior:contain;scrollbar-width:none}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:10px 8px;padding:6px 0 10px;justify-items:center}
+.grid.five{grid-template-columns:repeat(5,minmax(0,76px));justify-content:center;gap:8px}.five .cell{width:100%}.five .cell-p{width:100%;height:auto;aspect-ratio:1}.five .cell-n{width:calc(100% + 8px);margin-inline:-4px}
+.cbk{position:absolute;inset:0;overflow:hidden;color:var(--pri);display:grid;place-items:end center}
+.cbk svg{position:relative;width:82%;height:82%}
+.cbk:before{content:"";position:absolute;inset:-8px;background:radial-gradient(circle at 26% 34%,#f0b45c 0 13%,transparent 14%),linear-gradient(150deg,transparent 52%,#3f6b45 53%),linear-gradient(210deg,transparent 60%,#557d4d 61%),#6fa6c9}
+.cbk.clear:before{background:conic-gradient(#4a4a51 25%,#2b2b30 0 50%,#4a4a51 0 75%,#2b2b30 0) 0 0/14px 14px}
+.cbk.blur:before{filter:blur(5px)}.cbk.grey:before{filter:grayscale(1)}.cbk.dark:before{filter:brightness(.3)}.cbk.color:before{background:var(--acc)}
+.note{display:flex;align-items:center;gap:10px;margin:8px 0;padding:8px 8px 8px 13px;border-radius:12px;background:var(--s2);font-size:13.500px;color:var(--tx2)}.note span{flex:1}
+.tpt{position:absolute;width:18px;height:18px;margin:-9px;border-radius:50%;background:var(--pri);border:3px solid var(--acc);box-shadow:0 0 0 1.500px #0008}
+.tpt:after{content:"";position:absolute;inset:-14px;border-radius:50%}
+.tpt.wait{background:none;border-color:#fff;animation:tapped .9s ease-out infinite}
+@keyframes tapped{from{transform:scale(.5);opacity:1}to{transform:scale(2.2);opacity:0}}
+.tipring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0008;pointer-events:none;animation:gone .9s .25s both}
+@keyframes gone{to{opacity:0}}
+.cutp{position:absolute;left:50%;top:8px;transform:translateX(-50%);display:flex;align-items:center;gap:7px;height:34px;padding:0 2px 0 9px;border-radius:17px;background:#000c;font-size:13px;white-space:nowrap;max-width:calc(100% - 16px);z-index:4;animation:come .2s .25s both}
+.cutp span{overflow:hidden;text-overflow:ellipsis}.cutp b{font-weight:650;font-variant-numeric:tabular-nums}.cutp .ib{width:34px;height:34px;min-width:34px}
+.cutp svg:first-child{width:19px;height:19px;flex:none;transform:rotate(-90deg);fill:none;stroke:#fff4;stroke-width:3}.cutp .p{stroke:var(--acc);stroke-linecap:round}
+@keyframes come{from{opacity:0}}
+.cutb{position:absolute;left:0;bottom:0;height:3px;background:var(--acc);z-index:2}
 .grid.big{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
 .grid.wide{grid-template-columns:repeat(auto-fill,minmax(106px,1fr))}
 .cell{display:flex;flex-direction:column;align-items:center;gap:5px;width:68px;position:relative}

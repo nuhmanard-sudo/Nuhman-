@@ -8,6 +8,7 @@ import { newMedia, newProject } from '@/engine/model';
 import { keepStorage } from '@/lib/db';
 import { native, onGiven } from '@/platform';
 import { loadMyFonts } from './ui/fontstore';
+import { cutRules, cutting } from './ui/cutting';
 import { exporting } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
@@ -70,7 +71,8 @@ void keepStorage();
 render(<App />, document.getElementById('app')!);
 
 const light = computed(() => prefs.value.light);
-lightRules(() => (exporting.peek() || filming.peek() || busy.peek() ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
+lightRules(() => (exporting.peek() || filming.peek() || busy.peek() ? 'stop' : cutting.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
+cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || document.hidden ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
 effect(() => { void useLight(light.value); });
 effect(() => lighten(light.value ? project.value : null));
 

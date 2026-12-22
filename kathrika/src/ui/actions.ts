@@ -14,6 +14,7 @@ import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
 import { titleById } from '@/data/titles';
 import { captionsOf } from '@/engine/captions';
 import { grabStill, reverseClip } from '@/engine/media/tools';
+import { stillCut } from '@/engine/cut/cut';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import type { Cue } from '@/lib/cues';
 import { haptic } from '@/platform';
@@ -322,19 +323,21 @@ export async function freezeSel() {
   if (!p || i?.kind !== 'media') return;
   const a = assetOf(i.asset), at = clamp(now(), i.start, i.start + i.dur - 0.02);
   thePlayer()?.pause();
-  let still = i.asset;
-  if (a?.kind === 'video') { busy.value = { text: t('freeze') }; const s = srcTime(i, at - i.start); try { still = i.sub ? await stillOf(i, s) : (await grabStill(i.asset, s)).id; } catch { busy.value = null; return say('err_codec'); } busy.value = null; }
-  const r = freeze(project.peek()!, i.id, at, still);
+  let still = i.asset, cut = i.cut;
+  if (a?.kind === 'video') { busy.value = { text: t('freeze') }; const s = srcTime(i, at - i.start); try { still = i.sub ? await stillOf(i, s) : (await grabStill(i.asset, s)).id; cut = await stillCut(i, s, still); } catch { busy.value = null; return say('err_codec'); } busy.value = null; }
+  const r = freeze(project.peek()!, i.id, at, still, undefined, cut);
   edit(r.p); sel.value = r.id;
 }
 
+/** What was tapped on is at another time when a film runs backwards. */
+const turned = (m: MediaItem, to: number) => m.cut?.at ? { ...m.cut, at: m.cut.at.map(([x, y, s]): [number, number, number] => [x, y, +(to - s).toFixed(3)]) } : m.cut;
 export async function reverseSel() {
   const i = selected.peek(), a = i && 'asset' in i ? assetOf(i.asset) : undefined;
   if (i?.kind !== 'media' || a?.kind !== 'video' || i.sub) return;
   const span = srcSpan(i);
   if (a.rev && assetOf(a.rev.of)) { // second tap: back to the original
     const { of, from, to } = a.rev;
-    return edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: of, in: clamp(to - (m.in + span), from, to) })));
+    return edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: of, in: clamp(to - (m.in + span), from, to), cut: turned(m, to) })));
   }
   thePlayer()?.pause();
   const stop = new AbortController();
@@ -342,7 +345,7 @@ export async function reverseSel() {
   show(0);
   try {
     const r = await reverseClip(i.asset, i.in, Math.min(a.dur, i.in + span), show, stop.signal);
-    edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, in: Math.max(0, r.rev!.to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
+    edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, cut: turned(m, r.rev!.to), in: Math.max(0, r.rev!.to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
   } catch (e) { if (!(e instanceof Cancelled)) { console.error(e); say('err_codec'); } }
   busy.value = null;
 }

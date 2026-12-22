@@ -27,6 +27,7 @@ export function signsOf(i: AnyItem): Sign[] {
   if (i.kind !== 'fx') put(q.fx?.length, 'fx', 'effects');
   if (i.kind === 'media') put(q.filter || q.lut, 'filter', 'filters');
   if (i.kind === 'media' || (i.kind === 'adjust' && i.filter)) put(q.adj, 'adjust', 'adjust');
+  put(q.cut, 'cutout', 'cutout');
   put(q.chroma, 'chroma', 'chroma');
   if (i.kind === 'fx' || i.kind === 'adjust') put(q.mask, 'area', 'area'); else put(q.mask, 'mask', 'mask');
   put(q.blend && q.blend !== 'normal', 'blend', 'blend');

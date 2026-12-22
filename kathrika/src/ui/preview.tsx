@@ -11,6 +11,7 @@ import { Icon } from './icons';
 import { t } from './i18n';
 import { target } from './jobs';
 import { CropBox } from './panels/clip';
+import { CutPad, CutPill } from './panels/cutout';
 import { DrawPad } from './panels/draw';
 import { canMask, MaskHandles, setMask, type Masked } from './panels/mask';
 import { edit, full, now, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
@@ -49,9 +50,11 @@ export function Preview() {
       <div class="pv-c" ref={hold} style={p ? { width: Math.round(p.w * k), height: Math.round(p.h * k) } : undefined}>
         {p && !view.value && (full.value ? <button type="button" class="touch" aria-label={p.photo ? t('back') : pl!.playing.value ? 'pause' : 'play'} onClick={() => { if (p.photo) full.value = false; else pl!.toggle(); }} /> : <><Touch k={k} /><Guides p={p} /></>)}
         {p && !view.value && panel.value?.id === 'draw' && !pick.value && <DrawPad k={k} p={p} />}
+        {p && !view.value && panel.value?.id === 'cutout' && !pick.value && <CutPad k={k} p={p} />}
         {p && !view.value && panel.value?.id === 'track' && target.value && <Target w={p.w * k} h={p.h * k} />}
         {p && view.value && panel.value?.id === 'crop' && <CropBox w={Math.round(p.w * k)} h={Math.round(p.h * k)} />}
       </div>
+      {!full.value && <CutPill />}
     </div>
   );
 }
@@ -155,7 +158,7 @@ function Touch({ k }: { k: number }) {
   const wheel = (e: WheelEvent) => { const i = selected.peek(); if (!isPlaced(i) || !covers(i, now())) return; e.preventDefault(); if (isCell(i)) return slide(i, i.pan ?? PAN0, Math.exp(-e.deltaY * 0.0015), 0, 0); const f = tfAt(i, now() - i.start); setTf(i.id, { scale: Math.max(0.05, Math.min(20, f.scale * Math.exp(-e.deltaY * 0.0015))) }); };
   return (
     <div ref={ref} class={`touch ${pick.value ? 'picking' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
-      {panel.value?.id !== 'draw' && panel.value?.id !== 'track' && <Handles k={k} mask={maskOn} />}
+      {!BARE.has(panel.value?.id ?? '') && <Handles k={k} mask={maskOn} />}
       {guides.value.x && <i class="gd gx" />}{guides.value.y && <i class="gd gy" />}
       <b class="loupe" ref={loupe} />
       {pick.value && <span class="hintbar">{t('pick_color')}</span>}
@@ -163,6 +166,8 @@ function Touch({ k }: { k: number }) {
     </div>
   );
 }
+/** Panels with something of their own over the picture. */
+const BARE = new Set(['draw', 'track', 'cutout']);
 const norm = (a: number) => { a = ((a + 180) % 360 + 360) % 360 - 180; return a; };
 const tell = (n: { x?: boolean; y?: boolean; r?: boolean }) => { const o = guides.peek(); if ((n.x && !o.x) || (n.y && !o.y) || (n.r && !o.r)) haptic(8); if (n.x !== o.x || n.y !== o.y || n.r !== o.r) guides.value = n; };
 

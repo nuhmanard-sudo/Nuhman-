@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import type { TemplateDef } from '@/data/templates';
 import { assets, blobOf, deleteAsset, putAsset, type Asset } from '@/engine/media/assets';
-import { duration, every, uid, type Id, type MediaItem, type Project } from '@/engine/model';
+import { cutAnew, duration, every, uid, type Id, type MediaItem, type Project } from '@/engine/model';
 import { assetIds } from '@/engine/ops';
 import { db } from '@/lib/db';
 import { openZip, packZip, ZIP_MOST, type ZipEntry } from '@/lib/zip';
@@ -73,7 +73,7 @@ const keep = (l: OwnTemplate[]) => { ownTemplates.value = l; return db.put('kv',
 export function asTemplate(p: Project): Project {
   const spots = [...p.main, ...p.layers].filter((m): m is MediaItem => m.kind === 'media' && made(m.asset)).sort((a, b) => a.start - b.start), slot = new Map<Id, number>();
   for (const m of spots) if (!slot.has(m.asset)) slot.set(m.asset, slot.size);
-  const put = <T extends { kind: string }>(i: T): T => { const m = i as unknown as MediaItem; return i.kind === 'media' && slot.has(m.asset) ? { ...i, slot: slot.get(m.asset)! } : i; };
+  const put = <T extends { kind: string }>(i: T): T => { const m = i as unknown as MediaItem; return i.kind === 'media' && slot.has(m.asset) ? { ...i, slot: slot.get(m.asset)!, ...(m.cut && { cut: cutAnew(m.cut) }) } : i; };
   const { trash: _, beat: __, ...q } = p;
   return { ...q, id: uid('p'), main: p.main.map(put), layers: p.layers.map(put) };
 }
