@@ -166,6 +166,8 @@ export class LiveFrames {
   private slot(m: MediaItem, at: number, now: ReadonlySet<Id>, must: boolean): Slot | null {
     let s = this.slots.find((x) => x.item === m.id && x.asset === m.asset);
     if (!s) {
+      // the clip shows another file now: the element with the old one is free for others
+      for (const x of this.slots) if (x.item === m.id) x.item = '';
       const free = this.slots.filter((x) => x.used !== this.tick && !now.has(x.item));
       s = free.find((x) => x.asset === m.asset && !x.fresh && Math.abs(x.el.currentTime - at) < 0.12);
       if (s) s.item = m.id;

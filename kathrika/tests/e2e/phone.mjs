@@ -503,7 +503,14 @@ FLOWS.touch = async () => {
   // reverse and freeze
   await u.seek(1); await u.clip(0); await u.tool('Freeze'); await u.until((S) => !S.busy.value && S.project.value.main.length === 5, undefined, 20000); check(true, 'freeze puts a still between two parts');
   await u.none(); await u.clip(0); await u.tool('Reverse'); await u.wait(300); await u.until((S) => !S.busy.value, undefined, 60000); await u.wait(300);
-  const rev = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return !!assetOf(S.project.value.main[0].asset)?.rev; }); check(rev, 'a clip plays backwards'); await u.shot('timeline');
+  const rev = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return assetOf(S.project.value.main[0].asset)?.rev; }); check(!!rev, 'a clip can be turned round'); await u.shot('timeline');
+  await u.none(); await u.S(async (S) => { const O = await import('/src/engine/ops.ts'), { TF0 } = await import('/src/engine/model.ts'); S.edit((p) => O.patch(p, p.main[0].id, (i) => ({ ...i, tf: { ...TF0 } }))); }); await u.seek(0.3); await u.wait(700);
+  const back = (await u.project()).main[0], n = await u.S((S) => { const pl = S.thePlayer(), r = pl.comp.pixels(S.project.value, pl.time.value, pl.frames.provider, {}, 640); let n = 0; for (let b = 0; b < 8; b++) if (r.px[(Math.round((630 / 720) * r.h) * r.w + Math.round(((70 + b * 60) / 1280) * r.w)) * 4] > 128) n |= 1 << b; return n; });
+  check(near(n / 30, rev.to - back.in - 0.3, 0.05), 'and is seen backwards', `${n} at ${(rev.to - back.in - 0.3).toFixed(2)} s of the clip`);
+  // another file in its place: what is on the screen is what would be saved
+  await u.clip(0); await u.tool('Replace'); await u.files(['phone.mov'], () => page.locator('.sheet .from .btn').first().click()); await u.until((S, was) => !S.busy.value && S.project.value.main[0].asset !== was, back.asset, 20000); await u.none(); await u.seek(0.3); await u.wait(700);
+  const far = await u.S(async (S) => { const { exportFrame } = await import('/src/engine/export/export.ts'), pl = S.thePlayer(), p = S.project.value, t = pl.time.value, r = pl.comp.pixels(p, t, pl.frames.provider, {}, 320), g = new OffscreenCanvas(r.w, r.h).getContext('2d'); g.drawImage(await createImageBitmap(await exportFrame(p, t, 360)), 0, 0, r.w, r.h); return g.getImageData(0, 0, r.w, r.h).data.reduce((d, v, k) => d + (k % 4 < 3 ? Math.abs(v - r.px[k]) : 0), 0) / (r.w * r.h * 3); });
+  check(far < 8, 'a clip put in its place is seen at once', far.toFixed(1)); await u.shot('replaced');
   // back closes the panel first, then the project
   await page.locator('.tp-r button').last().click(); await u.wait(300);
   const bare = await page.evaluate(() => !document.querySelector('.hs,.bx,.hd') && document.querySelector('.low').getBoundingClientRect().height === 0), pic = await page.locator('.pv-c').boundingBox();
