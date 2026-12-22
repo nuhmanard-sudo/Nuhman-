@@ -2,7 +2,7 @@
 import { AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
-import { assetOf, assets, blobOf, importFile, openInput, seekTo, videoElement, type Asset } from './assets';
+import { assetOf, assets, blobOf, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
 import { audioCodec, bitrateFor } from '../export/export';
 import { asked, inMp4, track, waysFor } from '../export/ways';
 import { remake } from './remake';
@@ -19,7 +19,7 @@ export async function grabStill(id: Id, t: number): Promise<Asset> {
   const x = c.getContext('2d')!;
   let done = false;
   try {
-    const v = await openInput(await blobOf(id)).getPrimaryVideoTrack();
+    const v = await videoIn(openInput(await blobOf(id)));
     if (v && (await v.canDecode())) { const f = await new CanvasSink(v, { width: w, height: h, fit: 'fill' }).getCanvas(Math.max(await v.getFirstTimestamp(), t)); if (f) { x.drawImage(f.canvas, 0, 0); done = true; } }
   } catch { /* use the element */ }
   if (!done) { const el = await videoElement(id); await seekTo(el, t); x.drawImage(el, 0, 0, w, h); el.removeAttribute('src'); el.load(); }
@@ -34,14 +34,14 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
   const a = assetOf(id)!, k = Math.min(1, 1080 / Math.min(a.w, a.h)), w = even(a.w * k), h = even(a.h * k), fps = clamp(a.fps ?? 30, 12, 60);
   const bitrate = bitrateFor(w, h, fps, 'high'), [way] = await waysFor(w, h, fps, bitrate);
   let file = await blobOf(id), at0 = from, share = 0;
-  let v = await openInput(file).getPrimaryVideoTrack();
+  let v = await videoIn(openInput(file));
   if (!v || !way || !(await v.canDecode())) throw new Error('cannot-reverse');
   const mp4 = inMp4(way);
   // reading backwards means starting again at a key frame each time, so give files with few of them more first
   const keys = new EncodedPacketSink(v), k0 = await keys.getKeyPacket(from + 1e-3), k1 = k0 && (await keys.getNextKeyPacket(k0));
   if ((k1 ? k1.timestamp : to) - (k0?.timestamp ?? 0) > 2.6) {
     file = await remake(file, { w, h, fps, bitrate, every: 0.4, from, to }, (d) => on(d * 0.45), stop); at0 = 0; share = 0.45;
-    v = (await openInput(file).getPrimaryVideoTrack())!;
+    v = (await videoIn(openInput(file)))!;
   }
   const len = to - from, pack = clamp(110e6 / (w * h * 4) / fps, 0.12, 0.8), first = await v.getFirstTimestamp();
   const sink = new CanvasSink(v, { width: w, height: h, fit: 'fill' });

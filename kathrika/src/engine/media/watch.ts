@@ -4,7 +4,7 @@ import { CanvasSink } from 'mediabunny';
 import { db } from '@/lib/db';
 import { clamp, srcSpan, type Id, type MediaItem } from '../model';
 import { breathe, Cancelled } from '../stop';
-import { assetOf, blobOf, openInput, seekTo, videoElement } from './assets';
+import { assetOf, blobOf, openInput, seekTo, videoElement, videoIn } from './assets';
 import { between, evenLight, findCuts, greyOf, Meter, steadyPath, type Steady, type Track } from './motion';
 
 export interface Job { on(done: number): void; stop: AbortSignal; /** Waits while the phone has something more urgent to do. */ rest?(): Promise<void> }
@@ -27,7 +27,7 @@ export async function look(id: Id, from: number, to: number, side: number, begin
     if (stop.aborted) throw new Cancelled();
   };
   try {
-    const v = await openInput(await blobOf(id)).getPrimaryVideoTrack();
+    const v = await videoIn(openInput(await blobOf(id)));
     if (v && (await v.canDecode())) {
       const f = begin();
       for await (const p of new CanvasSink(v, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases(Math.max(await v.getFirstTimestamp(), from), to)) await see(p.canvas, p.timestamp, f);

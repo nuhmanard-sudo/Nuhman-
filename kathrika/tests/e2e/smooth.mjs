@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /** Checks that the preview runs on across cuts, that looking ahead changes no picture, and that long slideshows fit into a phone's memory. Run: node tests/e2e/smooth.mjs */
-import { check, chromium, clips, finish, serve } from './lib.mjs';
+import { check, chromium, clips, finish, serve, untold } from './lib.mjs';
 
-const c = clips(), s = await serve(), browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), page = await browser.newPage();
+const c = clips(); untold(c.dir);
+const s = await serve(), browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), page = await browser.newPage();
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(e.message));
@@ -42,6 +43,18 @@ const cuts = await page.evaluate(async () => {
 check(cuts.every((x) => x.right < 200), 'after a cut the next clip is there at once', cuts.map((x) => `${x.right} ms`).join(', '));
 check(cuts.every((x) => x.moves < 350), 'and it is already moving', cuts.map((x) => `${x.moves} ms`).join(', '));
 check(cuts.every((x) => Math.abs(x.off) < 6), 'and stays with the clock', cuts.map((x) => x.off).join(' '));
+
+/* ---- the film has the colours of the preview, also for files that do not name theirs */
+for (const [n, t] of [['small.mp4', 'video/mp4'], ['small.webm', 'video/webm'], ['count.mp4', 'video/mp4']]) {
+  const far = await page.evaluate(async ([n, t, b]) => {
+    const { model: m, ops, player } = K, a = await K.assets.importFile(K.file(b, n, t)), p = ops.insertMain(m.newProject({ w: 640, h: 360 }), [m.newMedia(a.id, 0.9)], 0);
+    player.setProject(p); player.seek(0.5); await wait(900);
+    const r = player.comp.pixels(p, 0.5, player.frames.provider, {}, 160), g = new OffscreenCanvas(r.w, r.h).getContext('2d');
+    g.drawImage(await createImageBitmap(await K.exp.exportFrame(p, 0.5, 360)), 0, 0, r.w, r.h);
+    return g.getImageData(0, 0, r.w, r.h).data.reduce((d, v, k) => d + (k % 4 < 3 ? Math.abs(v - r.px[k]) : 0), 0) / (r.w * r.h * 3);
+  }, [n, t, c.b64(n)]);
+  check(far < 4, `${n} has the same colours in the preview and in the film`, far.toFixed(1));
+}
 
 /* ---- what is made ready before looks the same as what is not */
 const ahead = await page.evaluate(async () => {

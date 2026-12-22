@@ -43,6 +43,14 @@ export function footage(dir) {
     ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=1', '-f', 'lavfi', '-i', 'smptebars=s=640x360:r=30:d=1.4', '-f', 'lavfi', '-i', 'mandelbrot=s=640x360:r=30', '-filter_complex', '[2]trim=duration=1[m];[0][1][m]concat=n=3', ...x264, at('cuts.mp4'));
   }
 }
+/** Files that do not say which colours they use: a small one, as messengers send them on, and one for the web. */
+export function untold(dir) {
+  const at = (n) => join(dir, n);
+  if (!existsSync(at('small.webm'))) {
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', at('small.mp4'));
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=1', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-pix_fmt', 'yuv420p', at('small.webm'));
+  }
+}
 /** The frame counter as a file that is hard to search through: filmed sideways, and with a single picture that can be jumped to. */
 export function heavy(dir) {
   const at = (n) => join(dir, n);

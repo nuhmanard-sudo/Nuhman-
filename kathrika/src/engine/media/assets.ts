@@ -220,10 +220,23 @@ function cover(src: CanvasImageSource, w: number, h: number, size = 200): string
 
 export function openInput(file: Blob) { return new Input({ source: new BlobSource(file), formats: ALL_FORMATS }); }
 
+/** Chromium's player guesses the colours of a file that does not name them; mediabunny takes those of HD there. */
+const GUESSES = typeof navigator !== 'undefined' && /Google/.test(navigator.vendor);
+const OLD = { primaries: 'smpte170m', transfer: 'smpte170m', matrix: 'smpte170m' } as const, HD = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709' } as const;
+
+/** The pictures of a file, in the colours in which the preview shows them. Many small videos, such as those sent on by messengers, do not say which ones they use; the saved film would have other greens and reds than the screen. */
+export async function videoIn(input: Input) {
+  const v = await input.getPrimaryVideoTrack(), c = GUESSES && v ? await v.getDecoderConfig().catch(() => null) : null, s = c?.colorSpace;
+  if (!v || !c || (s?.primaries && s.transfer && s.matrix)) return v;
+  const colorSpace = { ...(/^(vp09|av01)/.test(c.codec) || (c.codedHeight ?? 0) < 720 ? OLD : HD), fullRange: s?.fullRange ?? false };
+  v.getDecoderConfig = async () => ({ ...c, colorSpace });
+  return v;
+}
+
 async function probeVideo(id: Id, file: Blob): Promise<Partial<Asset>> {
   try {
     const input = openInput(file);
-    const v = await input.getPrimaryVideoTrack();
+    const v = await videoIn(input);
     if (v) {
       const [w, h, dur, a, ok] = await Promise.all([v.getDisplayWidth(), v.getDisplayHeight(), input.computeDuration(), input.getPrimaryAudioTrack(), v.canDecode().catch(() => false)]);
       let fps: number | undefined, thumb: string | undefined;
@@ -404,7 +417,7 @@ async function fillStrip(a: Asset, s: Strip) {
   };
   const times = s.frames.length;
   try {
-    const v = await openInput(await blobOf(a.id)).getPrimaryVideoTrack();
+    const v = await videoIn(openInput(await blobOf(a.id)));
     if (v && (await v.canDecode())) {
       const first = await v.getFirstTimestamp();
       let i = 0;

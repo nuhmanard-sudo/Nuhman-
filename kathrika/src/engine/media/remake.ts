@@ -3,7 +3,7 @@ import { Mp4OutputFormat, Output, VideoSampleSink, VideoSampleSource, WebMOutput
 import { blobTarget } from '../export/blobTarget';
 import { asked, inMp4, waysFor } from '../export/ways';
 import { breathe, Cancelled } from '../stop';
-import { openInput } from './assets';
+import { openInput, videoIn } from './assets';
 
 export interface Wish {
   w: number; h: number; fps: number; bitrate: number;
@@ -18,7 +18,7 @@ export interface Wish {
 }
 
 export async function remake(file: Blob, x: Wish, on: (share: number) => void, stop: AbortSignal): Promise<Blob> {
-  const v = await openInput(file).getPrimaryVideoTrack(), [way] = await waysFor(x.w, x.h, x.fps, x.bitrate);
+  const v = await videoIn(openInput(file)), [way] = await waysFor(x.w, x.h, x.fps, x.bitrate);
   if (!v || !way || !(await v.canDecode())) throw new Error('cannot-remake');
   const from = Math.max(await v.getFirstTimestamp(), x.from ?? -Infinity), to = Math.min(await v.computeDuration(), x.to ?? Infinity);
   const file_ = blobTarget(), out = new Output({ format: inMp4(way) ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat(), target: file_.target });

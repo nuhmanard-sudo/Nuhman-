@@ -3,7 +3,7 @@ import { VideoSampleSink, type VideoSample } from 'mediabunny';
 import { covers, every, inner, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
 import { cutAll, cutAt, cutClips, cutMoment } from '../cut/cut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
-import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, seekTo, videoElement } from './assets';
+import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, seekTo, videoElement, videoIn } from './assets';
 import { stillFrame } from './live';
 import { route, Sides } from './sides';
 import { needsWatching, readings, watchClip, type Job } from './watch';
@@ -20,7 +20,7 @@ let serial = 0;
 interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; /** Time in the file of the picture on show. */ at(): number; close(): void }
 
 async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | null> {
-  const track = await openInput(await blobOf(m.asset)).getPrimaryVideoTrack();
+  const track = await videoIn(openInput(await blobOf(m.asset)));
   if (!track || !(await track.canDecode())) return null;
   const first = await track.getFirstTimestamp();
   const it = new VideoSampleSink(track).samplesAtTimestamps(times.map((t) => Math.max(first, t + SLIP)));
@@ -44,7 +44,7 @@ async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | nul
 
 /** Two neighbouring frames at a time, for slow motion that fades from one to the next. */
 async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
-  const track = await openInput(await blobOf(m.asset)).getPrimaryVideoTrack();
+  const track = await videoIn(openInput(await blobOf(m.asset)));
   if (!track || !(await track.canDecode())) return null;
   type One = { s: VideoSample; pic: ReturnType<VideoSample['toCanvasImageSource']>; n: number; ver: number };
   const it = new VideoSampleSink(track).samples(Math.max(await track.getFirstTimestamp(), start));
