@@ -218,7 +218,7 @@ select.in{width:auto;padding-right:6px}
 .low{position:relative;flex:none;height:clamp(236px,41%,390px);display:flex;flex-direction:column;background:var(--bg);padding-bottom:var(--sab);transition:height .18s ease-out}
 .ed.tall .low{height:clamp(300px,58%,540px)}
 .ed.photo:not(.open) .low{height:auto}
-.ed.full .low{height:0;padding:0;overflow:hidden}
+.ed.full .low,.ed.full.photo:not(.open) .low{height:0;padding:0;overflow:hidden}
 .lys{display:flex;align-items:center;flex:none;height:68px;border-top:1px solid var(--line);padding:0 calc(var(--sar) + 4px) 0 var(--sal)}
 .lys-s{flex:1;min-width:0;display:flex;gap:8px;align-items:center;overflow-x:auto;scrollbar-width:none;padding:0 12px;height:100%}
 .ly{flex:none;display:flex;align-items:center;gap:7px;border-radius:11px;border:2px solid transparent;padding:2px;color:var(--tx2)}
@@ -521,6 +521,7 @@ body.kb .ed .pv{min-height:60px}
 .xp-b{flex:1;overflow:auto;padding:10px calc(18px + var(--sar)) calc(24px + var(--sab)) calc(18px + var(--sal));max-width:560px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:6px}
 .xp-b>*{flex:none}
 .xp-b h3{color:var(--tx2);font-size:14px;padding:16px 2px 6px}
+.xp-b>:not(.tg)+.tg{margin-top:14px}.xp-b .tg{padding:0 2px}
 .xp-b .btn.big{margin-top:18px}
 .xp-b>.hint{text-align:center}
 .xp-v{max-height:52vh;max-width:100%;margin:0 auto;border-radius:14px;overflow:hidden;background:#000;display:grid;place-items:center}

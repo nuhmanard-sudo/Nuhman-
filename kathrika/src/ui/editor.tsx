@@ -11,7 +11,7 @@ import { Icon } from './icons';
 import { t } from './i18n';
 import { Layers } from './layers';
 import { Preview, swapping } from './preview';
-import { canRedo, canUndo, chooseNone, closeProject, edit, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
+import { canRedo, canUndo, chooseNone, closeProject, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
@@ -42,7 +42,6 @@ const PANELS: Record<string, () => unknown> = {
 const TALL = new Set(['media', 'sound', 'text', 'titles', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
 /** Tools for the chosen item, whose effect is seen in the picture. */
 const SHOWS = new Set(['text', 'sticker', 'fx', 'filter', 'adjust', 'speed', 'crop', 'mask', 'edge', 'chroma', 'blend', 'place', 'steady', 'mblur', 'strength', 'area', 'look']);
-export const full = signal(false);
 
 export function Editor() {
   const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1);
@@ -75,7 +74,7 @@ export function Editor() {
       else if (k === 'q') trimTo('l');
       else if (k === 'w') trimTo('r');
       else if (k === 'm') markHere();
-      else if (e.key === 'Escape') { if (panel.peek()) panel.value = null; else chooseNone(); }
+      else if (e.key === 'Escape') { if (full.peek()) full.value = false; else if (panel.peek()) panel.value = null; else chooseNone(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);

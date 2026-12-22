@@ -25,7 +25,7 @@ export function Slider({ label, value, min, max, step = 1, def = 0, onInput, uni
   const u = (value - min) / (max - min), z = clamp((def - min) / (max - min), 0, 1);
   return (
     <div class="sl" role="slider" tabIndex={0} aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
-      onKeyDown={(e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); set(value + d * step * (e.shiftKey ? 10 : 1)); } }}>
+      onKeyDown={(e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key], to = e.key === 'Home' ? min : e.key === 'End' ? max : d && value + d * step * (e.shiftKey ? 10 : 1); if (to !== undefined) { e.preventDefault(); e.stopPropagation(); set(to); } }} onKeyUp={seal}>
       <span class="sl-l">{label}</span>
       <div class="sl-t" ref={track}
         onPointerDown={(e) => {

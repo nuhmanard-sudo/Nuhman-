@@ -5,8 +5,7 @@ import type { AnyItem, LayerItem } from '@/engine/model';
 import { addMediaFlow, labelOf } from './actions';
 import { Icon } from './icons';
 import { t } from './i18n';
-import { panel, project, sel } from './state';
-import { full } from './editor';
+import { full, panel, project, sel } from './state';
 import { StickerThumb } from './thumbs';
 import { IconBtn } from './widgets';
 

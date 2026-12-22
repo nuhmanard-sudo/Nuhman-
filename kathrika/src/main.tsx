@@ -9,7 +9,7 @@ import { loadMyFonts } from './ui/fontstore';
 import { exporting } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
-import { ask, chooseNone, closeProject, leave, levels, multi, panel, screen, sel } from './ui/state';
+import { ask, chooseNone, closeProject, full, leave, levels, multi, panel, screen, sel } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -38,6 +38,7 @@ function backButton() {
     if (ask.peek()) { ask.peek()!.done(null); ask.value = null; return true; }
     if (filming.peek()) { leaveCamera.peek()?.(); return true; }
     if (exporting.peek()) { exporting.value = false; return true; }
+    if (full.peek()) { full.value = false; return true; }
     if (panel.peek()) { panel.value = null; return true; }
     if (sel.peek() || multi.peek()) { chooseNone(); return true; }
     if (chosen.peek()) { chosen.value = null; return true; }

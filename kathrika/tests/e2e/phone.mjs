@@ -358,6 +358,11 @@ FLOWS.touch = async () => {
   await u.none(); await u.clip(0); await u.tool('Reverse'); await u.wait(300); await u.until((S) => !S.busy.value, undefined, 60000); await u.wait(300);
   const rev = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return !!assetOf(S.project.value.main[0].asset)?.rev; }); check(rev, 'a clip plays backwards'); await u.shot('timeline');
   // back closes the panel first, then the project
+  await page.locator('.tp-r button').last().click(); await u.wait(300);
+  const bare = await page.evaluate(() => !document.querySelector('.hs,.bx,.hd') && document.querySelector('.low').getBoundingClientRect().height === 0), pic = await page.locator('.pv-c').boundingBox();
+  await page.touchscreen.tap(pic.x + pic.width / 2, pic.y + pic.height / 2); await u.wait(900); const on = await page.locator('.tp .play').getAttribute('aria-label');
+  await page.touchscreen.tap(pic.x + pic.width / 2, pic.y + pic.height / 2); await u.wait(200); await page.goBack(); await u.wait(300);
+  check(bare && on === 'pause' && await page.locator('.ed.full').count() === 0 && await page.locator('.ed').count() === 1, 'full screen shows only the picture, a tap plays it, back leaves', `${bare} ${on}`);
   await u.none(); await u.tool('Sound'); await page.goBack(); await u.wait(300); check(await page.locator('.sheet').count() === 0 && await page.locator('.ed').count() === 1, 'the back button closes a panel first');
   await page.goBack(); await page.waitForSelector('.hero'); check(true, 'then the project');
   return u;

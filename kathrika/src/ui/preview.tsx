@@ -13,7 +13,7 @@ import { target } from './jobs';
 import { CropBox } from './panels/clip';
 import { DrawPad } from './panels/draw';
 import { canMask, MaskHandles, setMask, type Masked } from './panels/mask';
-import { edit, now, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
+import { edit, full, now, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
 
 const guides = signal<{ x?: boolean; y?: boolean; r?: boolean }>({});
 const size = signal({ w: 0, h: 0 });
@@ -47,8 +47,7 @@ export function Preview() {
   return (
     <div class="pv" ref={box}>
       <div class="pv-c" ref={hold} style={p ? { width: Math.round(p.w * k), height: Math.round(p.h * k) } : undefined}>
-        {p && !view.value && <Touch k={k} />}
-        {p && !view.value && <Guides p={p} />}
+        {p && !view.value && (full.value ? <button type="button" class="touch" aria-label={p.photo ? t('back') : pl!.playing.value ? 'pause' : 'play'} onClick={() => { if (p.photo) full.value = false; else pl!.toggle(); }} /> : <><Touch k={k} /><Guides p={p} /></>)}
         {p && !view.value && panel.value?.id === 'draw' && !pick.value && <DrawPad k={k} p={p} />}
         {p && !view.value && panel.value?.id === 'track' && target.value && <Target w={p.w * k} h={p.h * k} />}
         {p && view.value && panel.value?.id === 'crop' && <CropBox w={Math.round(p.w * k)} h={Math.round(p.h * k)} />}

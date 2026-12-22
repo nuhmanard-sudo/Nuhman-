@@ -35,6 +35,8 @@ export const pick = signal<{ give(c: string): void; keep?: boolean; raw?: boolea
 export const view = signal<Project | null>(null);
 /** Off while a handle is dragged, so the timeline does not chase the preview. */
 export const follow = signal(true);
+/** Only the picture on the screen, to look at. */
+export const full = signal(false);
 
 export const selected = computed<AnyItem | null>(() => (project.value ? find(project.value, sel.value)?.item ?? null : null));
 export const onMain = computed(() => !!project.value?.main.some((m) => m.id === sel.value));
