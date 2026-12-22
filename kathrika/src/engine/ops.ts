@@ -158,7 +158,7 @@ export function trimRange(p: Project, id: Id, side: 'l' | 'r'): [number, number]
   const timed = i.kind === 'media' || i.kind === 'audio' ? i : null;
   const a = timed ? assetOf(timed.asset) : undefined, still = !timed || isStill(a), sp = timed ? meanSpeed(timed) : 1;
   if (side === 'l') return [still ? (f.where === 'main' ? end - 600 : 0) : Math.max(f.where === 'main' ? -1e9 : 0, i.start - timed!.in / sp), end - MIN_DUR];
-  return [i.start + MIN_DUR, still ? i.start + 3600 : i.start + ((a?.dur ?? 1e9) - timed!.in) / sp];
+  return [i.start + MIN_DUR, still || timed!.asset.startsWith('music:') ? i.start + 3600 : i.start + ((a?.dur ?? 1e9) - timed!.in) / sp];
 }
 
 /** Drags one edge to time `t`. A main-track clip always keeps its place and the rest closes up. */

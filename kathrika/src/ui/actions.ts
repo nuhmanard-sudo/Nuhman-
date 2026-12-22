@@ -63,7 +63,7 @@ export async function newSlideshow(files: File[]) {
   const moves = ['l-zoom', 'l-out', 'l-pan', 'l-panl'].filter((m) => clipAnimById(m)), joins = ['dissolve', 'slide', 'zoom', 'wipe'].filter((x) => transById(x));
   const clips = got.map((a, i) => ({ ...clipFor(a), dur: isStill(a) ? 3.2 : Math.min(a.dur, 6), anim: isStill(a) && moves.length ? { loop: { id: moves[i % moves.length], dur: 3.2 } } : undefined, trans: { id: joins[i % joins.length] ?? 'dissolve', dur: 0.6 } }));
   const l = await soundLibrary().catch(() => null), m = l?.music.find((x) => x.cat === 'calm' || x.cat === 'romantic') ?? l?.music[0];
-  const end = duration(insertMain(newProject(), clips, 0)), len = Math.min(end, m?.dur ?? 30);
+  const len = duration(insertMain(newProject(), clips, 0));
   start(clips, { ...shapeFor(got[0]), bg: { t: 'blur', amt: 0.6 } }, m && newAudio('music:' + m.id, nameOf(m), 0, len, { fadeOut: 1 }));
   if (m) void ensurePcm('music:' + m.id).catch(() => {});
 }
@@ -133,8 +133,8 @@ export const addColorLayer = (over: Partial<ReturnType<typeof newAdjust>>) => pu
 export function addSound(asset: Id, name: string, dur: number, over: Partial<AudioItem> = {}) {
   const p = project.peek()!, end = duration(p), long = asset.startsWith('music:') || dur > 20;
   // songs stop with the video instead of running past it
-  const d = long && end > now() + 0.5 ? Math.min(dur, end - now()) : dur;
-  const i = newAudio(asset, name, now(), Math.max(MIN_DUR, d), long ? { fadeOut: d < dur ? 0.8 : undefined, vol: p.main.some((m) => assetOf(m.asset)?.audio && !m.muted) ? 0.6 : 1, ...over } : over);
+  const d = long && end > now() + 0.5 ? (asset.startsWith('music:') ? end - now() : Math.min(dur, end - now())) : dur;
+  const i = newAudio(asset, name, now(), Math.max(MIN_DUR, d), long ? { fadeOut: d === dur ? undefined : 0.8, vol: p.main.some((m) => assetOf(m.asset)?.audio && !m.muted) ? 0.6 : 1, ...over } : over);
   edit((q) => addAudio(q, i));
   sel.value = i.id;
   void ensurePcm(asset).catch(() => say('err_unreadable'));
@@ -241,7 +241,9 @@ export async function findBeatsSel(): Promise<number | null> {
   if (i?.kind !== 'audio') return null;
   busy.value = { text: t('find_beats') };
   try {
-    const r = await beatsOf(i.asset);
+    // the tempo of built-in music is known, and its beats go on for as long as it repeats
+    const bpm = i.asset.startsWith('music:') ? (await soundLibrary()).music.find((m) => 'music:' + m.id === i.asset)?.bpm : undefined;
+    const r = bpm ? { bpm, beats: Array.from({ length: Math.ceil(((i.in + i.dur * i.speed) * bpm) / 60) }, (_, k) => (k * 60) / bpm) } : await beatsOf(i.asset);
     busy.value = null;
     if (!r.beats.length) { say('no_beats'); return null; }
     edit((p) => patch<AudioItem>(p, i.id, (x) => ({ ...x, beats: r.beats })));

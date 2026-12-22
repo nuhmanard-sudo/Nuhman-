@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { clamp, duration, srcTime, transDur, type AnyItem, type AudioItem, type Id, type MediaItem, type Project } from '@/engine/model';
 import { find, groupOf, keyTimes, move, reorder, trim, type Group } from '@/engine/ops';
 import { assetOf, bitmapOf, stripOf, stripVersion } from '@/engine/media/assets';
-import { pcmNow, pcmVersion } from '@/engine/audio/pcm';
+import { pcmNow, pcmVersion, repeats } from '@/engine/audio/pcm';
 import { filterById, fxById, stickerById } from '@/data';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
@@ -302,11 +302,11 @@ function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number })
     const pcm = pcmNow(i.asset);
     if (!pcm) return;
     c.fillStyle = 'rgba(255,255,255,.5)';
-    const mid = h / 2 + 4, amp = h / 2 - 7, bar = 3;
+    const mid = h / 2 + 4, amp = h / 2 - 7, bar = 3, N = pcm.peaks.length, end = repeats(i.asset) ? Infinity : N;
     for (let px = Math.floor(from / bar) * bar; px < to; px += bar) {
       const t0 = px / k, a = Math.floor((i.in + t0 * i.speed) * 100), b = Math.max(a + 1, Math.floor((i.in + ((px + bar) / k) * i.speed) * 100));
       let m = 0;
-      for (let q = a; q < b && q < pcm.peaks.length; q += Math.max(1, Math.floor((b - a) / 12))) m = Math.max(m, pcm.peaks[q]);
+      for (let q = a; q < b && q < end; q += Math.max(1, Math.floor((b - a) / 12))) m = Math.max(m, pcm.peaks[q % N]);
       let g = Math.min(1, i.muted ? 0 : i.vol);
       if (i.fadeIn && t0 < i.fadeIn) g *= t0 / i.fadeIn;
       if (i.fadeOut && t0 > i.dur - i.fadeOut) g *= Math.max(0, (i.dur - t0) / i.fadeOut);

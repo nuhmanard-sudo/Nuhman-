@@ -153,6 +153,8 @@ const done = new Map<string, Pcm>();
 const doing = new Map<string, Promise<Pcm>>();
 let bytes = 0;
 
+/** Built-in music starts again when it ends, so it can lie under a video of any length. */
+export const repeats = (id: Id) => id.startsWith('music:');
 export interface Shape { asset: Id; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number }
 
 /** Plain clips read straight from the decoded file; anything that changes the sound itself is prepared first. */
@@ -168,8 +170,9 @@ export function ensureWork(s: Shape, span: number): Promise<Pcm> {
   if (!j) {
     j = (async () => {
       const src = await ensurePcm(s.asset);
-      const a = Math.max(0, Math.floor((s.in - 0.2) * src.sr)), b = Math.min(src.len, Math.ceil((s.in + span + 0.2) * src.sr));
-      const job: ProcessJob = { ...s, ch: src.ch.map((c) => c.slice(a, Math.max(a + 1, b))), sr: src.sr, offset: a / src.sr, outSr: SR };
+      const again = repeats(s.asset), a = Math.max(0, Math.floor((s.in - 0.2) * src.sr)), b = Math.min(again ? 1e12 : src.len, Math.ceil((s.in + span + 0.2) * src.sr));
+      const part = (c: Int16Array) => { if (b <= c.length) return c.slice(a, Math.max(a + 1, b)); const y = new Int16Array(Math.max(1, b - a)); for (let i = 0; i < y.length; i++) y[i] = c[(a + i) % c.length]; return y; };
+      const job: ProcessJob = { ...s, ch: src.ch.map(part), sr: src.sr, offset: a / src.sr, outSr: SR };
       const r = await call<{ ch: Int16Array[]; sr: number }>({ op: 'process', job });
       const p = finish(r.ch, r.sr);
       done.set(k, p);

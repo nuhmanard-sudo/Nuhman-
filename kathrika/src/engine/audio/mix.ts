@@ -4,7 +4,7 @@
  */
 import { clamp, duration, kfValue, srcSpan, srcTime, transDur, type Id, type Keyframe, type Project, type SoundProps } from '../model';
 import { assetOf } from '../media/assets';
-import { ensurePcm, ensureWork, needsWork, pcmFailed, pcmNow, SR, workNow, type Pcm, type Shape } from './pcm';
+import { ensurePcm, ensureWork, needsWork, pcmFailed, pcmNow, repeats, SR, workNow, type Pcm, type Shape } from './pcm';
 import { tap } from './dsp';
 
 export interface Sound extends Shape {
@@ -95,12 +95,13 @@ export function mix(list: Sound[], from: number, n: number): [Float32Array, Floa
     const { ch, sr } = f.pcm, l = ch[0], r = ch[1] ?? ch[0];
     const base = from / SR - s.start;
     const direct = sr === SR && (f.worked || (s.speed === 1 && !s.curve?.length));
-    const off = direct ? Math.round((base + (f.worked ? 0 : s.in)) * SR) : 0;
+    const off = direct ? Math.round((base + (f.worked ? 0 : s.in)) * SR) : 0, again = direct && !f.worked && repeats(s.asset);
     for (let i = a; i < b; i += STEP) {
       const e = Math.min(b, i + STEP), g0 = envelope(s, base + i / SR, leads), g1 = envelope(s, base + e / SR, leads);
       if (g0 <= 0 && g1 <= 0) continue;
       const k = (g1 - g0) / (e - i);
-      if (direct) for (let j = i; j < e; j++) { const g = (g0 + k * (j - i)) / 32768; L[j] += (l[off + j] ?? 0) * g; R[j] += (r[off + j] ?? 0) * g; }
+      if (again) for (let j = i; j < e; j++) { const g = (g0 + k * (j - i)) / 32768, x = (off + j) % l.length; L[j] += l[x] * g; R[j] += r[x] * g; }
+      else if (direct) for (let j = i; j < e; j++) { const g = (g0 + k * (j - i)) / 32768; L[j] += (l[off + j] ?? 0) * g; R[j] += (r[off + j] ?? 0) * g; }
       else {
         const at = (t: number) => (f.worked ? t : srcTime(s, t)) * sr;
         const p0 = at(base + i / SR), p1 = at(base + e / SR), dp = (p1 - p0) / (e - i);
