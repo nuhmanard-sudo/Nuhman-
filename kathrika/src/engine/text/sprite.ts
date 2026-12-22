@@ -1,5 +1,5 @@
 /** Draws laid-out text into an atlas the compositor can move piece by piece. */
-import type { Paint, TextStyle } from '../model';
+import type { Mark, Paint, TextStyle } from '../model';
 import type { Layout, Unit } from './layout';
 
 /** Rectangle on the text block (project px, origin at the block's centre) and where its picture sits in the atlas. */
@@ -10,6 +10,8 @@ export interface Cell {
   i: number; line: number; word: number; rot: number;
   /** Horizontal extent of the letters themselves, for karaoke wipes. */
   a: number; b: number;
+  /** Ground behind single words: it moves with this one of the cells. */
+  with?: number;
 }
 export type UV = [number, number, number, number];
 export interface Sprite {
@@ -38,15 +40,15 @@ function reach(st: TextStyle, px: number): number {
   return Math.ceil(stroke + Math.max(sh, gl, ex) + px * 0.12);
 }
 
-export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number, hiColor?: string): Sprite {
-  const pad = reach(st, L.px);
-  if (st.curve && unit !== 'char') unit = 'char';
+export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number, hiColor?: string, marks?: readonly Mark[]): Sprite {
+  const pad = reach(st, L.px), curve = st.vert ? 0 : st.curve;
+  if (curve && unit !== 'char') unit = 'char';
 
-  interface Group { draws: { s: string; font: string; x: number; y: number }[]; x: number; w: number; line: number; word: number; y0: number; y1: number }
+  interface Group { draws: { s: string; font: string; x: number; y: number; c?: string }[]; x: number; w: number; line: number; word: number; y0: number; y1: number }
   const groups: Group[] = [];
-  const top = (line: number) => L.lines[line].y - L.asc, bottom = (line: number) => L.lines[line].y + L.desc;
+  const top = (line: number) => L.lines[line].y - L.lines[line].asc, bottom = (line: number) => L.lines[line].y + L.lines[line].desc;
   if (unit === 'char') {
-    for (const s of L.syls) groups.push({ draws: [{ s: s.s, font: s.font, x: s.x, y: L.lines[s.line].y }], x: s.x, w: s.w, line: s.line, word: s.word, y0: top(s.line), y1: bottom(s.line) });
+    for (const s of L.syls) groups.push({ draws: [{ s: s.s, font: s.font, x: s.x, y: L.lines[s.line].y, c: s.c }], x: s.x, w: s.w, line: s.line, word: s.word, y0: top(s.line), y1: bottom(s.line) });
   } else {
     const key = (r: { line: number; word: number }) => (unit === 'all' ? 0 : unit === 'line' ? r.line : r.word);
     const map = new Map<number, Group>();
@@ -54,7 +56,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       const k = key(r);
       let g = map.get(k);
       if (!g) { map.set(k, (g = { draws: [], x: Infinity, w: 0, line: r.line, word: r.word, y0: top(r.line), y1: bottom(r.line) })); groups.push(g); }
-      g.draws.push({ s: r.s, font: r.font, x: r.x, y: L.lines[r.line].y });
+      g.draws.push({ s: r.s, font: r.font, x: r.x, y: L.lines[r.line].y, c: r.c });
       g.y0 = Math.min(g.y0, top(r.line)); g.y1 = Math.max(g.y1, bottom(r.line));
     }
     for (const s of L.syls) { const g = map.get(key(s))!; const e = Math.max(g.x + g.w, s.x + s.w); g.x = Math.min(g.x, s.x); g.w = (g.w ? e : s.x + s.w) - g.x; }
@@ -66,7 +68,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
   const nLayers = layers.filter(Boolean).length;
 
   // shelf packing; the scale drops until everything fits a texture every phone supports
-  const extra = Math.ceil(L.px * 0.28); // marks above and below the measured ink
+  const extra = Math.ceil(L.px * 0.28 * Math.max(1, ...L.lines.map((l) => l.asc / L.asc))); // signs above and below the measured ink
   const MAXW = 2048, MAXH = 4096;
   let place: { x: number; y: number; w: number; h: number }[][] = [];
   let aw = 0, ah = 0;
@@ -89,7 +91,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
   }
 
   // plates get their own strip at the bottom
-  const plateRects = plateShapes(L, st);
+  const plateRects = [...plateShapes(L, st), ...(curve ? [] : groundsOf(L, marks))];
   const plateScale = Math.min(scale, 1.2, MAXW / Math.max(1, ...plateRects.map((p) => p.w + 8)));
   const plateAt = plateRects.map((p) => {
     const w = Math.ceil(p.w * plateScale) + 4, h = Math.ceil(p.h * plateScale) + 4;
@@ -113,7 +115,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       c.beginPath(); c.rect(p.x, p.y, p.w, p.h); c.clip();
       c.translate(p.x + 1, p.y + 1); c.scale(scale, scale); c.translate(-gx, -gy);
     };
-    const each = (f: (s: string, x: number, y: number) => void, dx = 0, dy = 0) => { for (const d of g.draws) { c.font = d.font; f(d.s, d.x + dx, d.y + dy); } };
+    const each = (f: (s: string, x: number, y: number, own?: string) => void, dx = 0, dy = 0) => { for (const d of g.draws) { c.font = d.font; f(d.s, d.x + dx, d.y + dy, d.c); } };
     let k = 0;
     const cell: Cell = {
       cx: gx + row[0].w / scale / 2 - 1 / scale - L.w / 2, cy: gy + row[0].h / scale / 2 - 1 / scale - L.h / 2, w: row[0].w / scale, h: row[0].h / scale,
@@ -156,9 +158,9 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       c.restore();
       cell.under = uv(p);
     }
-    const letters = (style: string | CanvasGradient) => {
+    const letters = (style: string | CanvasGradient, one = false) => {
+      each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
       c.fillStyle = style;
-      each((s, x, y) => c.fillText(s, x, y));
       if (st.under) for (const line of new Set(g.draws.map((d) => d.y))) {
         const l = L.lines.find((q) => q.y === line)!;
         const x0 = unit === 'all' ? l.x : g.x, w = unit === 'all' ? l.w : g.w;
@@ -169,13 +171,15 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     begin(p);
     if (!st.hollow) letters(paint(c, st.fill, 0, 0, L.w, L.h));
     else if (!strokes.length) { c.strokeStyle = paint(c, st.fill, 0, 0, L.w, L.h); c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y)); }
+    // words with a colour of their own are filled in, also between hollow ones
+    if (st.hollow) each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });
     c.restore();
     cell.fill = uv(p);
-    if (hiColor) { const q = row[k++]; begin(q); letters(hiColor); c.restore(); cell.hi = uv(q); }
+    if (hiColor) { const q = row[k++]; begin(q); letters(hiColor, true); c.restore(); cell.hi = uv(q); }
     return cell;
   });
 
-  if (st.curve) bend(cells, L.w, st.curve);
+  if (curve) bend(cells, L.w, curve);
 
   const plates: Cell[] = plateRects.map((p, i) => {
     const at = plateAt[i];
@@ -183,7 +187,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     c.translate(at.x + 2, at.y + 2); c.scale(plateScale, plateScale);
     p.draw(c);
     c.restore();
-    return { cx: p.x + p.w / 2 - L.w / 2, cy: p.y + p.h / 2 - L.h / 2, w: at.w / plateScale, h: at.h / plateScale, fill: uv(at), i, line: p.line, word: 0, rot: 0, a: 0, b: 1 };
+    return { cx: p.x + p.w / 2 - L.w / 2, cy: p.y + p.h / 2 - L.h / 2, w: at.w / plateScale, h: at.h / plateScale, fill: uv(at), i, line: p.line, word: 0, rot: 0, a: 0, b: 1, with: p.word === undefined ? undefined : Math.max(0, groups.findIndex((g) => unit === 'all' || (g.line === p.line && (unit === 'line' || g.word === p.word)))) };
   });
   return { canvas, cells, plates, w: L.w, h: L.h, units: groups.length, ready: L.ready };
 }
@@ -200,7 +204,21 @@ function bend(cells: Cell[], width: number, amount: number) {
   }
 }
 
-interface Plate { x: number; y: number; w: number; h: number; line: number; draw(c: CanvasRenderingContext2D): void }
+/** Coloured ground behind single words, one piece for each line they are on. */
+function groundsOf(L: Layout, marks: readonly Mark[] | undefined): Plate[] {
+  const out = new Map<string, Plate>();
+  for (const s of L.syls) {
+    const bg = s.m === undefined ? undefined : marks?.[s.m].bg;
+    if (!bg) continue;
+    const l = L.lines[s.line], px = (l.asc + l.desc) * 0.16, py = (l.asc + l.desc) * 0.1, k = s.m + ':' + s.line, x0 = s.x - px, x1 = s.x + s.w + px, o = out.get(k);
+    if (o) { const e = Math.max(o.x + o.w, x1); o.x = Math.min(o.x, x0); o.w = e - o.x; continue; }
+    const p: Plate = { x: x0, y: l.y - l.asc - py, w: x1 - x0, h: l.asc + l.desc + py * 2, line: s.line, word: s.word, draw(c) { c.beginPath(); c.roundRect(0, 0, p.w, p.h, p.h * 0.16); c.fillStyle = bg; c.fill(); } };
+    out.set(k, p);
+  }
+  return [...out.values()];
+}
+
+interface Plate { x: number; y: number; w: number; h: number; line: number; word?: number; draw(c: CanvasRenderingContext2D): void }
 
 function plateShapes(L: Layout, st: TextStyle): Plate[] {
   const b = st.bg;
@@ -210,7 +228,7 @@ function plateShapes(L: Layout, st: TextStyle): Plate[] {
   const m = b.border ? L.px * 0.05 : 1;
   const block = b.shape === 'box' || b.shape === 'ticket' || b.shape === 'speech';
   const rects = block ? [{ x: -px, y: -py, w: L.w + px * 2, h: L.h + py * 2, line: 0 }]
-    : L.lines.map((l, line) => ({ x: l.x - px, y: l.y - L.asc - py, w: l.w + px * 2, h: L.asc + L.desc + py * 2, line })).filter((r) => L.lines[r.line].w > 0);
+    : L.lines.map((l, line) => ({ x: l.x - px, y: l.y - l.asc - py, w: l.w + px * 2, h: l.asc + l.desc + py * 2, line })).filter((r) => L.lines[r.line].w > 0);
   return rects.map((r) => {
     const { w, h } = r;
     const rad = Math.min(w, h) * 0.5 * b.r;

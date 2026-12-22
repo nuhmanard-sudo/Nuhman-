@@ -56,7 +56,7 @@ describe('several items at once', () => {
     expect(Object.keys(get(p, 'b').kf!)).toEqual(['str']);
     expect(get(p, 'm').vol).toBe(0.4); expect('filter' in get(p, 't')).toBe(false);
     expect(O.sharedLooks(get(p, 'a'), get<TextItem>(p, 't'))).toEqual(['anim', 'blend', 'place']);
-    const s = O.pasteLook(p, { ...get(p, 'a'), speed: 2 }, ['b'], ['speed']);
+    const s = O.pasteLook(p, { ...get<MediaItem>(p, 'a'), speed: 2 }, ['b'], ['speed']);
     expect(get(s, 'b')).toMatchObject({ speed: 2, dur: 3 });
   });
 });

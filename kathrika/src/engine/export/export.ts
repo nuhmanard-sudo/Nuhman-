@@ -41,7 +41,7 @@ export function fontsIn(p: Project): { id: string; weight: number }[] {
   const out: { id: string; weight: number }[] = [];
   let stickers = false;
   every(p, (i) => {
-    if (i.kind === 'text') out.push({ id: i.style.font, weight: i.style.weight });
+    if (i.kind === 'text') { out.push({ id: i.style.font, weight: i.style.weight }); for (const m of i.marks ?? []) if (m.font || m.weight) out.push({ id: m.font ?? i.style.font, weight: m.weight ?? i.style.weight }); }
     else if (i.kind === 'sticker') stickers ||= !i.art;
     else if (i.kind === 'media' && i.mask?.type === 'text') out.push({ id: i.mask.font ?? TEXT0.font, weight: i.mask.weight ?? TEXT0.weight });
   });

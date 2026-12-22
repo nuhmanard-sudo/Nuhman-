@@ -108,6 +108,8 @@ export interface Item {
   off?: boolean;
   /** Safe from accidental changes. */
   lock?: boolean;
+  /** Part of this ready-made title. */
+  title?: string;
 }
 
 export interface MediaItem extends Item, ColorProps, SoundProps {
@@ -166,12 +168,20 @@ export interface TextStyle {
   fit?: number;
   /** Arc, -100..100. */
   curve?: number;
+  /** Letters stand one below the other. */
+  vert?: boolean;
+  /** The block always takes up its whole width, so lines on the left keep their edge whatever is typed. */
+  wide?: boolean;
 }
+
+/** Words that look different from the rest, counted through the whole text: from `a` up to, not including, `b`. */
+export interface Mark { a: number; b: number; c?: string; /** Coloured ground behind them. */ bg?: string; /** Size against the rest. */ k?: number; font?: string; weight?: number }
 
 export interface TextItem extends Item {
   kind: 'text';
   text: string;
   style: TextStyle;
+  marks?: Mark[];
   tf: Transform; kf?: Keyframes; blend?: Blend;
   anim?: { in?: AnimRef; out?: AnimRef; loop?: AnimRef };
   /** Word-by-word highlight for lyrics. */

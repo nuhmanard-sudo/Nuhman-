@@ -1,7 +1,7 @@
 /** Draws one frame of a project. Preview, thumbnails and export all go through here, so they always agree. */
 import {
   clamp, covers, maskAt, strengthAt, tfAt, transDur, TF0, srcTime,
-  type AdjustItem, type Background, type Blend, type ColorProps, type FxItem, type FxRef, type Id, type LayerItem, type Mask, type MediaItem,
+  type AdjustItem, type Background, type Blend, type ColorProps, type FxItem, type FxRef, type Id, type LayerItem, type Mark, type Mask, type MediaItem,
   type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
 } from '../model';
 import { Gl, type Target, type Tex } from './gl';
@@ -489,11 +489,11 @@ export class Compositor {
 
   /* ---------------------------------------------------------------- text */
 
-  layout(item: { text: string; style: TextStyle }, p: Project): Layout {
-    const key = `${item.text}\u0001${oid(item.style)}\u0001${p.w}x${p.h}\u0001${fontVersion.value}`;
+  layout(item: { text: string; style: TextStyle; marks?: Mark[] }, p: Project): Layout {
+    const key = `${item.text}\u0001${oid(item.style)}\u0001${item.marks ? oid(item.marks) : ''}\u0001${p.w}x${p.h}\u0001${fontVersion.value}`;
     let l = this.layouts.get(key);
     if (!l) {
-      l = layoutText(item.text, item.style, p.w, Math.min(p.w, p.h));
+      l = layoutText(item.text, item.style, item.style.vert ? p.h : p.w, Math.min(p.w, p.h), item.marks);
       if (this.layouts.size > 80) this.layouts.clear();
       this.layouts.set(key, l);
     }
@@ -502,10 +502,10 @@ export class Compositor {
 
   private sprite(item: TextItem, L: Layout, unit: Unit, scale: number, hi?: string): { s: Sprite; tex: WebGLTexture } {
     const step = 1.25 ** Math.ceil(Math.log(clamp(scale, 0.05, 6)) / Math.log(1.25));
-    const key = `${item.text}\u0001${oid(item.style)}\u0001${unit}\u0001${step.toFixed(3)}\u0001${hi ?? ''}\u0001${this.p.w}x${this.p.h}\u0001${fontVersion.value}`;
+    const key = `${item.text}\u0001${oid(item.style)}\u0001${item.marks ? oid(item.marks) : ''}\u0001${unit}\u0001${step.toFixed(3)}\u0001${hi ?? ''}\u0001${this.p.w}x${this.p.h}\u0001${fontVersion.value}`;
     let e = this.sprites.get(key);
     if (!e) {
-      e = { s: buildSprite(L, item.style, unit, step, hi), used: 0 };
+      e = { s: buildSprite(L, item.style, unit, step, hi, item.marks), used: 0 };
       this.sprites.set(key, e);
       const c = e.s.canvas;
       this.texs.set('txt:' + key, this.g.upload(undefined, c, c.width, c.height, 1));
@@ -544,8 +544,6 @@ export class Compositor {
       return { cx: cx + x * c - y * sn, cy: cy + x * sn + y * c, w: cell.w * kk * o.s * o.sx * (tf.flipX ? -1 : 1), h: cell.h * kk * o.s * o.sy * (tf.flipY ? -1 : 1) };
     };
 
-    const plateP = this.platePose(act);
-    for (const pl of s.plates) this.quad(dst, tex, at(pl, plateP), plateP, { uv: pl.fill, rot: tf.rot });
 
     const total = L.syls.length, prog = clamp(local / Math.max(0.1, item.dur * 0.94), 0, 1) * total;
     const span = new Map<number, [number, number]>();
@@ -559,10 +557,13 @@ export class Compositor {
       return o;
     });
 
+    const plateP = this.platePose(act);
+    for (const pl of s.plates) { const o = pl.with === undefined ? plateP : poses[pl.with]; this.quad(dst, tex, at(pl, o), o, { uv: pl.fill, rot: tf.rot }); }
+
     if (kar?.mode === 'box') s.cells.forEach((cell, i) => {
       if (!now(cell)) return;
       const o = poses[i], r = at(cell, o), pad = em * 0.16 * kk;
-      const lw = cell.w * (cell.b - cell.a) * kk + pad * 2, lh = (L.asc + L.desc) * kk + pad * 2;
+      const lw = cell.w * (cell.b - cell.a) * kk + pad * 2, lh = (L.lines[cell.line].asc + L.lines[cell.line].desc) * kk + pad * 2;
       this.quad(dst, this.solid(), { ...r, w: lw, h: lh }, null, { rot: tf.rot + cell.rot / RAD, tint: [...hex(kar.c), 1], mask: { type: 'rect', x: 0, y: 0, w: 1, h: 1, rot: 0, feather: 0, round: 0.35, invert: false } });
     });
 
