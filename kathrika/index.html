@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Kathrika കത്രിക</title>
-<meta name="claude:search" content="Kathrika is a video editor for phones that runs in the browser. Cut clips, add music, text, stickers, effects, transitions and colour grading, then export an MP4. Malayalam typing works directly, including with FML and ML-TT fonts. Files stay on the phone.">
+<meta name="claude:search" content="Kathrika is a video editor for phones that runs in the browser: pick clips or a ready template, cut them on a timeline, add music, text, stickers, effects, transitions and colour grading, then save an MP4. Malayalam typing works directly, also with FML and ML-TT fonts. A dark screen with the picture on top, a timeline below it and a row of tools at the bottom. Other names: video maker, reels editor, an editor like CapCut or VN.">
 <meta name="description" content="Malayalam-first video editor for Android and iPhone. Everything stays on your phone.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141415">
@@ -22,6 +22,16 @@ html,body{height:100%;margin:0;background:#141415}
 </head>
 <body>
 <div id="app"></div>
+<script>
+// Browsers too old to run the editor would show nothing at all. This part is written so that they can read it.
+(function () {
+  if (window.CompressionStream && window.CSS && CSS.supports && CSS.supports('color', 'color-mix(in srgb, red, blue)')) return; // Chrome 111, Safari 16.4
+  var agent = navigator.userAgent, inApp = /; wv\)/.test(agent), apple = /iPhone|iPad|Mac OS/.test(agent);
+  var en = apple ? 'Kathrika needs iOS 16.4 or later. You can update in Settings, General, Software Update.' : inApp ? 'Please update \u201cAndroid System WebView\u201d and \u201cChrome\u201d in the Play Store, then open Kathrika again.' : 'Please update Chrome in the Play Store, then open this page again.';
+  var ml = apple ? 'കത്രികയ്ക്ക് iOS 16.4 അല്ലെങ്കിൽ അതിനു ശേഷമുള്ളത് വേണം. Settings, General, Software Update എന്നിടത്ത് അപ്ഡേറ്റ് ചെയ്യാം.' : inApp ? 'പ്ലേ സ്റ്റോറിൽ \u201cAndroid System WebView\u201d, \u201cChrome\u201d എന്നിവ അപ്ഡേറ്റ് ചെയ്ത് കത്രിക വീണ്ടും തുറക്കുക.' : 'പ്ലേ സ്റ്റോറിൽ Chrome അപ്ഡേറ്റ് ചെയ്ത് ഈ പേജ് വീണ്ടും തുറക്കുക.';
+  document.getElementById('app').innerHTML = '<div style="padding:30vh 28px 0;color:#f3ece0;font:17px/1.5 Anek Malayalam,sans-serif;text-align:center"><p>' + en + '</p><p lang="ml" style="margin-top:1.2em">' + ml + '</p></div>';
+})();
+</script>
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
