@@ -1,6 +1,6 @@
 /** Text editor: phone keyboard, Malayalam keyboard, Manglish, FML code, looks, fonts, styling, word highlight. */
 import { useSignal } from '@preact/signals';
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { TEXT_PRESETS } from '@/data';
 import { TEXT_PRESET_CATS } from '@/data/textPresets';
 import { newProject, newText, TEXT0, type Mark, type Paint, type Project, type TextItem, type TextStyle } from '@/engine/model';
@@ -55,7 +55,8 @@ export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: str
   const mode = useSignal<Mode>((keep('kb') as Mode | null) ?? (lang.peek() === 'ml' ? 'ml' : 'phone')), raw = useSignal(text), caret = useSignal(text.length);
   const sent = useRef(text), ta = useRef<HTMLTextAreaElement>(null), english = useRef(new Set<string>());
   const m = mode.value;
-  useEffect(() => { if (text !== sent.current) raw.value = sent.current = text; }, [text]);
+  // changed from outside, by undo for example. Not in an effect that runs later: a letter typed in between would be lost.
+  useLayoutEffect(() => { if (text !== sent.current) raw.value = sent.current = text; }, [text]);
   useEffect(() => { if (m === 'manglish') void loadWords(); }, [m]);
   useEffect(() => { const el = ta.current!; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }, []);
   // the word being typed is shown in Malayalam on the picture straight away

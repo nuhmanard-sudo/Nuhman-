@@ -110,6 +110,9 @@ FLOWS.edit = async () => {
   await wipe(); await u.tab('Manglish'); await page.locator('.sheet textarea').click();
   await page.keyboard.type('ente keralam ', { delay: 25 }); await u.wait(500);
   check((await words())?.trim() === 'എന്റെ കേരളം', 'English letters become Malayalam', await words());
+  // letters that are already waiting while the page is still busy with the one before
+  await wipe(); await Promise.all([...'ente keralam '].map((k) => page.keyboard.press(k === ' ' ? 'Space' : k))); await u.wait(500);
+  check((await words())?.trim() === 'എന്റെ കേരളം', 'also when somebody types faster than the phone can draw', await words());
   await wipe(); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').click();
   await page.keyboard.insertText('നമസ്കാരം'); await u.wait(150);
   check(await words() === 'നമസ്കാരം', 'the phone keyboard writes straight in', await words());

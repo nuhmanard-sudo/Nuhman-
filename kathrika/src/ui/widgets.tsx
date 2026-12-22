@@ -1,7 +1,7 @@
 /** Shared controls, sized for thumbs. */
 import { useSignal, type Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { clamp } from '@/engine/model';
 import { hex, toHex } from '@/engine/color/lut';
 import { haptic } from '@/platform';
@@ -141,7 +141,7 @@ export function ColorRow({ value, onPick, alpha, none }: { value: string | undef
 function Picker({ value, onPick }: { value: string; onPick(c: string): void }) {
   const [hsv, set] = useState(() => rgb2hsv(...hex(value)));
   const mine = useRef(value);
-  useEffect(() => { if (value !== mine.current) { mine.current = value; set(rgb2hsv(...hex(value))); } }, [value]);
+  useLayoutEffect(() => { if (value !== mine.current) { mine.current = value; set(rgb2hsv(...hex(value))); } }, [value]);
   const put = (n: [number, number, number]) => { set(n); const c = toHex(hsv2rgb(...n)); mine.current = c; onPick(c); };
   const drag = (f: (x: number, y: number) => void) => ({
     onPointerDown: (e: PointerEvent) => { const el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId); go(el, e); },
