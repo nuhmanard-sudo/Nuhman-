@@ -43,15 +43,17 @@ describe('colour grading', () => {
     const out = gradeColor({ lut: { data: matchLut(mk(90, 110, 150), mk(180, 130, 90)), amt: 1 } }, [90 / 255, 110 / 255, 150 / 255]);
     expect(near(out, [180 / 255, 130 / 255, 90 / 255], 0.05)).toBe(true);
   });
-  test('a full bake is quick enough for live sliders', () => {
+  test('a table is made quickly enough to follow a finger on a slider', () => {
     const adj = { exp: 10, con: 10, sat: 10, temp: 10, sh: 10, hsl: { red: [5, 5, 5] as [number, number, number] }, curves: { m: [[0, 0.02], [0.5, 0.55], [1, 1]] as [number, number][] } };
-    // counted in units of plain arithmetic timed at the same moment, so a busy machine slows both alike
+    // Counted in units of plain arithmetic timed at the same moment, so a busy machine slows both alike. How the two compare still depends on the
+    // processor and on Node: 6 to 12 units for a full table on those tried. The limits leave room for that, and catch one that takes twice as long.
     const time = (f: () => void) => { const t = performance.now(); f(); return performance.now() - t; };
     let sink = 0;
     const unit = () => { for (let i = 0; i < 33 ** 3 * 3; i++) sink += Math.pow((i % 97) / 97 + 0.01, 1.37); };
     bake({ adj }); unit();
-    const runs = Array.from({ length: 7 }, () => time(() => bake({ adj })) / time(unit)).sort((x, y) => x - y);
-    expect(sink).toBeGreaterThan(0);
-    expect(runs[3]).toBeLessThan(12); expect(resample(() => {}).size).toBe(33);
+    const units = (n?: number) => Array.from({ length: 7 }, () => time(() => bake({ adj }, n)) / time(unit)).sort((x, y) => x - y)[3];
+    expect(units(17)).toBeLessThan(4); // the small table, while the slider moves
+    expect(units()).toBeLessThan(22);
+    expect(sink).toBeGreaterThan(0); expect(resample(() => {}).size).toBe(33);
   });
 });
