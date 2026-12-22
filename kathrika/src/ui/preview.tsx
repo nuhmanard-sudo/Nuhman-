@@ -34,9 +34,9 @@ export function Preview() {
   useEffect(() => {
     if (!pl) return;
     hold.current!.prepend(pl.comp.canvas as HTMLCanvasElement);
-    const fit = () => { const r = box.current!.getBoundingClientRect(); size.value = { w: r.width, h: r.height }; };
+    const el = box.current!, fit = () => { const r = el.getBoundingClientRect(); if (el.isConnected) size.value = { w: r.width, h: r.height }; }; // it is told once more while it goes away
     const ro = new ResizeObserver(fit);
-    ro.observe(box.current!);
+    ro.observe(el);
     fit();
     return () => ro.disconnect();
   }, [pl]);

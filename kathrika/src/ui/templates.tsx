@@ -67,12 +67,12 @@ function TemplateView({ d }: { d: TemplateDef }) {
   const p = useMemo(() => structuredClone(templateProject(d)), [d]), pl = thePlayer(), box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!pl) return;
-    box.current!.prepend(pl.comp.canvas as HTMLCanvasElement);
+    const el = box.current!;
+    el.prepend(pl.comp.canvas as HTMLCanvasElement);
     view.value = p;
     pl.loop = true;
-    const fit = () => { const r = box.current!.getBoundingClientRect(); pl.setBox(r.width, r.height); };
-    const ro = new ResizeObserver(fit);
-    ro.observe(box.current!);
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (el.isConnected) pl.setBox(r.width, r.height); });
+    ro.observe(el);
     pl.seek(0);
     // with sound from the first beat if that is quick, else the sound joins as soon as it is there
     let on = true;

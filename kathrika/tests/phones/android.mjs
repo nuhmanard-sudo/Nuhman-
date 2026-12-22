@@ -61,6 +61,9 @@ function screen() {
   return [...xml.matchAll(/<node ([^>]*)>/g)].map((m) => { const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), [l, t, r, b] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number); return { ...a, says: a.text || a['content-desc'] || '', x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t }; });
 }
 const touch = (x, y) => sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
+/** Where the page starts on the screen: with older web views it is below the clock and not behind it. */
+let corner = [0, 0];
+function aim() { const n = screen().find((x) => x.class === 'android.webkit.WebView' && x.package === APP); if (n) corner = [n.x - n.w / 2, n.y - n.h / 2]; console.log(`     the page starts at ${corner} on the screen${n ? '' : ' (not seen, so this is a guess)'}`); }
 /** What is in front. */
 const front = () => sh("dumpsys activity activities 2> /dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
 
@@ -73,7 +76,7 @@ const u = {
     if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
     await sleep(150); // it may have scrolled into view
     at = await run(FIND, sel, text ?? '', true) ?? at;
-    touch(...at); await sleep(600);
+    touch(at[0] + corner[0], at[1] + corner[1]); await sleep(600);
   },
   async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
   async back() { sh('input keyevent 4'); },
@@ -117,7 +120,7 @@ const u = {
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
   films: true,
 };
-async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); }
+async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); aim(); }
 
 const clip = join(out, 'clip.mp4');
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=720x1280:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=6:r=48000', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-shortest', clip]);
