@@ -16,7 +16,7 @@ const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1 <<
 /* ---- the page inside the app, through the web view's own debugging door */
 let ws, last = 0, shots = 0;
 const waits = new Map(), errors = [];
-const send = (method, params = {}) => new Promise((ok, no) => { const id = ++last; waits.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
+const send = (method, params = {}) => new Promise((ok, no) => { if (ws.readyState !== WebSocket.OPEN) return no(new Error('the page is gone')); const id = ++last; waits.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
 const connect = (url) => new Promise((ok, no) => {
   ws = new WebSocket(url);
   ws.onopen = () => ok();
@@ -103,7 +103,6 @@ const u = {
       await u.back();
     }
   },
-  /** Says yes if Android asks for something. */
   /** Says yes to whatever the phone asks, until `next` is on the page. A slow phone takes its time to ask, and it asks about the camera and the microphone one after the other. */
   async allow(next, ms = 6000) {
     for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(800)) {
@@ -127,6 +126,8 @@ const u = {
   },
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
   films: true,
+  /** What Android itself wrote down last about files, the camera and films, for a step that went wrong. */
+  why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc' | tail -40 || true"); },
 };
 async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); aim(); }
 
@@ -135,13 +136,17 @@ execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=72
 u.frame = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=480x854', '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-f', 'h264', '-']).toString('base64');
 sh('mkdir -p /sdcard/DCIM/Camera'); adb('push', clip, '/sdcard/DCIM/Camera/clip.mp4');
 sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');
+// a file that is still being catalogued can be picked, but not read afterwards: its date is no longer the one that was handed over
+const listed = () => sh('content query --uri content://media/external/video/media --projection _id:_display_name:_size:date_modified:duration:is_pending 2>&1 || true').split('\n').filter((x) => x.includes('clip.mp4')).join();
+for (let i = 0, was = ''; i < 40; i++) { const now = listed(); if (now && now === was && !/duration=NULL|is_pending=1/.test(now)) { console.log('     the phone lists', now); break; } was = now; await sleep(1500); }
 console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.version.release')} (${sh('getprop ro.build.version.sdk')}), web view ${sh("dumpsys webviewupdate | grep -m1 'Current WebView package' || true").replace(/.*: /, '')}, app ${(statSync(apk).size / 1e6).toFixed(1)} MB`);
 adb('install', '-r', apk);
 sh('logcat -c');
 await start();
 try { await use(u); } catch (e) { check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front()); }
-const crash = sh("logcat -d -s AndroidRuntime:E | grep -A12 'FATAL' | head -40 || true");
-check(!crash, 'the app never crashed', crash.slice(0, 900));
+const crash = sh("logcat -d -b crash | head -60 || true"), ends = sh(`dumpsys activity exit-info ${APP} 2> /dev/null | grep -E 'reason=|description=|pss=|timestamp=' | head -24 || true`);
+if (ends) console.log('     how the app ended each time:\n' + ends);
+check(!crash, 'the app never crashed', crash.slice(0, 3000));
 check(!errors.length, 'the page reported no errors', errors.slice(0, 6).join(' || ').slice(0, 1500));
 ws.close();
 console.log(failures() ? `${failures()} step(s) went wrong` : 'All good on Android');

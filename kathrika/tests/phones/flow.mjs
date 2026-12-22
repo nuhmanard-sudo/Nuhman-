@@ -74,7 +74,11 @@ export async function use(u) {
   /** One thing that people do. When it goes wrong the report says what is on the screen, and the next thing is tried all the same. */
   const part = async (what, from, f) => {
     const t = Date.now();
-    try { await from(); await f(); } catch (e) { check(false, what, e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); await seen('on the screen'); }
+    try { await from(); await f(); } catch (e) {
+      check(false, what, e.message.slice(0, 300)); await Promise.resolve(u.shot('stuck')).catch(() => {});
+      if (u.why) console.log(u.why());
+      if (/page is gone/.test(e.message)) await u.restart(); else await seen('on the screen'); // the rest can be tried all the same
+    }
     console.log(`     (${what}: ${Math.round((Date.now() - t) / 1000)} s)`);
   };
   /** Taps until the next thing is there, as people do, and says so when once was not enough. */
@@ -113,7 +117,7 @@ export async function use(u) {
     const came = Date.now();
     if (!check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) {
       await u.shot('not-opened');
-      console.log('     the phone gave:', JSON.stringify(await u.run(PICKED)));
+      console.log('     the phone gave:', JSON.stringify(await u.run(PICKED))); if (u.why) console.log(u.why());
       await home(); await open('.ed', '.quick button', 'Text video'); // the other things can be tried without it
     }
     await sleep(1500); await u.shot('editor'); await seen('the editor');
