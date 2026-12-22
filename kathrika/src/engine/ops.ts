@@ -1,6 +1,6 @@
 /** Every edit, as a pure function from one project to the next. Undo is simply keeping the old one. */
 import {
-  clamp, compId, covers, duration, every, FASTEST, freeLane, kfValue, mainEnd, MASK_KEYS, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, SLOWEST, srcSpan, srcTime, tfAt, transDur, uid,
+  clamp, compId, covers, duration, every, FASTEST, freeLane, kfValue, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, SLOWEST, srcSpan, srcTime, strengthAt, tfAt, transDur, uid,
   type AnyItem, type AudioItem, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
 } from './model';
 import { tidy } from './collage';
@@ -458,7 +458,8 @@ export function replaceAsset(p: Project, id: Id, asset: Id, start = 0): Project 
 export function freeze(p: Project, id: Id, t: number, still: Id, dur = 2): { p: Project; id: Id } {
   const c = find(p, id)?.item as MediaItem | undefined;
   if (!c) return { p, id };
-  const img: MediaItem = { ...c, id: uid('m'), asset: still, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, t - c.start), slot: undefined };
+  const lt = t - c.start; // everything that moves stops where it is
+  const img: MediaItem = { ...c, id: uid('m'), asset: still, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, lt), mask: maskAt(c, lt), str: hasKeys(c, 'str') ? strengthAt(c, lt) : c.str, slot: undefined };
   const s = split(p, id, t), q = s?.p ?? p;
   if (isMain(p, id)) { const at = q.main.findIndex((x) => x.id === id); return { p: insertMain(q, [img], s ? at + 1 : t - c.start < c.dur / 2 ? at : at + 1), id: img.id }; }
   const later = s && find(q, s.right);
@@ -556,6 +557,12 @@ export function toggleKey<T extends AnyItem>(i: T, t: number, set: KeySet = 'pla
   }
   return { ...n, kf: Object.keys(kf).length ? kf : undefined };
 }
+/** Takes away the keyframes of one set. */
+export const dropKeys = <T extends AnyItem>(i: T, set: KeySet): T => {
+  if (!hasKeys(i as { kf?: Keyframes }, set)) return i;
+  const kf = Object.fromEntries(Object.entries(kfOf(i)!).filter(([k]) => !(KEYSETS[set] as readonly string[]).includes(k)));
+  return { ...i, kf: Object.keys(kf).length ? kf : undefined };
+};
 /** Slides all keyframes at one moment to another. */
 export function moveKey<T extends AnyItem>(i: T, from: number, to: number): T {
   const times = keyTimes(i as { kf?: Keyframes }), n = times.findIndex((x) => Math.abs(x - from) < 0.002);
@@ -563,7 +570,8 @@ export function moveKey<T extends AnyItem>(i: T, from: number, to: number): T {
   to = clamp(to, n ? times[n - 1] + NEAR + 0.01 : 0, n < times.length - 1 ? times[n + 1] - NEAR - 0.01 : i.dur);
   return { ...i, kf: Object.fromEntries(Object.entries(kfOf(i)!).map(([k, ks]) => [k, ks!.map((x) => (Math.abs(x.t - from) < 0.002 ? { ...x, t: to } : x))])) };
 }
-export const setEase = <T extends AnyItem>(i: T, t: number, e: Ease): T => ({ ...i, kf: Object.fromEntries(Object.entries(kfOf(i) ?? {}).map(([k, ks]) => [k, ks!.map((x) => (Math.abs(x.t - t) < NEAR ? { ...x, e } : x))])) });
+/** How things move on from the keyframes at `t`: those of one set, or all of them. */
+export const setEase = <T extends AnyItem>(i: T, t: number, e: Ease, set?: KeySet): T => ({ ...i, kf: Object.fromEntries(Object.entries(kfOf(i) ?? {}).map(([k, ks]) => [k, set && !(KEYSETS[set] as readonly string[]).includes(k) ? ks : ks!.map((x) => (Math.abs(x.t - t) < NEAR ? { ...x, e } : x))])) });
 
 /** Replaces the movement of an item with a measured path, thinned out to the points that matter. */
 export function followPath<T extends AnyItem>(i: T, path: Partial<Record<KfProp, Keyframe[]>>, slack: Partial<Record<KfProp, number>>): T {
@@ -605,12 +613,12 @@ export function cutToBeats(p: Project, beats: number[], every: number): Project 
   return settle(p, { ...p, main });
 }
 
-/** Copies one part of a clip's look onto every clip of the main track. */
-export function applyAll(p: Project, id: Id, keys: (keyof MediaItem)[]): Project {
+/** Copies one part of a clip's look onto every clip of the main track. `now` are values that keyframes give it at the moment. */
+export function applyAll(p: Project, id: Id, keys: (keyof MediaItem)[], now: Partial<MediaItem> = {}): Project {
   const src = find(p, id)?.item as MediaItem | undefined;
   if (!src) return p;
-  const part = Object.fromEntries(keys.map((k) => [k, src[k]]));
-  return settle(p, { ...p, main: p.main.map((c) => (c.id === id ? c : { ...c, ...structuredClone(part) })) });
+  const part = { ...Object.fromEntries(keys.map((k) => [k, src[k]])), ...now };
+  return settle(p, { ...p, main: p.main.map((c) => (c.id === id ? c : { ...(keys.includes('vol') ? dropKeys(c, 'vol') : c), ...structuredClone(part) })) });
 }
 
 /** Changes the canvas. Text and stickers keep their size relative to the short side, so nothing jumps. */

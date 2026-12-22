@@ -5,7 +5,7 @@ import { VOICES } from '@/engine/audio/dsp';
 import { mediaBox, PATTERNS } from '@/engine/gl/compositor';
 import { assetOf, isStill } from '@/engine/media/assets';
 import { bezier, clamp, FASTEST, meanSpeed, newMedia, newProject, QUIET, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
-import { applyAll, find, hasKeys, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt } from '@/engine/ops';
+import { applyAll, dropKeys, find, hasKeys, KEYSETS, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt, type KeySet } from '@/engine/ops';
 import { sourceSize } from '../geometry';
 import { keySet, musicOver, rampToBeats, shapeFor } from '../actions';
 import { toSource, toView, type Part } from '@/engine/gl/map';
@@ -86,7 +86,7 @@ export function VolumePanel() {
   if (keys) void thePlayer()?.time.value;
   const at = clamp(now() - i.start, 0, i.dur);
   return (
-    <Sheet title={t('volume')} onAll={manyMain(i.id) ? () => { edit((p) => applyAll(p, i.id, ['vol', 'muted', 'fadeIn', 'fadeOut', 'even'])); say('applied_all'); } : undefined}>
+    <Sheet title={t('volume')} onAll={manyMain(i.id) ? () => { edit((p) => applyAll(p, i.id, ['vol', 'muted', 'fadeIn', 'fadeOut', 'even'], { vol: valueAt(i, 'vol', at) })); say('applied_all'); } : undefined}>
       <Slider label={t('volume')} value={Math.round((i.muted ? 0 : valueAt(i, 'vol', at)) * 100)} min={0} max={300} def={100} unit="%" onInput={(v) => edit((p) => patch<MediaItem>(p, i.id, (x) => ({ ...setProps(x, at, { vol: v / 100 }), muted: undefined })), 'vol' + i.id)} />
       <Slider label={t('fade_in')} value={i.fadeIn ?? 0} min={0} max={top} step={0.1} unit="s" onInput={(v) => set({ fadeIn: v || undefined }, 'fi')} />
       <Slider label={t('fade_out')} value={i.fadeOut ?? 0} min={0} max={top} step={0.1} unit="s" onInput={(v) => set({ fadeOut: v || undefined }, 'fo')} />
@@ -278,7 +278,7 @@ export function PlacePanel() {
   if (!i || !('tf' in i)) return null;
   const f = tfAt(i, clamp(now() - i.start, 0, i.dur)), P = (v: number) => Math.round(v * 100);
   return (
-    <Sheet title={t('position')} onReset={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: x.tf.opacity }, kf: undefined })))}>
+    <Sheet title={t('position')} onReset={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...dropKeys(x, 'place'), tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: tfAt(x, clamp(now() - x.start, 0, x.dur)).opacity } })))}>
       <div class="row acts">
         {i.kind === 'media' && <Seg small opts={[['fit', t('fit')], ['fill', t('fill')]]} value={i.fit} onPick={(v) => { setClip({ fit: v }); setTf(i, { x: 0, y: 0, scale: 1 }); }} />}
         <button type="button" class="pill" aria-label={t('flip')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX || undefined } })))}><Icon n="flipx" s={18} /></button>
@@ -299,17 +299,22 @@ const EASES: [Ease, Str | null, string][] = [
 ];
 /** The standard movements as curves, to start an own one from. */
 const SHAPE: Partial<Record<NamedEase, readonly [number, number, number, number]>> = { linear: [0.3, 0.3, 0.7, 0.7], in: [0.55, 0, 1, 0.6], out: [0, 0.4, 0.45, 1], inout: [0.5, 0, 0.5, 1], backOut: [0.3, 1.4, 0.6, 1] };
+const MOVES: [KeySet, Str][] = [['place', 'position'], ['mask', 'mask'], ['str', 'intensity'], ['vol', 'volume']];
 /** How a movement speeds up and slows down between two keyframes. */
 export function EasePanel() {
   const i = selected.value as (AnyItem & { kf?: MediaItem['kf'] }) | null;
   void thePlayer()?.time.value;
+  const pick = useSignal<KeySet | null>(null);
   if (!i) return null;
-  const lt = now() - i.start, times = keyTimes(i);
+  // place, mask, strength and volume may each move in their own way
+  const sets = MOVES.filter(([k]) => hasKeys(i, k)), set = (sets.find(([k]) => k === pick.value) ?? sets.find(([k]) => keyTimes(i, k).length > 1) ?? sets[0])?.[0];
+  const lt = now() - i.start, times = set ? keyTimes(i, set) : [];
   // the easing belongs to the keyframe the movement starts from
-  const at = keyAt(i, lt) ?? [...times].reverse().find((x) => x <= lt) ?? times[0], cur: Ease | undefined = at === undefined ? undefined : Object.values(i.kf!).flatMap((k) => k!).find((x) => Math.abs(x.t - at) < 0.05)?.e ?? 'inout';
-  const put = (e: Ease, tag = '') => edit((p) => patch<AnyItem>(p, i.id, (x) => setEase(x, at!, e)), tag);
+  const at = keyAt(i, lt, set) ?? [...times].reverse().find((x) => x <= lt) ?? times[0], cur: Ease | undefined = at === undefined ? undefined : KEYSETS[set!].flatMap((k) => i.kf![k] ?? []).find((x) => Math.abs(x.t - at) < 0.05)?.e ?? 'inout';
+  const put = (e: Ease, tag = '') => edit((p) => patch<AnyItem>(p, i.id, (x) => setEase(x, at!, e, set)), tag);
   return (
     <Sheet title={t('ease')}>
+      {sets.length > 1 && <Seg small opts={sets.map(([k, l]) => [k, t(l)] as const)} value={set} onPick={(k) => { pick.value = k; }} />}
       {times.length < 2 && <p class="hint">{t('ease_none')}</p>}
       <EaseRow v={cur} onV={(e, tag) => put(e, tag && tag + i.id)} />
     </Sheet>

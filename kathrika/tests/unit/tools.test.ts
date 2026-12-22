@@ -129,6 +129,19 @@ describe('keyframes for more than place', () => {
     expect(O.hasKeys(i, 'mask')).toBe(false); expect(i.mask!.x).toBe(0.4); expect(O.hasKeys(i, 'vol')).toBe(true);
     expect(strengthAt({ kf: { str: [{ t: 0, v: 0, e: 'linear' }, { t: 2, v: 1 }] } }, 1)).toBeCloseTo(0.5);
   });
+  test('each set moves in its own way, and goes without the others', () => {
+    let i = O.toggleKey(O.toggleKey(newMedia('v1', 10, { mask: { type: 'circle', x: 0, y: 0, w: 0.5, h: 0.5, rot: 0, feather: 0, round: 0, invert: false } }), 1), 1, 'vol');
+    i = O.setProps(O.toggleKey(i, 1, 'mask'), 3, { mx: 1 });
+    i = O.setEase(i, 1, 'linear', 'mask');
+    expect(i.kf!.mx![0].e).toBe('linear'); expect(i.kf!.vol![0].e).toBeUndefined(); expect(i.kf!.x![0].e).toBeUndefined();
+    expect(O.keyTimes(O.dropKeys(i, 'place'), 'vol')).toEqual([1]); expect(O.hasKeys(O.dropKeys(i, 'place'), 'place')).toBe(false);
+    // a frozen picture keeps the mask of its moment
+    const p = O.insertMain(newProject(), [i], 0), f = O.freeze(p, i.id, 2, 'still');
+    expect(get(f.p, f.id).mask!.x).toBeCloseTo(0.5, 5); expect(get(f.p, f.id).kf).toBeUndefined();
+    // the volume heard now goes to every clip, also where it had keyframes
+    const q = O.insertMain(p, [O.setProps(O.toggleKey(newMedia('v2', 5), 1, 'vol'), 1, { vol: 0 })], 1), all = O.applyAll(q, i.id, ['vol'], { vol: 0.4 });
+    expect(O.valueAt(all.main[1], 'vol', 1)).toBe(0.4);
+  });
   test('a keyframe slides between its neighbours only', () => {
     let i = O.toggleKey(newMedia('v1', 10), 1);
     i = O.toggleKey(O.toggleKey(i, 4), 6);
