@@ -7,11 +7,11 @@ import { assetOf } from '@/engine/media/assets';
 import { coverShot } from '@/engine/cover';
 import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, sizeFor, wayOf, type ExportOpts, type Result } from '@/engine/export/export';
 import { inMp4 } from '@/engine/export/ways';
-import { canShare, native, saveFile, shareFile, stayAwake } from '@/platform';
+import { canShare, haptic, saveFile, shareFile, stayAwake } from '@/platform';
 import { Credits } from './credits';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { t } from './i18n';
-import { now, project, say, saveNow, thePlayer } from './state';
+import { coverOf, now, project, say, saveNow, thePlayer } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider, Toggle } from './widgets';
@@ -41,12 +41,61 @@ function wholeSide(p: Project): number {
   return Math.round(Math.min(best || 1080, most) / 2) * 2;
 }
 
+/** The picture that stands for what comes out: the cover for a film, this moment for a photo, only the words for a text.
+ *  `ready` is done when nothing is being drawn for it any more. */
+function usePicture(p: Project, k: Kind, at: number) {
+  const pic = useSignal(''), made = useRef(''), ready = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (k === 'audio') return;
+    let on = true;
+    const film = k === 'video', s = (film && coverShot(p)) || { p, at: film ? Math.min(duration(p) * 0.3, 1.2) : at };
+    if (!pic.peek() && film) pic.value = coverOf?.(p) ?? '';
+    ready.current = exportFrame(s.p, s.at, 540, k === 'text', k === 'text' ? 'image/png' : 'image/jpeg').then((b) => { if (!on) return; const old = made.current; pic.value = made.current = URL.createObjectURL(b); if (old) setTimeout(() => URL.revokeObjectURL(old), 1500); }, () => { /* the small one stays */ });
+    return () => { on = false; };
+  }, [p, k]);
+  useEffect(() => () => { if (made.current) URL.revokeObjectURL(made.current); }, []);
+  return { pic: pic.value, ready };
+}
+
+/** How loud a finished sound is from its beginning to its end, as bars. */
+async function barsOf(b: Blob, n = 72): Promise<number[]> {
+  const pcm = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await b.arrayBuffer()), c = pcm.getChannelData(0), w = c.length / n, l: number[] = [];
+  for (let i = 0; i < n; i++) { let m = 0; for (let k = Math.floor(i * w), e = Math.floor((i + 1) * w), step = Math.max(1, Math.floor(w / 400)); k < e; k += step) m = Math.max(m, Math.abs(c[k])); l.push(m); }
+  const top = Math.max(0.001, ...l);
+  return l.map((v) => v / top);
+}
+
+/** The finished film or sound: tapped, it plays. The line below searches in it. */
+function Watch({ r, url, ratio, pic }: { r: Result; url: string; ratio: number; pic: string }) {
+  const el = useRef<HTMLVideoElement>(null), on = useSignal(false), at = useSignal(0), len = useSignal(0), bars = useSignal<number[]>([]), film = r.mime.startsWith('video');
+  const flip = () => { const m = el.current; if (!m) return; haptic(8); if (m.paused) void m.play().catch(() => {}); else m.pause(); };
+  useEffect(() => { if (!on.value) return; let id = 0; const tick = () => { at.value = el.current?.currentTime ?? 0; id = requestAnimationFrame(tick); }; tick(); return () => cancelAnimationFrame(id); }, [on.value]);
+  useEffect(() => { let here = true; if (!film) barsOf(r.blob).then((l) => { if (here) bars.value = l; }, () => { /* only the line then */ }); return () => { here = false; }; }, [r]);
+  const live = { ref: el, src: url, onPlay: () => { on.value = true; }, onPause: () => { on.value = false; }, onEnded: () => { at.value = 0; }, onDurationChange: (e: Event) => { const d = (e.currentTarget as HTMLMediaElement).duration; if (Number.isFinite(d)) len.value = d; } };
+  const share = `${len.value ? (at.value / len.value) * 100 : 0}%`, line = useMemo(() => bars.value.map((v, i) => `M${i * 4 + 2} ${50 - Math.max(1.5, v * 44)}V${50 + Math.max(1.5, v * 44)}`).join(''), [bars.value]);
+  return (
+    <>
+      <div class={film ? 'xp-v' : 'xp-v xp-w'} style={{ aspectRatio: String(film ? ratio : 3), '--at': share }} onClick={flip}>
+        {film ? <video {...live} poster={pic || undefined} playsInline loop preload="auto" /> : <><audio {...live} preload="auto" /><svg viewBox="0 0 288 100" preserveAspectRatio="none" aria-hidden="true"><path d={line} /><path d={line} class="p" /></svg></>}
+        {film && !on.value && <i class="xp-o"><Icon n="play" s={34} /></i>}
+      </div>
+      <div class="xp-l">
+        <button type="button" class="ib" aria-label={t(on.value ? 'pause' : 'play')} onClick={flip}><Icon n={on.value ? 'pause' : 'play'} s={26} /></button>
+        <input type="range" class="line" min={0} max={len.value || 1} step="any" value={at.value} style={{ '--at': share }} aria-label={t('time')} onInput={(e) => { at.value = +e.currentTarget.value; if (el.current) el.current.currentTime = at.value; }} />
+        <span>{clock(at.value)} / {clock(len.value)}</span>
+      </div>
+    </>
+  );
+}
+
+const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 'text'][] = [['video', 'film', 'as_video'], ['gif', 'gif', 'as_gif'], ['audio', 'music', 'as_audio'], ['photo', 'image', 'as_photo'], ['text', 'text', 'text']];
+
 export function ExportScreen() {
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(+(memo('short') ?? 1080)), fps = useSignal(+(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
   const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), err = useSignal(''), url = useSignal(''), saved = useSignal(''), stop = useRef<AbortController | null>(null), at = useRef(now());
   useEffect(() => { void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => stop.current?.abort(); }, []);
   useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
-  const k = kind.value, end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
+  const k = kind.value, shot = usePicture(p, k, at.current), end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
   const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
   // what this phone makes of the chosen size
   useEffect(() => {
@@ -63,7 +112,7 @@ export function ExportScreen() {
     err.value = ''; saved.value = ''; run.value = { done: 0 };
     stop.current = new AbortController();
     thePlayer()?.pause();
-    await saveNow();
+    await Promise.all([saveNow(), Promise.race([shot.ready.current, new Promise((r) => setTimeout(r, 2500))])]);
     dropThumbs();
     const sleep = await stayAwake();
     try {
@@ -81,6 +130,8 @@ export function ExportScreen() {
   const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); if (o === 'saved' || o === 'shared') say('saved'); else if (o !== 'cancelled') say('save_failed', undefined, 5000); };
   const close = () => { stop.current?.abort(); exporting.value = false; thePlayer()?.redraw(); };
   const r = res.value, ratio = p.w / p.h, names = k === 'video' || k === 'audio';
+  // what comes out, in two short lines
+  const px = (s: number) => sizeFor(p, s).join(' × '), facts = k === 'video' ? [`${px(short.value)}${way.value ? ` · ${way.value.mp4 ? 'MP4' : 'WebM'}` : ''}`, `${clock(end)} · ${t('about')} ${size(estimate(p, opts))}`] : k === 'gif' ? [`${px(opts.short)} · GIF`, `${clock(opts.to! - opts.from!)} · ${t('about')} ${size(estimate(p, opts))}`] : k === 'audio' ? [t('as_audio'), `${clock(end)} · ${t('about')} ${size(estimate(p, opts))}`] : [`${px(still ? side.value : Math.min(2160, Math.max(short.value, 1080)))} · ${k === 'photo' && !(still && png.value) ? 'JPG' : 'PNG'}`, still ? '' : `${t('time')} ${clock(at.current)}`];
   const note = () => {
     const w = way.value, enough = SIZES.find((s) => s > most * 0.9);
     if (w && !w.mp4) return ` ${t('size_webm')}${w.at30 ? ` ${t('size_30')}` : ''}`;
@@ -89,44 +140,55 @@ export function ExportScreen() {
   };
   return (
     <div class="xp" role="dialog" aria-label={t('export')}>
-      <header class="top"><button type="button" class="ib" aria-label={t('close')} onClick={close} disabled={!!run.value}><Icon n="close" /></button><b>{r ? t('export_done') : run.value ? t('exporting') : t('export')}</b></header>
-      <div class="xp-b">
-        {r ? (
-          <>
-            <div class="xp-v" style={{ aspectRatio: String(r.w ? ratio : 2.4) }}>
-              {!url.value ? null : r.mime.startsWith('video') ? <video src={url.value} controls controlsList={native() === 'android' ? 'nofullscreen' : undefined} playsInline loop /> : r.mime.startsWith('audio') ? <audio src={url.value} controls /> : <img src={url.value} alt="" class={k === 'text' ? 'see' : ''} />}
-            </div>
+      <header class="top"><button type="button" class="ib" aria-label={t('close')} onClick={close} disabled={!!run.value}><Icon n="close" /></button><b>{r ? t('export_done') : run.value ? t(k === 'video' ? 'exporting' : 'exporting_file') : t('export')}</b></header>
+      {r ? (
+        <>
+          <div class="xp-b">
+            {!url.value ? null : r.mime.startsWith('image') ? <div class={`xp-v ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(ratio) }}><img src={url.value} alt="" /></div> : <Watch r={r} url={url.value} ratio={ratio} pic={shot.pic} />}
             <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}</p>
             {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.join(', ')}</p>}
             {!!r.uncut?.length && <p class="hint bad">{t('cut_left')}: {r.uncut.join(', ')}</p>}
-            <div class="xp-a">
-              <button type="button" class="btn pri big" onClick={save}><Icon n={saved.value ? 'check' : 'download'} s={21} />{saved.value ? t('saved') : t('save_phone')}</button>
-              {canShare(r.blob, name()) && <button type="button" class="btn big" onClick={async () => { if ((await shareFile(r.blob, name())) === 'failed') say('save_failed'); }}><Icon n="share" s={21} />{t('share')}</button>}
-              {k === 'video' && p.cover && <button type="button" class="btn big" onClick={() => void saveCover()}><Icon n="image" s={21} />{t('save_cover')}</button>}
-            </div>
             {names && <Credits p={p} />}
-            <button type="button" class="tx" onClick={() => { res.value = null; }}>{t('back')}</button>
-          </>
-        ) : run.value ? (
-          <div class="xp-r">
-            <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" /><circle cx="60" cy="60" r="52" class="p" stroke-dasharray={`${run.value.done * 326.7} 400`} /></svg><b>{Math.round(run.value.done * 100)}%</b></div>
+            <div class="xp-m">
+              {k === 'video' && p.cover && <button type="button" class="pill" onClick={() => void saveCover()}><Icon n="image" s={18} />{t('save_cover')}</button>}
+              <button type="button" class="tx" onClick={() => { res.value = null; }}>{t('change_it')}</button>
+            </div>
+          </div>
+          <footer class="xp-f xp-a">
+            {canShare(r.blob, name()) && <button type="button" class="btn big" onClick={async () => { if ((await shareFile(r.blob, name())) === 'failed') say('save_failed'); }}><Icon n="share" s={21} />{t('share')}</button>}
+            <button type="button" class="btn pri big" onClick={save}><Icon n={saved.value ? 'check' : 'download'} s={21} />{saved.value ? t('saved') : t('save_phone')}</button>
+          </footer>
+        </>
+      ) : run.value ? (
+        <>
+          <div class="xp-b xp-r">
+            <div class={`xp-v xp-d ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(k === 'audio' ? 3 : ratio), '--at': `${run.value.done * 100}%` }}>
+              {k !== 'audio' && shot.pic ? <><img src={shot.pic} alt="" /><img src={shot.pic} alt="" class="p" /></> : <Icon n={k === 'audio' ? 'music' : 'film'} s={44} />}
+            </div>
+            <b>{Math.round(run.value.done * 100)}%</b>
             <p>{run.value.cut ? t('cutting') : run.value.left !== undefined ? `${clock(run.value.left)} ${t('left')}` : ' '}</p>
             <p class="hint">{t('keep_open')}</p>
-            <button type="button" class="btn" onClick={() => stop.current?.abort()}>{t('cancel')}</button>
           </div>
-        ) : (
-          <>
-            {still ? <Seg opts={[['photo', t('as_photo')], ['text', t('as_text')]]} value={k as 'photo'} onPick={(v) => { kind.value = v; err.value = ''; }} /> : <Seg opts={[['video', t('as_video')], ['gif', t('as_gif')], ['audio', t('as_audio')], ['photo', t('as_photo')], ['text', t('as_text')]]} value={k} onPick={(v) => { kind.value = v; err.value = ''; }} />}
+          <footer class="xp-f"><button type="button" class="btn big" onClick={() => stop.current?.abort()}>{t('cancel')}</button></footer>
+        </>
+      ) : (
+        <>
+          <div class="xp-b">
+            <div class="xp-h">
+              <div class={`xp-i ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(k === 'audio' ? 1 : ratio) }}>{k === 'audio' ? <Icon n="music" s={30} /> : shot.pic && <img src={shot.pic} alt="" />}</div>
+              <div><b dir="auto">{p.name || t('untitled')}</b>{facts.map((x) => x && <span key={x}>{x}</span>)}</div>
+            </div>
+            <div class="xp-k"><Seg opts={KINDS.filter((x) => !still || x[0] === 'photo' || x[0] === 'text').map(([v, n, l]) => [v, <><Icon n={n} s={22} />{t(l)}</>, t(l)] as const)} value={k} onPick={(v) => { kind.value = v; err.value = ''; }} /></div>
             {still && k === 'photo' && (
               <>
                 <h3>{t('resolution')}</h3><Seg opts={[...SIZES.slice(1).filter((s) => s < full * 0.95), full, ...(full < 1000 ? [1080] : [])].map((s) => { const [w, h] = sizeFor(p, s); return [String(s), <span class="px2">{s === full ? t('own_px') : sizeName(s)}<small>{w}×{h}</small></span>] as const; })} value={String(side.value)} onPick={(v) => { side.value = +v; }} />
                 <h3>{t('file_type')}</h3><Seg opts={[['jpg', 'JPG'], ['png', 'PNG']]} value={png.value ? 'png' : 'jpg'} onPick={(v) => { png.value = v === 'png'; }} />
               </>
             )}
-            {(k === 'video') && (
+            {k === 'video' && (
               <>
                 <h3>{t('resolution')}</h3><Seg opts={SIZES.map((s) => [String(s), sizeName(s)] as const)} value={String(short.value)} onPick={(v) => { short.value = +v; }} />
-                <p class="hint xp-s"><b>{sizeFor(p, short.value).join(' × ')}{way.value ? ` · ${way.value.mp4 ? 'MP4' : 'WebM'}` : ''}</b>{note()}</p>
+                {note() && <p class="hint">{note()}</p>}
                 <h3>{t('fps')}</h3><Seg opts={[24, 25, 30, 50, 60].map((s) => [String(s), String(s)] as const)} value={String(fps.value)} onPick={(v) => { fps.value = +v; }} />
                 <h3>{t('quality')}</h3><Seg opts={[['small', t('q_small')], ['normal', t('q_normal')], ['high', t('q_high')], ['own', t('q_own')]]} value={q.value as 'small'} onPick={(v) => { if (v === 'own' && q.value !== 'own') { const [w, h] = sizeFor(p, short.value); mbps.value = Math.max(1, Math.round(bitrateFor(w, h, fps.value, q.value) / 1e6)); } q.value = v as 'normal'; }} />
                 {q.value === 'own' && <Slider label={t('mbps')} value={mbps.value} min={1} max={100} def={12} onInput={(v) => { mbps.value = v; }} />}
@@ -135,15 +197,16 @@ export function ExportScreen() {
               </>
             )}
             {k === 'gif' && <p class="hint">{t('gif_hint')}</p>}
-            {k === 'photo' && !still && <p class="hint">{t('photo_hint')}: {clock(at.current)}</p>}
+            {k === 'photo' && !still && <p class="hint">{t('photo_hint')}</p>}
             {k === 'text' && <p class="hint">{t('text_png_hint')}</p>}
             {names && <Credits p={p} />}
+          </div>
+          <footer class="xp-f">
             {err.value && <p class="hint bad">{t('export_failed')}. {t('try_lower')}<small>{err.value}</small></p>}
             <button type="button" class="btn pri big" onClick={go}>{t('export')}</button>
-            {k !== 'photo' && k !== 'text' && <p class="hint">{t('about')} {size(estimate(p, opts))} · {clock(k === 'gif' ? opts.to! - opts.from! : end)}</p>}
-          </>
-        )}
-      </div>
+          </footer>
+        </>
+      )}
     </div>
   );
 }

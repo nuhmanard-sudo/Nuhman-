@@ -171,7 +171,7 @@ export async function use(u) {
   await part("a finished video in the phone's gallery", editor, async () => {
     await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {}); await u.shot('export');
     const t0 = Date.now();
-    await u.tap('.xp-b > .btn.pri'); await sleep(3000); await u.shot('exporting');
+    await u.tap('.xp-f .btn.pri'); await sleep(3000); await u.shot('exporting');
     for (let i = 0; i < 16 && !await u.until(there, '.xp-a', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
     const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : ''));
     if (!check(!!made, 'the video is made', `${made}, ${Math.round((Date.now() - t0) / 1000)} s`)) return;

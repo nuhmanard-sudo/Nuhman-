@@ -57,7 +57,7 @@ async function phone(name, device = 'Pixel 7', lang = 'en', keep = '') {
       await u.none();
       await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp');
       await setup();
-      await page.locator('.xp-b > .btn.pri').click();
+      await page.locator('.xp-f .btn.pri').click();
       await page.waitForSelector('.xp-a', { timeout: 150000 });
       await u.shot('exported');
       const f = await u.saved(() => page.locator('.xp-a .btn.pri').click(), as);
@@ -414,7 +414,7 @@ FLOWS.photo = async () => {
   await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('ഓണാശംസകൾ'); await u.done(); await u.none(); await u.shot('photo');
   let f = await u.export('jpg.jpg', async () => { await u.shot('photo-export'); });
   check(size(f.file) === '1500x1000' && f.name.endsWith('.jpg'), 'a photo comes out in its own size', size(f.file));
-  await page.locator('.xp-a .tx').click(); await u.wait(200); await page.locator('.xp .seg button', { hasText: /^PNG$/ }).click(); await page.locator('.xp-b > .btn.pri').click(); await page.waitForSelector('.xp-a');
+  await page.locator('.xp-b .tx').click(); await u.wait(200); await page.locator('.xp .seg button', { hasText: /^PNG$/ }).click(); await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a');
   f = await u.saved(() => page.locator('.xp-a .btn.pri').click(), 'png.png');
   check(size(f.file) === '1500x1000' && readFileSync(f.file).subarray(1, 4).toString() === 'PNG', 'also as PNG', size(f.file));
   await u.shut();
