@@ -1,0 +1,86 @@
+/** Everything that differs between a phone app, a web page and a claude.ai page. */
+
+interface NativeBridge {
+  isNativePlatform(): boolean;
+  getPlatform(): string;
+  Plugins: Record<string, Record<string, (o?: unknown) => Promise<unknown>> | undefined>;
+}
+interface ClaudeHost { use(name: string): Promise<{ save(o: { filename: string; data: Blob }): Promise<unknown> } | null> }
+declare global { interface Window { Capacitor?: NativeBridge; claude?: Partial<ClaudeHost> } }
+
+const cap = () => (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform() ? window.Capacitor : null);
+export const native = (): 'android' | 'ios' | null => (cap()?.getPlatform() as 'android' | 'ios') ?? null;
+export const isIOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+const hosted = () => typeof window !== 'undefined' && typeof window.claude?.use === 'function';
+
+/** A tiny tick under the finger, where the phone can do that. */
+export function haptic(ms = 10) {
+  const h = cap()?.Plugins.Kathrika;
+  if (h?.tick) { void h.tick({ ms }).catch(() => {}); return; }
+  try { navigator.vibrate?.(ms); } catch { /* not allowed yet */ }
+}
+
+let downloads: Promise<Awaited<ReturnType<ClaudeHost['use']>>> | null = null;
+const claudeSaver = () => (downloads ??= window.claude!.use!('downloads').catch(() => null));
+
+export type SaveResult = 'saved' | 'shared' | 'cancelled' | 'too_big' | 'failed';
+
+const b64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1] ?? ''); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+
+/** Hands a file to the native side in pieces, so a long video never sits in memory twice. */
+async function toNative(b: Blob, name: string): Promise<string> {
+  const k = cap()!.Plugins.Kathrika!, STEP = 3 * 512 * 1024;
+  const { path } = (await k.begin({ name })) as { path: string };
+  for (let at = 0; at < b.size; at += STEP) await k.append({ path, data: await b64(b.slice(at, at + STEP)) });
+  return path;
+}
+
+export async function saveFile(b: Blob, name: string): Promise<SaveResult> {
+  try {
+    if (cap()) { const path = await toNative(b, name); await cap()!.Plugins.Kathrika!.saveToGallery({ path, name, mime: b.type }); return 'saved'; }
+    if (hosted()) {
+      const d = await claudeSaver();
+      if (!d) return 'failed';
+      try { await d.save({ filename: name, data: b }); return 'saved'; } catch (e) { const c = (e as { code?: string }).code; return c === 'declined' ? 'cancelled' : c === 'too_large' ? 'too_big' : 'failed'; }
+    }
+    // on iPhones only the share sheet offers "Save Video" to the Photos app
+    if (isIOS && canShare(b, name)) return await shareFile(b, name);
+    const a = document.createElement('a'), u = URL.createObjectURL(b);
+    a.href = u; a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+    return 'saved';
+  } catch (e) { console.error(e); return 'failed'; }
+}
+
+const asFile = (b: Blob, name: string) => new File([b], name, { type: b.type });
+export function canShare(b: Blob, name: string): boolean {
+  if (cap()) return true;
+  if (hosted()) return false;
+  try { return !!navigator.canShare?.({ files: [asFile(b, name)] }); } catch { return false; }
+}
+export async function shareFile(b: Blob, name: string): Promise<SaveResult> {
+  try {
+    if (cap()) { const path = await toNative(b, name); await cap()!.Plugins.Kathrika!.share({ path, mime: b.type }); return 'shared'; }
+    await navigator.share({ files: [asFile(b, name)] });
+    return 'shared';
+  } catch (e) { return (e as Error).name === 'AbortError' ? 'cancelled' : 'failed'; }
+}
+
+export async function copyText(s: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(s); return true; } catch { /* older way below */ }
+  const a = document.createElement('textarea');
+  a.value = s; a.style.cssText = 'position:fixed;left:-99px;top:0;font-size:16px';
+  document.body.append(a); a.select(); a.setSelectionRange(0, s.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* refused */ }
+  a.remove();
+  return ok;
+}
+
+export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
+
+/** Keeps the screen on during long jobs. Returns the function that lets it sleep again. */
+export async function stayAwake(): Promise<() => void> {
+  try { const l = await navigator.wakeLock.request('screen'); return () => void l.release().catch(() => {}); } catch { return () => {}; }
+}

@@ -1,0 +1,305 @@
+/** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
+import { Cancelled } from '@/engine/export/export';
+import {
+  clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, uid,
+  type AnyItem, type AudioItem, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
+} from '@/engine/model';
+import {
+  addAudio, addLayer, cutToBeats, detachAudio, duplicate, find, freeze, insertIndex, insertMain, isMain, move, patch, remove, reorder, replaceAsset, split, toMain, toOverlay, toggleKey,
+} from '@/engine/ops';
+import { assetOf, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
+import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
+import { grabStill, reverseClip } from '@/engine/media/tools';
+import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
+import { haptic } from '@/platform';
+import { chooseFiles } from './files';
+import { lang, nameOf, t } from './i18n';
+import { busy, clipAtHead, edit, now, openProject, panel, project, say, sel, selected, thePlayer } from './state';
+
+export const PICTURES = 'image/*,video/*';
+export const SOUNDS = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.amr';
+
+/* ------------------------------------------------------------------ files */
+
+/** Reads files one by one and tells the person about any that cannot be used. */
+export async function importAll(files: File[]): Promise<Asset[]> {
+  const out: Asset[] = [];
+  let bad: string | null = null;
+  for (let i = 0; i < files.length; i++) {
+    if (files.length > 1 || files[i].size > 30e6) busy.value = { text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length };
+    try { out.push(await importFile(files[i])); }
+    catch (e) { const c = e instanceof ImportError ? e.code : 'unreadable'; bad = `${files[i].name}: ${t(`err_${c}`)}`; }
+  }
+  busy.value = null;
+  if (bad) say(bad, undefined, 6000);
+  return out;
+}
+
+const STILL = 3;
+export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? STILL : Math.max(MIN_DUR, a.dur));
+
+/** Closest standard shape for the first clip. */
+function shapeFor(a: Asset): { w: number; h: number } {
+  const r = Math.log((a.w || 9) / (a.h || 16));
+  const near = [...RATIOS].sort((x, y) => Math.abs(Math.log(x.w / x.h) - r) - Math.abs(Math.log(y.w / y.h) - r))[0];
+  return Math.abs(Math.log(near.w / near.h) - r) < 0.12 ? { w: near.w, h: near.h } : a.w >= a.h ? { w: 1920, h: 1080 } : { w: 1080, h: 1920 };
+}
+const untouched = (p: Project) => !p.main.length && !p.layers.length && !p.template;
+
+const stamp = () => new Date().toLocaleDateString(lang.peek() === 'ml' ? 'ml' : undefined, { day: 'numeric', month: 'short' });
+/** Opens a new project already holding `main`, so there is nothing to undo at the start. */
+const start = (main: MediaItem[], over: Partial<Project> = {}, sound?: AudioItem) => { const p = insertMain(newProject({ name: stamp(), ...over }), main, 0); openProject(sound ? addAudio(p, sound) : p); };
+
+export async function newFromFiles(files: File[]) {
+  const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
+  if (!got.length) return;
+  start(got.map(clipFor), shapeFor(got[0]));
+}
+
+/** Photos in order, gently moving, with soft joins and music under them. */
+export async function newSlideshow(files: File[]) {
+  const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
+  if (!got.length) return;
+  const moves = ['l-zoom', 'l-out', 'l-pan', 'l-panl'].filter((m) => clipAnimById(m)), joins = ['dissolve', 'slide', 'zoom', 'wipe'].filter((x) => transById(x));
+  const clips = got.map((a, i) => ({ ...clipFor(a), dur: isStill(a) ? 3.2 : Math.min(a.dur, 6), anim: isStill(a) && moves.length ? { loop: { id: moves[i % moves.length], dur: 3.2 } } : undefined, trans: { id: joins[i % joins.length] ?? 'dissolve', dur: 0.6 } }));
+  const l = await soundLibrary().catch(() => null), m = l?.music.find((x) => x.cat === 'calm' || x.cat === 'romantic') ?? l?.music[0];
+  const end = duration(insertMain(newProject(), clips, 0)), len = Math.min(end, m?.dur ?? 30);
+  start(clips, { ...shapeFor(got[0]), bg: { t: 'blur', amt: 0.6 } }, m && newAudio('music:' + m.id, nameOf(m), 0, len, { fadeOut: 1 }));
+  if (m) void ensurePcm('music:' + m.id).catch(() => {});
+}
+
+/** Words on a moving background. */
+export function newTextVideo() {
+  const s = SCENES.find((x) => x.stock) ?? SCENES[0];
+  start([newMedia('scene:' + s.id, 6)]);
+  addText();
+  panel.value = { id: 'text' };
+}
+
+/** A song first, then its words. */
+export async function newLyrics() {
+  const files = await chooseFiles(SOUNDS, false), a = files.length ? (await importAll(files)).find((x) => x.kind === 'audio') : undefined;
+  if (!a) return;
+  const s = SCENES.filter((x) => x.stock)[1] ?? SCENES[0];
+  start([newMedia('scene:' + s.id, Math.max(2, a.dur))], { name: a.name }, newAudio(a.id, a.name, 0, a.dur));
+  void ensurePcm(a.id).catch(() => {});
+  panel.value = { id: 'captions' };
+}
+
+/** Puts files on the main track at the edit point nearest the line. */
+export function addMain(list: Asset[]) {
+  const p = project.peek();
+  if (!p || !list.length) return;
+  const clips = list.map(clipFor), at = insertIndex(p, now());
+  edit((q) => insertMain(untouched(q) && list[0].kind !== 'scene' ? { ...q, ...shapeFor(list[0]) } : q, clips, at));
+  const first = find(project.peek()!, clips[0].id)!.item;
+  sel.value = clips.length === 1 ? first.id : null;
+  panel.value = null;
+  thePlayer()?.seek(first.start + 0.001);
+}
+export function addOver(list: Asset[]) {
+  const p = project.peek();
+  if (!p || !list.length) return;
+  let id = '';
+  edit((q) => list.reduce((r, a, i) => {
+    const m = { ...clipFor(a), start: now(), tf: { x: list.length > 1 ? (i % 2 ? 0.16 : -0.16) : 0, y: list.length > 1 ? (Math.floor(i / 2) % 3) * 0.2 - 0.2 : 0, scale: 0.55, rot: 0, opacity: 1 } };
+    id = m.id;
+    return addLayer(r, m);
+  }, q));
+  sel.value = id; panel.value = null;
+}
+/** Opens the picker for new clips. */
+export function addMediaFlow(to: 'main' | 'over' = 'main') { sel.value = null; panel.value = { id: 'media', tab: to }; }
+
+/* ------------------------------------------------------------------ layers */
+
+/** Length for a new layer: 3 seconds, or what is left of the video when less. */
+const room = (want = 3) => { const p = project.peek()!, left = duration(p) - now(); return left > 0.4 ? Math.min(want, Math.max(left, Math.min(want, 1))) : want; };
+const put = (item: LayerItem) => { edit((p) => addLayer(p, item)); sel.value = item.id; thePlayer()?.pause(); };
+
+export function addText(preset?: string, text = '') {
+  const d = preset ? textPresetById(preset) : undefined;
+  const i = newText(text || d?.sample || '', now(), room(), d ? { style: { ...structuredClone(TEXT0), ...structuredClone(d.style) }, blend: d.blend } : {});
+  put(i);
+  return i.id;
+}
+export function addSticker(id: string, text?: string) {
+  const n = project.peek()!.layers.filter((l) => l.kind === 'sticker' && covers(l, now())).length;
+  put(newSticker(id, now(), room(), { text, tf: { x: ((n % 3) - 1) * 0.12 * Math.min(1, n), y: (n % 4) * 0.06, scale: 1, rot: 0, opacity: 1 } }));
+}
+export const addFxLayer = (id: string, amt: number) => put(newFx(id, now(), room(), { fx: { id, amt, speed: 1 } }));
+export const addColorLayer = (over: Partial<ReturnType<typeof newAdjust>>) => put(newAdjust(now(), room(), over));
+
+export function addSound(asset: Id, name: string, dur: number, over: Partial<AudioItem> = {}) {
+  const p = project.peek()!, end = duration(p), long = asset.startsWith('music:') || dur > 20;
+  // songs stop with the video instead of running past it
+  const d = long && end > now() + 0.5 ? Math.min(dur, end - now()) : dur;
+  const i = newAudio(asset, name, now(), Math.max(MIN_DUR, d), long ? { fadeOut: d < dur ? 0.8 : undefined, vol: p.main.some((m) => assetOf(m.asset)?.audio && !m.muted) ? 0.6 : 1, ...over } : over);
+  edit((q) => addAudio(q, i));
+  sel.value = i.id;
+  void ensurePcm(asset).catch(() => say('err_unreadable'));
+  return i.id;
+}
+
+/* ------------------------------------------------------------------ the selected item */
+
+const target = (): AnyItem | null => { const p = project.peek(); return p ? find(p, sel.peek() ?? clipAtHead())?.item ?? null : null; };
+
+export function splitHere() {
+  const p = project.peek(), i = target();
+  if (!p || !i) return say('nothing_here');
+  const r = split(p, i.id, now());
+  if (!r) return say('split_edge');
+  haptic(14);
+  edit(r.p);
+  if (sel.peek()) sel.value = r.right;
+}
+export function deleteSel() {
+  const id = sel.peek();
+  if (!id) return;
+  haptic(14);
+  edit((p) => remove(p, [id]));
+  sel.value = null; panel.value = null;
+}
+export function copySel() {
+  const p = project.peek(), id = sel.peek(), r = p && id ? duplicate(p, id) : null;
+  if (!r) return;
+  edit(r.p); sel.value = r.id;
+  thePlayer()?.seek(find(r.p, r.id)!.item.start + 0.001);
+}
+export function toggleLayer() {
+  const p = project.peek(), id = sel.peek();
+  if (!p || !id) return;
+  edit(isMain(p, id) ? toOverlay(p, id) : toMain(p, id));
+}
+export function keyHere() {
+  const i = selected.peek();
+  if (!i || !('tf' in i)) return;
+  haptic(12);
+  edit((p) => patch<MediaItem | TextItem | StickerItem>(p, i.id, (x) => toggleKey(x, clamp(now() - x.start, 0, x.dur))));
+}
+export function detachSel() {
+  const p = project.peek(), id = sel.peek(), r = p && id ? detachAudio(p, id) : null;
+  if (r) { edit(r.p); sel.value = r.id; }
+}
+export function shiftClip(d: number) {
+  const p = project.peek(), id = sel.peek(), at = p?.main.findIndex((c) => c.id === id) ?? -1;
+  if (!p || at < 0) return;
+  edit(reorder(p, id!, clamp(at + d, 0, p.main.length - 1)));
+  thePlayer()?.seek(find(project.peek()!, id)!.item.start + 0.001);
+}
+/** Brings a layer in front of its neighbours or behind them. */
+export function stackLayer(d: 1 | -1) {
+  const p = project.peek(), i = selected.peek();
+  if (!p || !i || isMain(p, i.id)) return;
+  const other = p.layers.find((x) => x.id !== i.id && x.kind === i.kind && x.lane === i.lane + d && x.start < i.start + i.dur && x.start + x.dur > i.start);
+  if (other) edit({ ...p, layers: p.layers.map((x) => (x.id === i.id ? { ...x, lane: other.lane } : x.id === other.id ? { ...x, lane: i.lane } : x)) });
+  else if (i.lane + d >= 0) edit(move(p, i.id, i.start, i.lane + d));
+}
+
+export async function freezeSel() {
+  const p = project.peek(), i = target();
+  if (!p || i?.kind !== 'media') return;
+  const a = assetOf(i.asset), at = clamp(now(), i.start, i.start + i.dur - 0.02);
+  thePlayer()?.pause();
+  let still = i.asset;
+  if (a?.kind === 'video') { busy.value = { text: t('freeze') }; try { still = (await grabStill(i.asset, srcTime(i, at - i.start))).id; } catch { busy.value = null; return say('err_codec'); } busy.value = null; }
+  const r = freeze(project.peek()!, i.id, at, still);
+  edit(r.p); sel.value = r.id;
+}
+
+export async function reverseSel() {
+  const i = selected.peek(), a = i && 'asset' in i ? assetOf(i.asset) : undefined;
+  if (i?.kind !== 'media' || a?.kind !== 'video') return;
+  const span = srcSpan(i);
+  if (a.rev && assetOf(a.rev.of)) { // second tap: back to the original
+    const { of, from, to } = a.rev;
+    return edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: of, in: clamp(to - (m.in + span), from, to) })));
+  }
+  thePlayer()?.pause();
+  const stop = new AbortController();
+  const show = (d: number) => { busy.value = { text: t('reversing'), done: d, stop: () => stop.abort() }; };
+  show(0);
+  try {
+    const r = await reverseClip(i.asset, i.in, Math.min(a.dur, i.in + span), show, stop.signal);
+    edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, in: Math.max(0, r.rev!.to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
+  } catch (e) { if (!(e instanceof Cancelled)) { console.error(e); say('err_codec'); } }
+  busy.value = null;
+}
+
+export function replaceWith(a: Asset) {
+  const i = selected.peek();
+  if (i?.kind !== 'media') return;
+  edit((p) => replaceAsset(p, i.id, a.id));
+  panel.value = null;
+}
+
+/* ------------------------------------------------------------------ music */
+
+export async function findBeatsSel(): Promise<number | null> {
+  const i = selected.peek();
+  if (i?.kind !== 'audio') return null;
+  busy.value = { text: t('find_beats') };
+  try {
+    const r = await beatsOf(i.asset);
+    busy.value = null;
+    if (!r.beats.length) { say('no_beats'); return null; }
+    edit((p) => patch<AudioItem>(p, i.id, (x) => ({ ...x, beats: r.beats })));
+    return r.bpm;
+  } catch { busy.value = null; say('no_beats'); return null; }
+}
+export function cutMainToBeats(every: number) {
+  const i = selected.peek(), p = project.peek();
+  if (i?.kind !== 'audio' || !i.beats?.length || !p) return;
+  edit(cutToBeats(p, i.beats.map((b) => i.start + (b - i.in) / i.speed).filter((b) => b >= 0 && b <= i.start + i.dur), every));
+  haptic(14);
+}
+
+/** Sound of all the clips on the main track, off or on together. */
+export function muteMain() {
+  const p = project.peek();
+  if (!p) return;
+  const on = p.main.some((m) => assetOf(m.asset)?.audio && !m.muted);
+  haptic(10);
+  edit({ ...p, main: p.main.map((m) => (assetOf(m.asset)?.audio ? { ...m, muted: on || undefined } : m)) });
+}
+
+/* ------------------------------------------------------------------ captions */
+
+export interface Cue { start: number; end: number; text: string }
+/** Reads SRT, VTT and LRC. */
+export function parseCues(s: string): Cue[] {
+  s = s.replace(/\r/g, '').replace(/^\uFEFF/, '');
+  const sec = (h: string | undefined, m: string, x: string) => +(h ?? 0) * 3600 + +m * 60 + +x.replace(',', '.');
+  const out: Cue[] = [];
+  if (/-->/.test(s)) {
+    const re = /(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})[^\n]*\n([\s\S]*?)(?=\n\s*\n|\n\d+\s*\n\s*(?:\d+:)?\d{1,2}:\d{1,2}[.,]|$)/g;
+    for (const m of s.matchAll(re)) { const text = m[7].replace(/<[^>]+>|\{[^}]*\}/g, '').trim(); if (text) out.push({ start: sec(m[1], m[2], m[3]), end: sec(m[4], m[5], m[6]), text }); }
+    return out;
+  }
+  for (const line of s.split('\n')) {
+    const tags = [...line.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)], text = line.replace(/\[[^\]]*\]|<[^>]*>/g, '').trim();
+    for (const g of tags) out.push({ start: +g[1] * 60 + +g[2].replace(':', '.'), end: 0, text });
+  }
+  out.sort((a, b) => a.start - b.start);
+  out.forEach((c, i) => { c.end = Math.min(out[i + 1]?.start ?? c.start + 4, c.start + 8); });
+  return out.filter((c) => c.text);
+}
+export const captionsOf = (p: Project): TextItem[] => p.layers.filter((l): l is TextItem => l.kind === 'text' && !!l.cap).sort((a, b) => a.start - b.start);
+export function toSrt(list: TextItem[]): string {
+  const f = (s: number) => { const ms = Math.round(s * 1000), p = (n: number, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+  return list.map((c, i) => `${i + 1}\n${f(c.start)} --> ${f(c.start + c.dur)}\n${c.text}\n`).join('\n');
+}
+export function setCaptions(cues: Cue[], keep = false) {
+  const p = project.peek();
+  if (!p || !cues.length) return;
+  const old = captionsOf(p)[0];
+  const look: Partial<TextItem> = old
+    ? { style: structuredClone(old.style), tf: { ...old.tf }, anim: old.anim, karaoke: old.karaoke, blend: old.blend }
+    : { style: { ...structuredClone(TEXT0), size: 6.4 }, tf: { x: 0, y: 0.3, scale: 1, rot: 0, opacity: 1 } };
+  const base = keep ? p : { ...p, layers: p.layers.filter((l) => !(l.kind === 'text' && l.cap)) };
+  edit(cues.reduce((q, c) => addLayer(q, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { ...structuredClone(look), id: uid('t'), cap: true })), base));
+  say(`${cues.length} ${t('cap_added')}`);
+}
+
+export const labelOf = (i: AnyItem): string => (i.kind === 'text' ? i.text : i.kind === 'audio' ? i.name : 'asset' in i ? nameOf(assetOf(i.asset) ?? { name: '' }) : '');

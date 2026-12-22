@@ -1,0 +1,63 @@
+import './ui/px';
+import { render } from 'preact';
+import { App } from './ui/app';
+import { loadAssets } from '@/engine/media/assets';
+import { newMedia, newProject } from '@/engine/model';
+import { keepStorage } from '@/lib/db';
+import { native } from '@/platform';
+import { loadMyFonts } from './ui/fontstore';
+import { exporting } from './ui/export';
+import { closeProject, panel, screen, sel } from './ui/state';
+import { chosen } from './ui/templates';
+import { drawThumb } from './ui/thumbs';
+import { setTileMaker } from './ui/timeline';
+import './ui/styles.css';
+
+/** The app fills what is left when the phone's keyboard is open, so the text being typed stays in view. */
+function fitScreen() {
+  const v = window.visualViewport, root = document.documentElement.style;
+  let tallest = 0, wide = 0;
+  const fit = () => {
+    const h = Math.round(v?.height ?? innerHeight), w = innerWidth;
+    if (w !== wide) { wide = w; tallest = 0; }
+    tallest = Math.max(tallest, h);
+    root.setProperty('--vh', `${h}px`);
+    root.setProperty('--vt', `${Math.round(v?.offsetTop ?? 0)}px`);
+    const a = document.activeElement as HTMLElement | null, typing = !!a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.inputMode !== 'none';
+    document.body.classList.toggle('kb', typing && h < tallest - 110);
+  };
+  v?.addEventListener('resize', fit); v?.addEventListener('scroll', fit); window.addEventListener('resize', fit); document.addEventListener('focusin', () => setTimeout(fit, 60)); document.addEventListener('focusout', () => setTimeout(fit, 60));
+  fit();
+}
+
+/** The phone's back button closes one thing at a time instead of leaving the app. */
+function backButton() {
+  const back = (): boolean => {
+    if (exporting.peek()) { exporting.value = false; return true; }
+    if (panel.peek()) { panel.value = null; return true; }
+    if (sel.peek()) { sel.value = null; return true; }
+    if (chosen.peek()) { chosen.value = null; return true; }
+    if (screen.peek() === 'edit') { void closeProject(); return true; }
+    if (screen.peek() !== 'home') { screen.value = 'home'; return true; }
+    return false;
+  };
+  try {
+    history.replaceState({ k: 0 }, ''); history.pushState({ k: 1 }, '');
+    window.addEventListener('popstate', () => { if (back()) history.pushState({ k: 1 }, ''); else history.back(); });
+  } catch { /* some embedded pages have no history */ }
+}
+
+setTileMaker((asset) => {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 80;
+  try { drawThumb(newProject({ w: 640, h: 800, main: [newMedia(asset, 2, { fit: 'fill' })] }), 0.6, c); return c; } catch { return null; }
+});
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+fitScreen();
+backButton();
+void loadAssets();
+void loadMyFonts();
+void keepStorage();
+render(<App />, document.getElementById('app')!);
+
+if (import.meta.env.PROD && !native() && !window.claude && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

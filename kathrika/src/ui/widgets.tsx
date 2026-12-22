@@ -1,0 +1,175 @@
+/** Shared controls, sized for thumbs. */
+import { useSignal, type Signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { clamp } from '@/engine/model';
+import { hex, toHex } from '@/engine/color/lut';
+import { haptic } from '@/platform';
+import { Icon, type IconName } from './icons';
+import { catOf, t } from './i18n';
+import { ask, busy, panel, seal, toast } from './state';
+import { pick } from './state';
+
+type Kids = { children?: ComponentChildren };
+
+export function IconBtn({ n, label, on, off, onClick, s, cls = '' }: { n: IconName; label: string; on?: boolean; off?: boolean; onClick(e: MouseEvent): void; s?: number; cls?: string }) {
+  return <button type="button" class={`ib ${on ? 'on' : ''} ${cls}`} aria-label={label} title={label} aria-pressed={on} disabled={off} onClick={onClick}><Icon n={n} s={s} /></button>;
+}
+
+/** Drag anywhere on the row. Double tap goes back to the starting value. */
+export function Slider({ label, value, min, max, step = 1, def = 0, onInput, unit = '', fmt }: { label: string; value: number; min: number; max: number; step?: number; def?: number; onInput(v: number): void; unit?: string; fmt?: (v: number) => string }) {
+  const track = useRef<HTMLDivElement>(null);
+  const tapAt = useRef(0);
+  const set = (v: number) => { v = clamp(Math.round(v / step) * step, min, max); v = +v.toFixed(4); if (v !== value) { if (v === def) haptic(6); onInput(v); } };
+  const at = (x: number) => { const r = track.current!.getBoundingClientRect(); let v = min + clamp((x - r.left) / r.width, 0, 1) * (max - min); if (Math.abs(v - def) < (max - min) * 0.022 && def > min && def < max) v = def; set(v); };
+  const u = (value - min) / (max - min), z = clamp((def - min) / (max - min), 0, 1);
+  return (
+    <div class="sl" role="slider" tabIndex={0} aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
+      onKeyDown={(e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); set(value + d * step * (e.shiftKey ? 10 : 1)); } }}>
+      <span class="sl-l">{label}</span>
+      <div class="sl-t" ref={track}
+        onPointerDown={(e) => {
+          if (Date.now() - tapAt.current < 320) { set(def); tapAt.current = 0; return; }
+          tapAt.current = Date.now();
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          at(e.clientX);
+        }}
+        onPointerMove={(e) => { if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) { if (Math.abs(e.movementX) > 0) tapAt.current = 0; at(e.clientX); } }}
+        onPointerUp={seal} onPointerCancel={seal}>
+        <i class="sl-r" /><i class="sl-f" style={{ left: `${Math.min(u, z) * 100}%`, width: `${Math.abs(u - z) * 100}%` }} />
+        {def > min && def < max && <i class="sl-z" style={{ left: `${z * 100}%` }} />}
+        <i class="sl-k" style={{ left: `${u * 100}%` }} />
+      </div>
+      <span class="sl-v">{fmt ? fmt(value) : `${+value.toFixed(step < 1 ? 2 : 0)}${unit}`}</span>
+    </div>
+  );
+}
+
+export function Seg<T extends string>({ opts, value, onPick, small }: { opts: readonly (readonly [T, ComponentChildren])[]; value: T | undefined; onPick(v: T): void; small?: boolean }) {
+  return <div class={`seg ${small ? 'sm' : ''}`} role="tablist">{opts.map(([v, l]) => <button type="button" role="tab" key={v} aria-selected={v === value} class={v === value ? 'on' : ''} onClick={() => onPick(v)}>{l}</button>)}</div>;
+}
+
+export function Chips<T extends string>({ opts, value, onPick }: { opts: readonly (readonly [T, string])[]; value: T; onPick(v: T): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [value]);
+  return <div class="chips" ref={ref}>{opts.map(([v, l]) => <button type="button" key={v} class={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onPick(v)}>{l}</button>)}</div>;
+}
+export const cats = (list: readonly (readonly [string, string, string])[]): [string, string][] => list.map((c) => [c[0], catOf(c)]);
+
+export function Toggle({ label, on, onSet, hint }: { label: string; on: boolean; onSet(v: boolean): void; hint?: string }) {
+  return <label class="tg"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={(e) => { haptic(6); onSet(e.currentTarget.checked); }} /><i /></label>;
+}
+
+/** Library cell: picture, name, chosen state. */
+export function Cell({ on, name, onClick, children, cls = '', hold }: { on?: boolean; name?: string; onClick(): void; cls?: string; hold?: () => void } & Kids) {
+  return (
+    <button type="button" class={`cell ${on ? 'on' : ''} ${cls}`} aria-pressed={on} onClick={onClick} onContextMenu={hold && ((e) => { e.preventDefault(); hold(); })}>
+      <span class="cell-p">{children}</span>{name && <span class="cell-n">{name}</span>}
+    </button>
+  );
+}
+export const NoneCell = ({ on, onClick }: { on: boolean; onClick(): void }) => <Cell on={on} name={t('none')} onClick={onClick} cls="none"><Icon n="close" s={20} /></Cell>;
+
+/** Panel frame over the timeline. */
+export function Sheet({ title, children, onReset, onAll, tall, tabs, extra }: { title: string; onReset?: () => void; onAll?: () => void; tall?: boolean; tabs?: ComponentChildren; extra?: ComponentChildren } & Kids) {
+  const own = !!tabs && !!onAll; // both do not fit on one line of a phone, least of all in Malayalam
+  return (
+    <section class={`sheet ${tall ? 'tall' : ''}`} aria-label={title}>
+      <header>
+        <h2>{title}</h2>
+        {tabs && !own && <div class="sheet-t">{tabs}</div>}
+        <span class="sp" />
+        {extra}
+        {onReset && <button type="button" class="tx" onClick={onReset}>{t('reset')}</button>}
+        {onAll && <button type="button" class="tx" onClick={onAll}>{t('apply_all')}</button>}
+        <button type="button" class="ib ok" aria-label={t('done')} onClick={() => { seal(); panel.value = null; }}><Icon n="check" s={22} w={2.2} /></button>
+      </header>
+      {own && <div class="sheet-t own">{tabs}</div>}
+      <div class="sheet-b">{children}</div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ colour */
+
+export const SWATCHES = ['#ffffff', '#000000', '#e5482d', '#ff8a00', '#ffd23f', '#b7d84b', '#2fa36b', '#1fb6b0', '#3aa0ff', '#2c4bd8', '#8a4fff', '#e05ad0', '#ff6f91', '#8d5a34', '#c9a227', '#9aa0a6'];
+
+export function rgb2hsv(r: number, g: number, b: number): [number, number, number] {
+  const m = Math.max(r, g, b), d = m - Math.min(r, g, b);
+  const h = d === 0 ? 0 : m === r ? ((g - b) / d + 6) % 6 : m === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, m ? d / m : 0, m];
+}
+export function hsv2rgb(h: number, s: number, v: number): [number, number, number] {
+  const f = (n: number) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)];
+}
+
+export function ColorRow({ value, onPick, alpha, none }: { value: string | undefined; onPick(c: string): void; alpha?: boolean; none?: () => void }) {
+  const open = useSignal(false);
+  const base = (value ?? '#ffffff').slice(0, 7), a = value && value.length > 7 ? value.slice(7) : '';
+  const give = (c: string) => onPick(c + (alpha ? a : ''));
+  return (
+    <div class="cr">
+      <div class="cr-r">
+        {none && <button type="button" class={`sw no ${value ? '' : 'on'}`} aria-label={t('none')} onClick={none}><Icon n="close" s={16} /></button>}
+        <button type="button" class={`sw any ${open.value ? 'on' : ''}`} aria-label={t('custom')} onClick={() => { open.value = !open.value; }}><i style={{ background: base }} /></button>
+        <button type="button" class="sw no" aria-label={t('pick_color')} onClick={() => { pick.value = { give: (c) => give(c) }; }}><Icon n="chroma" s={17} /></button>
+        {SWATCHES.map((c) => <button type="button" key={c} class={`sw ${value && base.toLowerCase() === c ? 'on' : ''}`} style={{ background: c }} aria-label={c} onClick={() => { give(c); seal(); }} />)}
+      </div>
+      {open.value && <Picker value={base} onPick={give} />}
+    </div>
+  );
+}
+
+function Picker({ value, onPick }: { value: string; onPick(c: string): void }) {
+  const [hsv, set] = useState(() => rgb2hsv(...hex(value)));
+  const mine = useRef(value);
+  useEffect(() => { if (value !== mine.current) { mine.current = value; set(rgb2hsv(...hex(value))); } }, [value]);
+  const put = (n: [number, number, number]) => { set(n); const c = toHex(hsv2rgb(...n)); mine.current = c; onPick(c); };
+  const drag = (f: (x: number, y: number) => void) => ({
+    onPointerDown: (e: PointerEvent) => { const el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId); go(el, e); },
+    onPointerMove: (e: PointerEvent) => { const el = e.currentTarget as HTMLElement; if (el.hasPointerCapture(e.pointerId)) go(el, e); },
+    onPointerUp: seal,
+    _: f,
+  });
+  const go = (el: HTMLElement, e: PointerEvent) => { const r = el.getBoundingClientRect(), x = clamp((e.clientX - r.left) / r.width, 0, 1), y = clamp((e.clientY - r.top) / r.height, 0, 1); if (el.dataset.k === 'h') put([Math.min(0.999, x), hsv[1], hsv[2]]); else put([hsv[0], x, 1 - y]); };
+  const { _, ...h } = drag(() => {});
+  return (
+    <div class="pk">
+      <div class="pk-s" data-k="s" {...h} style={{ background: `linear-gradient(#0000,#000),linear-gradient(90deg,#fff,${toHex(hsv2rgb(hsv[0], 1, 1))})` }}><i style={{ left: `${hsv[1] * 100}%`, top: `${(1 - hsv[2]) * 100}%`, background: value }} /></div>
+      <div class="pk-h" data-k="h" {...h}><i style={{ left: `${hsv[0] * 100}%` }} /></div>
+      <input class="in" value={value} maxLength={7} spellcheck={false} aria-label="hex" onChange={(e) => { const v = e.currentTarget.value.trim(); if (/^#?[0-9a-f]{6}$/i.test(v)) { onPick(v.startsWith('#') ? v : '#' + v); seal(); } }} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ overlays */
+
+export function Overlays() {
+  const a = ask.value, b = busy.value, to = toast.value;
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => { field.current?.select(); }, [a]);
+  const end = (v: string | null) => { ask.value = null; a!.done(v); };
+  return (
+    <>
+      {to && <div class="toast" role="status">{to.text}{to.action && <button type="button" onClick={() => { toast.value = null; to.action!.run(); }}>{to.action.label}</button>}</div>}
+      {b && (
+        <div class="veil"><div class="box busy" role="alertdialog" aria-label={b.text}>
+          <p>{b.text}</p>
+          <div class="bar"><i class={b.done === undefined ? 'free' : ''} style={b.done === undefined ? undefined : { width: `${Math.round(b.done * 100)}%` }} /></div>
+          {b.stop && <button type="button" class="tx" onClick={b.stop}>{t('cancel')}</button>}
+        </div></div>
+      )}
+      {a && (
+        <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) end(null); }}><div role="alertdialog" aria-label={a.title}><form class="box" onSubmit={(e) => { e.preventDefault(); end(a.input ? field.current!.value : ''); }}>
+          <p>{a.title}</p>
+          {a.input && <input class="in" ref={field} defaultValue={a.input.value} />}
+          <div class="box-b"><button type="button" class="btn" onClick={() => end(null)}>{t('cancel')}</button><button type="submit" class={`btn ${a.danger ? 'bad' : 'pri'}`}>{a.ok}</button></div>
+        </form></div></div>
+      )}
+    </>
+  );
+}
+
+export { chooseFiles } from './files';
+export const useTick = (s: Signal<number>) => s.value;

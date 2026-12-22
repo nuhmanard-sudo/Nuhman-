@@ -1,0 +1,335 @@
+/** Timeline: native scrolling under a fixed line in the middle, pinch to zoom, drag to trim, hold to move. */
+import { signal } from '@preact/signals';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { clamp, duration, srcTime, transDur, type AnyItem, type AudioItem, type Id, type MediaItem, type Project } from '@/engine/model';
+import { find, groupOf, keyTimes, move, reorder, trim, type Group } from '@/engine/ops';
+import { assetOf, bitmapOf, stripOf, stripVersion } from '@/engine/media/assets';
+import { pcmNow, pcmVersion } from '@/engine/audio/pcm';
+import { filterById, fxById, stickerById } from '@/data';
+import { haptic } from '@/platform';
+import { Icon } from './icons';
+import { nameOf, t } from './i18n';
+import { edit, follow, now, panel, pps, project, seal, sel, thePlayer } from './state';
+import { StickerThumb } from './thumbs';
+import { addMediaFlow, addText, muteMain } from './actions';
+
+const H: Record<'main' | Group, number> = { main: 54, over: 42, text: 30, fx: 30, audio: 38 };
+const GAP = 5, RULER = 22;
+/** Part of the timeline worth drawing, in content pixels. */
+const win = signal<[number, number]>([0, 2000]);
+const width = signal(360);
+const drag = signal<{ id: Id } | null>(null);
+const lift = signal<{ id: Id; index: number; x: number } | null>(null);
+let blockScroll = false;
+/** When the last drag ended: a mouse release also counts as a click on whatever lies under it. */
+let dragged = 0;
+
+export const clock = (s: number, frames = false, fps = 30) => { s = Math.max(0, s + 1e-6); const m = Math.floor(s / 60), r = Math.floor(s % 60); return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}${frames ? `.${String(Math.floor((s % 1) * fps)).padStart(2, '0')}` : ''}`; };
+
+/* ------------------------------------------------------------------ rows */
+
+interface Row { g: Group; lane: number; y: number; h: number }
+/** Empty rows stand in for text and sound that are not there yet, as places to tap. */
+function rows(p: Project): { list: Row[]; empty: Row[]; main: number; height: number } {
+  let y = RULER + H.main + GAP * 2;
+  const list: Row[] = [], empty: Row[] = [];
+  for (const g of ['over', 'text', 'fx', 'audio'] as Group[]) {
+    const items = g === 'audio' ? p.audio : p.layers.filter((l) => groupOf(l) === g);
+    const n = items.reduce((m, i) => Math.max(m, i.lane + 1), 0);
+    for (let lane = 0; lane < n; lane++) { list.push({ g, lane, y, h: H[g] }); y += H[g] + GAP; }
+    if (!n && p.main.length && (g === 'text' || g === 'audio')) { empty.push({ g, lane: 0, y, h: 32 }); y += 32 + GAP; }
+  }
+  return { list, empty, main: RULER + GAP, height: y };
+}
+
+export function Timeline() {
+  const p = project.value!, sc = useRef<HTMLDivElement>(null), auto = useRef(0), k = pps.value, pl = thePlayer();
+  const total = duration(p), { list, empty, main, height } = rows(p), sound = p.main.filter((m) => assetOf(m.asset)?.audio), pad = width.value / 2;
+
+  const see = () => { const el = sc.current!; const [a, b] = win.peek(), x = el.scrollLeft, W = el.clientWidth; if (x < a + W * 0.4 || x + W > b - W * 0.4 || b - a > W * 4.5) win.value = [x - W, x + W * 2]; };
+  const go = (x: number) => { const el = sc.current!; el.scrollLeft = x; auto.current = el.scrollLeft; see(); };
+
+  useLayoutEffect(() => {
+    const el = sc.current!;
+    const ro = new ResizeObserver(() => { width.value = el.clientWidth; win.value = [-9999, -9998]; go(now() * pps.peek()); });
+    ro.observe(el);
+    width.value = el.clientWidth;
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => { if (follow.peek()) go(now() * k); else see(); }, [k, total, width.value]);
+  useEffect(() => pl?.time.subscribe((time) => { const el = sc.current; if (!el || !follow.peek()) return; const x = time * pps.peek(); if (Math.abs(el.scrollLeft - x) > 0.9) go(x); }), [pl]);
+
+  // two fingers zoom around the line; the browser must not scroll or zoom the page meanwhile
+  useEffect(() => {
+    const el = sc.current!;
+    let d0 = 0, k0 = 0, at = 0;
+    const gap = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const start = (e: TouchEvent) => { if (e.touches.length === 2) { e.preventDefault(); d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
+    const mv = (e: TouchEvent) => { if (blockScroll) e.preventDefault(); if (d0 && e.touches.length === 2) { e.preventDefault(); zoom((k0 * gap(e)) / d0, at); } };
+    const end = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0; };
+    const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(pps.peek() * Math.exp(-e.deltaY * 0.01), now()); } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollHeight <= el.clientHeight + 2) { e.preventDefault(); el.scrollLeft += e.deltaY; } };
+    const stop = (e: Event) => e.preventDefault();
+    el.addEventListener('touchstart', start, { passive: false }); el.addEventListener('touchmove', mv, { passive: false }); el.addEventListener('touchend', end); el.addEventListener('wheel', wheel, { passive: false }); el.addEventListener('gesturestart', stop);
+    return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', mv); el.removeEventListener('touchend', end); el.removeEventListener('wheel', wheel); el.removeEventListener('gesturestart', stop); };
+  }, [pl]);
+
+  const scrolled = () => {
+    const el = sc.current!;
+    see();
+    if (!follow.peek() || Math.abs(el.scrollLeft - auto.current) < 1.1) return;
+    auto.current = el.scrollLeft;
+    pl?.seek(el.scrollLeft / pps.peek());
+  };
+  const ctx: Ctx = { sc, pad, k, p };
+  return (
+    <div class="tl">
+      <div class="tl-s" ref={sc} onScroll={scrolled} onPointerDown={() => { if (pl?.playing.peek()) pl.pause(); }} onClick={(e) => { if (performance.now() - dragged > 150 && !(e.target as HTMLElement).closest('.it,.tr,button')) { sel.value = null; if (panel.peek()) panel.value = null; } }}>
+        <div class="tl-c" style={{ width: total * k + pad * 2, height: Math.max(height + 6, 40) }}>
+          <Ruler k={k} pad={pad} total={total} />
+          {!p.main.length && total === 0 && <button type="button" class="tl-e" style={{ left: pad + 10, top: main, height: H.main }} onClick={() => addMediaFlow()}><Icon n="plus" s={18} />{t('start_here')}</button>}
+          <div class="tl-m" style={{ top: main, height: H.main, left: pad }}>{p.main.map((c, i) => <Item key={c.id} i={c} y={0} h={H.main} c={ctx} main next={p.main[i + 1]} />)}</div>
+          {p.main.slice(0, -1).map((c, i) => { const d = transDur(c, p.main[i + 1]); return <button type="button" key={'t' + c.id} class={`tr ${c.trans ? 'on' : ''}`} aria-label={t('transition')} style={{ left: pad + (c.start + c.dur - d / 2) * k, top: main + H.main / 2 }} onClick={() => { sel.value = c.id; panel.value = { id: 'trans' }; }}><i /></button>; })}
+          {list.map((r) => (r.g === 'audio' ? p.audio : p.layers).filter((x) => groupOf(x) === r.g && x.lane === r.lane).map((x) => <Item key={x.id} i={x} y={r.y} h={r.h} c={ctx} />))}
+          {!!sound.length && <button type="button" class={`mall ${sound.every((m) => m.muted) ? 'on' : ''}`} style={{ left: pad - 58, top: main, height: H.main }} onClick={muteMain}><Icon n={sound.every((m) => m.muted) ? 'mute' : 'volume'} s={19} />{t(sound.every((m) => m.muted) ? 'sound_off' : 'mute_all')}</button>}
+          {empty.map((r) => <button type="button" key={r.g} class="ghost" style={{ left: pad, top: r.y, height: r.h, width: Math.max(total * k, 150) }} onClick={() => { sel.value = null; if (r.g === 'text') addText(); panel.value = { id: r.g === 'text' ? 'text' : 'sound' }; }}><span><Icon n={r.g === 'text' ? 'text' : 'music'} s={15} />{t(r.g === 'text' ? 'add_text' : 'add_sound')}</span></button>)}
+          {total > 0 && <Beats p={p} k={k} pad={pad} top={RULER} h={H.main + GAP} />}
+        </div>
+      </div>
+      <i class="head" />
+      {lift.value && <Lift p={p} />}
+    </div>
+  );
+}
+export function zoom(v: number, at = now()) { v = clamp(v, 4, 600); if (v === pps.peek()) return; pps.value = v; void at; }
+
+function Ruler({ k, pad, total }: { k: number; pad: number; total: number }) {
+  const [a, b] = win.value;
+  const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => s * k >= 58) ?? 1200;
+  const out = [];
+  for (let s = Math.max(0, Math.floor((a - pad) / k / step)) * step; s <= total + step && s * k + pad < b; s += step) out.push(<span key={s.toFixed(2)} style={{ left: pad + s * k }}>{step < 1 ? `${+s.toFixed(1)}s` : clock(s)}</span>);
+  return <div class="ruler" style={{ height: RULER, backgroundPositionX: pad, backgroundSize: `${(step * k) / 4}px 5px` }}>{out}</div>;
+}
+
+/** Beat marks of the music, drawn across the clips so cuts can be lined up. */
+function Beats({ p, k, pad, top, h }: { p: Project; k: number; pad: number; top: number; h: number }) {
+  const [a, b] = win.value;
+  return <>{p.audio.flatMap((x) => (x.beats ?? []).map((s) => x.start + (s - x.in) / x.speed).filter((s) => s >= x.start && s <= x.start + x.dur && pad + s * k > a && pad + s * k < b).map((s) => <i key={x.id + s.toFixed(3)} class="bt" style={{ left: pad + s * k, top, height: h }} />))}</>;
+}
+
+/* ------------------------------------------------------------------ items */
+
+interface Ctx { sc: { current: HTMLDivElement | null }; pad: number; k: number; p: Project }
+
+/** Times worth sticking to while dragging. */
+function targets(p: Project, id: Id): number[] {
+  const out = [0, now()];
+  for (const c of p.main) if (c.id !== id) out.push(c.start, c.start + c.dur);
+  for (const c of [...p.layers, ...p.audio]) if (c.id !== id) out.push(c.start, c.start + c.dur);
+  for (const a of p.audio) for (const s of a.beats ?? []) out.push(a.start + (s - a.in) / a.speed);
+  return out;
+}
+let stuck = NaN;
+function stick(v: number, to: number[], k: number): number {
+  let best = v, d = 9 / k;
+  for (const x of to) if (Math.abs(x - v) < d) { d = Math.abs(x - v); best = x; }
+  const hit = best !== v ? best : NaN;
+  if (!Number.isNaN(hit) && hit !== stuck) haptic(8);
+  stuck = hit;
+  return best;
+}
+
+/** Runs `f` with the finger's travel, and scrolls the timeline when the finger nears an edge. */
+function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => void, done: () => void, slide = true) {
+  const x0 = e.clientX, y0 = e.clientY, s0 = sc.scrollLeft, id = e.pointerId;
+  let x = x0, y = y0, raf = 0;
+  const run = () => {
+    const r = sc.getBoundingClientRect(), edge = 44, v = !slide ? 0 : x < r.left + edge ? x - r.left - edge : x > r.right - edge ? x - r.right + edge : 0;
+    if (v) { sc.scrollLeft += v * 0.22; f(x - x0 + sc.scrollLeft - s0, y - y0); }
+    raf = requestAnimationFrame(run);
+  };
+  raf = requestAnimationFrame(run);
+  const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; x = m.clientX; y = m.clientY; f(x - x0 + (slide ? sc.scrollLeft - s0 : 0), y - y0); };
+  const up = (m: PointerEvent) => { if (m.pointerId !== id) return; cancelAnimationFrame(raf); for (const n of ['pointermove', 'pointerup', 'pointercancel'] as const) window.removeEventListener(n, n === 'pointermove' ? mv : up); dragged = performance.now(); done(); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+}
+
+function Item({ i, y, h, c, main, next }: { i: AnyItem; y: number; h: number; c: Ctx; main?: boolean; next?: MediaItem }) {
+  const on = sel.value === i.id, moving = drag.value?.id === i.id, { k, pad } = c;
+  const x = (main ? 0 : pad) + i.start * k, w = Math.max(3, i.dur * k), [a, b] = win.value;
+  const hold = useRef(0), held = useRef(false);
+  if (pad + i.start * k > b + 200 || pad + (i.start + i.dur) * k < a - 200) return null;
+
+  const pick = (e: MouseEvent) => {
+    e.stopPropagation();
+    if (held.current || performance.now() - dragged < 150) { held.current = false; return; }
+    if (on) { if (i.kind === 'text') panel.value = { id: 'text' }; else if (!panel.peek()) sel.value = null; return; }
+    sel.value = i.id;
+    if (panel.peek()) panel.value = null;
+    const pl = thePlayer(), t0 = now();
+    if (pl && (t0 < i.start - 0.01 || t0 > i.start + i.dur)) pl.seek(t0 < i.start ? i.start + 0.01 : i.start + i.dur - 0.03);
+  };
+  const press = (e: PointerEvent) => {
+    if (e.button > 0 || (e.target as HTMLElement).closest('.h')) return;
+    held.current = false;
+    const x0 = e.clientX, y0 = e.clientY;
+    const cancel = () => { clearTimeout(hold.current); window.removeEventListener('pointermove', far); window.removeEventListener('pointerup', cancel); window.removeEventListener('pointercancel', cancel); };
+    const far = (m: PointerEvent) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 7) { if (e.pointerType === 'mouse' && !held.current) { cancel(); begin(m); } else cancel(); } };
+    const begin = (m: PointerEvent) => { held.current = true; blockScroll = true; haptic(18); thePlayer()?.pause(); sel.value = i.id; if (main) liftClip(m); else moveItem(m); };
+    window.addEventListener('pointermove', far); window.addEventListener('pointerup', cancel); window.addEventListener('pointercancel', cancel);
+    hold.current = window.setTimeout(() => { cancel(); begin(e); }, 280);
+  };
+  const moveItem = (e: PointerEvent) => {
+    const base = project.peek()!, to = targets(base, i.id), row = h + GAP;
+    drag.value = { id: i.id };
+    follow.value = false;
+    track(e, c.sc.current!, (dx, dy) => {
+      let s = i.start + dx / k;
+      const l = stick(s, to, k), r = stick(s + i.dur, to, k) - i.dur;
+      s = Math.abs(l - s) > 1e-6 ? l : r;
+      const most = (base[i.kind === 'audio' ? 'audio' : 'layers'] as AnyItem[]).filter((q) => groupOf(q) === groupOf(i)).reduce((m, q) => Math.max(m, q.lane), 0);
+      edit(move(base, i.id, Math.max(0, s), clamp(i.lane + Math.round(dy / row), 0, most + 1)), 'move');
+    }, () => finish());
+  };
+  const finish = (at?: number) => {
+    drag.value = null; blockScroll = false; seal();
+    const el = c.sc.current;
+    follow.value = true;
+    if (el) thePlayer()?.seek(at ?? el.scrollLeft / pps.peek());
+    setTimeout(() => { held.current = false; }, 60);
+  };
+  const liftClip = (e: PointerEvent) => {
+    const base = project.peek()!, from = base.main.findIndex((q) => q.id === i.id), box = c.sc.current!.getBoundingClientRect();
+    lift.value = { id: i.id, index: from, x: e.clientX - box.left };
+    track(e, c.sc.current!, (dx) => {
+      const px = e.clientX - box.left + dx, n = base.main.length, tile = liftTile(n), x0 = box.width / 2 - (n * tile) / 2;
+      const index = clamp(Math.floor((px - x0) / tile), 0, n - 1);
+      if (index !== lift.peek()!.index) haptic(8);
+      lift.value = { id: i.id, index, x: px };
+    }, () => {
+      const to = lift.peek()!.index;
+      lift.value = null; blockScroll = false;
+      if (to !== from) { edit((q) => reorder(q, i.id, to)); const n = find(project.peek()!, i.id)!.item; thePlayer()?.seek(n.start + 0.01); }
+      setTimeout(() => { held.current = false; }, 60);
+    }, false);
+  };
+  const edge = (side: 'l' | 'r') => (e: PointerEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    const base = project.peek()!, el = c.sc.current!, from = side === 'l' ? i.start : i.start + i.dur, to = targets(base, i.id), s0 = el.scrollLeft, pl = thePlayer();
+    follow.value = false; blockScroll = true; pl?.pause(); haptic(8);
+    // trimming the front of a main clip pulls the rest along, so the view slides to keep the finger on the edge
+    const slide = main && side === 'l';
+    track(e, el, (dx) => {
+      const want = stick(from + dx / k, to, k);
+      const n = trim(base, i.id, side, want), it = find(n, i.id)!.item;
+      edit(n, 'trim:' + i.id + side);
+      if (slide) { el.scrollLeft = s0 - (i.dur - it.dur) * k; }
+      pl?.seek(side === 'l' ? it.start + 0.001 : it.start + it.dur - 0.5 / base.fps);
+    }, () => finish(slide ? find(project.peek()!, i.id)!.item.start + 0.001 : undefined), !slide);
+  };
+  return (
+    <div class={`it k-${i.kind} ${main ? 'm' : ''} ${on ? 'on' : ''} ${moving ? 'mv' : ''} ${w < 26 ? 'thin' : ''}`} style={{ left: x, top: y, width: w, height: h }} onClick={pick} onPointerDown={press} onContextMenu={(e) => e.preventDefault()}>
+      <div class="it-b"><Body i={i} w={w} h={h} x={pad + i.start * k} /></div>
+      {on && !lift.value && <><i class="h l" onPointerDown={edge('l')} /><i class="h r" onPointerDown={edge('r')} /><Keys i={i} k={k} /></>}
+      {on && <span class="len">{i.dur.toFixed(1)}s</span>}
+      {main && next && null}
+    </div>
+  );
+}
+
+function Keys({ i, k }: { i: AnyItem; k: number }) {
+  if (!('kf' in i) || !i.kf) return null;
+  return <>{keyTimes(i).filter((x) => x >= -0.01 && x <= i.dur + 0.01).map((x) => <button type="button" key={x} class="kf" aria-label={t('keyframe')} style={{ left: x * k }} onClick={(e) => { e.stopPropagation(); thePlayer()?.seek(i.start + x); }} />)}</>;
+}
+
+/* ------------------------------------------------------------------ what an item looks like */
+
+function Body({ i, w, h, x }: { i: AnyItem; w: number; h: number; x: number }) {
+  switch (i.kind) {
+    case 'media': return <><Film i={i} w={w} h={h} x={x} /><span class="tag">{i.muted && assetOf(i.asset)?.audio && <Icon n="mute" s={12} />}{(i.curve || i.speed !== 1) && <em>{i.curve ? '~' : ''}{i.curve ? t('curve') : `${+i.speed.toFixed(2)}x`}</em>}{(i.filter || i.adj || i.lut) && <Icon n="filter" s={12} />}{!!i.fx?.length && <Icon n="fx" s={12} />}{i.anim && (i.anim.in || i.anim.out || i.anim.loop) && <Icon n="anim" s={12} />}</span></>;
+    case 'text': return <span class="cap"><Icon n="text" s={14} />{i.text.replace(/\n/g, ' ')}</span>;
+    case 'sticker': return <span class="cap"><StickerThumb id={i.sticker} s={24} text={i.text} color={i.color} />{nameOf(stickerById(i.sticker) ?? { name: '' })}</span>;
+    case 'fx': return <span class="cap"><Icon n="fx" s={14} />{nameOf(fxById(i.fx.id) ?? { name: '' })}</span>;
+    case 'adjust': return <span class="cap"><Icon n={i.filter && !i.adj ? 'filter' : 'adjust'} s={14} />{i.filter ? nameOf(filterById(i.filter.id) ?? { name: '' }) : t('adjust')}</span>;
+    case 'audio': return <><Wave i={i} w={w} h={h} x={x} /><span class="cap">{i.asset.startsWith('sfx:') ? null : <Icon n="music" s={13} />}{i.name}</span></>;
+  }
+}
+
+/** Canvas covering only the visible part of a long item. */
+function useStrip(w: number, h: number, x: number, draw: (c: CanvasRenderingContext2D, from: number, to: number) => void, deps: unknown[]) {
+  const ref = useRef<HTMLCanvasElement>(null), [a, b] = win.value;
+  const from = Math.max(0, Math.min(w, Math.floor(a - x))), to = Math.max(from, Math.min(w, Math.ceil(b - x)));
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv || to - from < 1) return;
+    const r = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.min(8192, Math.ceil((to - from) * r)); cv.height = Math.ceil(h * r);
+    const c = cv.getContext('2d')!;
+    c.scale(cv.width / (to - from), r);
+    c.translate(-from, 0);
+    draw(c, from, to);
+  }, [from, to, h, w, ...deps]);
+  return <canvas ref={ref} style={{ left: from, width: Math.max(0, to - from), height: h }} />;
+}
+
+function Film({ i, w, h, x }: { i: MediaItem; w: number; h: number; x: number }) {
+  const a = assetOf(i.asset), k = pps.value, v = stripVersion.value;
+  return useStrip(w, h, x, (c, from, to) => {
+    c.fillStyle = '#34343a'; c.fillRect(from, 0, to - from, h);
+    if (i.asset.startsWith('color:')) { c.fillStyle = i.asset.slice(6); c.fillRect(from, 0, to - from, h); return; }
+    const cover = (src: CanvasImageSource, sw: number, sh: number, dx: number, dw: number) => { const s = Math.max(dw / sw, h / sh); c.save(); c.beginPath(); c.rect(dx, 0, dw + 0.5, h); c.clip(); c.drawImage(src, dx + dw / 2 - (sw * s) / 2, h / 2 - (sh * s) / 2, sw * s, sh * s); c.restore(); };
+    if (a?.kind === 'image') { const b = bitmapOf(i.asset, () => { stripVersion.value++; }); if (b) { const tw = clamp((h * b.w) / b.h, h * 0.6, h * 1.8); for (let q = Math.floor(from / tw); q * tw < to; q++) cover(b.src, b.w, b.h, q * tw, tw); } return; }
+    if (a?.kind === 'scene') { const s = sceneTile(i.asset); if (s) { const tw = h * 0.8; for (let q = Math.floor(from / tw); q * tw < to; q++) cover(s, s.width, s.height, q * tw, tw); } return; }
+    const st = stripOf(i.asset);
+    if (!st) return;
+    const tw = clamp(h * st.aspect, h * 0.56, h * 1.7);
+    for (let q = Math.floor(from / tw); q * tw < to; q++) {
+      const n = clamp(Math.floor(srcTime(i, clamp((q + 0.5) * tw / k, 0, i.dur)) / st.step), 0, st.frames.length - 1);
+      let f = st.frames[n];
+      for (let d = 1; !f && d < 8; d++) f = st.frames[n - d] ?? st.frames[n + d];
+      if (f) cover(f, f.width, f.height, q * tw, tw);
+    }
+  }, [i.asset, i.in, i.dur, i.speed, i.curve, k, v]);
+}
+
+const tiles = new Map<string, HTMLCanvasElement | null>();
+let tileMaker: ((asset: string) => HTMLCanvasElement | null) | null = null;
+export const setTileMaker = (f: typeof tileMaker) => { tileMaker = f; };
+function sceneTile(asset: string): HTMLCanvasElement | null { if (!tiles.has(asset)) tiles.set(asset, tileMaker?.(asset) ?? null); return tiles.get(asset)!; }
+
+function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number }) {
+  const v = pcmVersion.value, k = pps.value;
+  return useStrip(w, h, x, (c, from, to) => {
+    const pcm = pcmNow(i.asset);
+    if (!pcm) return;
+    c.fillStyle = 'rgba(255,255,255,.5)';
+    const mid = h / 2 + 4, amp = h / 2 - 7, bar = 3;
+    for (let px = Math.floor(from / bar) * bar; px < to; px += bar) {
+      const t0 = px / k, a = Math.floor((i.in + t0 * i.speed) * 100), b = Math.max(a + 1, Math.floor((i.in + ((px + bar) / k) * i.speed) * 100));
+      let m = 0;
+      for (let q = a; q < b && q < pcm.peaks.length; q += Math.max(1, Math.floor((b - a) / 12))) m = Math.max(m, pcm.peaks[q]);
+      let g = Math.min(1, i.muted ? 0 : i.vol);
+      if (i.fadeIn && t0 < i.fadeIn) g *= t0 / i.fadeIn;
+      if (i.fadeOut && t0 > i.dur - i.fadeOut) g *= Math.max(0, (i.dur - t0) / i.fadeOut);
+      const y = Math.max(0.8, (m / 255) * amp * g);
+      c.fillRect(px, mid - y, bar - 1, y * 2);
+    }
+  }, [i.asset, i.in, i.dur, i.speed, i.vol, i.muted, i.fadeIn, i.fadeOut, k, v]);
+}
+
+/* ------------------------------------------------------------------ changing the order */
+
+const liftTile = (n: number) => clamp((width.peek() - 24) / n, 26, 60);
+function Lift({ p }: { p: Project }) {
+  const l = lift.value!, n = p.main.length, tile = liftTile(n), W = width.value, from = p.main.findIndex((c) => c.id === l.id);
+  const order = p.main.filter((c) => c.id !== l.id);
+  const x0 = W / 2 - (n * tile) / 2;
+  return (
+    <div class="lift">
+      <span>{t('reorder_hint')}</span>
+      <div class="lift-r" style={{ height: tile }}>
+        {order.map((c, i) => <div key={c.id} class="lt" style={{ width: tile - 4, height: tile - 4, transform: `translateX(${x0 + (i >= l.index ? i + 1 : i) * tile}px)` }}><Film i={{ ...c, start: 0 }} w={tile - 4} h={tile - 4} x={win.value[0] + 10} /></div>)}
+        <div class="lt up" style={{ width: tile - 4, height: tile - 4, transform: `translateX(${clamp(l.x - tile / 2, 0, W - tile)}px) scale(1.12)` }}><Film i={{ ...p.main[from], start: 0 }} w={tile - 4} h={tile - 4} x={win.value[0] + 10} /></div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,211 @@
+/** Text editor: phone keyboard, Malayalam keyboard, Manglish, FML code, looks, fonts, styling, word highlight. */
+import { useSignal } from '@preact/signals';
+import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { TEXT_PRESETS } from '@/data';
+import { TEXT_PRESET_CATS } from '@/data/textPresets';
+import { newProject, newText, TEXT0, type Paint, type Project, type TextItem, type TextStyle } from '@/engine/model';
+import { patch, remove } from '@/engine/ops';
+import { fonts, fontVersion, weightsOf, type FontDef } from '@/engine/text/fonts';
+import { toLegacyText } from '@/ml/legacy';
+import { isMalayalam } from '@/ml/script';
+import { copyText } from '@/platform';
+import { captionsOf } from '../actions';
+import { addFontFiles, myFonts } from '../fontstore';
+import { Icon } from '../icons';
+import { lang, nameOf, t } from '../i18n';
+import { MalayalamKeys } from '../keyboard';
+import { fromPasted, loadWords, manglish, words } from '../malayalam';
+import { busy, edit, panel, project, say, seal, sel, selected } from '../state';
+import { Thumb } from '../thumbs';
+import { cats, Cell, chooseFiles, Chips, ColorRow, Seg, Sheet, Slider, Toggle } from '../widgets';
+
+type Mode = 'phone' | 'ml' | 'manglish';
+const keep = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.' + k, v); return localStorage.getItem('kathrika.' + k); } catch { return null; } };
+const setText = (id: string, f: (i: TextItem) => TextItem, tag = '') => edit((p) => patch<TextItem>(p, id, f), tag && tag + id);
+export const FONT_FILES = '.ttf,.otf,.ttc,.woff,.zip,font/ttf,font/otf,application/x-font-ttf,application/zip,application/octet-stream';
+
+export function TextPanel() {
+  const i = selected.value as TextItem | null, tab = useSignal(panel.value?.tab ?? 'kb'), id = useRef(i?.id);
+  useEffect(() => () => { const p = project.peek(), l = p?.layers.find((x) => x.id === id.current) as TextItem | undefined; if (l && !l.text.trim()) { edit((q) => remove(q, [l.id])); if (sel.peek() === l.id) sel.value = null; } }, []);
+  if (i?.kind !== 'text') return null;
+  const all = i.cap && captionsOf(project.value!).length > 1 ? () => { edit((p) => ({ ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.cap ? { ...l, style: i.style, karaoke: i.karaoke, anim: i.anim, tf: { ...l.tf, x: i.tf.x, y: i.tf.y, scale: i.tf.scale } } : l)) })); say('applied_all'); } : undefined;
+  return (
+    <Sheet title={t('text')} tall onAll={all} tabs={<Chips opts={[['kb', t('edit')], ['look', t('presets')], ['font', t('font')], ['style', t('style')], ['hi', t('karaoke')]]} value={tab.value} onPick={(v) => { (document.activeElement as HTMLElement | null)?.blur(); tab.value = v; }} />}>
+      {tab.value === 'kb' && <Writer i={i} />}
+      {tab.value === 'look' && <Looks i={i} />}
+      {tab.value === 'font' && <FontList value={i.style.font} sample={i.text} onPick={(f) => setText(i.id, (x) => ({ ...x, style: { ...x.style, font: f.id, weight: nearest(f, x.style.weight) } }))} />}
+      {tab.value === 'style' && <StyleTab i={i} />}
+      {tab.value === 'hi' && <HighlightTab i={i} />}
+    </Sheet>
+  );
+}
+const nearest = (f: FontDef, w: number) => weightsOf(f).reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a), weightsOf(f)[0] ?? 400);
+
+/* ------------------------------------------------------------------ typing */
+
+const SEP = /([A-Za-z]+)([\s.,!?;:)\]"'\-–…]+)$/;
+
+function Writer({ i }: { i: TextItem }) {
+  const mode = useSignal<Mode>((keep('kb') as Mode | null) ?? (lang.peek() === 'ml' ? 'ml' : 'phone')), raw = useSignal(i.text), caret = useSignal(i.text.length);
+  const sent = useRef(i.text), ta = useRef<HTMLTextAreaElement>(null), english = useRef(new Set<string>());
+  const m = mode.value;
+  useEffect(() => { if (i.text !== sent.current) raw.value = sent.current = i.text; }, [i.text, i.id]);
+  useEffect(() => { if (m === 'manglish') void loadWords(); }, [m]);
+  useEffect(() => { const el = ta.current!; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }, []);
+  // the word being typed is shown in Malayalam on the picture straight away
+  const pending = m === 'manglish' ? /[A-Za-z]+$/.exec(raw.value.slice(0, caret.value))?.[0] ?? '' : '';
+  void words.value;
+  const picks = pending ? manglish(pending, 5) : [];
+
+  const push = (v: string, c: number) => {
+    raw.value = v; caret.value = c;
+    let shown = v;
+    if (mode.peek() === 'manglish') { const w = /[A-Za-z]+$/.exec(v.slice(0, c))?.[0]; if (w && !english.current.has(w)) { const best = manglish(w, 1)[0]; if (best) shown = v.slice(0, c - w.length) + best + v.slice(c); } }
+    sent.current = shown;
+    setText(i.id, (x) => ({ ...x, text: shown }), 'write');
+  };
+  const put = (v: string, c: number) => { const el = ta.current!; el.value = v; el.setSelectionRange(c, c); push(v, c); };
+  /** Inserts at the caret, first removing the selection or `cut` characters before it. */
+  const insert = (s: string, cut = 0) => { const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, from = a === b ? Math.max(0, a - cut) : a; if (document.activeElement !== el) el.focus({ preventScroll: true }); put(el.value.slice(0, from) + s + el.value.slice(b), from + s.length); el.scrollTop = el.scrollHeight; };
+  const input = (e: InputEvent) => {
+    const el = e.currentTarget as HTMLTextAreaElement;
+    let v = el.value, c = el.selectionStart;
+    if (m === 'manglish' && !e.isComposing && !e.inputType.startsWith('delete')) {
+      const g = SEP.exec(v.slice(0, c));
+      if (g && !english.current.has(g[1])) { const w = manglish(g[1], 1)[0]; if (w) { const at = c - g[0].length; v = v.slice(0, at) + w + g[2] + v.slice(c); c = at + w.length + g[2].length; el.value = v; el.setSelectionRange(c, c); } }
+    }
+    push(v, c);
+  };
+  const paste = async (e: ClipboardEvent) => {
+    const s = e.clipboardData?.getData('text/plain');
+    if (!s || isMalayalam(s)) return;
+    e.preventDefault();
+    const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, v = el.value, ml = await fromPasted(s);
+    put(v.slice(0, a) + (ml ?? s) + v.slice(b), a + (ml ?? s).length);
+    if (ml) say('fml_found', { label: t('keep_code'), run: () => put(v.slice(0, a) + s + v.slice(b), a + s.length) });
+  };
+  const settle = () => { if (raw.peek() !== sent.current) { raw.value = sent.current; caret.value = sent.current.length; } seal(); };
+  const choose = (w: string, plain: boolean) => { if (plain) english.current.add(pending); const el = ta.current!, c = caret.peek(), from = c - pending.length, s = w + ' '; el.focus({ preventScroll: true }); put(raw.peek().slice(0, from) + s + raw.peek().slice(c), from + s.length); };
+  const setMode = (v: Mode) => { settle(); mode.value = v; keep('kb', v); const el = ta.current!; el.blur(); setTimeout(() => el.focus({ preventScroll: true }), 30); };
+  return (
+    <div class="wr">
+      <textarea ref={ta} class="in ta" rows={2} value={raw.value} placeholder={t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : 'ml'}
+        onInput={input} onPaste={paste} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
+      <div class="row kbm">
+        <Seg small opts={[['ml', t('kb_ml')], ['manglish', t('kb_manglish')], ['phone', t('kb_phone')]]} value={m} onPick={setMode} />
+        <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(i.text)} onClick={async () => say((await copyText(toLegacyText(i.text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
+      </div>
+      {m === 'manglish' && <div class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</div>}
+      {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} enter={() => insert('\n')} />}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ looks and fonts */
+
+const short = (s: string, n: number) => { const w = s.trim().split(/\s+/); let o = ''; for (const x of w) { if (o && (o + ' ' + x).length > n) break; o += (o ? ' ' : '') + x; } return o.slice(0, n + 8) || 'മലയാളം'; };
+const sampleOf = (text: string, st: TextStyle, blend?: TextItem['blend'], bg = '#2b2b30'): Project => newProject({ w: 480, h: 270, bg: { t: 'color', c: bg }, layers: [newText(text, 0, 1, { style: st, blend })] });
+/** Applies a look but leaves size, place and font choice of the person alone where the look does not set them. */
+export const withLook = (st: TextStyle, look: Partial<TextStyle>): TextStyle => ({ ...structuredClone(TEXT0), size: st.size, width: st.width, align: st.align, font: st.font, weight: st.weight, shadow: undefined, ...structuredClone(look) });
+
+function Looks({ i }: { i: TextItem }) {
+  const cat = useSignal(TEXT_PRESET_CATS[0][0]), text = short(i.text, 9);
+  const list = TEXT_PRESETS.filter((d) => d.cat === cat.value);
+  const demos = useMemo(() => new Map(list.map((d) => [d.id, sampleOf(text, { ...withLook({ ...TEXT0 }, d.style), size: 24, width: 0.94, curve: undefined }, d.blend)])), [cat.value, text]);
+  return (
+    <>
+      <Chips opts={cats(TEXT_PRESET_CATS)} value={cat.value} onPick={(v) => { cat.value = v; }} />
+      <div class="grid wide">{list.map((d) => <Cell key={d.id} name={nameOf(d)} onClick={() => setText(i.id, (x) => ({ ...x, style: withLook(x.style, d.style), blend: d.blend }))}><Thumb p={demos.get(d.id)!} w={106} h={60} /></Cell>)}</div>
+    </>
+  );
+}
+
+const TAGS: [string, string, string][] = [['ml', 'Malayalam', 'മലയാളം'], ['mine', 'My fonts', 'എന്റേത്'], ['title', 'Title', 'തലക്കെട്ട്'], ['round', 'Round', 'ഉരുണ്ടത്'], ['book', 'Book', 'പുസ്തകം'], ['hand', 'Handwriting', 'കൈയെഴുത്ത്'], ['latin', 'English', 'ഇംഗ്ലീഷ്'], ['ar', 'Arabic', 'അറബി']];
+export function FontList({ value, sample, onPick }: { value: string; sample: string; onPick(f: FontDef): void }) {
+  void myFonts.value; void fontVersion.value;
+  const cur = fonts.get(value), cat = useSignal(cur?.custom ? 'mine' : cur?.script === 'latin' ? 'latin' : 'ml');
+  const list = [...fonts.values()].filter((f) => (cat.value === 'mine' ? f.custom : cat.value === 'ml' ? f.script === 'ml' : cat.value === 'latin' || cat.value === 'ar' ? f.script === cat.value && !f.custom : f.tag === cat.value && f.script === 'ml'));
+  const text = short(sample, 10);
+  return (
+    <>
+      <div class="row"><Chips opts={cats(TAGS)} value={cat.value} onPick={(v) => { cat.value = v; }} /></div>
+      <div class="fonts">
+        <button type="button" class="font add" onClick={async () => { const got = await importFonts(); if (got) { cat.value = 'mine'; onPick(fonts.get(got)!); } }}><Icon n="plus" s={20} /><span>{t('import_font')}</span></button>
+        {list.map((f) => <FontCell key={f.id} f={f} on={f.id === value} text={f.script === 'latin' && !f.hasMl ? (/[A-Za-z]/.test(text) ? text : f.name) : f.script === 'ar' ? 'السلام' : isMalayalam(text) ? text : 'മലയാളം'} onClick={() => onPick(f)} />)}
+      </div>
+      {cat.value === 'mine' && <p class="hint">{t('fonts_hint')}</p>}
+    </>
+  );
+}
+export function FontCell({ f, on, text, onClick }: { f: FontDef; on: boolean; text: string; onClick(): void }) {
+  const w = nearest(f, 700), p = useMemo(() => newProject({ w: 640, h: 200, bg: { t: 'color', c: on ? '#34322e' : '#242427' }, layers: [newText(text, 0, 1, { style: { ...structuredClone(TEXT0), font: f.id, weight: w, size: 44, width: 5, shadow: undefined } })] }), [f, text, w, on]);
+  return <button type="button" class={`font ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick}><Thumb p={p} w={150} h={47} /><small>{(lang.value === 'ml' && f.ml) || f.name}{f.legacy ? ' · FML' : ''}</small></button>;
+}
+/** Asks for font files and adds them. Returns the first new font. */
+export async function importFonts(): Promise<string | null> {
+  const files = await chooseFiles(FONT_FILES);
+  if (!files.length) return null;
+  busy.value = { text: t('import_font'), done: 0 };
+  const { added, failed } = await addFontFiles(files, (d) => { busy.value = { text: t('import_font'), done: d }; });
+  busy.value = null;
+  say([added.length ? `${added.length} ${t('fonts_added')}` : '', failed.length ? `${t('font_failed')}: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` +${failed.length - 3}` : ''}` : ''].filter(Boolean).join('. ') || t('done'), undefined, failed.length ? 6000 : 2600);
+  return added[0]?.id ?? null;
+}
+
+/* ------------------------------------------------------------------ styling */
+
+type Part = 'fill' | 'outline' | 'shadow' | 'glow' | '3d' | 'plate' | 'layout';
+const GRAD: string[][] = [['#ffe29a', '#ff8a00'], ['#fff6d5', '#c9a227'], ['#ff6f91', '#ffc75f'], ['#8ee3ff', '#2c4bd8'], ['#d4fc79', '#2fa36b'], ['#ffffff', '#9aa0a6'], ['#ff512f', '#dd2476'], ['#f7971e', '#ffd200', '#f7971e'], ['#e8f5ff', '#7fb7ff', '#ffffff'], ['#ff9933', '#ffffff', '#2fa36b']];
+const PLATES: [NonNullable<TextStyle['bg']>['shape'], string][] = [['box', '▭'], ['line', '☰'], ['skew', '▱'], ['ticket', '🎟'], ['brush', '〰'], ['under', '▁'], ['speech', '💬']];
+
+function StyleTab({ i }: { i: TextItem }) {
+  const part = useSignal<Part>('fill'), s = i.style, f = fonts.get(s.font);
+  const set = (d: Partial<TextStyle>, tag = '') => setText(i.id, (x) => ({ ...x, style: { ...x.style, ...d } }), tag);
+  const P = (v: number) => Math.round(v * 100), st = s.strokes ?? [], solid = s.fill.t === 'solid' ? s.fill.c : undefined, g = s.fill.t === 'grad' ? s.fill : null;
+  const stroke = (n: number, d: Partial<{ c: string; w: number }>, tag: string) => { const l = st.map((x) => ({ ...x })); l[n] = { ...(l[n] ?? { c: n ? '#ffffff' : '#000000', w: 0.06 }), ...d }; set({ strokes: l.filter((x) => x && x.w > 0) }, tag); };
+  return (
+    <>
+      <Chips opts={[['fill', t('color')], ['outline', t('outline')], ['shadow', t('shadow')], ['glow', t('glow')], ['3d', t('extrude')], ['plate', t('plate')], ['layout', t('size')]]} value={part.value} onPick={(v) => { part.value = v as Part; }} />
+      {part.value === 'fill' && (
+        <div class="ctl">
+          <ColorRow value={solid} onPick={(c) => set({ fill: { t: 'solid', c } }, 'fill')} />
+          <div class="cr-r">{GRAD.map((c) => <button type="button" key={c.join()} class={`sw big ${g && g.c.join() === c.join() ? 'on' : ''}`} aria-label={t('gradient')} style={{ background: `linear-gradient(${c.join()})` }} onClick={() => set({ fill: { t: 'grad', c, a: g?.a ?? 90 } })} />)}</div>
+          {g && <><ColorRow value={g.c[0]} onPick={(c) => set({ fill: { ...g, c: [c, ...g.c.slice(1)] } as Paint }, 'g0')} /><ColorRow value={g.c[g.c.length - 1]} onPick={(c) => set({ fill: { ...g, c: [...g.c.slice(0, -1), c] } as Paint }, 'g1')} /><Slider label={t('angle')} value={g.a} min={0} max={360} step={5} def={90} unit="°" onInput={(a) => set({ fill: { ...g, a } }, 'ga')} /></>}
+          <Slider label={t('opacity')} value={P(i.tf.opacity)} min={0} max={100} def={100} unit="%" onInput={(v) => setText(i.id, (x) => ({ ...x, tf: { ...x.tf, opacity: v / 100 } }), 'to')} />
+          <Toggle label={t('hollow')} on={!!s.hollow} onSet={(v) => set({ hollow: v || undefined, strokes: v && !st.length ? [{ c: solid ?? '#ffffff', w: 0.035 }] : s.strokes })} />
+        </div>
+      )}
+      {part.value === 'outline' && [0, 1].map((n) => (n > st.length ? null : <div class="ctl" key={n}><ColorRow value={st[n]?.c} none={() => set({ strokes: st.filter((_, k) => k !== n) })} onPick={(c) => stroke(n, { c }, 'oc' + n)} />{st[n] && <Slider label={t('size')} value={Math.round(st[n].w * 1000) / 10} min={0} max={40} step={0.5} def={6} onInput={(v) => stroke(n, { w: v / 100 }, 'ow' + n)} />}</div>))}
+      {part.value === 'shadow' && <div class="ctl"><ColorRow alpha value={s.shadow?.c} none={() => set({ shadow: undefined })} onPick={(c) => set({ shadow: { x: 0.04, y: 0.05, blur: 0.08, ...s.shadow, c } }, 'sc')} />{s.shadow && <><Slider label={t('x')} value={P(s.shadow.x)} min={-30} max={30} onInput={(v) => set({ shadow: { ...s.shadow!, x: v / 100 } }, 'sx')} /><Slider label={t('y')} value={P(s.shadow.y)} min={-30} max={30} def={4} onInput={(v) => set({ shadow: { ...s.shadow!, y: v / 100 } }, 'sy')} /><Slider label={t('blur')} value={P(s.shadow.blur)} min={0} max={60} def={12} onInput={(v) => set({ shadow: { ...s.shadow!, blur: v / 100 } }, 'sb')} /></>}</div>}
+      {part.value === 'glow' && <div class="ctl"><ColorRow value={s.glow?.c} none={() => set({ glow: undefined })} onPick={(c) => set({ glow: { size: 0.3, ...s.glow, c } }, 'gc')} />{s.glow && <Slider label={t('size')} value={P(s.glow.size)} min={5} max={100} def={30} onInput={(v) => set({ glow: { ...s.glow!, size: v / 100 } }, 'gs')} />}</div>}
+      {part.value === '3d' && <div class="ctl"><ColorRow value={s.extrude?.c} none={() => set({ extrude: undefined })} onPick={(c) => set({ extrude: { depth: 0.12, a: 45, ...s.extrude, c } }, 'ec')} />{s.extrude && <><Slider label={t('distance')} value={P(s.extrude.depth)} min={2} max={50} def={12} onInput={(v) => set({ extrude: { ...s.extrude!, depth: v / 100 } }, 'ed')} /><Slider label={t('angle')} value={s.extrude.a} min={0} max={360} step={5} def={45} unit="°" onInput={(v) => set({ extrude: { ...s.extrude!, a: v } }, 'ea')} /></>}</div>}
+      {part.value === 'plate' && (
+        <div class="ctl">
+          <div class="wrap"><button type="button" class={`pill ${s.bg ? '' : 'on'}`} onClick={() => set({ bg: undefined })}>{t('none')}</button>{PLATES.map(([sh, ic]) => <button type="button" key={sh} class={`pill ${s.bg?.shape === sh ? 'on' : ''}`} aria-label={sh} onClick={() => set({ bg: { c: '#000000', a: 0.75, r: 0.2, px: 0.35, py: 0.18, ...s.bg, shape: sh } })}>{ic}</button>)}</div>
+          {s.bg && <><ColorRow value={s.bg.c} onPick={(c) => set({ bg: { ...s.bg!, c } }, 'bc')} /><Slider label={t('opacity')} value={P(s.bg.a)} min={5} max={100} def={75} onInput={(v) => set({ bg: { ...s.bg!, a: v / 100 } }, 'ba')} /><Slider label={t('round')} value={P(s.bg.r)} min={0} max={100} def={20} onInput={(v) => set({ bg: { ...s.bg!, r: v / 100 } }, 'br')} /><Slider label={t('size')} value={P(s.bg.px)} min={0} max={120} def={35} onInput={(v) => set({ bg: { ...s.bg!, px: v / 100, py: v / 200 } }, 'bp')} /></>}
+        </div>
+      )}
+      {part.value === 'layout' && (
+        <div class="ctl">
+          <div class="row acts"><Seg small opts={[['l', <Icon n="left" s={18} />], ['c', <Icon n="center" s={18} />], ['r', <Icon n="right" s={18} />]]} value={s.align} onPick={(v) => set({ align: v })} /><button type="button" class={`pill ${s.italic ? 'on' : ''}`} onClick={() => set({ italic: !s.italic || undefined })}><i>I</i></button><button type="button" class={`pill ${s.under ? 'on' : ''}`} onClick={() => set({ under: !s.under || undefined })}><u>U</u></button><button type="button" class={`pill ${s.upper ? 'on' : ''}`} onClick={() => set({ upper: !s.upper || undefined })}>AA</button></div>
+          {f && weightsOf(f).length > 1 && <Chips opts={weightsOf(f).map((w) => [String(w), String(w)] as [string, string])} value={String(s.weight)} onPick={(w) => set({ weight: +w })} />}
+          <Slider label={t('size')} value={s.size} min={2} max={40} step={0.5} def={9} onInput={(v) => set({ size: v }, 'sz')} />
+          <Slider label={t('spacing')} value={P(s.spacing)} min={-10} max={60} onInput={(v) => set({ spacing: v / 100 }, 'ls')} />
+          <Slider label={t('line_gap')} value={P(s.line)} min={70} max={250} def={125} onInput={(v) => set({ line: v / 100 }, 'lh')} />
+          <Slider label={t('text_width')} value={P(s.width)} min={12} max={150} def={86} onInput={(v) => set({ width: v / 100 }, 'lw')} />
+          <Slider label={t('bend')} value={s.curve ?? 0} min={-100} max={100} onInput={(v) => set({ curve: v || undefined }, 'cu')} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function HighlightTab({ i }: { i: TextItem }) {
+  const k = i.karaoke, set = (n: TextItem['karaoke'], tag = '') => setText(i.id, (x) => ({ ...x, karaoke: n }), tag);
+  return (
+    <div class="ctl">
+      <div class="wrap">{([[undefined, t('none')], ['color', t('k_color')], ['fill', t('k_fill')], ['box', t('k_box')], ['pop', t('k_pop')]] as const).map(([m, l]) => <button type="button" key={l} class={`pill ${k?.mode === m ? 'on' : ''}`} onClick={() => set(m && { c: k?.c ?? '#ffd23f', mode: m })}>{l}</button>)}</div>
+      {k && <ColorRow value={k.c} onPick={(c) => set({ ...k, c }, 'kc')} />}
+    </div>
+  );
+}

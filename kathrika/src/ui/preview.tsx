@@ -1,0 +1,225 @@
+/** The picture, and everything done to it by touch: select, move, pinch, turn, pick a colour. */
+import { signal } from '@preact/signals';
+import { useEffect, useRef } from 'preact/hooks';
+import { covers, tfAt, type AnyItem, type Mask, type MediaItem, type StickerItem, type TextItem, type Transform } from '@/engine/model';
+import { duplicate, patch, place, remove } from '@/engine/ops';
+import { toHex } from '@/engine/color/lut';
+import { haptic } from '@/platform';
+import { boxOf, hit, inside, type Box } from './geometry';
+import { Icon } from './icons';
+import { t } from './i18n';
+import { CropBox } from './panels/clip';
+import { edit, now, panel, pick, project, seal, sel, selected, thePlayer, view } from './state';
+
+const guides = signal<{ x?: boolean; y?: boolean; r?: boolean }>({});
+const size = signal({ w: 0, h: 0 });
+
+type Placed = MediaItem | TextItem | StickerItem;
+const isPlaced = (i: AnyItem | null): i is Placed => !!i && 'tf' in i;
+const setTf = (id: string, d: Partial<Transform>) => edit((p) => patch<Placed>(p, id, (i) => place(i, now() - i.start, d)), 'tf:' + id);
+
+export function Preview() {
+  const box = useRef<HTMLDivElement>(null), hold = useRef<HTMLDivElement>(null);
+  const p = view.value ?? project.value, pl = thePlayer();
+  useEffect(() => {
+    if (!pl) return;
+    hold.current!.prepend(pl.comp.canvas as HTMLCanvasElement);
+    const fit = () => { const r = box.current!.getBoundingClientRect(); size.value = { w: r.width, h: r.height }; };
+    const ro = new ResizeObserver(fit);
+    ro.observe(box.current!);
+    fit();
+    return () => ro.disconnect();
+  }, [pl]);
+  // the crop frame's handles sit on the edge of the picture, so it steps back a little to keep them in reach
+  const { w, h } = size.value, inset = view.value && panel.value?.id === 'crop' ? 22 : 0;
+  useEffect(() => { if (w && h) pl?.setBox(w - inset * 2, h - inset * 2); }, [pl, w, h, inset]);
+  const k = p && w ? Math.min((w - inset * 2) / p.w, (h - inset * 2) / p.h) : 0;
+  return (
+    <div class="pv" ref={box}>
+      <div class="pv-c" ref={hold} style={p ? { width: Math.round(p.w * k), height: Math.round(p.h * k) } : undefined}>
+        {p && !view.value && <Touch k={k} />}
+        {p && view.value && panel.value?.id === 'crop' && <CropBox w={Math.round(p.w * k)} h={Math.round(p.h * k)} />}
+      </div>
+    </div>
+  );
+}
+
+const SNAP = 0.014;
+/** Pulls a value to the nearest target. */
+const pull = (v: number, to: number[], d: number) => { for (const x of to) if (Math.abs(v - x) < d) return x; return v; };
+
+function Touch({ k }: { k: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const pts = useRef(new Map<number, { x: number; y: number; x0: number; y0: number }>());
+  const g = useRef<{ base: Transform; item: Placed; mask?: Mask; box: Box; moved: boolean; two?: { d: number; a: number; cx: number; cy: number; base: Transform; mask?: Mask } } | null>(null);
+  const p = project.value!, pl = thePlayer()!;
+  const maskOn = panel.value?.id === 'mask';
+
+  const at = (e: PointerEvent) => { const r = ref.current!.getBoundingClientRect(); return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; };
+  const sample = useRef<{ px: Uint8Array; w: number; h: number } | null>(null);
+  const loupe = useRef<HTMLElement>(null);
+  const read = (e: PointerEvent) => {
+    sample.current ??= pl.comp.pixels(p, now(), pl.frames.provider, pick.value!.raw ? { original: true } : {}, 420);
+    const s = sample.current, q = at(e);
+    if (!s) return;
+    const x = Math.max(0, Math.min(s.w - 1, Math.round((q.x / p.w) * s.w))), y = Math.max(0, Math.min(s.h - 1, Math.round((q.y / p.h) * s.h))), i = (y * s.w + x) * 4;
+    const c = toHex([s.px[i] / 255, s.px[i + 1] / 255, s.px[i + 2] / 255]);
+    pick.value!.give(c);
+    const l = loupe.current;
+    if (l) { l.style.cssText = `left:${q.x * k}px;top:${q.y * k}px;background:${c};display:block`; }
+  };
+
+  const grab = (item: Placed) => {
+    const lt = now() - item.start;
+    g.current = { item, base: { ...tfAt(item, lt) }, mask: item.kind === 'media' ? item.mask : undefined, box: boxOf(p, item, now())!, moved: false };
+  };
+  const down = (e: PointerEvent) => {
+    if (e.button > 0) return;
+    pl.pause();
+    ref.current!.setPointerCapture(e.pointerId);
+    if (pick.value) { sample.current = null; read(e); return; }
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    const cur = selected.peek();
+    if (pts.current.size === 1) {
+      const q = at(e), found = hit(p, now(), q.x, q.y, 14 / k);
+      // a selected item keeps the finger even when something else lies under it
+      const own = isPlaced(cur) && covers(cur, now()) && inside(boxOf(p, cur, now())!, q.x, q.y, 14 / k) ? cur : null;
+      const target = own ?? (found && isPlaced(found) && (!cur || found.kind !== 'media' || !p.main.includes(found as MediaItem)) ? found : isPlaced(cur) ? cur : null);
+      g.current = null;
+      if (target && covers(target, now())) grab(target);
+    } else if (pts.current.size === 2) {
+      if (!g.current) { const c = isPlaced(cur) ? cur : p.main.find((m) => covers(m, now())); if (c) grab(c); }
+      const s = g.current;
+      if (s) { const [a, b] = [...pts.current.values()]; const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed; s.two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, base: { ...tfAt(i, now() - i.start) }, mask: i.kind === 'media' ? i.mask : undefined }; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
+    }
+  };
+  const move = (e: PointerEvent) => {
+    if (pick.value) { if (ref.current!.hasPointerCapture(e.pointerId)) read(e); return; }
+    const pt = pts.current.get(e.pointerId), s = g.current;
+    if (!pt) return;
+    pt.x = e.clientX; pt.y = e.clientY;
+    if (!s) return;
+    if (s.two && pts.current.size >= 2) {
+      const [a, b] = [...pts.current.values()], w = s.two;
+      const f = Math.hypot(a.x - b.x, a.y - b.y) / Math.max(20, w.d), turn = ((Math.atan2(b.y - a.y, b.x - a.x) - w.a) * 180) / Math.PI;
+      const dx = ((a.x + b.x) / 2 - w.cx) / k, dy = ((a.y + b.y) / 2 - w.cy) / k;
+      if (maskOn && w.mask && s.item.kind === 'media') return setMask(s.item.id, { w: w.mask.w * f, h: w.mask.h * f, rot: w.mask.rot + turn });
+      const r = pull(norm(w.base.rot + turn), [-180, -90, -45, 0, 45, 90, 180], 3.5);
+      tell({ r: r % 90 === 0 && Math.abs(turn) > 1 });
+      return setTf(s.item.id, { scale: Math.max(0.05, Math.min(20, w.base.scale * f)), rot: r, x: w.base.x + dx / p.w, y: w.base.y + dy / p.h });
+    }
+    const dx = (pt.x - pt.x0) / k, dy = (pt.y - pt.y0) / k;
+    if (!s.moved) { if (Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 5) return; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
+    if (maskOn && s.mask) { const a = (-s.box.rot * Math.PI) / 180; return setMask(s.item.id, { x: s.mask.x + (dx * Math.cos(a) - dy * Math.sin(a)) / s.box.w, y: s.mask.y + (dx * Math.sin(a) + dy * Math.cos(a)) / s.box.h }); }
+    // centre lines, and edges of the frame for anything smaller than it
+    const hw = s.box.w / p.w / 2, hh = s.box.h / p.h / 2, sq = p.w / p.h;
+    const x = pull(s.base.x + dx / p.w, [0, 0.5 - hw, hw - 0.5], SNAP), y = pull(s.base.y + dy / p.h, [0, 0.5 - hh, hh - 0.5], SNAP * Math.min(1, sq));
+    tell({ x: x === 0, y: y === 0 });
+    setTf(s.item.id, { x, y });
+  };
+  const up = (e: PointerEvent) => {
+    if (pick.value) { if (loupe.current) loupe.current.style.display = 'none'; sample.current = null; if (!pick.value.keep) pick.value = null; seal(); return; }
+    const pt = pts.current.get(e.pointerId), s = g.current;
+    pts.current.delete(e.pointerId);
+    if (pts.current.size) { // one finger stays down after a pinch: carry on moving from here
+      if (s) { const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed; if (i) { grab(i); g.current!.moved = true; } for (const q of pts.current.values()) { q.x0 = q.x; q.y0 = q.y; } }
+      return;
+    }
+    guides.value = {};
+    seal();
+    if (pt && e.type === 'pointerup' && !s?.moved && Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 6) {
+      const q = at(e), found = hit(p, now(), q.x, q.y, 10 / k), cur = sel.peek();
+      if (found && found.id === cur) { if (found.kind === 'text') panel.value = { id: 'text' }; else if (p.main.includes(found as MediaItem) && !panel.peek()) sel.value = null; }
+      else if (found) { sel.value = found.id; if (panel.peek() && !['filter', 'adjust', 'fx', 'anim'].includes(panel.peek()!.id)) panel.value = null; }
+    }
+    g.current = null;
+  };
+  const wheel = (e: WheelEvent) => { const i = selected.peek(); if (!isPlaced(i) || !covers(i, now())) return; e.preventDefault(); const f = tfAt(i, now() - i.start); setTf(i.id, { scale: Math.max(0.05, Math.min(20, f.scale * Math.exp(-e.deltaY * 0.0015))) }); };
+  return (
+    <div ref={ref} class={`touch ${pick.value ? 'picking' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
+      <Handles k={k} mask={maskOn} />
+      {guides.value.x && <i class="gd gx" />}{guides.value.y && <i class="gd gy" />}
+      <b class="loupe" ref={loupe} />
+      {pick.value && <span class="hintbar">{t('pick_color')}</span>}
+    </div>
+  );
+}
+const norm = (a: number) => { a = ((a + 180) % 360 + 360) % 360 - 180; return a; };
+const tell = (n: { x?: boolean; y?: boolean; r?: boolean }) => { const o = guides.peek(); if ((n.x && !o.x) || (n.y && !o.y) || (n.r && !o.r)) haptic(8); if (n.x !== o.x || n.y !== o.y || n.r !== o.r) guides.value = n; };
+export const setMask = (id: string, d: Partial<Mask>) => edit((p) => patch<MediaItem>(p, id, (i) => (i.mask ? { ...i, mask: { ...i.mask, ...d } } : i)), 'mask:' + id);
+
+function Handles({ k, mask }: { k: number; mask: boolean }) {
+  const pl = thePlayer()!, i = selected.value, p = project.value!;
+  if (pl.playing.value || !isPlaced(i) || pick.value) return null;
+  const t0 = pl.time.value;
+  if (!covers(i, t0) && !(t0 >= i.start + i.dur - 1e-3 && t0 <= i.start + i.dur + 1e-3)) return null;
+  const b = boxOf(p, i, Math.min(t0, i.start + i.dur - 1e-3));
+  if (!b) return null;
+  const main = p.main.includes(i as MediaItem);
+  if (mask && i.kind === 'media' && i.mask) return <MaskHandles k={k} b={b} i={i} m={i.mask} />;
+  if (i.kind === 'text' && !i.text.trim()) return <span class="ph" style={{ left: b.cx * k, top: b.cy * k }}>{t('type_here')}</span>;
+  const w = Math.abs(b.w * k), h = Math.abs(b.h * k), pad = i.kind === 'text' ? 8 : 0;
+  // handles keep apart on small items and stay in view on large ones
+  const W = p.w * k, H = p.h * k, gx = Math.max(0, (size.value.w - W) / 2) - 17, gy = Math.max(0, (size.value.h - H) / 2) - 17, ang = (b.rot * Math.PI) / 180;
+  const spot = (sx: number, sy: number) => {
+    const x = sx * Math.max(w / 2 + pad, 25), y = sy * Math.max(h / 2 + pad, sx && sy ? 20 : 0);
+    return { left: Math.max(-gx, Math.min(W + gx, b.cx * k + x * Math.cos(ang) - y * Math.sin(ang))), top: Math.max(-gy, Math.min(H + gy, b.cy * k + x * Math.sin(ang) + y * Math.cos(ang))) };
+  };
+  /** Corner drag: distance from the centre sets the size, direction sets the turn. */
+  const corner = (e: PointerEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    const el = e.currentTarget as HTMLElement, r = el.closest('.touch')!.getBoundingClientRect(), cx = r.left + b.cx * k, cy = r.top + b.cy * k;
+    el.setPointerCapture(e.pointerId);
+    const d0 = Math.hypot(e.clientX - cx, e.clientY - cy), a0 = Math.atan2(e.clientY - cy, e.clientX - cx), f = tfAt(i, now() - i.start);
+    el.onpointermove = (m) => {
+      const d = Math.hypot(m.clientX - cx, m.clientY - cy), a = ((Math.atan2(m.clientY - cy, m.clientX - cx) - a0) * 180) / Math.PI;
+      const rot = pull(norm(f.rot + a), [-180, -90, -45, 0, 45, 90, 180], 3);
+      tell({ r: rot % 90 === 0 });
+      setTf(i.id, { scale: Math.max(0.05, Math.min(20, (f.scale * d) / Math.max(12, d0))), rot });
+    };
+    el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; guides.value = {}; seal(); };
+  };
+  /** Side drag on text: sets where lines break. */
+  const side = (e: PointerEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    const el = e.currentTarget as HTMLElement, x0 = e.clientX, y0 = e.clientY, w0 = (i as TextItem).style.width, a = (b.rot * Math.PI) / 180, sc = tfAt(i, now() - i.start).scale;
+    const from = Math.min(w0, b.w / sc / p.w + 0.02);
+    el.setPointerCapture(e.pointerId);
+    el.onpointermove = (m) => { const d = (m.clientX - x0) * Math.cos(a) + (m.clientY - y0) * Math.sin(a); edit((q) => patch<TextItem>(q, i.id, (x) => ({ ...x, style: { ...x.style, width: Math.max(0.12, Math.min(1.6, from + (2 * d) / k / sc / p.w)) } })), 'tw:' + i.id); };
+    el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; seal(); };
+  };
+  const tap = (f: () => void) => ({ onPointerDown: (e: Event) => e.stopPropagation(), onPointerUp: (e: Event) => e.stopPropagation(), onClick: (e: Event) => { e.stopPropagation(); f(); } });
+  return (
+    <>
+      <div class={`hd ${main ? 'main' : ''}`} style={{ left: b.cx * k, top: b.cy * k, width: w + pad * 2, height: h + pad * 2, transform: `translate(-50%,-50%) rotate(${b.rot}deg)` }} />
+      {!main && <button type="button" class="hb" style={spot(-1, -1)} aria-label={t('delete')} {...tap(() => { edit((q) => remove(q, [i.id])); sel.value = null; panel.value = null; })}><Icon n="close" s={14} w={2.2} /></button>}
+      {!main && (i.kind === 'text'
+        ? <button type="button" class="hb" style={spot(1, -1)} aria-label={t('edit')} {...tap(() => { panel.value = { id: 'text' }; })}><Icon n="edit" s={14} w={2} /></button>
+        : <button type="button" class="hb" style={spot(1, -1)} aria-label={t('flip')} {...tap(() => edit((q) => patch<Placed>(q, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX } }))))}><Icon n="flipx" s={14} w={2} /></button>)}
+      {!main && <button type="button" class="hb" style={spot(-1, 1)} aria-label={t('duplicate')} {...tap(() => { const r = duplicate(project.peek()!, i.id); if (r) { edit(patch<Placed>({ ...r.p }, r.id, (x) => ({ ...x, start: i.start, tf: { ...x.tf, x: x.tf.x + 0.06, y: x.tf.y + 0.05 } }))); sel.value = r.id; } })}><Icon n="copy" s={14} w={2} /></button>}
+      <button type="button" class="hb" style={spot(1, 1)} aria-label={t('scale')} onPointerDown={corner}><Icon n="rotate" s={14} w={2.2} /></button>
+      {i.kind === 'text' && h > 30 && <button type="button" class="hs tw" style={{ ...spot(1, 0), transform: `rotate(${b.rot}deg)` }} aria-label={t('text_width')} onPointerDown={side} />}
+    </>
+  );
+}
+
+function MaskHandles({ k, b, i, m }: { k: number; b: Box; i: MediaItem; m: Mask }) {
+  const w = m.w * b.w * k, h = m.h * b.h * k, open = m.type === 'line' || m.type === 'band';
+  const drag = (f: (dx: number, dy: number) => void) => (e: PointerEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    const el = e.currentTarget as HTMLElement, x0 = e.clientX, y0 = e.clientY, a = (-(b.rot + m.rot) * Math.PI) / 180;
+    el.setPointerCapture(e.pointerId);
+    el.onpointermove = (q) => { const dx = q.clientX - x0, dy = q.clientY - y0; f(dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)); };
+    el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; seal(); };
+  };
+  const cl = (v: number) => Math.max(0.03, Math.min(4, v));
+  return (
+    <div class="hd mk" style={{ left: b.cx * k, top: b.cy * k, width: b.w * k, height: b.h * k, transform: `translate(-50%,-50%) rotate(${b.rot}deg)` }}>
+      <div class={`mk-b ${m.type}`} style={{ left: `${(0.5 + m.x) * 100}%`, top: `${(0.5 + m.y) * 100}%`, width: open ? b.w * k * 2 : w, height: m.type === 'line' ? 0 : h, transform: `translate(-50%,-50%) rotate(${m.rot}deg)` }}>
+        {!open && <button type="button" class="hs r" aria-label={t('size')} onPointerDown={drag((dx) => setMask(i.id, { w: cl(m.w + (2 * dx) / (b.w * k)) }))} />}
+        {m.type !== 'line' && <button type="button" class="hs b" aria-label={t('size')} onPointerDown={drag((_, dy) => setMask(i.id, { h: cl(m.h + (2 * dy) / (b.h * k)) }))} />}
+        {!open && <button type="button" class="hb br" aria-label={t('scale')} onPointerDown={drag((dx, dy) => { const f = Math.max(0.1, 1 + (dx + dy) / Math.max(40, (w + h) / 2)); setMask(i.id, { w: cl(m.w * f), h: cl(m.h * f) }); })}><Icon n="scale" s={14} w={2.2} /></button>}
+      </div>
+    </div>
+  );
+}
