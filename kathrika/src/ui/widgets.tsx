@@ -162,7 +162,7 @@ export function Overlays() {
       )}
       {a && (
         <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) end(null); }}><div role="alertdialog" aria-label={a.title}><form class="box" onSubmit={(e) => { e.preventDefault(); end(a.input ? field.current!.value : ''); }}>
-          <p>{a.title}</p>
+          <p>{a.title}{a.text && <small>{a.text}</small>}</p>
           {a.input && <input class="in" ref={field} defaultValue={a.input.value} />}
           <div class="box-b"><button type="button" class="btn" onClick={() => end(null)}>{t('cancel')}</button><button type="submit" class={`btn ${a.danger ? 'bad' : 'pri'}`}>{a.ok}</button></div>
         </form></div></div>

@@ -1,74 +1,112 @@
 /** The row of tools at the bottom. It changes with what is selected. */
+import { computed } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { stickerById } from '@/data';
 import { assetOf } from '@/engine/media/assets';
-import type { AdjustItem, AnyItem, FxItem } from '@/engine/model';
-import { patch } from '@/engine/ops';
+import type { AdjustItem, AnyItem, FxItem, Id, Project } from '@/engine/model';
+import { find, hasKeys, markerAt, patch } from '@/engine/ops';
 import { addText, copySel, deleteSel, detachSel, freezeSel, reverseSel, shiftClip, splitHere, stackLayer, toggleLayer } from './actions';
+import { apartSel, combineSel, copyItems, copyLook, flag, groupSel, markHere, pasteItems, splitEverything, startChoosing, trimTo } from './arrange';
 import { Icon, type IconName } from './icons';
 import { t, type Str } from './i18n';
-import { clipAtHead, edit, onMain, panel, project, say, sel, selected } from './state';
+import { openCombined, syncSel } from './jobs';
+import { adding, chooseNone, clipAtHead, clipboard, edit, lookFrom, multi, onMain, panel, project, say, sel, selected, thePlayer } from './state';
 
-interface Tool { icon: IconName; label: Str; run(): void; off?: boolean; on?: boolean; warn?: boolean }
-const open = (id: string, tab?: string) => () => { panel.value = { id, tab }; };
+export type Group = 'add' | 'cut' | 'look' | 'shape' | 'sound' | 'order';
+export interface Tool { g: Group; icon: IconName; label: Str; run(): void; off?: boolean; on?: boolean; warn?: boolean }
+const tool = (g: Group, icon: IconName, label: Str, run: () => void, more?: Partial<Tool>): Tool => ({ g, icon, label, run, ...more });
+const open = (g: Group, icon: IconName, label: Str, id: string, tab?: string, more?: Partial<Tool>) => tool(g, icon, label, () => { panel.value = { id, tab }; }, more);
+const when = (yes: unknown, ...l: Tool[]): Tool[] => (yes ? l : []);
 /** For the main menu: works on the clip under the line when nothing is chosen. */
 const onClip = (f: () => void) => () => { const id = clipAtHead(); if (!id) return say('nothing_here'); sel.value = id; f(); };
+const marked = computed(() => { const p = project.value, pl = thePlayer(); return !!p && !!pl && !!markerAt(p, pl.time.value); });
 
 const root = (): Tool[] => [
-  { icon: 'cut', label: 'edit', run: onClip(() => {}) },
-  { icon: 'music', label: 'sound', run: open('sound') },
-  { icon: 'text', label: 'text', run: () => { addText(); panel.value = { id: 'text' }; } },
-  { icon: 'caption', label: 'captions', run: open('captions') },
-  { icon: 'overlay', label: 'overlay', run: open('media', 'over') },
-  { icon: 'sticker', label: 'sticker', run: open('sticker') },
-  { icon: 'fx', label: 'effects', run: open('fx') },
-  { icon: 'filter', label: 'filters', run: open('filter') },
-  { icon: 'adjust', label: 'adjust', run: open('adjust') },
-  { icon: 'canvas', label: 'canvas', run: open('canvas') },
-  { icon: 'bg', label: 'background', run: open('canvas', 'bg') },
+  tool('cut', 'cut', 'edit', onClip(() => {})),
+  open('add', 'music', 'sound', 'sound'),
+  tool('add', 'text', 'text', () => { addText(); panel.value = { id: 'text' }; }),
+  open('add', 'caption', 'captions', 'captions'), open('add', 'overlay', 'overlay', 'media', 'over'), open('add', 'sticker', 'sticker', 'sticker'), open('add', 'brush', 'draw', 'draw'),
+  open('add', 'fx', 'effects', 'fx'), open('add', 'filter', 'filters', 'filter'), open('add', 'adjust', 'adjust', 'adjust'),
+  open('add', 'canvas', 'canvas', 'canvas'), open('add', 'bg', 'background', 'canvas', 'bg'),
+  tool('order', 'flag', 'marker', markHere, { on: marked.value }),
+  tool('order', 'select', 'select_many', startChoosing),
+  ...when(clipboard.value, tool('order', 'paste', 'paste', pasteItems)),
+  tool('order', 'split', 'split_all', splitEverything),
+];
+
+/** Tools that every kind of item has. */
+const common = (i: AnyItem): Tool[] => [
+  tool('order', 'copy', 'copy', copyItems), tool('order', 'roller', 'copy_look', copyLook), ...when(lookFrom.value && lookFrom.value.id !== i.id, open('order', 'wand', 'paste_look', 'look')),
+  tool('order', 'select', 'select_many', startChoosing), ...when(i.group, tool('order', 'ungroup', 'ungroup', groupSel)),
+  ...when(i.kind !== 'audio', tool('order', i.off ? 'eye' : 'eyeoff', i.off ? 'show' : 'hide', () => flag('off'), { on: !!i.off })), tool('order', 'lock', 'lock', () => flag('lock')),
 ];
 
 function tools(i: AnyItem, main: boolean): Tool[] {
-  const split: Tool = { icon: 'split', label: 'split', run: splitHere }, del: Tool = { icon: 'trash', label: 'delete', run: deleteSel, warn: true }, copy: Tool = { icon: 'copy', label: 'duplicate', run: copySel };
-  const anim: Tool = { icon: 'anim', label: 'animation', run: open('anim') }, blend: Tool = { icon: 'blend', label: 'blend', run: open('blend') }, place: Tool = { icon: 'move', label: 'position', run: open('place') };
-  const kf = 'kf' in i && i.kf ? [{ icon: 'key', label: 'ease', run: open('ease') } as Tool] : [];
-  const order: Tool[] = [{ icon: 'up', label: 'arrange', run: () => stackLayer(1) }, { icon: 'down', label: 'arrange', run: () => stackLayer(-1) }];
+  if (i.lock) return [tool('order', 'unlock', 'unlock', () => flag('lock'), { on: true }), tool('order', 'copy', 'duplicate', copySel), tool('order', 'copy', 'copy', copyItems), tool('order', 'roller', 'copy_look', copyLook), tool('order', i.off ? 'eye' : 'eyeoff', i.off ? 'show' : 'hide', () => flag('off'))];
+  const split = tool('cut', 'split', 'split', splitHere), del = tool('cut', 'trash', 'delete', deleteSel, { warn: true }), copy = tool('order', 'copy', 'duplicate', copySel);
+  const ends = [tool('cut', 'triml', 'trim_l', () => trimTo('l')), tool('cut', 'trimr', 'trim_r', () => trimTo('r'))];
+  const anim = open('look', 'anim', 'animation', 'anim'), blend = open('look', 'blend', 'blend', 'blend'), place = open('shape', 'move', 'position', 'place'), track = open('shape', 'target', 'track', 'track');
+  const kf = when('kf' in i && hasKeys(i, i.kind === 'media' || i.kind === 'text' || i.kind === 'sticker' ? 'place' : undefined), open('shape', 'key', 'ease', 'ease'));
+  const stack = [tool('order', 'up', 'arrange', () => stackLayer(1)), tool('order', 'down', 'arrange', () => stackLayer(-1))];
+  const over = (all?: boolean) => tool('order', 'layers', 'over_all', () => edit((p) => patch<FxItem | AdjustItem>(p, i.id, (x) => ({ ...x, all: !x.all || undefined }))), { on: !!all });
   switch (i.kind) {
     case 'media': {
-      const a = assetOf(i.asset), video = a?.kind === 'video', sound = video && a.audio, k = project.value!.main.findIndex((m) => m.id === i.id), last = project.value!.main.length - 1;
+      const a = assetOf(i.asset), video = a?.kind === 'video', file = video && !i.sub, sound = video && a.audio, k = project.value!.main.findIndex((m) => m.id === i.id), last = project.value!.main.length - 1;
       return [
-        split,
-        ...(video || a?.kind === 'scene' ? [{ icon: 'speed', label: 'speed', run: open('speed') } as Tool] : []),
-        ...(sound ? [{ icon: 'volume', label: 'volume', run: open('volume') } as Tool] : []),
-        anim,
-        { icon: 'filter', label: 'filters', run: open('filter') }, { icon: 'adjust', label: 'adjust', run: open('adjust') }, { icon: 'fx', label: 'effects', run: open('fx') },
-        del,
-        { icon: 'crop', label: 'crop', run: open('crop') }, { icon: 'mask', label: 'mask', run: open('mask') }, { icon: 'border', label: 'border', run: open('edge') }, { icon: 'chroma', label: 'chroma', run: open('chroma') }, blend, { icon: 'opacity', label: 'opacity', run: open('blend') }, place, ...kf,
-        ...(sound ? [{ icon: 'voice', label: 'voice', run: open('voice') }, { icon: 'denoise', label: 'denoise', run: open('denoise') }, { icon: 'extract', label: 'extract', run: detachSel, off: i.muted }] as Tool[] : []),
-        { icon: 'replace', label: 'replace', run: open('media', 'replace') }, { icon: 'freeze', label: 'freeze', run: () => void freezeSel() },
-        ...(video ? [{ icon: 'reverse', label: 'reverse', run: () => void reverseSel(), on: !!a.rev } as Tool] : []),
-        copy, { icon: main ? 'overlay' : 'layers', label: main ? 'to_overlay' : 'to_main', run: toggleLayer },
-        ...(main && last > 0 ? [{ icon: 'prev', label: 'move_l', run: () => shiftClip(-1), off: k <= 0 }, { icon: 'next', label: 'move_r', run: () => shiftClip(1), off: k >= last }] as Tool[] : []),
-        ...(main ? [] : order),
+        split, ...when(i.sub, tool('order', 'edit', 'open_in', openCombined), tool('order', 'apart', 'uncombine', apartSel)),
+        ...when(video || a?.kind === 'scene', open('cut', 'speed', 'speed', 'speed')), ...when(sound, open('sound', 'volume', 'volume', 'volume')),
+        anim, open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), del, ...ends,
+        open('shape', 'crop', 'crop', 'crop'), open('shape', 'mask', 'mask', 'mask'), open('shape', 'border', 'border', 'edge'), open('look', 'chroma', 'chroma', 'chroma'), blend, open('look', 'opacity', 'opacity', 'blend'), place, ...kf,
+        ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')),
+        ...when(file, open('look', 'steady', 'steady', 'steady')), open('look', 'mblur', 'mblur', 'mblur'), ...when(!main, track),
+        ...when(sound, open('sound', 'voice', 'voice', 'voice'), open('sound', 'eq', 'eq', 'eq'), open('sound', 'denoise', 'denoise', 'denoise'), tool('sound', 'extract', 'extract', detachSel, { off: i.muted }), open('sound', 'silence', 'silence', 'silence')),
+        ...when(sound && !main, tool('sound', 'sync', 'sync', () => void syncSel())),
+        open('cut', 'replace', 'replace', 'media', 'replace'), tool('cut', 'freeze', 'freeze', () => void freezeSel()), ...when(file, tool('cut', 'reverse', 'reverse', () => void reverseSel(), { on: !!a?.rev }), open('cut', 'scenes', 'scenes', 'scenes')),
+        copy, tool('order', main ? 'overlay' : 'layers', main ? 'to_overlay' : 'to_main', toggleLayer),
+        ...when(main && last > 0, tool('order', 'prev', 'move_l', () => shiftClip(-1), { off: k <= 0 }), tool('order', 'next', 'move_r', () => shiftClip(1), { off: k >= last })),
+        ...(main ? [] : stack), ...when(main, open('shape', 'bg', 'background', 'canvas', 'bg')), ...common(i),
       ];
     }
-    case 'text': return [{ icon: 'edit', label: 'edit', run: open('text', 'kb') }, { icon: 'style', label: 'presets', run: open('text', 'look') }, { icon: 'font', label: 'font', run: open('text', 'font') }, { icon: 'adjust', label: 'style', run: open('text', 'style') }, anim, split, del, copy, { icon: 'caption', label: 'karaoke', run: open('text', 'hi') }, blend, place, ...kf, ...order];
-    case 'sticker': { const d = stickerById(i.sticker), can = !!d?.color || d?.text !== undefined || i.sticker === 'emoji'; return [...(can ? [{ icon: 'edit', label: 'edit', run: open('sticker', 'edit') } as Tool] : []), anim, { icon: 'replace', label: 'replace', run: open('sticker', 'swap') }, split, del, copy, blend, place, ...kf, ...order]; }
-    case 'fx': return [{ icon: 'fx', label: 'effects', run: open('fx') }, split, del, copy, { icon: 'layers', label: 'over_all', on: !!i.all, run: () => edit((p) => patch<FxItem>(p, i.id, (x) => ({ ...x, all: !x.all || undefined }))) }];
-    case 'adjust': return [{ icon: 'filter', label: 'filters', run: open('filter') }, { icon: 'adjust', label: 'adjust', run: open('adjust') }, split, del, copy, { icon: 'layers', label: 'over_all', on: !!i.all, run: () => edit((p) => patch<AdjustItem>(p, i.id, (x) => ({ ...x, all: !x.all || undefined }))) }];
-    case 'audio': return [split, { icon: 'volume', label: 'volume', run: open('volume') }, { icon: 'beat', label: 'beats', run: open('beats') }, { icon: 'speed', label: 'speed', run: open('speed') }, del, { icon: 'voice', label: 'voice', run: open('voice') }, { icon: 'denoise', label: 'denoise', run: open('denoise') }, copy];
+    case 'text': return [open('look', 'edit', 'edit', 'text', 'kb'), open('look', 'style', 'presets', 'text', 'look'), open('look', 'font', 'font', 'text', 'font'), open('look', 'adjust', 'style', 'text', 'style'), anim, split, del, ...ends, copy, open('look', 'caption', 'karaoke', 'text', 'hi'), track, blend, place, ...kf, ...stack, ...common(i)];
+    case 'sticker': {
+      const d = stickerById(i.sticker), can = !!d?.color || d?.text !== undefined || i.sticker === 'emoji';
+      return [...(i.art ? [open('look', 'brush', 'edit', 'draw')] : [...when(can, open('look', 'edit', 'edit', 'sticker', 'edit')), open('look', 'replace', 'replace', 'sticker', 'swap')]), anim, split, del, ...ends, copy, track, blend, place, ...kf, ...stack, ...common(i)];
+    }
+    case 'fx': return [open('look', 'fx', 'effects', 'fx'), open('look', 'strength', 'strength', 'strength'), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
+    case 'adjust': return [open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'strength', 'strength', 'strength'), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
+    case 'audio': return [split, open('sound', 'volume', 'volume', 'volume'), open('sound', 'beat', 'beats', 'beats'), open('cut', 'speed', 'speed', 'speed'), del, ...ends, open('sound', 'voice', 'voice', 'voice'), open('sound', 'eq', 'eq', 'eq'), open('sound', 'denoise', 'denoise', 'denoise'), ...kf, open('sound', 'silence', 'silence', 'silence'), tool('sound', 'sync', 'sync', () => void syncSel()), copy, ...common(i)];
   }
 }
 
+/** Several items at once. */
+function many(p: Project, ids: Id[]): Tool[] {
+  const items = ids.flatMap((id) => { const f = find(p, id); return f ? [f.item] : []; }), off = !items.length, grouped = items.some((i) => i.group), hidden = !off && items.every((i) => i.off), locked = !off && items.every((i) => i.lock);
+  return [
+    tool('order', 'select', 'select_many', () => { adding.value = !adding.peek(); if (off) multi.value = null; }, { on: adding.value }),
+    tool('cut', 'trash', 'delete', deleteSel, { off, warn: true }), tool('order', grouped ? 'ungroup' : 'group', grouped ? 'ungroup' : 'group', groupSel, { off: !grouped && items.length < 2 }), tool('order', 'combine', 'combine', combineSel, { off }),
+    tool('order', 'copy', 'duplicate', copySel, { off }), tool('order', 'copy', 'copy', copyItems, { off }), ...when(lookFrom.value, open('order', 'wand', 'paste_look', 'look', undefined, { off })),
+    tool('cut', 'split', 'split', splitHere, { off }), tool('cut', 'triml', 'trim_l', () => trimTo('l'), { off }), tool('cut', 'trimr', 'trim_r', () => trimTo('r'), { off }),
+    tool('order', hidden ? 'eye' : 'eyeoff', hidden ? 'show' : 'hide', () => flag('off'), { off, on: hidden }), tool('order', locked ? 'unlock' : 'lock', locked ? 'unlock' : 'lock', () => flag('lock'), { off, on: locked }),
+  ];
+}
+const current = (): Tool[] => { const i = selected.value; return multi.value ? many(project.value!, [...multi.value]) : i ? tools(i, onMain.value) : root(); };
+/** Everything there is to do right now. With nothing chosen: what can be added, and what can be done to the clip under the line. */
+export function allTools(): Tool[] {
+  const id = !multi.value && !selected.value && clipAtHead(), c = id && find(project.value!, id)?.item;
+  return c ? [...current().filter((x) => x.label !== 'edit'), ...tools(c, true).filter((x) => x.label !== 'select_many').map((x) => ({ ...x, run: onClip(x.run) }))] : current();
+}
+
 export function Toolbar() {
-  const i = selected.value, ref = useRef<HTMLDivElement>(null), list = i ? tools(i, onMain.value) : root();
-  useEffect(() => { ref.current?.scrollTo({ left: 0 }); }, [i?.id, i?.kind]);
+  const i = selected.value, m = multi.value, ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.scrollTo({ left: 0 }); }, [i?.id, i?.kind, !m]);
   return (
-    <nav class={`bar ${i ? 'sub' : ''}`}>
-      {i && <button type="button" class="bar-x" aria-label={t('back')} onClick={() => { sel.value = null; }}><Icon n="down" s={22} /></button>}
+    <nav class={`bar ${i || m ? 'sub' : ''}`}>
+      {(i || m) && <button type="button" class="bar-x" aria-label={t('back')} onClick={chooseNone}><Icon n="down" s={22} /></button>}
+      {m && <span class="bar-n">{m.size ? <><b>{m.size}</b>{t('n_chosen')}</> : t('choose_more')}</span>}
       <div class="bar-s" ref={ref}>
-        {list.map((x, n) => <button type="button" key={x.label + x.icon + n} class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={x.run}><Icon n={x.icon} s={23} /><span>{t(x.label)}</span></button>)}
+        {current().map((x, n) => <button type="button" key={x.label + x.icon + n} class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={x.run}><Icon n={x.icon} s={23} /><span>{t(x.label)}</span></button>)}
       </div>
+      <button type="button" class="bar-all" aria-label={t('all_tools')} title={t('all_tools')} onClick={() => { panel.value = { id: 'tools' }; }}><Icon n="grid" s={21} /></button>
     </nav>
   );
 }

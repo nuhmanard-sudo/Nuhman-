@@ -5,7 +5,7 @@ import {
   type AnyItem, type AudioItem, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, cutToBeats, detachAudio, duplicate, find, freeze, insertIndex, insertMain, isMain, move, patch, remove, reorder, replaceAsset, split, toMain, toOverlay, toggleKey,
+  addAudio, addLayer, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, remove, reorder, replaceAsset, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { assetOf, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
 import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
@@ -14,7 +14,8 @@ import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import { haptic } from '@/platform';
 import { chooseFiles } from './files';
 import { lang, nameOf, t } from './i18n';
-import { busy, clipAtHead, edit, now, openProject, panel, project, say, sel, selected, thePlayer } from './state';
+import { stillOf } from './jobs';
+import { busy, chooseMany, chooseNone, chosenIds, clipAtHead, edit, now, openProject, panel, prefs, project, say, sel, selected, thePlayer } from './state';
 
 export const PICTURES = 'image/*,video/*';
 export const SOUNDS = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.amr';
@@ -35,13 +36,13 @@ export async function importAll(files: File[]): Promise<Asset[]> {
   return out;
 }
 
-const STILL = 3;
-export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? STILL : Math.max(MIN_DUR, a.dur));
+export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? prefs.peek().photo : Math.max(MIN_DUR, a.dur));
 
-/** Closest standard shape for the first clip. */
-function shapeFor(a: Asset): { w: number; h: number } {
+/** Closest common shape for the first clip, or exactly its own. */
+export function shapeFor(a: Asset, exact = false): { w: number; h: number } {
+  if (exact) { const k = 1080 / Math.min(a.w, a.h), m = Math.min(1, 1920 / (Math.max(a.w, a.h) * k)), even = (n: number) => Math.round((n * k * m) / 2) * 2; return { w: even(a.w), h: even(a.h) }; }
   const r = Math.log((a.w || 9) / (a.h || 16));
-  const near = [...RATIOS].sort((x, y) => Math.abs(Math.log(x.w / x.h) - r) - Math.abs(Math.log(y.w / y.h) - r))[0];
+  const near = RATIOS.slice(0, 6).sort((x, y) => Math.abs(Math.log(x.w / x.h) - r) - Math.abs(Math.log(y.w / y.h) - r))[0];
   return Math.abs(Math.log(near.w / near.h) - r) < 0.12 ? { w: near.w, h: near.h } : a.w >= a.h ? { w: 1920, h: 1080 } : { w: 1080, h: 1920 };
 }
 const untouched = (p: Project) => !p.main.length && !p.layers.length && !p.template;
@@ -114,7 +115,7 @@ export function addMediaFlow(to: 'main' | 'over' = 'main') { sel.value = null; p
 /* ------------------------------------------------------------------ layers */
 
 /** Length for a new layer: 3 seconds, or what is left of the video when less. */
-const room = (want = 3) => { const p = project.peek()!, left = duration(p) - now(); return left > 0.4 ? Math.min(want, Math.max(left, Math.min(want, 1))) : want; };
+export const room = (want = 3) => { const p = project.peek()!, left = duration(p) - now(); return left > 0.4 ? Math.min(want, Math.max(left, Math.min(want, 1))) : want; };
 const put = (item: LayerItem) => { edit((p) => addLayer(p, item)); sel.value = item.id; thePlayer()?.pause(); };
 
 export function addText(preset?: string, text = '') {
@@ -146,8 +147,11 @@ export function addSound(asset: Id, name: string, dur: number, over: Partial<Aud
 const target = (): AnyItem | null => { const p = project.peek(); return p ? find(p, sel.peek() ?? clipAtHead())?.item ?? null : null; };
 
 export function splitHere() {
-  const p = project.peek(), i = target();
+  const p = project.peek(), many = chosenIds();
+  if (p && many.length > 1) { const q = splitAll(p, now(), new Set(many)); if (q === p) return say('split_edge'); haptic(14); return edit(q); }
+  const i = target();
   if (!p || !i) return say('nothing_here');
+  if (i.lock) return say('is_locked');
   const r = split(p, i.id, now());
   if (!r) return say('split_edge');
   haptic(14);
@@ -155,14 +159,17 @@ export function splitHere() {
   if (sel.peek()) sel.value = r.right;
 }
 export function deleteSel() {
-  const id = sel.peek();
-  if (!id) return;
+  const p = project.peek(), ids = chosenIds(), free = ids.filter((id) => !find(p!, id)?.item.lock);
+  if (!ids.length) return;
+  if (!free.length) return say('is_locked');
   haptic(14);
-  edit((p) => remove(p, [id]));
-  sel.value = null; panel.value = null;
+  edit((q) => remove(q, free));
+  chooseNone(); panel.value = null;
 }
 export function copySel() {
-  const p = project.peek(), id = sel.peek(), r = p && id ? duplicate(p, id) : null;
+  const p = project.peek(), many = chosenIds(), id = sel.peek();
+  if (p && many.length > 1) { const d = duplicateAll(p, many); edit(d.p); chooseMany(d.ids); thePlayer()?.seek(Math.min(...d.ids.map((x) => find(d.p, x)!.item.start)) + 0.001); return; }
+  const r = p && id ? duplicate(p, id) : null;
   if (!r) return;
   edit(r.p); sel.value = r.id;
   thePlayer()?.seek(find(r.p, r.id)!.item.start + 0.001);
@@ -172,11 +179,17 @@ export function toggleLayer() {
   if (!p || !id) return;
   edit(isMain(p, id) ? toOverlay(p, id) : toMain(p, id));
 }
+/** What the keyframe button records: the setting of the open tool, otherwise the place in the picture. */
+export function keySet(i: AnyItem, open = panel.value?.id): KeySet {
+  if (i.kind === 'audio' || open === 'volume') return 'vol';
+  if (i.kind === 'fx' || i.kind === 'adjust' || open === 'strength') return 'str';
+  return open === 'mask' ? 'mask' : 'place';
+}
 export function keyHere() {
   const i = selected.peek();
-  if (!i || !('tf' in i)) return;
+  if (!i) return;
   haptic(12);
-  edit((p) => patch<MediaItem | TextItem | StickerItem>(p, i.id, (x) => toggleKey(x, clamp(now() - x.start, 0, x.dur))));
+  edit((p) => patch(p, i.id, (x) => toggleKey(x, clamp(now() - x.start, 0, x.dur), keySet(i))));
 }
 export function detachSel() {
   const p = project.peek(), id = sel.peek(), r = p && id ? detachAudio(p, id) : null;
@@ -203,14 +216,14 @@ export async function freezeSel() {
   const a = assetOf(i.asset), at = clamp(now(), i.start, i.start + i.dur - 0.02);
   thePlayer()?.pause();
   let still = i.asset;
-  if (a?.kind === 'video') { busy.value = { text: t('freeze') }; try { still = (await grabStill(i.asset, srcTime(i, at - i.start))).id; } catch { busy.value = null; return say('err_codec'); } busy.value = null; }
+  if (a?.kind === 'video') { busy.value = { text: t('freeze') }; const s = srcTime(i, at - i.start); try { still = i.sub ? await stillOf(i, s) : (await grabStill(i.asset, s)).id; } catch { busy.value = null; return say('err_codec'); } busy.value = null; }
   const r = freeze(project.peek()!, i.id, at, still);
   edit(r.p); sel.value = r.id;
 }
 
 export async function reverseSel() {
   const i = selected.peek(), a = i && 'asset' in i ? assetOf(i.asset) : undefined;
-  if (i?.kind !== 'media' || a?.kind !== 'video') return;
+  if (i?.kind !== 'media' || a?.kind !== 'video' || i.sub) return;
   const span = srcSpan(i);
   if (a.rev && assetOf(a.rev.of)) { // second tap: back to the original
     const { of, from, to } = a.rev;

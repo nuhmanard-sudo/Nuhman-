@@ -2,14 +2,15 @@
 import { signal, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { duration } from '@/engine/model';
-import { Cancelled, estimate, exportFrame, exportProject, maxShort, sizeFor, type ExportOpts, type Result } from '@/engine/export/export';
+import { coverShot } from '@/engine/cover';
+import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, maxShort, sizeFor, type ExportOpts, type Result } from '@/engine/export/export';
 import { canShare, saveFile, shareFile, stayAwake } from '@/platform';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { now, project, say, saveNow, thePlayer } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
-import { Seg } from './widgets';
+import { Seg, Slider, Toggle } from './widgets';
 
 export const exporting = signal(false);
 type Kind = 'video' | 'gif' | 'audio' | 'photo' | 'text';
@@ -17,14 +18,14 @@ const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? 
 const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.x.' + k, v); return localStorage.getItem('kathrika.x.' + k); } catch { return null; } };
 
 export function ExportScreen() {
-  const p = project.value!, kind = useSignal<Kind>('video'), short = useSignal(+(memo('short') ?? 1080)), fps = useSignal(+(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal') ?? 'normal'), top = useSignal(2160);
+  const p = project.value!, kind = useSignal<Kind>('video'), short = useSignal(+(memo('short') ?? 1080)), fps = useSignal(+(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'), top = useSignal(2160), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
   const run = useSignal<{ done: number; left?: number } | null>(null), res = useSignal<Result | null>(null), err = useSignal(''), url = useSignal(''), saved = useSignal(''), stop = useRef<AbortController | null>(null), at = useRef(now());
-  useEffect(() => { void maxShort(p).then((m) => { top.value = m; if (short.peek() > m) short.value = m; }); return () => stop.current?.abort(); }, []);
+  useEffect(() => { void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); void maxShort(p).then((m) => { top.value = m; if (short.peek() > m) short.value = m; }); return () => stop.current?.abort(); }, []);
   useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => URL.revokeObjectURL(u); }, [res.value]);
   const k = kind.value, end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
-  const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value };
+  const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
   const go = async () => {
-    memo('short', String(short.value)); memo('fps', String(fps.value)); memo('q', q.value);
+    memo('short', String(short.value)); memo('fps', String(fps.value)); memo('q', q.value); memo('mbps', String(mbps.value)); memo('cov', front.value ? '1' : '0'); if (hevc.value !== null) memo('hevc', hevc.value ? '1' : '0');
     err.value = ''; saved.value = ''; run.value = { done: 0 };
     stop.current = new AbortController();
     thePlayer()?.pause();
@@ -43,6 +44,7 @@ export function ExportScreen() {
   };
   const name = () => `${(p.name || 'Kathrika').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.${res.value!.ext}`;
   const save = async () => { const r = await saveFile(res.value!.blob, name()); if (r === 'saved' || r === 'shared') { saved.value = r; say('saved'); } else if (r !== 'cancelled') say(r === 'too_big' ? 'too_big' : 'save_failed', undefined, 5000); };
+  const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); if (o === 'saved' || o === 'shared') say('saved'); else if (o !== 'cancelled') say('save_failed', undefined, 5000); };
   const close = () => { stop.current?.abort(); exporting.value = false; thePlayer()?.redraw(); };
   const r = res.value, ratio = p.w / p.h;
   return (
@@ -59,6 +61,7 @@ export function ExportScreen() {
             <div class="xp-a">
               <button type="button" class="btn pri big" onClick={save}><Icon n={saved.value ? 'check' : 'download'} s={21} />{saved.value ? t('saved') : t('save_phone')}</button>
               {canShare(r.blob, name()) && <button type="button" class="btn big" onClick={async () => { if ((await shareFile(r.blob, name())) === 'failed') say('save_failed'); }}><Icon n="share" s={21} />{t('share')}</button>}
+              {k === 'video' && p.cover && <button type="button" class="btn big" onClick={() => void saveCover()}><Icon n="image" s={21} />{t('save_cover')}</button>}
               <button type="button" class="tx" onClick={() => { res.value = null; }}>{t('back')}</button>
             </div>
           </>
@@ -76,7 +79,10 @@ export function ExportScreen() {
               <>
                 <h3>{t('resolution')}</h3><Seg opts={([480, 720, 1080, 1440, 2160] as const).filter((s) => s <= top.value).map((s) => [String(s), s === 2160 ? '4K' : s === 1440 ? '2K' : `${s}p`] as const)} value={String(short.value)} onPick={(v) => { short.value = +v; }} />
                 <h3>{t('fps')}</h3><Seg opts={[24, 25, 30, 50, 60].map((s) => [String(s), String(s)] as const)} value={String(fps.value)} onPick={(v) => { fps.value = +v; }} />
-                <h3>{t('quality')}</h3><Seg opts={[['small', t('q_small')], ['normal', t('q_normal')], ['high', t('q_high')]]} value={q.value as 'small'} onPick={(v) => { q.value = v as 'normal'; }} />
+                <h3>{t('quality')}</h3><Seg opts={[['small', t('q_small')], ['normal', t('q_normal')], ['high', t('q_high')], ['own', t('q_own')]]} value={q.value as 'small'} onPick={(v) => { if (v === 'own' && q.value !== 'own') { const [w, h] = sizeFor(p, short.value); mbps.value = Math.max(1, Math.round(bitrateFor(w, h, fps.value, q.value) / 1e6)); } q.value = v as 'normal'; }} />
+                {q.value === 'own' && <Slider label={t('mbps')} value={mbps.value} min={1} max={100} def={12} onInput={(v) => { mbps.value = v; }} />}
+                {hevc.value !== null && <Toggle label={t('hevc')} hint={t('hevc_hint')} on={hevc.value} onSet={(v) => { hevc.value = v; }} />}
+                {!!p.cover && <Toggle label={t('cover_first')} hint={t('cover_first_hint')} on={front.value} onSet={(v) => { front.value = v; }} />}
               </>
             )}
             {k === 'gif' && <p class="hint">{t('gif_hint')}</p>}

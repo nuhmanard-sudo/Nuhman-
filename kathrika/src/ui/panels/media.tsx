@@ -14,33 +14,35 @@ import { canRecord, haptic } from '@/platform';
 import { addMain, addOver, addSound, cutMainToBeats, findBeatsSel, importAll, PICTURES, replaceWith, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, nameOf, t } from '../i18n';
-import { confirmBox, edit, now, panel, project, say, selected, thePlayer } from '../state';
+import { confirmBox, edit, now, panel, project, say, selected, thePlayer, whole } from '../state';
 import { Thumb } from '../thumbs';
 import { clock } from '../timeline';
 import { cats, Cell, chooseFiles, Chips, Seg, Sheet, SWATCHES } from '../widgets';
+import { setBg } from './clip';
 import { demo } from './library';
 
 /* ------------------------------------------------------------------ photos and videos */
 
 export function MediaPanel() {
   const to = panel.value?.tab ?? 'main', tab = useSignal<'mine' | 'stock' | 'color'>('mine'), cat = useSignal('all'), many = to === 'main' || to === 'over', picked = useSignal<string[]>([]);
-  const list = [...assets.value.values()].filter((a) => (a.kind === 'video' || (a.kind === 'image' )) && (to !== 'bg' || a.kind === 'image')).sort((a, b) => b.created - a.created);
+  const list = [...assets.value.values()].filter((a) => (a.kind === 'video' || (a.kind === 'image' )) && ((to !== 'bg' && to !== 'cover') || a.kind === 'image')).sort((a, b) => b.created - a.created);
   const use = (l: Asset[]) => {
     if (!l.length) return;
     if (to === 'over') addOver(l);
     else if (to === 'replace') replaceWith(l[0]);
-    else if (to === 'bg') { edit((p) => ({ ...p, bg: { t: 'image', asset: l[0].id } })); panel.value = { id: 'canvas', tab: 'bg' }; }
+    else if (to === 'bg') { setBg({ t: 'image', asset: l[0].id }); panel.value = { id: 'canvas', tab: 'bg' }; }
+    else if (to === 'cover') { edit((p) => ({ ...p, cover: { t: 0, asset: l[0].id } })); panel.value = { id: 'cover' }; }
     else addMain(l);
   };
-  const open = async () => use((await importAll(await chooseFiles(to === 'bg' ? 'image/*' : PICTURES, many))).filter((a) => a.kind === 'video' || a.kind === 'image'));
+  const open = async () => use((await importAll(await chooseFiles(to === 'bg' || to === 'cover' ? 'image/*' : PICTURES, many))).filter((a) => a.kind === 'video' || a.kind === 'image'));
   const tap = (id: string) => { if (!many) return use([assetOf(id)!]); picked.value = picked.value.includes(id) ? picked.value.filter((x) => x !== id) : [...picked.value, id]; };
   const drop = async (a: Asset) => {
-    const used = (await db.all<Project>('projects').catch(() => [])).some((p) => assetIds(p).has(a.id)) || (project.peek() && assetIds(project.peek()!).has(a.id));
+    const used = (await db.all<Project>('projects').catch(() => [])).some((p) => assetIds(p).has(a.id)) || (whole() && assetIds(whole()!).has(a.id));
     if (!used && (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true))) await deleteAsset(a.id);
   };
   const scenes = useMemo(() => new Map(SCENES.map((s) => [s.id, demo('scene:' + s.id, {}, 6)])), []);
   return (
-    <Sheet title={to === 'replace' ? t('replace') : t('add_clip')} tall tabs={to === 'bg' ? undefined : <Seg small opts={[['mine', t('mine')], ['stock', t('stock')], ['color', t('colors')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
+    <Sheet title={to === 'replace' ? t('replace') : to === 'cover' ? t('cover') : to === 'bg' ? t('background') : t('add_clip')} tall tabs={to === 'bg' || to === 'cover' ? undefined : <Seg small opts={[['mine', t('mine')], ['stock', t('stock')], ['color', t('colors')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'mine' && (
         <div class="grid big">
           <button type="button" class="cell pickbig" onClick={open}><span class="cell-p"><Icon n="plus" s={30} /></span><span class="cell-n">{t('choose_files')}</span></button>

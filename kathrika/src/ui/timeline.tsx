@@ -2,29 +2,31 @@
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { clamp, duration, srcTime, transDur, type AnyItem, type AudioItem, type Id, type MediaItem, type Project } from '@/engine/model';
-import { find, groupOf, keyTimes, move, reorder, trim, type Group } from '@/engine/ops';
-import { assetOf, bitmapOf, stripOf, stripVersion } from '@/engine/media/assets';
+import { find, groupOf, keyTimes, members, move, moveAll, moveKey, patch, reorder, trim, valueAt, type Group } from '@/engine/ops';
+import { assetOf, bitmapOf, builtinSounds, stripOf, stripVersion } from '@/engine/media/assets';
 import { pcmNow, pcmVersion, repeats } from '@/engine/audio/pcm';
 import { filterById, fxById, stickerById } from '@/data';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
-import { edit, follow, now, panel, pps, project, seal, sel, thePlayer } from './state';
-import { StickerThumb } from './thumbs';
+import { adding, chooseMany, chooseNone, edit, follow, multi, now, panel, pps, prefs, project, say, seal, sel, thePlayer } from './state';
+import { drawThumb, StickerThumb } from './thumbs';
 import { addMediaFlow, addText, muteMain } from './actions';
+import { toggleChosen } from './arrange';
+import { clock } from './clock';
 
 const H: Record<'main' | Group, number> = { main: 54, over: 42, text: 30, fx: 30, audio: 38 };
 const GAP = 5, RULER = 22;
 /** Part of the timeline worth drawing, in content pixels. */
 const win = signal<[number, number]>([0, 2000]);
 const width = signal(360);
-const drag = signal<{ id: Id } | null>(null);
+const drag = signal<ReadonlySet<Id> | null>(null);
 const lift = signal<{ id: Id; index: number; x: number } | null>(null);
 let blockScroll = false;
 /** When the last drag ended: a mouse release also counts as a click on whatever lies under it. */
 let dragged = 0;
 
-export const clock = (s: number, frames = false, fps = 30) => { s = Math.max(0, s + 1e-6); const m = Math.floor(s / 60), r = Math.floor(s % 60); return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}${frames ? `.${String(Math.floor((s % 1) * fps)).padStart(2, '0')}` : ''}`; };
+export { clock };
 
 /* ------------------------------------------------------------------ rows */
 
@@ -83,15 +85,16 @@ export function Timeline() {
   const ctx: Ctx = { sc, pad, k, p };
   return (
     <div class="tl">
-      <div class="tl-s" ref={sc} onScroll={scrolled} onPointerDown={() => { if (pl?.playing.peek()) pl.pause(); }} onClick={(e) => { if (performance.now() - dragged > 150 && !(e.target as HTMLElement).closest('.it,.tr,button')) { sel.value = null; if (panel.peek()) panel.value = null; } }}>
+      <div class="tl-s" ref={sc} onScroll={scrolled} onPointerDown={() => { if (pl?.playing.peek()) pl.pause(); }} onClick={(e) => { if (performance.now() - dragged > 150 && !adding.peek() && !(e.target as HTMLElement).closest('.it,.tr,button')) { chooseNone(); if (panel.peek()) panel.value = null; } }}>
         <div class="tl-c" style={{ width: total * k + pad * 2, height: Math.max(height + 6, 40) }}>
-          <Ruler k={k} pad={pad} total={total} />
+          <Ruler k={k} pad={pad} total={total} p={p} />
           {!p.main.length && total === 0 && <button type="button" class="tl-e" style={{ left: pad + 10, top: main, height: H.main }} onClick={() => addMediaFlow()}><Icon n="plus" s={18} />{t('start_here')}</button>}
-          <div class="tl-m" style={{ top: main, height: H.main, left: pad }}>{p.main.map((c, i) => <Item key={c.id} i={c} y={0} h={H.main} c={ctx} main next={p.main[i + 1]} />)}</div>
+          <div class="tl-m" style={{ top: main, height: H.main, left: pad }}>{p.main.map((c) => <Item key={c.id} i={c} y={0} h={H.main} c={ctx} main />)}</div>
           {p.main.slice(0, -1).map((c, i) => { const d = transDur(c, p.main[i + 1]); return <button type="button" key={'t' + c.id} class={`tr ${c.trans ? 'on' : ''}`} aria-label={t('transition')} style={{ left: pad + (c.start + c.dur - d / 2) * k, top: main + H.main / 2 }} onClick={() => { sel.value = c.id; panel.value = { id: 'trans' }; }}><i /></button>; })}
           {list.map((r) => (r.g === 'audio' ? p.audio : p.layers).filter((x) => groupOf(x) === r.g && x.lane === r.lane).map((x) => <Item key={x.id} i={x} y={r.y} h={r.h} c={ctx} />))}
           {!!sound.length && <button type="button" class={`mall ${sound.every((m) => m.muted) ? 'on' : ''}`} style={{ left: pad - 58, top: main, height: H.main }} onClick={muteMain}><Icon n={sound.every((m) => m.muted) ? 'mute' : 'volume'} s={19} />{t(sound.every((m) => m.muted) ? 'sound_off' : 'mute_all')}</button>}
-          {empty.map((r) => <button type="button" key={r.g} class="ghost" style={{ left: pad, top: r.y, height: r.h, width: Math.max(total * k, 150) }} onClick={() => { sel.value = null; if (r.g === 'text') addText(); panel.value = { id: r.g === 'text' ? 'text' : 'sound' }; }}><span><Icon n={r.g === 'text' ? 'text' : 'music'} s={15} />{t(r.g === 'text' ? 'add_text' : 'add_sound')}</span></button>)}
+          {!!p.main.length && <button type="button" class="mall" style={{ left: pad - 58 - (sound.length ? 50 : 0), top: main, height: H.main }} onClick={() => { chooseNone(); panel.value = { id: 'cover' }; }}><Icon n="image" s={19} />{t('cover')}</button>}
+          {empty.map((r) => <button type="button" key={r.g} class="ghost" style={{ left: pad, top: r.y, height: r.h, width: Math.max(total * k, 150) }} onClick={() => { chooseNone(); if (r.g === 'text') addText(); panel.value = { id: r.g === 'text' ? 'text' : 'sound' }; }}><span><Icon n={r.g === 'text' ? 'text' : 'music'} s={15} />{t(r.g === 'text' ? 'add_text' : 'add_sound')}</span></button>)}
           {total > 0 && <Beats p={p} k={k} pad={pad} top={RULER} h={H.main + GAP} />}
         </div>
       </div>
@@ -102,12 +105,17 @@ export function Timeline() {
 }
 export function zoom(v: number, at = now()) { v = clamp(v, 4, 600); if (v === pps.peek()) return; pps.value = v; void at; }
 
-function Ruler({ k, pad, total }: { k: number; pad: number; total: number }) {
+function Ruler({ k, pad, total, p }: { k: number; pad: number; total: number; p: Project }) {
   const [a, b] = win.value;
   const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => s * k >= 58) ?? 1200;
   const out = [];
   for (let s = Math.max(0, Math.floor((a - pad) / k / step)) * step; s <= total + step && s * k + pad < b; s += step) out.push(<span key={s.toFixed(2)} style={{ left: pad + s * k }}>{step < 1 ? `${+s.toFixed(1)}s` : clock(s)}</span>);
-  return <div class="ruler" style={{ height: RULER, backgroundPositionX: pad, backgroundSize: `${(step * k) / 4}px 5px` }}>{out}</div>;
+  return <div class="ruler" style={{ height: RULER, backgroundPositionX: pad, backgroundSize: `${(step * k) / 4}px 5px` }}>{out}{p.markers?.map((m) => <Flag key={m.t} m={m} x={pad + m.t * k} />)}</div>;
+}
+
+/** A marker: tap to go there, tap again to change it. */
+function Flag({ m, x }: { m: { t: number; c: string; name?: string }; x: number }) {
+  return <button type="button" class="mkr" aria-label={`${t('marker')} ${clock(m.t)}`} style={{ left: x, color: m.c }} onClick={(e) => { e.stopPropagation(); if (performance.now() - dragged < 150) return; const pl = thePlayer(); if (pl && Math.abs(now() - m.t) > 0.03) pl.seek(m.t + 1e-4); else { chooseNone(); panel.value = { id: 'markers' }; } }}><i />{m.name && <span>{m.name}</span>}</button>;
 }
 
 /** Beat marks of the music, drawn across the clips so cuts can be lined up. */
@@ -120,16 +128,16 @@ function Beats({ p, k, pad, top, h }: { p: Project; k: number; pad: number; top:
 
 interface Ctx { sc: { current: HTMLDivElement | null }; pad: number; k: number; p: Project }
 
-/** Times worth sticking to while dragging. */
-function targets(p: Project, id: Id): number[] {
-  const out = [0, now()];
-  for (const c of p.main) if (c.id !== id) out.push(c.start, c.start + c.dur);
-  for (const c of [...p.layers, ...p.audio]) if (c.id !== id) out.push(c.start, c.start + c.dur);
+/** Times worth sticking to while dragging these. */
+function targets(p: Project, mine: ReadonlySet<Id>): number[] {
+  const out = [0, now(), ...(p.markers ?? []).map((m) => m.t)];
+  for (const c of [...p.main, ...p.layers, ...p.audio]) if (!mine.has(c.id)) out.push(c.start, c.start + c.dur);
   for (const a of p.audio) for (const s of a.beats ?? []) out.push(a.start + (s - a.in) / a.speed);
   return out;
 }
 let stuck = NaN;
 function stick(v: number, to: number[], k: number): number {
+  if (!prefs.peek().snap) return v;
   let best = v, d = 9 / k;
   for (const x of to) if (Math.abs(x - v) < d) { d = Math.abs(x - v); best = x; }
   const hit = best !== v ? best : NaN;
@@ -153,8 +161,8 @@ function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => 
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 }
 
-function Item({ i, y, h, c, main, next }: { i: AnyItem; y: number; h: number; c: Ctx; main?: boolean; next?: MediaItem }) {
-  const on = sel.value === i.id, moving = drag.value?.id === i.id, { k, pad } = c;
+function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; main?: boolean }) {
+  const on = sel.value === i.id, many = !!multi.value?.has(i.id), moving = !!drag.value?.has(i.id), { k, pad } = c;
   const x = (main ? 0 : pad) + i.start * k, w = Math.max(3, i.dur * k), [a, b] = win.value;
   const hold = useRef(0), held = useRef(false);
   if (pad + i.start * k > b + 200 || pad + (i.start + i.dur) * k < a - 200) return null;
@@ -162,8 +170,11 @@ function Item({ i, y, h, c, main, next }: { i: AnyItem; y: number; h: number; c:
   const pick = (e: MouseEvent) => {
     e.stopPropagation();
     if (held.current || performance.now() - dragged < 150) { held.current = false; return; }
-    if (on) { if (i.kind === 'text') panel.value = { id: 'text' }; else if (!panel.peek()) sel.value = null; return; }
-    sel.value = i.id;
+    if (adding.peek()) return toggleChosen(i.id);
+    if (on) { if (i.kind === 'text' && !i.lock) panel.value = { id: 'text' }; else if (!panel.peek()) sel.value = null; return; }
+    // the first tap takes the whole group, the next one the item itself
+    const g = i.group && !many ? members(project.peek()!, [i.id]) : [];
+    if (g.length > 1) chooseMany(g); else sel.value = i.id;
     if (panel.peek()) panel.value = null;
     const pl = thePlayer(), t0 = now();
     if (pl && (t0 < i.start - 0.01 || t0 > i.start + i.dur)) pl.seek(t0 < i.start ? i.start + 0.01 : i.start + i.dur - 0.03);
@@ -174,20 +185,28 @@ function Item({ i, y, h, c, main, next }: { i: AnyItem; y: number; h: number; c:
     const x0 = e.clientX, y0 = e.clientY;
     const cancel = () => { clearTimeout(hold.current); window.removeEventListener('pointermove', far); window.removeEventListener('pointerup', cancel); window.removeEventListener('pointercancel', cancel); };
     const far = (m: PointerEvent) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 7) { if (e.pointerType === 'mouse' && !held.current) { cancel(); begin(m); } else cancel(); } };
-    const begin = (m: PointerEvent) => { held.current = true; blockScroll = true; haptic(18); thePlayer()?.pause(); sel.value = i.id; if (main) liftClip(m); else moveItem(m); };
+    const begin = (m: PointerEvent) => {
+      held.current = true;
+      if (i.lock) return say('is_locked');
+      blockScroll = true; haptic(18); thePlayer()?.pause();
+      const set = multi.peek(), ids = set?.has(i.id) ? [...set] : members(project.peek()!, [i.id]);
+      if (!set?.has(i.id)) { adding.value = false; chooseMany(ids); }
+      if (main) liftClip(m); else moveItem(m, ids);
+    };
     window.addEventListener('pointermove', far); window.addEventListener('pointerup', cancel); window.addEventListener('pointercancel', cancel);
     hold.current = window.setTimeout(() => { cancel(); begin(e); }, 280);
   };
-  const moveItem = (e: PointerEvent) => {
-    const base = project.peek()!, to = targets(base, i.id), row = h + GAP;
-    drag.value = { id: i.id };
+  const moveItem = (e: PointerEvent, all: Id[]) => {
+    const base = project.peek()!, ids = all.filter((id) => !find(base, id)?.item.lock), mine = new Set(ids), to = targets(base, mine), row = h + GAP;
+    drag.value = mine;
     follow.value = false;
     track(e, c.sc.current!, (dx, dy) => {
       let s = i.start + dx / k;
       const l = stick(s, to, k), r = stick(s + i.dur, to, k) - i.dur;
-      s = Math.abs(l - s) > 1e-6 ? l : r;
+      s = Math.max(0, Math.abs(l - s) > 1e-6 ? l : r);
+      if (ids.length > 1) return edit(Math.abs(s - i.start) < 1e-6 ? base : moveAll(base, ids, s - i.start), 'move');
       const most = (base[i.kind === 'audio' ? 'audio' : 'layers'] as AnyItem[]).filter((q) => groupOf(q) === groupOf(i)).reduce((m, q) => Math.max(m, q.lane), 0);
-      edit(move(base, i.id, Math.max(0, s), clamp(i.lane + Math.round(dy / row), 0, most + 1)), 'move');
+      edit(move(base, i.id, s, clamp(i.lane + Math.round(dy / row), 0, most + 1)), 'move');
     }, () => finish());
   };
   const finish = (at?: number) => {
@@ -214,7 +233,7 @@ function Item({ i, y, h, c, main, next }: { i: AnyItem; y: number; h: number; c:
   };
   const edge = (side: 'l' | 'r') => (e: PointerEvent) => {
     e.stopPropagation(); e.preventDefault();
-    const base = project.peek()!, el = c.sc.current!, from = side === 'l' ? i.start : i.start + i.dur, to = targets(base, i.id), s0 = el.scrollLeft, pl = thePlayer();
+    const base = project.peek()!, el = c.sc.current!, from = side === 'l' ? i.start : i.start + i.dur, to = targets(base, new Set([i.id])), s0 = el.scrollLeft, pl = thePlayer();
     follow.value = false; blockScroll = true; pl?.pause(); haptic(8);
     // trimming the front of a main clip pulls the rest along, so the view slides to keep the finger on the edge
     const slide = main && side === 'l';
@@ -227,18 +246,30 @@ function Item({ i, y, h, c, main, next }: { i: AnyItem; y: number; h: number; c:
     }, () => finish(slide ? find(project.peek()!, i.id)!.item.start + 0.001 : undefined), !slide);
   };
   return (
-    <div class={`it k-${i.kind} ${main ? 'm' : ''} ${on ? 'on' : ''} ${moving ? 'mv' : ''} ${w < 26 ? 'thin' : ''}`} style={{ left: x, top: y, width: w, height: h }} onClick={pick} onPointerDown={press} onContextMenu={(e) => e.preventDefault()}>
+    <div class={`it k-${i.kind} ${main ? 'm' : ''} ${on || many ? 'on' : ''} ${moving ? 'mv' : ''} ${w < 26 ? 'thin' : ''} ${i.off ? 'off' : ''}`} style={{ left: x, top: y, width: w, height: h }} onClick={pick} onPointerDown={press} onContextMenu={(e) => e.preventDefault()}>
       <div class="it-b"><Body i={i} w={w} h={h} x={pad + i.start * k} /></div>
-      {on && !lift.value && <><i class="h l" onPointerDown={edge('l')} /><i class="h r" onPointerDown={edge('r')} /><Keys i={i} k={k} /></>}
+      {(i.off || i.lock || i.group) && <span class="st">{i.group && <Icon n="group" s={12} />}{i.lock && <Icon n="lock" s={12} />}{i.off && <Icon n="eyeoff" s={12} />}</span>}
+      {on && !lift.value && !i.lock && <><i class="h l" onPointerDown={edge('l')} /><i class="h r" onPointerDown={edge('r')} /><Keys i={i} c={c} /></>}
       {on && <span class="len">{i.dur.toFixed(1)}s</span>}
-      {main && next && null}
+      {many && adding.value && <b class="ck"><Icon n="check" s={13} w={3} /></b>}
     </div>
   );
 }
 
-function Keys({ i, k }: { i: AnyItem; k: number }) {
-  if (!('kf' in i) || !i.kf) return null;
-  return <>{keyTimes(i).filter((x) => x >= -0.01 && x <= i.dur + 0.01).map((x) => <button type="button" key={x} class="kf" aria-label={t('keyframe')} style={{ left: x * k }} onClick={(e) => { e.stopPropagation(); thePlayer()?.seek(i.start + x); }} />)}</>;
+/** Keyframes: tap to go to one, drag to change when it happens. */
+function Keys({ i, c }: { i: AnyItem; c: Ctx }) {
+  const { k } = c, times = 'kf' in i && i.kf ? keyTimes(i).filter((x) => x >= -0.01 && x <= i.dur + 0.01) : [];
+  const grab = (x: number) => (e: PointerEvent) => {
+    e.stopPropagation();
+    const base = project.peek()!;
+    let moved = false;
+    track(e, c.sc.current!, (dx) => {
+      if (!moved) { if (Math.abs(dx) < 5) return; moved = true; blockScroll = true; follow.value = false; thePlayer()?.pause(); haptic(10); }
+      edit(patch(base, i.id, (q) => moveKey(q, x, clamp(stick(i.start + x + dx / k, [now(), ...(base.markers ?? []).map((m) => m.t)], k) - i.start, 0, i.dur))), 'key:' + i.id);
+    }, () => { if (!moved) return thePlayer()?.seek(i.start + x + 1e-4); blockScroll = false; follow.value = true; seal(); }, false);
+  };
+  // told apart by their order: the one being dragged changes its time
+  return <>{times.map((x, n) => <button type="button" key={n} class="kf" aria-label={t('keyframe')} style={{ left: x * k }} onPointerDown={grab(x)} onClick={(e) => e.stopPropagation()} />)}</>;
 }
 
 /* ------------------------------------------------------------------ what an item looks like */
@@ -247,10 +278,10 @@ function Body({ i, w, h, x }: { i: AnyItem; w: number; h: number; x: number }) {
   switch (i.kind) {
     case 'media': return <><Film i={i} w={w} h={h} x={x} /><span class="tag">{i.muted && assetOf(i.asset)?.audio && <Icon n="mute" s={12} />}{(i.curve || i.speed !== 1) && <em>{i.curve ? '~' : ''}{i.curve ? t('curve') : `${+i.speed.toFixed(2)}x`}</em>}{(i.filter || i.adj || i.lut) && <Icon n="filter" s={12} />}{!!i.fx?.length && <Icon n="fx" s={12} />}{i.anim && (i.anim.in || i.anim.out || i.anim.loop) && <Icon n="anim" s={12} />}</span></>;
     case 'text': return <span class="cap"><Icon n="text" s={14} />{i.text.replace(/\n/g, ' ')}</span>;
-    case 'sticker': return <span class="cap"><StickerThumb id={i.sticker} s={24} text={i.text} color={i.color} />{nameOf(stickerById(i.sticker) ?? { name: '' })}</span>;
+    case 'sticker': return i.art ? <span class="cap"><Icon n="brush" s={14} />{t('draw')}</span> : <span class="cap"><StickerThumb id={i.sticker} s={24} text={i.text} color={i.color} />{nameOf(stickerById(i.sticker) ?? { name: '' })}</span>;
     case 'fx': return <span class="cap"><Icon n="fx" s={14} />{nameOf(fxById(i.fx.id) ?? { name: '' })}</span>;
     case 'adjust': return <span class="cap"><Icon n={i.filter && !i.adj ? 'filter' : 'adjust'} s={14} />{i.filter ? nameOf(filterById(i.filter.id) ?? { name: '' }) : t('adjust')}</span>;
-    case 'audio': return <><Wave i={i} w={w} h={h} x={x} /><span class="cap">{i.asset.startsWith('sfx:') ? null : <Icon n="music" s={13} />}{i.name}</span></>;
+    case 'audio': return <><Wave i={i} w={w} h={h} x={x} /><span class="cap">{i.asset.startsWith('sfx:') ? null : <Icon n="music" s={13} />}{nameOf(builtinSounds.get(i.asset) ?? { name: i.name })}</span></>;
   }
 }
 
@@ -279,6 +310,7 @@ function Film({ i, w, h, x }: { i: MediaItem; w: number; h: number; x: number })
     const cover = (src: CanvasImageSource, sw: number, sh: number, dx: number, dw: number) => { const s = Math.max(dw / sw, h / sh); c.save(); c.beginPath(); c.rect(dx, 0, dw + 0.5, h); c.clip(); c.drawImage(src, dx + dw / 2 - (sw * s) / 2, h / 2 - (sh * s) / 2, sw * s, sh * s); c.restore(); };
     if (a?.kind === 'image') { const b = bitmapOf(i.asset, () => { stripVersion.value++; }); if (b) { const tw = clamp((h * b.w) / b.h, h * 0.6, h * 1.8); for (let q = Math.floor(from / tw); q * tw < to; q++) cover(b.src, b.w, b.h, q * tw, tw); } return; }
     if (a?.kind === 'scene') { const s = sceneTile(i.asset); if (s) { const tw = h * 0.8; for (let q = Math.floor(from / tw); q * tw < to; q++) cover(s, s.width, s.height, q * tw, tw); } return; }
+    if (i.sub) { const tw = clamp((h * i.sub.w) / i.sub.h, h * 0.56, h * 1.7); for (let q = Math.floor(from / tw); q * tw < to; q++) { const f = subTile(i, srcTime(i, clamp(((q + 0.5) * tw) / k, 0, i.dur)), v); if (f) cover(f, f.width, f.height, q * tw, tw); } return; }
     const st = stripOf(i.asset);
     if (!st) return;
     const tw = clamp(h * st.aspect, h * 0.56, h * 1.7);
@@ -294,6 +326,17 @@ function Film({ i, w, h, x }: { i: MediaItem; w: number; h: number; x: number })
 const tiles = new Map<string, HTMLCanvasElement | null>();
 let tileMaker: ((asset: string) => HTMLCanvasElement | null) | null = null;
 export const setTileMaker = (f: typeof tileMaker) => { tileMaker = f; };
+/** Pictures along a combined clip. One that still lacked something is drawn again when more has loaded. */
+const subs = new Map<string, { cv: HTMLCanvasElement; ok: boolean; v: number }>();
+function subTile(m: MediaItem, at: number, v: number): HTMLCanvasElement | null {
+  const sub = m.sub!, t0 = Math.min(Math.round(at * 4) / 4, duration(sub) - 0.02), key = `${m.asset}@${t0.toFixed(2)}`, old = subs.get(key);
+  if (old && (old.ok || old.v === v)) return old.cv;
+  const cv = old?.cv ?? document.createElement('canvas'), s = 80 / Math.max(sub.w, sub.h);
+  if (!old) { cv.width = Math.max(8, Math.round(sub.w * s)); cv.height = Math.max(8, Math.round(sub.h * s)); }
+  if (subs.size > 400) subs.clear();
+  try { subs.set(key, { cv, ok: drawThumb(sub, Math.max(0, t0), cv), v }); } catch { return null; }
+  return cv;
+}
 function sceneTile(asset: string): HTMLCanvasElement | null { if (!tiles.has(asset)) tiles.set(asset, tileMaker?.(asset) ?? null); return tiles.get(asset)!; }
 
 function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number }) {
@@ -301,19 +344,21 @@ function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number })
   return useStrip(w, h, x, (c, from, to) => {
     const pcm = pcmNow(i.asset);
     if (!pcm) return;
+    const keyed = !!i.kf?.vol?.length;
     c.fillStyle = 'rgba(255,255,255,.5)';
     const mid = h / 2 + 4, amp = h / 2 - 7, bar = 3, N = pcm.peaks.length, end = repeats(i.asset) ? Infinity : N;
     for (let px = Math.floor(from / bar) * bar; px < to; px += bar) {
       const t0 = px / k, a = Math.floor((i.in + t0 * i.speed) * 100), b = Math.max(a + 1, Math.floor((i.in + ((px + bar) / k) * i.speed) * 100));
       let m = 0;
       for (let q = a; q < b && q < end; q += Math.max(1, Math.floor((b - a) / 12))) m = Math.max(m, pcm.peaks[q % N]);
-      let g = Math.min(1, i.muted ? 0 : i.vol);
+      let g = Math.min(1, i.muted ? 0 : keyed ? valueAt(i, 'vol', t0) : i.vol);
       if (i.fadeIn && t0 < i.fadeIn) g *= t0 / i.fadeIn;
       if (i.fadeOut && t0 > i.dur - i.fadeOut) g *= Math.max(0, (i.dur - t0) / i.fadeOut);
       const y = Math.max(0.8, (m / 255) * amp * g);
       c.fillRect(px, mid - y, bar - 1, y * 2);
     }
-  }, [i.asset, i.in, i.dur, i.speed, i.vol, i.muted, i.fadeIn, i.fadeOut, k, v]);
+    if (keyed) { c.strokeStyle = '#f3ece0'; c.lineWidth = 1.5; c.beginPath(); for (let px = from; px <= to; px += 4) c.lineTo(px, h - 3 - clamp(valueAt(i, 'vol', px / k) / 2, 0, 1) * (h - 8)); c.stroke(); }
+  }, [i.asset, i.in, i.dur, i.speed, i.vol, i.muted, i.fadeIn, i.fadeOut, i.kf, k, v]);
 }
 
 /* ------------------------------------------------------------------ changing the order */

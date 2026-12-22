@@ -11,7 +11,7 @@ import { t, type Str } from '../i18n';
 import { edit, project, say, seal, selected, thePlayer } from '../state';
 import { chooseFiles, Chips, Seg, Sheet, Slider } from '../widgets';
 
-const BASIC: [keyof Adjust & Str, number][] = [['exp', -100], ['con', -100], ['bri', -100], ['sat', -100], ['vib', -100], ['temp', -100], ['tint', -100], ['hi', -100], ['sh', -100], ['wh', -100], ['bl', -100], ['hue', -100], ['fade', 0], ['sharp', 0], ['clar', -100], ['dehaze', -100], ['vig', -100], ['grain', 0], ['glow', 0]];
+const BASIC: [keyof Adjust & Str, number][] = [['exp', -100], ['con', -100], ['bri', -100], ['sat', -100], ['vib', -100], ['temp', -100], ['tint', -100], ['hi', -100], ['sh', -100], ['wh', -100], ['bl', -100], ['hue', -100], ['fade', 0], ['sharp', 0], ['nr', 0], ['clar', -100], ['dehaze', -100], ['vig', -100], ['grain', 0], ['glow', 0]];
 type Host = MediaItem | AdjustItem;
 export const scopesOn = signal(false);
 

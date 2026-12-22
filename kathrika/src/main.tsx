@@ -7,7 +7,7 @@ import { keepStorage } from '@/lib/db';
 import { native } from '@/platform';
 import { loadMyFonts } from './ui/fontstore';
 import { exporting } from './ui/export';
-import { closeProject, panel, screen, sel } from './ui/state';
+import { chooseNone, closeProject, leave, levels, multi, panel, screen, sel } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -35,8 +35,9 @@ function backButton() {
   const back = (): boolean => {
     if (exporting.peek()) { exporting.value = false; return true; }
     if (panel.peek()) { panel.value = null; return true; }
-    if (sel.peek()) { sel.value = null; return true; }
+    if (sel.peek() || multi.peek()) { chooseNone(); return true; }
     if (chosen.peek()) { chosen.value = null; return true; }
+    if (levels.peek().length) { leave(); return true; }
     if (screen.peek() === 'edit') { void closeProject(); return true; }
     if (screen.peek() !== 'home') { screen.value = 'home'; return true; }
     return false;

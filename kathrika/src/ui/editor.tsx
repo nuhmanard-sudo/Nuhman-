@@ -1,48 +1,65 @@
 /** The editing screen: top bar, picture, transport, and the timeline with its tools or an open panel. */
 import { signal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
-import { covers, duration } from '@/engine/model';
-import { keyAt } from '@/engine/ops';
+import { useEffect, useRef } from 'preact/hooks';
+import { covers, duration, type AnyItem } from '@/engine/model';
+import { keyAt, type KeySet } from '@/engine/ops';
 import { haptic } from '@/platform';
-import { addMediaFlow, deleteSel, keyHere, splitHere } from './actions';
+import { addMediaFlow, deleteSel, keyHere, keySet, splitHere } from './actions';
+import { copyItems, goToTime, groupSel, jump, markHere, pasteItems, step, trimTo } from './arrange';
 import { ExportScreen, exporting } from './export';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { Preview } from './preview';
-import { canRedo, canUndo, closeProject, edit, glError, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
+import { canRedo, canUndo, chooseNone, closeProject, edit, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, selected, thePlayer, undo } from './state';
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
+import { CoverPanel, LookPanel, MarkersPanel, ToolsPanel, ViewPanel } from './panels/arrange';
 import { AdjustPanel } from './panels/color';
-import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePanel, EdgePanel, MaskPanel, PlacePanel, SpeedPanel, VoicePanel, VolumePanel } from './panels/clip';
+import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePanel, EdgePanel, PlacePanel, SpeedPanel, VoicePanel, VolumePanel } from './panels/clip';
+import { DrawPanel } from './panels/draw';
 import { AnimPanel, FilterPanel, FxPanel, StickerPanel, TransPanel } from './panels/library';
+import { MaskPanel } from './panels/mask';
 import { BeatsPanel, MediaPanel, SoundPanel } from './panels/media';
+import { BlurPanel, ScenesPanel, SteadyPanel, StrengthPanel, TrackPanel } from './panels/motion';
+import { EqPanel, SilencePanel } from './panels/sound';
 import { CaptionsPanel } from './panels/captions';
 import { TextPanel } from './panels/text';
 
 const PANELS: Record<string, () => unknown> = {
   media: MediaPanel, sound: SoundPanel, text: TextPanel, sticker: StickerPanel, fx: FxPanel, filter: FilterPanel, adjust: AdjustPanel, anim: AnimPanel, trans: TransPanel,
   speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, edge: EdgePanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
+  tools: ToolsPanel, view: ViewPanel, markers: MarkersPanel, look: LookPanel, cover: CoverPanel,
+  steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel,
 };
 /** Panels that need room for a grid or a keyboard. */
-const TALL = new Set(['media', 'sound', 'text', 'sticker', 'adjust', 'captions']);
+const TALL = new Set(['media', 'sound', 'text', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
 export const full = signal(false);
 
 export function Editor() {
-  const p = project.value, pl = thePlayer(), pan = panel.value;
+  const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1);
   useEffect(() => { pick.value = null; }, [pan?.id]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek()) return;
-      const cmd = e.ctrlKey || e.metaKey, step = 1 / (project.peek()?.fps ?? 30);
+      const cmd = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       if (e.key === ' ') { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); pl.toggle(); }
-      else if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
-      else if (cmd && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+      else if (cmd && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      else if (cmd && k === 'y') { e.preventDefault(); redo(); }
+      else if (cmd && k === 'c') copyItems();
+      else if (cmd && k === 'v') pasteItems();
+      else if (cmd && k === 'g') { e.preventDefault(); groupSel(); }
+      else if (cmd || e.altKey) return;
       else if (e.key === 'Delete' || e.key === 'Backspace') deleteSel();
-      else if (e.key === 'ArrowLeft') pl.seek(pl.time.peek() - (e.shiftKey ? 1 : step));
-      else if (e.key === 'ArrowRight') pl.seek(pl.time.peek() + (e.shiftKey ? 1 : step));
-      else if (e.key.toLowerCase() === 's' && !cmd) splitHere();
-      else if (e.key === 'Escape') { if (panel.peek()) panel.value = null; else sel.value = null; }
+      else if (e.key === 'ArrowLeft') { if (e.shiftKey) pl.seek(pl.time.peek() - 1); else step(-1); }
+      else if (e.key === 'ArrowRight') { if (e.shiftKey) pl.seek(pl.time.peek() + 1); else step(1); }
+      else if (e.key === 'ArrowUp') jump(-1);
+      else if (e.key === 'ArrowDown') jump(1);
+      else if (k === 's') splitHere();
+      else if (k === 'q') trimTo('l');
+      else if (k === 'w') trimTo('r');
+      else if (k === 'm') markHere();
+      else if (e.key === 'Escape') { if (panel.peek()) panel.value = null; else chooseNone(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -53,11 +70,11 @@ export function Editor() {
   return (
     <div class={`ed ${pan ? 'open' : ''} ${pan && TALL.has(pan.id) ? 'tall' : ''} ${full.value ? 'full' : ''}`}>
       <header class="top">
-        <IconBtn n="back" label={t('back')} onClick={() => void closeProject()} />
+        <IconBtn n="back" label={t('back')} onClick={() => { if (inside) leave(); else void closeProject(); }} />
         <IconBtn n="undo" label={t('undo')} off={!canUndo.value} onClick={undo} />
         <IconBtn n="redo" label={t('redo')} off={!canRedo.value} onClick={redo} />
-        <button type="button" class="title" onClick={async () => { const v = await promptBox(t('name'), p.name, t('save')); if (v !== null) edit((q) => ({ ...q, name: v.trim() })); }}>{p.name || t('untitled')}</button>
-        <button type="button" class="btn pri" onClick={() => { pl.pause(); if (!duration(p)) return say('nothing_export'); panel.value = null; exporting.value = true; }}>{t('export')}</button>
+        {inside ? <b class="title lv">{t(inside.what)}</b> : <button type="button" class="title" onClick={async () => { const v = await promptBox(t('name'), p.name, t('save')); if (v !== null) edit((q) => ({ ...q, name: v.trim() })); }}>{p.name || t('untitled')}</button>}
+        {inside ? <button type="button" class="btn acc" onClick={leave}>{t('done')}</button> : <button type="button" class="btn pri" onClick={() => { pl.pause(); if (!duration(p)) return say('nothing_export'); panel.value = null; exporting.value = true; }}>{t('export')}</button>}
       </header>
       <Preview />
       <Transport />
@@ -72,20 +89,30 @@ export function Editor() {
   );
 }
 
+/** Whether this setting of an item can change over time. */
+const canKey = (i: AnyItem, set: KeySet) => (set === 'place' ? 'tf' in i : set === 'vol' ? 'vol' in i : set === 'mask' ? i.kind === 'media' && !!i.mask : i.kind === 'fx' || i.kind === 'adjust' || (i.kind === 'media' && !!(i.filter || i.adj || i.lut || i.fx?.length)));
+
 function Transport() {
-  const p = project.value!, pl = thePlayer()!, i = selected.value, time = pl.time.value, on = pl.playing.value, end = duration(p);
-  const keyed = !!i && 'tf' in i && covers(i, time), at = keyed && i.kf ? keyAt(i, time - i.start) : undefined;
+  const p = project.value!, pl = thePlayer()!, i = multi.value ? null : selected.value, time = pl.time.value, on = pl.playing.value, end = duration(p), set = i ? keySet(i) : 'place';
+  const keyed = !!i && !i.lock && covers(i, time) && canKey(i, set), at = keyed && 'kf' in i && i.kf ? keyAt(i, time - i.start, set) : undefined;
   return (
     <div class="tp">
-      <span class="tm"><b>{clock(time)}</b> / {clock(end)}</span>
-      <button type="button" class="ib play" aria-label={on ? 'pause' : 'play'} onClick={() => { haptic(8); pl.toggle(); }} disabled={!end}><Icon n={on ? 'pause' : 'play'} s={26} /></button>
+      <button type="button" class="tm" aria-label={t('goto_time')} onClick={() => void goToTime()}><b>{clock(time)}</b><span>/ {clock(end)}</span>{pl.loading.value && <i class="spin" title={t('preparing_sound')} />}</button>
+      <span class="tp-c">
+        <Step d={-1} /><button type="button" class="ib play" aria-label={on ? 'pause' : 'play'} onClick={() => { haptic(8); pl.toggle(); }} disabled={!end}><Icon n={on ? 'pause' : 'play'} s={26} /></button><Step d={1} />
+      </span>
       <span class="tp-r">
-        {pl.loading.value && <i class="spin" title={t('preparing_sound')} />}
         {keyed && <IconBtn n={at !== undefined ? 'keydel' : 'keyadd'} label={t('keyframe')} on={at !== undefined} onClick={keyHere} s={23} />}
-        <IconBtn n="full" label={t('fullscreen')} on={full.value} onClick={() => { full.value = !full.value; }} s={21} />
+        <IconBtn n="opts" label={t('view_opts')} on={panel.value?.id === 'view'} onClick={() => { panel.value = panel.peek()?.id === 'view' ? null : { id: 'view' }; }} s={21} />
+        <IconBtn n="full" label={t('fullscreen')} on={full.value} onClick={() => { full.value = !full.value; }} s={20} />
       </span>
     </div>
   );
+}
+/** One frame per tap. Held down, it goes to the next cut. */
+function Step({ d }: { d: 1 | -1 }) {
+  const wait = useRef(0), held = useRef(false), stop = () => clearTimeout(wait.current);
+  return <button type="button" class="ib fr" aria-label={t(d < 0 ? 'frame_back' : 'frame_on')} onPointerDown={() => { held.current = false; stop(); wait.current = window.setTimeout(() => { held.current = true; thePlayer()?.pause(); jump(d); }, 420); }} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()} onClick={() => { if (!held.current) { thePlayer()?.pause(); step(d); } }}><Icon n={d < 0 ? 'stepl' : 'stepr'} s={18} /></button>;
 }
 
 const MainAdd = () => <button type="button" class="plus" aria-label={t('add_clip')} onClick={() => addMediaFlow('main')}><Icon n="plus" s={24} w={2} /></button>;

@@ -12,7 +12,7 @@ import { applyAll, patch, setTransAll } from '@/engine/ops';
 import { isJoinedScript } from '@/ml/script';
 import { addColorLayer, addFxLayer, addSticker } from '../actions';
 import { Icon } from '../icons';
-import { nameOf, t } from '../i18n';
+import { nameOf, t, type Str } from '../i18n';
 import { clipAtHead, edit, panel, project, say, seal, sel, selected, thePlayer } from '../state';
 import { endOf, snapOf, StickerThumb, Thumb } from '../thumbs';
 import { Cell, cats, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
@@ -156,6 +156,8 @@ export function TransPanel() {
 
 const EMOJI = '😀 😂 🥰 😍 😎 🤩 🥳 😭 😡 😱 🤔 🙄 😴 🤗 😇 🤯 👍 👏 🙏 💪 👌 ✌️ 🤝 👋 👉 👇 ❤️ 💛 💚 💙 💔 💯 🔥 ✨ ⭐ 🎉 🎊 🎁 🎂 🌹 🌸 🌻 🌴 🌊 ☀️ 🌙 🌈 ⚡ ☕ 🍌 🥥 🍛 🐘 🐯 🦚 🚗 🛵 ✈️ ⛵ 🏠 📍 📱 📷 🎬 🎵 🎤 🎧 ⚽ 🏏 🏆 💰 🛒 📢 ✅ ❌ ❓ ❗ ➡️ ⬇️ ⏰'.split(' ');
 
+/** Stickers that read more than plain words out of their text. */
+const HINT: Record<string, Str> = { breaking: 'st_break', poll: 'st_poll', views: 'st_num', 'five-stars': 'st_num', 'percent-ring': 'st_num' };
 export function StickerPanel() {
   const cat = useSignal(STICKER_CATS[0][0]), i = selected.value, own = i?.kind === 'sticker' ? i : null, d = own && stickerById(own.sticker), extra = useSignal('');
   const edits = own && panel.value?.tab === 'edit';
@@ -164,12 +166,13 @@ export function StickerPanel() {
     return (
       <Sheet title={nameOf(d)}>
         {(d.text !== undefined || own.sticker === 'emoji') && <label class="fl"><span>{t('sticker_text')}</span><input class="in" value={own.text ?? d.text ?? ''} onInput={(e) => put({ text: e.currentTarget.value }, 'stext')} onBlur={seal} /></label>}
+        {HINT[own.sticker] && <p class="hint">{t(HINT[own.sticker])}</p>}
         {d.color && <ColorRow value={own.color ?? d.color} onPick={(c) => put({ color: c }, 'scol')} />}
         <Slider label={t('opacity')} value={Math.round(own.tf.opacity * 100)} min={0} max={100} def={100} onInput={(v) => put({ tf: { ...own.tf, opacity: v / 100 } }, 'sop')} />
       </Sheet>
     );
   }
-  const tap = (id: string, text?: string) => { if (own && panel.value?.tab === 'swap') { put({ sticker: id, text, color: undefined }); panel.value = null; } else { addSticker(id, text); panel.value = { id: 'sticker' }; sel.value = null; } };
+  const tap = (id: string, text?: string) => { if (own && panel.value?.tab === 'swap') { put({ sticker: id, text, color: undefined }); panel.value = null; } else { addSticker(id, text); panel.value = { id: 'sticker' }; } };
   return (
     <Sheet title={t('sticker')} tall tabs={<Chips opts={cats(STICKER_CATS)} value={cat.value} onPick={(v) => { cat.value = v; }} />}>
       {cat.value === 'emoji' ? (

@@ -1,14 +1,16 @@
 /** Tools for one clip or layer: speed, sound, crop, mask, colour key, blending, placement. Also the canvas. */
-import { useSignal } from '@preact/signals';
+import { signal, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { VOICES } from '@/engine/audio/dsp';
 import { mediaBox, PATTERNS } from '@/engine/gl/compositor';
-import { clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type Mask, type MediaItem, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
-import { applyAll, find, keyAt, patch, place, setCanvas, setEase, setSpeed } from '@/engine/ops';
+import { assetOf } from '@/engine/media/assets';
+import { bezier, clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
+import { applyAll, find, hasKeys, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt } from '@/engine/ops';
 import { sourceSize } from '../geometry';
+import { keySet, shapeFor } from '../actions';
 import { Icon } from '../icons';
 import { lang, t, type Str } from '../i18n';
-import { edit, now, panel, pick, project, say, seal, sel, selected, thePlayer, view } from '../state';
+import { clipAtHead, edit, now, panel, pick, project, promptBox, say, seal, sel, selected, thePlayer, view } from '../state';
 import { Thumb } from '../thumbs';
 import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
 
@@ -51,6 +53,7 @@ export function SpeedPanel() {
           {curve && <Ramp pts={curve} onPts={(c) => put(1, c)} />}
         </>
       )}
+      {i.kind === 'media' && (curve ? curve.some((x) => x[1] < 1) : i.speed < 1) && <Toggle label={t('smooth_slow')} hint={t('smooth_hint')} on={!!i.smooth} onSet={(on) => setClip({ smooth: on || undefined })} />}
       <p class="hint">{i.dur.toFixed(1)}s</p>
     </Sheet>
   );
@@ -75,14 +78,18 @@ function Ramp({ pts, onPts }: { pts: [number, number][]; onPts(p: [number, numbe
 export function VolumePanel() {
   const i = selected.value as (MediaItem | AudioItem) | null;
   if (!i || !('vol' in i)) return null;
-  const set = (d: Partial<SoundProps>, tag = '') => setClip(d as Partial<MediaItem>, tag), top = Math.max(0.5, Math.min(10, i.dur));
+  const set = (d: Partial<SoundProps>, tag = '') => setClip(d as Partial<MediaItem>, tag), top = Math.max(0.5, Math.min(10, i.dur)), keys = hasKeys(i, 'vol');
+  if (keys) void thePlayer()?.time.value;
+  const at = clamp(now() - i.start, 0, i.dur);
   return (
-    <Sheet title={t('volume')} onAll={manyMain(i.id) ? () => { edit((p) => applyAll(p, i.id, ['vol', 'muted', 'fadeIn', 'fadeOut'])); say('applied_all'); } : undefined}>
-      <Slider label={t('volume')} value={Math.round((i.muted ? 0 : i.vol) * 100)} min={0} max={300} def={100} unit="%" onInput={(v) => set({ vol: v / 100, muted: undefined }, 'vol')} />
+    <Sheet title={t('volume')} onAll={manyMain(i.id) ? () => { edit((p) => applyAll(p, i.id, ['vol', 'muted', 'fadeIn', 'fadeOut', 'even'])); say('applied_all'); } : undefined}>
+      <Slider label={t('volume')} value={Math.round((i.muted ? 0 : valueAt(i, 'vol', at)) * 100)} min={0} max={300} def={100} unit="%" onInput={(v) => edit((p) => patch<MediaItem>(p, i.id, (x) => ({ ...setProps(x, at, { vol: v / 100 }), muted: undefined })), 'vol' + i.id)} />
       <Slider label={t('fade_in')} value={i.fadeIn ?? 0} min={0} max={top} step={0.1} unit="s" onInput={(v) => set({ fadeIn: v || undefined }, 'fi')} />
       <Slider label={t('fade_out')} value={i.fadeOut ?? 0} min={0} max={top} step={0.1} unit="s" onInput={(v) => set({ fadeOut: v || undefined }, 'fo')} />
       <Toggle label={t('mute')} on={!!i.muted} onSet={(v) => set({ muted: v || undefined })} />
+      <Toggle label={t('even')} hint={t('even_hint')} on={!!i.even} onSet={(v) => set({ even: v || undefined })} />
       {i.kind === 'audio' && <Toggle label={t('duck')} on={!!i.duck} onSet={(v) => set({ duck: v || undefined })} />}
+      <p class="hint">{t('more_loud')}</p>
     </Sheet>
   );
 }
@@ -92,7 +99,8 @@ export function VoicePanel() {
   if (!i || !('vol' in i)) return null;
   const set = (v?: string) => { setClip({ voice: v }); hear(3.5); };
   return (
-    <Sheet title={t('voice')}>
+    <Sheet title={t('voice')} onReset={i.voice || i.pitch ? () => setClip({ voice: undefined, pitch: undefined }) : undefined}>
+      <Slider label={t('pitch')} value={i.pitch ?? 0} min={-12} max={12} onInput={(v) => setClip({ pitch: v || undefined }, 'pitch')} fmt={(v) => `${v > 0 ? '+' : ''}${v}`} />
       <div class="grid txt">
         <NoneCell on={!i.voice} onClick={() => set(undefined)} />
         {VOICES.map((v) => <Cell key={v.id} on={i.voice === v.id} name={lang.value === 'ml' ? v.ml : v.name} onClick={() => set(v.id)}><Icon n="voice" s={24} /></Cell>)}
@@ -114,27 +122,28 @@ const toSource = (r: Rect, n: number) => toView(r, (4 - n) % 4);
 
 export function CropPanel() {
   const i = selected.value as MediaItem | null, id = i?.id, shape = useSignal('free');
-  const turn = i?.crop?.turn ?? 0;
+  const turn = i?.crop?.turn ?? 0, tilt = i?.crop?.tilt;
   useEffect(() => {
     const p = project.value, c = p && (find(p, id)?.item as MediaItem | undefined);
     if (!p || !c) return;
     const [sw, sh] = sourceSize(p, { ...c, crop: undefined }), [w, h] = turn % 2 ? [sh, sw] : [sw, sh], k = 1080 / Math.min(w, h);
-    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, crop: { x: 0, y: 0, w: 1, h: 1, turn }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, frame: undefined, edge: undefined }] };
-  }, [id, turn, i?.tf.flipX, i?.tf.flipY]);
+    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, bg: undefined, off: undefined, crop: { x: 0, y: 0, w: 1, h: 1, turn, tilt }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, frame: undefined, edge: undefined }] };
+  }, [id, turn, tilt, i?.tf.flipX, i?.tf.flipY]);
   useEffect(() => () => { view.value = null; }, []);
   if (!i) return null;
-  const set = (c: Crop | undefined, tag = '') => setClip({ crop: c && (c.x > 0.001 || c.y > 0.001 || c.w < 0.999 || c.h < 0.999 || c.turn) ? c : undefined }, tag);
-  const full = { x: 0, y: 0, w: 1, h: 1, turn } as Crop;
+  const set = (c: Crop | undefined, tag = '') => setClip({ crop: c && (c.x > 0.001 || c.y > 0.001 || c.w < 0.999 || c.h < 0.999 || c.turn || c.tilt) ? c : undefined }, tag);
+  const full = { x: 0, y: 0, w: 1, h: 1, turn, tilt } as Crop;
   const asp = (v: string) => {
     shape.value = v;
     if (v === 'free') return;
     if (v === 'orig') return set(full);
     const [sw, sh] = sourceSize(project.peek()!, { ...i, crop: undefined }), a = (turn % 2 ? sh / sw : sw / sh), [x, y] = v.split(':').map(Number), r = x / y;
     const w = r < a ? r / a : 1, h = r < a ? 1 : a / r;
-    set({ ...toSource({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }, turn), turn });
+    set({ ...toSource({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }, turn), turn, tilt });
   };
   return (
     <Sheet title={t('crop')} onReset={i.crop || i.tf.flipX || i.tf.flipY ? () => { shape.value = 'free'; setClip({ crop: undefined, tf: { ...i.tf, flipX: undefined, flipY: undefined } }); } : undefined}>
+      <Slider label={t('straighten')} value={tilt ?? 0} min={-45} max={45} step={0.5} unit="°" onInput={(v) => set({ ...(i.crop ?? full), tilt: v || undefined }, 'tilt')} />
       <Chips opts={[['free', t('free')], ['orig', t('original')], ...['9:16', '16:9', '1:1', '4:5', '3:4', '4:3', '2.35:1'].map((x) => [x, x] as [string, string])]} value={shape.value} onPick={asp} />
       <div class="row acts">
         <button type="button" class="pill" onClick={() => set({ ...(i.crop ?? full), turn: ((turn + 1) % 4) as Crop['turn'] })}><Icon n="rotate" s={18} />90°</button>
@@ -152,7 +161,7 @@ export function CropBox({ w, h }: { w: number; h: number }) {
   const turn = i.crop?.turn ?? 0;
   const fx = (r: Rect): Rect => ({ x: i.tf.flipX ? 1 - r.x - r.w : r.x, y: i.tf.flipY ? 1 - r.y - r.h : r.y, w: r.w, h: r.h });
   const r = fx(toView(i.crop ?? { x: 0, y: 0, w: 1, h: 1 }, turn));
-  const put = (q: Rect) => setClip({ crop: { ...toSource(fx(q), turn), turn } }, 'crop');
+  const put = (q: Rect) => setClip({ crop: { ...toSource(fx(q), turn), turn, tilt: i.crop?.tilt } }, 'crop');
   const grab = (sx: number, sy: number) => ({
     onPointerDown: (e: PointerEvent) => { e.stopPropagation(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); base.current = r; from.current = { x: e.clientX, y: e.clientY }; },
     onPointerMove: (e: PointerEvent) => {
@@ -176,23 +185,7 @@ export function CropBox({ w, h }: { w: number; h: number }) {
   );
 }
 
-/* ------------------------------------------------------------------ mask and colour key */
-
-const MASKS: [Mask['type'], string][] = [['line', 'M3 12H21M3 12V20H21V12'], ['band', 'M3 8H21M3 16H21'], ['circle', 'M12 4a8 8 0 100 16 8 8 0 000-16'], ['rect', 'M4 6h16v12H4z'], ['heart', 'M12 20S3.500 14.800 3.500 9.200A4.600 4.600 0 0112 6.700a4.600 4.600 0 018.500 2.500C20.500 14.800 12 20 12 20z'], ['star', 'M12 3.800l2.500 5.300 5.800.7-4.300 4 1.200 5.800L12 16.700l-5.200 2.900L8 13.800l-4.300-4 5.800-.7z'], ['diamond', 'M12 3l8 9-8 9-8-9z']];
-export function MaskPanel() {
-  const i = selected.value as MediaItem | null;
-  if (!i) return null;
-  const m = i.mask, set = (d: Partial<Mask>, tag = '') => setClip({ mask: { ...m!, ...d } }, tag);
-  return (
-    <Sheet title={t('mask')} onReset={m ? () => set({ x: 0, y: 0, w: 0.6, h: 0.6, rot: 0, feather: 0, round: 0, invert: false }) : undefined}>
-      <div class="grid txt">
-        <NoneCell on={!m} onClick={() => setClip({ mask: undefined })} />
-        {MASKS.map(([id, d]) => <Cell key={id} on={m?.type === id} onClick={() => setClip({ mask: m ? { ...m, type: id } : { type: id, x: 0, y: 0, w: 0.6, h: id === 'band' ? 0.4 : 0.6, rot: 0, feather: 0, round: id === 'rect' ? 0.15 : 0, invert: false } })}><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d={d} /></svg></Cell>)}
-      </div>
-      {m && <div class="ctl"><Slider label={t('feather')} value={Math.round(m.feather * 100)} min={0} max={100} onInput={(v) => set({ feather: v / 100 }, 'mf')} />{m.type === 'rect' && <Slider label={t('round')} value={Math.round(m.round * 100)} min={0} max={100} onInput={(v) => set({ round: v / 100 }, 'mr')} />}<Slider label={t('rotation')} value={Math.round(m.rot)} min={-180} max={180} unit="°" onInput={(v) => set({ rot: v }, 'mt')} /><Toggle label={t('invert')} on={m.invert} onSet={(v) => set({ invert: v })} /></div>}
-    </Sheet>
-  );
-}
+/* ------------------------------------------------------------------ border and colour key */
 
 const EDGES: { id: string; en: string; ml: string; e: Edge; round?: number }[] = [
   { id: 'white', en: 'White', ml: 'വെള്ള', e: { c: '#ffffff', w: 1.6 } },
@@ -286,34 +279,84 @@ export function PlacePanel() {
   );
 }
 
-const EASES: [Ease, Str, string][] = [['linear', 'e_linear', 'M2 28L46 2'], ['inout', 'e_inout', 'M2 28C22 28 26 2 46 2'], ['in', 'e_in', 'M2 28C30 28 42 16 46 2'], ['out', 'e_out', 'M2 28C6 14 18 2 46 2'], ['backOut', 'e_back', 'M2 28C10 0 20 -6 28 0S40 3 46 3'], ['elasticOut', 'e_elastic', 'M2 28C6 -10 12 -4 15 5S20 8 23 3 30 5 46 4'], ['bounceOut', 'e_bounce', 'M2 28Q12 26 17 3Q22 16 27 3Q31 10 35 3Q38 6 46 3'], ['hold', 'e_hold', 'M2 28H40V2H46']];
+const EASES: [Ease, Str | null, string][] = [
+  ['linear', 'e_linear', 'M2 28L46 2'], ['inout', 'e_inout', 'M2 28C22 28 26 2 46 2'], ['in', 'e_in', 'M2 28C30 28 42 16 46 2'], ['out', 'e_out', 'M2 28C6 14 18 2 46 2'], ['backOut', 'e_back', 'M2 28C10 0 20 -6 28 0S40 3 46 3'], ['elasticOut', 'e_elastic', 'M2 28C6 -10 12 -4 15 5S20 8 23 3 30 5 46 4'], ['bounceOut', 'e_bounce', 'M2 28Q12 26 17 3Q22 16 27 3Q31 10 35 3Q38 6 46 3'], ['hold', 'e_hold', 'M2 28H40V2H46'],
+  ...([[0.75, 0, 0.2, 1], [0.1, 0.9, 0.2, 1], [0.8, 0, 0.9, 0.1], [0.2, 0.8, 0.8, 0.2], [0.5, -0.4, 0.5, 1.4]] as const).map(([a, b, c, d]) => [[a, b, c, d], null, `M2 28C${2 + a * 44} ${28 - b * 26} ${2 + c * 44} ${28 - d * 26} 46 2`] as [Ease, null, string]),
+];
+/** The standard movements as curves, to start an own one from. */
+const SHAPE: Partial<Record<NamedEase, readonly [number, number, number, number]>> = { linear: [0.3, 0.3, 0.7, 0.7], in: [0.55, 0, 1, 0.6], out: [0, 0.4, 0.45, 1], inout: [0.5, 0, 0.5, 1], backOut: [0.3, 1.4, 0.6, 1] };
+/** How a movement speeds up and slows down between two keyframes. */
 export function EasePanel() {
-  const i = selected.value as Placed | null;
+  const i = selected.value as (AnyItem & { kf?: MediaItem['kf'] }) | null;
   void thePlayer()?.time.value;
-  if (!i || !('tf' in i)) return null;
-  const lt = now() - i.start, times = i.kf ? [...new Set(Object.values(i.kf).flatMap((k) => k!.map((x) => x.t)))].sort((a, b) => a - b) : [];
+  if (!i) return null;
+  const lt = now() - i.start, times = keyTimes(i);
   // the easing belongs to the keyframe the movement starts from
-  const at = keyAt(i, lt) ?? [...times].reverse().find((x) => x <= lt) ?? times[0], cur = at === undefined ? undefined : Object.values(i.kf!).flatMap((k) => k!).find((x) => Math.abs(x.t - at) < 0.05)?.e ?? 'inout';
+  const at = keyAt(i, lt) ?? [...times].reverse().find((x) => x <= lt) ?? times[0], cur: Ease | undefined = at === undefined ? undefined : Object.values(i.kf!).flatMap((k) => k!).find((x) => Math.abs(x.t - at) < 0.05)?.e ?? 'inout', own = typeof cur === 'object' ? cur : null, ready = EASES.some(([e]) => JSON.stringify(e) === JSON.stringify(cur));
+  const put = (e: Ease, tag = '') => edit((p) => patch<AnyItem>(p, i.id, (x) => setEase(x, at!, e)), tag);
   return (
     <Sheet title={t('ease')}>
-      <div class="ramps">{EASES.map(([e, k, d]) => <button type="button" key={e} disabled={at === undefined} class={cur === e ? 'on' : ''} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => setEase(x, at!, e)))}><svg viewBox="0 -4 48 36"><path d={d} /></svg><span>{t(k)}</span></button>)}</div>
+      {times.length < 2 && <p class="hint">{t('ease_none')}</p>}
+      <div class="ramps">
+        <button type="button" disabled={at === undefined} class={own && !ready ? 'on' : ''} onClick={() => put(own ?? SHAPE[(cur as NamedEase) ?? 'inout'] ?? SHAPE.inout!)}><Icon n="edit" s={22} /><span>{t('own_curve')}</span></button>
+        {EASES.map(([e, k, d]) => <button type="button" key={String(e)} disabled={at === undefined} class={JSON.stringify(cur) === JSON.stringify(e) ? 'on' : ''} onClick={() => put(e)}><svg viewBox="0 -4 48 36"><path d={d} /></svg>{k && <span>{t(k)}</span>}</button>)}
+      </div>
+      {own && <OwnCurve v={own} onV={(v) => put(v, 'ease' + i.id)} />}
     </Sheet>
+  );
+}
+/** Time runs to the right, movement upwards. Two handles bend the line; it may overshoot. */
+function OwnCurve({ v, onV }: { v: readonly [number, number, number, number]; onV(v: [number, number, number, number]): void }) {
+  const ref = useRef<HTMLDivElement>(null), held = useRef(0), LO = -0.5, HI = 1.5, y = (n: number) => (HI - n) / (HI - LO);
+  const at = (e: PointerEvent) => { const r = ref.current!.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp(HI - ((e.clientY - r.top) / r.height) * (HI - LO), LO, HI)] as const; };
+  const move = (e: PointerEvent) => { const [a, b] = at(e), n = [...v] as [number, number, number, number]; n[held.current] = +a.toFixed(3); n[held.current + 1] = +b.toFixed(3); onV(n); };
+  const line = Array.from({ length: 41 }, (_, k) => `${k ? 'L' : 'M'}${(k / 40) * 100} ${y(bezier(v, k / 40)) * 100}`).join('');
+  return (
+    <div class="ramp own" ref={ref}
+      onPointerDown={(e) => { const [a, b] = at(e); held.current = Math.hypot(a - v[0], b - v[1]) < Math.hypot(a - v[2], b - v[3]) ? 0 : 2; ref.current!.setPointerCapture(e.pointerId); move(e); }}
+      onPointerMove={(e) => { if (ref.current!.hasPointerCapture(e.pointerId)) move(e); }} onPointerUp={seal}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="g" d={`M0 ${y(0) * 100}H100M0 ${y(1) * 100}H100`} /><path class="g arm" d={`M0 ${y(0) * 100}L${v[0] * 100} ${y(v[1]) * 100}M100 ${y(1) * 100}L${v[2] * 100} ${y(v[3]) * 100}`} /><path class="c" d={line} /></svg>
+      {[0, 2].map((k) => <i key={k} style={{ left: `${v[k] * 100}%`, top: `${y(v[k + 1]) * 100}%` }} />)}
+    </div>
   );
 }
 
 /* ------------------------------------------------------------------ canvas */
 
 const GRADS: [string, string, number][] = [['#e5482d', '#ffb347', 135], ['#1f4037', '#99f2c8', 160], ['#0f2027', '#2c5364', 180], ['#f3ece0', '#d9b48f', 150], ['#3a1c71', '#d76d77', 135], ['#134e5e', '#71b280', 135], ['#232526', '#5a5f66', 180], ['#c9a227', '#7a1f1f', 140], ['#ff9a8b', '#ff6a88', 90], ['#0b486b', '#f56217', 150]];
+/** True while the background is set for one clip instead of the whole video. */
+export const bgOwn = signal(false);
+export const setBg = (b: Background | undefined, tag = '') => {
+  const id = bgOwn.peek() ? sel.peek() ?? clipAtHead() : null;
+  if (id) edit((q) => patch<MediaItem>(q, id, (m) => ({ ...m, bg: b })), tag);
+  // for the whole video: no clip keeps a background of its own
+  else if (b) edit((q) => ({ ...q, bg: b, main: q.main.some((m) => m.bg) ? q.main.map((m) => (m.bg ? { ...m, bg: undefined } : m)) : q.main }), tag);
+};
 export function CanvasPanel() {
-  const p = project.value!, tab = useSignal<'ratio' | 'bg'>(panel.value?.tab === 'bg' ? 'bg' : 'ratio'), kind = useSignal(p.bg.t === 'grad' ? 'color' : p.bg.t), bg = p.bg;
-  const set = (b: Background, tag = '') => edit((q) => ({ ...q, bg: b }), tag);
+  const p = project.value!, tab = useSignal<'ratio' | 'bg'>(panel.value?.tab === 'bg' ? 'bg' : 'ratio'), clip = p.main.find((m) => m.id === (sel.value ?? clipAtHead())), first = useRef(true);
+  if (first.current) { first.current = false; bgOwn.value = !!clip?.bg || (bgOwn.peek() && panel.peek()?.tab === 'bg' && !!clip) || (tab.peek() === 'bg' && sel.peek() === clip?.id && p.main.length > 1); }
+  const bg = (bgOwn.value && clip?.bg) || p.bg, kind = useSignal(bg.t === 'grad' ? 'color' : bg.t), set = setBg, src = p.main.map((m) => assetOf(m.asset)).find((a) => a && a.w > 0 && a.kind !== 'scene');
+  const own = async () => {
+    const v = await promptBox(t('cv_custom'), `${p.w}x${p.h}`, t('ok'), t('cv_hint')), m = v?.match(/(\d+(?:\.\d+)?)\s*[xX×:*\s]\s*(\d+(?:\.\d+)?)/);
+    if (!m) return;
+    let [w, h] = [+m[1], +m[2]];
+    if (Math.max(w, h) < 100) { const k = 1080 / Math.min(w, h); w *= k; h *= k; } // a ratio such as 5:7
+    const k = Math.min(1, 4096 / Math.max(w, h)), even = (n: number) => Math.max(64, Math.round((n * k) / 2) * 2);
+    edit((q) => setCanvas(q, even(w), even(h)));
+  };
+  const shape = src && shapeFor(src, true);
   const c0 = bg.t === 'color' ? bg.c : bg.t === 'pattern' ? bg.c[0] : '#1f3a36', c1 = bg.t === 'pattern' ? bg.c[1] : '#f3ece0';
   return (
     <Sheet title={t('canvas')} tabs={<Seg opts={[['ratio', t('ratio')], ['bg', t('background')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'ratio' ? (
-        <div class="ratios">{RATIOS.map((r) => { const k = 40 / Math.max(r.w, r.h); return <button type="button" key={r.id} class={ratioOf(p) === r.id ? 'on' : ''} onClick={() => edit((q) => setCanvas(q, r.w, r.h))}><span class="rb"><i style={{ width: r.w * k, height: r.h * k }} /></span><b>{r.id}</b><small>{r.hint}</small></button>; })}</div>
+        <div class="ratios">
+          {shape && <button type="button" class={!RATIOS.some((r) => r.id === ratioOf(p)) && Math.abs(shape.w / shape.h - p.w / p.h) < 0.01 ? 'on' : ''} onClick={() => edit((q) => setCanvas(q, shape.w, shape.h))}><span class="rb"><Icon n="video" s={26} /></span><b>{t('original')}</b><small>{shape.w}×{shape.h}</small></button>}
+          {RATIOS.map((r) => { const k = 40 / Math.max(r.w, r.h); return <button type="button" key={r.id} class={ratioOf(p) === r.id ? 'on' : ''} onClick={() => edit((q) => setCanvas(q, r.w, r.h))}><span class="rb"><i style={{ width: r.w * k, height: r.h * k }} /></span><b>{r.id}</b><small>{r.hint}</small></button>; })}
+          <button type="button" onClick={() => void own()}><span class="rb"><Icon n="edit" s={24} /></span><b>{t('cv_custom')}</b><small>{p.w}×{p.h}</small></button>
+        </div>
       ) : (
         <>
+          {clip && p.main.length > 1 && <Seg small opts={[['all', t('all_clips')], ['one', t('this_clip')]]} value={bgOwn.value ? 'one' : 'all'} onPick={(v) => { bgOwn.value = v === 'one'; if (v === 'all' && clip.bg) edit((q) => ({ ...q, main: q.main.map((m) => (m.id === clip.id ? { ...m, bg: undefined } : m)) })); }} />}
           <Chips opts={[['blur', t('bg_blur')], ['color', t('bg_color')], ['pattern', t('bg_pattern')], ['image', t('bg_image')]]} value={kind.value as 'blur'} onPick={(v) => { kind.value = v; if (v === 'blur' && bg.t !== 'blur') set({ t: 'blur', amt: 0.5 }); if (v === 'image') { panel.value = { id: 'media', tab: 'bg' }; } }} />
           {kind.value === 'blur' && <Slider label={t('blur')} value={Math.round((bg.t === 'blur' ? bg.amt : 0.5) * 100)} min={5} max={100} def={50} onInput={(v) => set({ t: 'blur', amt: v / 100 }, 'bg')} />}
           {kind.value === 'color' && <><ColorRow value={bg.t === 'color' ? bg.c : undefined} onPick={(c) => set({ t: 'color', c }, 'bg')} /><div class="cr-r">{GRADS.map(([a, b, d]) => <button type="button" key={a + b} class={`sw big ${bg.t === 'grad' && bg.c[0] === a && bg.c[1] === b ? 'on' : ''}`} aria-label={`${a} ${b}`} style={{ background: `linear-gradient(${d}deg,${a},${b})` }} onClick={() => set({ t: 'grad', c: [a, b], a: d })} />)}</div></>}

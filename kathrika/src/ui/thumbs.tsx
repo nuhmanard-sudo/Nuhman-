@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { Compositor, type FrameIn, type FrameProvider } from '@/engine/gl/compositor';
 import { stillFrame } from '@/engine/media/live';
 import { assetOf, lutOf, stripOf, stripVersion } from '@/engine/media/assets';
+import { coverShot } from '@/engine/cover';
 import { clamp, covers, duration, newMedia, srcTime, type MediaItem, type Project } from '@/engine/model';
 import { fontVersion } from '@/engine/text/fonts';
 import { stickerById } from '@/data';
@@ -12,7 +13,7 @@ let comp: Compositor | null = null;
 const snaps = new Map<string, HTMLCanvasElement>();
 let snapNo = 0;
 
-const provider = (p: Project): FrameProvider => (m, srcT): FrameIn | null => {
+const provider: FrameProvider = (m, srcT, p): FrameIn | null => {
   const s = snaps.get(m.asset);
   if (s) return { key: m.asset, w: s.width, h: s.height, src: s, ver: 1 };
   const still = stillFrame(p, m, srcT, wake);
@@ -31,7 +32,7 @@ export function drawThumb(p: Project, t: number, to: HTMLCanvasElement): boolean
   try { comp ??= new Compositor(document.createElement('canvas')); } catch { return true; }
   if (comp.g.lost) return false;
   comp.resize(to.width, to.height);
-  const ok = comp.render(p, t, provider(p), { live: true, lut: lutOf });
+  const ok = comp.render(p, t, provider, { live: true, lut: lutOf });
   const c = to.getContext('2d')!;
   c.clearRect(0, 0, to.width, to.height);
   c.drawImage(comp.canvas as HTMLCanvasElement, 0, 0, to.width, to.height);
@@ -141,10 +142,14 @@ export function snapOf(p: Project, m: MediaItem | null, plain = true): string {
 /** Asset and time for a thumbnail near one end of a clip. */
 export const endOf = (m: MediaItem, side: 'start' | 'end') => newMedia(m.asset, 4, { in: srcTime(m, side === 'start' ? 0.1 : Math.max(0, m.dur - 0.1)), speed: 0.001, fit: 'fill', crop: m.crop, adj: m.adj, filter: m.filter });
 
+/** The cover as it is, or a moment near the start while none is chosen. */
+export function drawCover(p: Project, c: HTMLCanvasElement, side: number) {
+  const k = side / Math.max(p.w, p.h), s = coverShot(p) ?? { p, at: Math.min(duration(p) * 0.3, 1.2) };
+  c.width = Math.round(p.w * k); c.height = Math.round(p.h * k);
+  drawThumb(s.p, Math.min(s.at, duration(s.p) - 0.01), c);
+}
 setCoverMaker((p) => {
   if (!duration(p)) return null;
-  const k = 260 / Math.max(p.w, p.h), c = document.createElement('canvas');
-  c.width = Math.round(p.w * k); c.height = Math.round(p.h * k);
-  const t = p.cover?.t ?? Math.min(duration(p) * 0.3, 1.2);
-  try { drawThumb(p, Math.min(t, duration(p) - 0.01), c); return c.toDataURL('image/jpeg', 0.7); } catch { return null; }
+  const c = document.createElement('canvas');
+  try { drawCover(p, c, 260); return c.toDataURL('image/jpeg', 0.7); } catch { return null; }
 });

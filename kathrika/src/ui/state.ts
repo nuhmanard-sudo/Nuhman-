@@ -2,7 +2,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import { db } from '@/lib/db';
 import { covers, duration, type AnyItem, type Id, type Project } from '@/engine/model';
-import { find } from '@/engine/ops';
+import { find, type Copied } from '@/engine/ops';
 import { Player } from '@/engine/player';
 import { t, type Str } from './i18n';
 
@@ -10,6 +10,20 @@ export type Screen = 'home' | 'templates' | 'fonts' | 'fml' | 'edit';
 export const screen = signal<Screen>('home');
 export const project = signal<Project | null>(null);
 export const sel = signal<Id | null>(null);
+/** Several items chosen together. While `adding` is on, each tap takes one in or leaves it out. */
+export const multi = signal<ReadonlySet<Id> | null>(null);
+export const adding = signal(false);
+/** Whatever is chosen, one item or many. */
+export const chosenIds = (): Id[] => (multi.peek() ? [...multi.peek()!] : sel.peek() ? [sel.peek()!] : []);
+/** Choosing one item ends choosing several. */
+effect(() => { if (sel.value) { multi.value = null; adding.value = false; } });
+export function chooseMany(ids: Iterable<Id> | null) {
+  const s = ids && new Set(ids);
+  if (s?.size === 1 && !adding.peek()) { sel.value = [...s][0]; return; }
+  sel.value = null; multi.value = s && (s.size || adding.peek()) ? s : null;
+}
+/** Nothing chosen any more. */
+export function chooseNone() { sel.value = null; multi.value = null; adding.value = false; }
 /** Open panel, with an optional starting tab. */
 export const panel = signal<{ id: string; tab?: string } | null>(null);
 /** Pixels per second on the timeline. */
@@ -23,6 +37,26 @@ export const follow = signal(true);
 
 export const selected = computed<AnyItem | null>(() => (project.value ? find(project.value, sel.value)?.item ?? null : null));
 export const onMain = computed(() => !!project.value?.main.some((m) => m.id === sel.value));
+
+/* ------------------------------------------------------------------ habits of this person */
+
+export interface Prefs {
+  /** Edges pull at each other while dragging. */
+  snap: boolean;
+  guide: 'off' | 'thirds' | 'grid' | 'safe';
+  /** Seconds a photo gets when it is added. */
+  photo: number;
+}
+const PREFS: Prefs = { snap: true, guide: 'off', photo: 3 };
+export const prefs = signal<Prefs>((() => { try { return { ...PREFS, ...JSON.parse(localStorage.getItem('kathrika.prefs') ?? '{}') }; } catch { return PREFS; } })());
+export function setPref(d: Partial<Prefs>) { prefs.value = { ...prefs.peek(), ...d }; try { localStorage.setItem('kathrika.prefs', JSON.stringify(prefs.peek())); } catch { /* only for now, then */ } }
+
+/** Copied items. Kept on the phone, so they can be put into another project. */
+export const clipboard = signal<Copied | null>(null);
+void db.get<Copied>('kv', 'clipboard').then((c) => { if (c && !clipboard.peek()) clipboard.value = c; }).catch(() => {});
+export function setClipboard(c: Copied) { clipboard.value = c; void db.put('kv', 'clipboard', c).catch(() => {}); }
+/** The item whose look was copied. */
+export const lookFrom = signal<AnyItem | null>(null);
 
 /* ------------------------------------------------------------------ player */
 
@@ -69,14 +103,49 @@ const step = (from: Project[], to: Project[]) => {
   tag = '';
   project.value = n;
   if (!find(n, sel.peek())) sel.value = null;
+  if (multi.peek()) chooseMany([...multi.peek()!].filter((id) => find(n, id)));
   flags();
 };
 export const undo = () => step(past, future);
 export const redo = () => step(future, past);
 
+/* ------------------------------------------------------------------ editing inside something */
+
+/** The video that waits outside while a combined clip or the cover is edited, and how the result goes back into it. */
+interface Level { host: Project; what: Str; put(host: Project, inner: Project): Project; past: Project[]; future: Project[]; at: number; sel: Id | null }
+export const levels = signal<readonly Level[]>([]);
+/** The whole video, also while only a part of it is open. */
+export const whole = (): Project | null => levels.peek().reduceRight<Project | null>((p, l) => (p && p !== l.host ? { ...l.put(l.host, p), updated: p.updated } : p), project.peek());
+
+export function enter(inner: Project, what: Str, put: Level['put'], at = 0) {
+  const host = project.peek();
+  if (!host) return;
+  levels.value = [...levels.peek(), { host, what, put, past: past.splice(0), future: future.splice(0), at: now(), sel: sel.peek() }];
+  tag = ''; flags();
+  chooseNone(); panel.value = null; view.value = null;
+  project.value = inner;
+  thePlayer()?.seek(at);
+}
+/** Back out by one step. Everything changed inside is one step for undo. */
+export function leave() {
+  const l = levels.peek().at(-1), inner = project.peek();
+  if (!l || !inner) return;
+  const changed = past.length > 0;
+  levels.value = levels.peek().slice(0, -1);
+  past.length = future.length = 0;
+  past.push(...l.past); future.push(...l.future);
+  tag = '';
+  chooseNone(); panel.value = null; view.value = null;
+  project.value = l.host;
+  if (changed) edit(l.put(l.host, inner)); else flags();
+  if (find(project.peek()!, l.sel)) sel.value = l.sel;
+  thePlayer()?.seek(l.at);
+}
+
 export function openProject(p: Project) {
+  levels.value = [];
   past.length = future.length = 0; tag = ''; flags();
-  sel.value = null; panel.value = null; view.value = null;
+  chooseNone(); panel.value = null; view.value = null;
   const end = duration(p);
   // long videos start zoomed out enough to see where things are
   pps.value = Math.max(12, Math.min(80, end > 0 ? Math.max(1400 / end, 40) : 60));
@@ -85,9 +154,10 @@ export function openProject(p: Project) {
   thePlayer()?.seek(0);
 }
 export async function closeProject() {
+  while (levels.peek().length) leave();
   await saveNow();
   thePlayer()?.pause();
-  view.value = null; project.value = null; sel.value = null; panel.value = null;
+  view.value = null; project.value = null; chooseNone(); panel.value = null;
   screen.value = 'home';
 }
 
@@ -107,7 +177,7 @@ effect(() => { const p = project.value; if (!p) return; dirty = true; clearTimeo
 
 export async function saveNow(): Promise<void> {
   clearTimeout(timer);
-  const p = project.peek();
+  const p = whole();
   if (!p || !dirty) return;
   dirty = false;
   if (!p.main.length && !p.layers.length && !p.audio.length) return;
@@ -144,7 +214,7 @@ export function say(k: Str | string, action?: Toast['action'], ms = action ? 600
 export interface Ask { title: string; text?: string; input?: { value: string; hint?: string }; ok: string; danger?: boolean; done(v: string | null): void }
 export const ask = signal<Ask | null>(null);
 export const confirmBox = (title: string, ok: string, danger = false) => new Promise<boolean>((r) => { ask.value = { title, ok, danger, done: (v) => r(v !== null) }; });
-export const promptBox = (title: string, value: string, ok = t('ok')) => new Promise<string | null>((r) => { ask.value = { title, ok, input: { value }, done: r }; });
+export const promptBox = (title: string, value: string, ok = t('ok'), text?: string) => new Promise<string | null>((r) => { ask.value = { title, text, ok, input: { value }, done: r }; });
 
 /** Long job with a progress bar over the editor. */
 export const busy = signal<{ text: string; done?: number; stop?: () => void } | null>(null);
