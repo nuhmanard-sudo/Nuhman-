@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-/** Writes the licences of everything in the app that others made (fonts have their own file) to public/licenses.txt. The app shows it under Settings. Run after changing packages: node tools/licenses.mjs */
-import { readFileSync, writeFileSync } from 'node:fs';
+/**
+ * Writes the licences of everything in the app that others made (fonts have their own file) to public/licenses.txt. The app shows it under Settings.
+ * Also copies the engine that comes with TensorFlow.js to public/nets. Run after changing packages: node tools/licenses.mjs
+ */
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname, mod = (p) => join(root, 'node_modules', p), text = (f) => readFileSync(f, 'utf8').replaceAll('\r\n', '\n').trim(), version = (p) => JSON.parse(readFileSync(join(mod(p), 'package.json'), 'utf8')).version;
@@ -19,8 +22,13 @@ const list = [
   { name: 'earshot 1.0.0', url: 'https://github.com/Leonxlnx/earshot', what: '922 of the recorded sound effects (their ids begin with e-), unchanged. Some are based on recordings that their makers gave to the public domain (CC0).', body: MIT('2026 Leon Lin') },
   { name: 'List of the music on incompetech.com', url: 'https://pypi.org/project/free-music-library-mcp/', what: 'Titles, lengths, moods and addresses of the pieces by Kevin MacLeod that the Music tab offers (public/data/incompetech.txt). The music itself is not part of the app: it is loaded from https://incompetech.com and licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/', body: MIT('2026 Surendran B') },
   { name: 'SFX Kit by Wyzowl 1.0.0', url: 'https://github.com/wyzowl/sfx-kit', what: '320 of the recorded sound effects (their ids begin with w-), packed as MP3.', body: 'CC0 1.0 Universal: dedicated to the public domain.\nhttps://creativecommons.org/publicdomain/zero/1.0/' },
+  { name: `TensorFlow.js ${version('@tensorflow/tfjs-core')}`, url: 'https://github.com/tensorflow/tfjs', what: 'Runs the three networks below on the phone. Only the parts they need are included (public/nets/engine.wasm is one of them, unchanged).', body: `Copyright Google LLC. All Rights Reserved.\nLicensed under the Apache License, Version 2.0:\n\n${text(join(root, 'tools/licences/Apache-2.0.txt'))}` },
+  { name: 'MediaPipe Selfie Segmentation and MagicTouch', url: 'https://storage.googleapis.com/mediapipe-models/', what: 'Two networks that find people, and whatever is tapped, for cutting them out of photos and videos (public/nets/people.net and tap.net). Changed: put into another file format, the second one with 8-bit numbers.', body: 'Copyright Google LLC\nLicensed under the Apache License, Version 2.0, which is printed above under TensorFlow.js.' },
+  { name: 'U2-Net (the small version, U2-Netp)', url: 'https://www.npmjs.com/package/@planby-tech/rmbg-webgpu', what: 'A network that finds what stands out in a picture, for cutting it out (public/nets/thing.net). By Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan, Osmar R. Zaiane and Martin Jagersand. Changed: put into another file format with 16-bit numbers.', body: 'Licensed under the Apache License, Version 2.0, which is printed above under TensorFlow.js.' },
   { name: 'AndroidX libraries (Android app only)', url: 'https://developer.android.com/jetpack/androidx', what: 'Parts of the Android app.', body: 'Copyright The Android Open Source Project\nLicensed under the Apache License, Version 2.0\nhttps://www.apache.org/licenses/LICENSE-2.0' },
 ];
 const line = '='.repeat(78);
 writeFileSync(join(root, 'public/licenses.txt'), `What Kathrika is made with, and the licence of each part. The licences of the fonts are in fonts/LICENSES.txt.\n\n${list.map((x) => `${line}\n${x.name}\n${x.url}\n${x.what}\n${line}\n\n${x.body}\n`).join('\n\n')}`);
+// the engine for the networks that cut people out has to be of the same version as the package
+copyFileSync(join(mod('@tensorflow/tfjs-backend-wasm'), 'wasm-out/tfjs-backend-wasm-simd.wasm'), join(root, 'public/nets/engine.wasm'));
 console.log(`${list.length} parts written to public/licenses.txt`);

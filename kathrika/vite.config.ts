@@ -13,7 +13,7 @@ const offline: Plugin = {
     if (!existsSync(sw)) return;
     const mark = (files: string[]) => files.reduce((h, f) => h.update(f).update(readFileSync(join(dir, f))), createHash('sha256')).digest('hex').slice(0, 10);
     const scripts = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
-    const kept = ['manifest.webmanifest', ...['data', 'fonts', 'icons', 'sounds'].flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => relative(dir, join(f.parentPath, f.name)).replaceAll('\\', '/')).sort())];
+    const kept = ['manifest.webmanifest', ...['data', 'fonts', 'icons', 'nets', 'sounds'].flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => relative(dir, join(f.parentPath, f.name)).replaceAll('\\', '/')).sort())];
     const line = `const BUILD = 'kathrika-build-${mark(['index.html', ...scripts])}', FILES = 'kathrika-files-${mark(kept)}', SCRIPTS = ${JSON.stringify(scripts)}, KEPT = ${JSON.stringify(kept)};`;
     const code = readFileSync(sw, 'utf8').replace(/^const BUILD = .*$/m, () => line);
     if (!code.includes(line)) this.error('sw.js has no "const BUILD = …" line to fill in');

@@ -80,6 +80,7 @@ what you see is what you get.
 | `node tools/icons.mjs` | Draws the app icons and start pictures |
 | `node tools/sounds.mjs <SFX Kit> <earshot>` | Packs the recorded sound effects into `public/sounds`. Their names in both languages are in `tools/sounds/names.txt`: run it after changing them. Where the two folders come from is written in the tool |
 | `node tools/music-list.mjs <incompetech.json>` | Writes the list of the online music. Where that file comes from is written in the tool |
+| `python3 -I tools/nets.py <folder> public/nets` | Turns the networks that find people and things in a picture into the small files the app reads. Where they come from is written in the tool |
 | `node tools/licenses.mjs` | Collects the licences of everything others made. Run it after changing packages |
 | `python3 -I tools/build-fonts.py <Kalkandam>/fonts/unicode <folder>` | Fetches the fonts named in it, compresses them, checks their licences and finds out what each can write. `<folder>` keeps the downloads |
 | `python3 tools/check-fonts.py` | Finds Malayalam letters that a bundled font draws wrongly |
