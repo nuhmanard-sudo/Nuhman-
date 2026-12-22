@@ -90,6 +90,11 @@ export function biquad(s: Float32Array, sr: number, type: Biquad, f: number, q =
   return y;
 }
 
+/** Middle of each equaliser band. */
+export const EQ_BANDS = [60, 230, 910, 3600, 12000];
+/** Five bands, in decibels. */
+export const equalise = (s: Chans, sr: number, db: number[]): Chans => s.map((c) => EQ_BANDS.reduce<Float32Array<ArrayBuffer>>((y, f, i) => (db[i] ? biquad(y, sr, i ? (i < 4 ? 'peak' : 'highshelf') : 'lowshelf', i ? (i < 4 ? f : 8000) : 110, i % 4 ? 0.8 : 0.707, db[i]) : y), c));
+
 const each = (s: Chans, f: (c: Float32Array<ArrayBuffer>, i: number) => Float32Array<ArrayBuffer>): Chans => s.map(f);
 const mixIn = (dry: Chans, wet: Chans, d: number, w: number): Chans => dry.map((c, k) => c.map((v, i) => v * d + wet[k][i] * w));
 

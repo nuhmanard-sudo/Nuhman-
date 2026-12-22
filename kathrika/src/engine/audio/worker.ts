@@ -1,8 +1,8 @@
 /** Heavy audio work off the main thread: synthesising built-in sounds, speed changes, voices, clean-up, beats. */
-import { applyVoice, denoise, findBeats, stretch, varispeed, type Chans } from './dsp';
+import { applyVoice, denoise, equalise, findBeats, pitch, stretch, varispeed, type Chans } from './dsp';
 import { srcTime } from '../model';
 
-export interface ProcessJob { ch: Int16Array[]; sr: number; offset: number; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; outSr: number }
+export interface ProcessJob { ch: Int16Array[]; sr: number; offset: number; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; pitch?: number; eq?: number[]; outSr: number }
 export type Req =
   | { id: number; op: 'list' }
   | { id: number; op: 'gen'; kind: 'sfx' | 'music'; name: string; sr: number }
@@ -37,9 +37,15 @@ self.onmessage = async (e: MessageEvent<Req>) => {
       const plain = j.speed === 1 && !j.curve?.length;
       if (plain || !j.keepPitch) s = varispeedAt(s, j.sr, j.outSr, n, pos);
       else s = resample(stretch(s, j.sr, Math.round(j.dur * j.sr), pos), j.sr, j.outSr, n);
+      if (j.pitch) s = pitch(s, j.outSr, j.pitch);
       if (j.voice) s = applyVoice(j.voice, s, j.outSr);
+      if (j.eq) s = equalise(s, j.outSr, j.eq);
+      // louder than 16 bits can hold: keep the shape and let the mixer turn it up again
+      let top = 1;
+      for (const c of s) for (let i = 0; i < c.length; i++) { const v = Math.abs(c[i]); if (v > top) top = v; }
+      if (top > 1) for (const c of s) for (let i = 0; i < c.length; i++) c[i] /= top;
       const ch = s.map(toI);
-      out = { ch, sr: j.outSr };
+      out = { ch, sr: j.outSr, gain: top };
       move.push(...ch.map((c) => c.buffer));
     } else out = findBeats(m.ch.map(toF), m.sr);
     self.postMessage({ id: m.id, out }, { transfer: move });

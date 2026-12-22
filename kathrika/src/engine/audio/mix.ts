@@ -4,7 +4,7 @@
  */
 import { clamp, duration, kfValue, srcSpan, srcTime, transDur, type Id, type Keyframe, type Project, type SoundProps } from '../model';
 import { assetOf } from '../media/assets';
-import { ensurePcm, ensureWork, needsWork, pcmFailed, pcmNow, repeats, SR, workNow, type Pcm, type Shape } from './pcm';
+import { ensurePcm, ensureWork, finish, makers, needsWork, pcmFailed, pcmNow, repeats, SR, workNow, type Pcm, type Shape } from './pcm';
 import { tap } from './dsp';
 
 export interface Sound extends Shape {
@@ -16,15 +16,32 @@ export interface Sound extends Shape {
   duck: boolean;
   /** Speech-like sources that other tracks duck under. */
   lead: boolean;
+  even: boolean;
 }
+
+/** Timelines inside combined clips, by the clip's asset. */
+const subs = new Map<Id, Project>();
+makers.comp = async (id) => {
+  const p = subs.get(id);
+  if (!p) throw new Error('missing-file');
+  await prepareSounds(p);
+  const list = sounds(p), n = mixLength(p), L = new Int16Array(n), R = new Int16Array(n);
+  for (let at = 0; at < n; at += SR * 2) {
+    const k = Math.min(SR * 2, n - at), [l, r] = mix(list, at, k);
+    for (let i = 0; i < k; i++) { L[at + i] = l[i] * 32767; R[at + i] = r[i] * 32767; }
+    await new Promise((f) => setTimeout(f));
+  }
+  return finish([L, R], SR);
+};
 
 /** Every audible thing on the timeline. */
 export function sounds(p: Project): Sound[] {
   const out: Sound[] = [];
-  const add = (c: Shape & SoundProps & { id: Id; start: number; kf?: { vol?: Keyframe[] } }, lead: boolean, xIn = 0, xOut = 0) => {
-    if (c.muted || (c.vol <= 0 && !c.kf?.vol?.length)) return;
+  const add = (c: Shape & SoundProps & { id: Id; start: number; off?: boolean; sub?: Project; kf?: { vol?: Keyframe[] } }, lead: boolean, xIn = 0, xOut = 0) => {
+    if (c.off || c.muted || (c.vol <= 0 && !c.kf?.vol?.length)) return;
+    if (c.sub) subs.set(c.asset, c.sub);
     out.push({
-      id: c.id, asset: c.asset, start: c.start, dur: c.dur, in: c.in, speed: c.speed, curve: c.curve, keepPitch: c.keepPitch, voice: c.voice, denoise: c.denoise,
+      id: c.id, asset: c.asset, start: c.start, dur: c.dur, in: c.in, speed: c.speed, curve: c.curve, keepPitch: c.keepPitch, voice: c.voice, denoise: c.denoise, pitch: c.pitch, eq: c.eq, even: !!c.even,
       vol: c.vol, fadeIn: c.fadeIn ?? 0, fadeOut: c.fadeOut ?? 0, xIn, xOut, kf: c.kf?.vol, duck: !!c.duck, lead: lead && !c.duck,
     });
   };
@@ -82,6 +99,18 @@ function envelope(s: Sound, t: number, leads: Sound[]): number {
   return g;
 }
 
+const evens = new WeakMap<Pcm, number>();
+/** Brings a recording to the usual loudness of speech and music, measured over its louder parts so pauses do not count. */
+export function evenGain(p: Pcm): number {
+  let g = evens.get(p);
+  if (g === undefined) {
+    const mean = (f: number) => { let s = 0, n = 0; for (const v of p.rms) if (v > f) { s += v * v; n++; } return n ? Math.sqrt(s / n) : 0; };
+    const all = mean(0.0016), loud = mean(all * 0.32);
+    evens.set(p, (g = loud ? clamp(0.13 / loud, 0.12, 9) : 1));
+  }
+  return g;
+}
+
 /** Mixes `n` samples starting at sample `from`. */
 export function mix(list: Sound[], from: number, n: number): [Float32Array, Float32Array] {
   const L = new Float32Array(n), R = new Float32Array(n);
@@ -94,10 +123,11 @@ export function mix(list: Sound[], from: number, n: number): [Float32Array, Floa
     if (!f) continue;
     const { ch, sr } = f.pcm, l = ch[0], r = ch[1] ?? ch[0];
     const base = from / SR - s.start;
+    const own = (f.pcm.gain ?? 1) * (s.even ? evenGain(pcmNow(s.asset) ?? f.pcm) : 1);
     const direct = sr === SR && (f.worked || (s.speed === 1 && !s.curve?.length));
     const off = direct ? Math.round((base + (f.worked ? 0 : s.in)) * SR) : 0, again = direct && !f.worked && repeats(s.asset);
     for (let i = a; i < b; i += STEP) {
-      const e = Math.min(b, i + STEP), g0 = envelope(s, base + i / SR, leads), g1 = envelope(s, base + e / SR, leads);
+      const e = Math.min(b, i + STEP), g0 = own * envelope(s, base + i / SR, leads), g1 = own * envelope(s, base + e / SR, leads);
       if (g0 <= 0 && g1 <= 0) continue;
       const k = (g1 - g0) / (e - i);
       if (again) for (let j = i; j < e; j++) { const g = (g0 + k * (j - i)) / 32768, x = (off + j) % l.length; L[j] += l[x] * g; R[j] += r[x] * g; }
