@@ -4,6 +4,7 @@ import {
 } from 'mediabunny';
 import { duration, every, TEXT0, type Project } from '../model';
 import { breathe, Cancelled } from '../stop';
+import { COVER_TIME, coverShot } from '../cover';
 import { Compositor } from '../gl/compositor';
 import { ExportFrames } from '../media/decode';
 import { lutOf } from '../media/assets';
@@ -16,7 +17,7 @@ import { blobTarget } from './blobTarget';
 import { GifWriter } from './gif';
 
 export type Quality = 'small' | 'normal' | 'high';
-export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number }
+export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
 export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[] }
 export type Progress = (p: { stage: 'sound' | 'render' | 'finish'; done: number; left?: number }) => void;
 export { Cancelled };
@@ -29,9 +30,11 @@ export function sizeFor(p: { w: number; h: number }, short: number): [number, nu
 const BPP: Record<Quality, number> = { small: 0.065, normal: 0.115, high: 0.19 };
 /** Bits per second. Higher frame rates need less per frame because neighbouring frames are alike. */
 export const bitrateFor = (w: number, h: number, fps: number, q: Quality) => Math.round(w * h * 30 * BPP[q] * (fps / 30) ** 0.7);
+/** HEVC needs about 60 % of the bits for the same picture. */
+const rateOf = (w: number, h: number, o: ExportOpts) => (o.mbps ? Math.round(o.mbps * 1e6) : Math.round(bitrateFor(w, h, o.fps, o.quality) * (o.hevc ? 0.6 : 1)));
 export const estimate = (p: Project, o: ExportOpts): number => {
   const [w, h] = sizeFor(p, o.short), d = (o.to ?? duration(p)) - (o.from ?? 0);
-  return o.kind === 'audio' ? (d * 192000) / 8 : o.kind === 'gif' ? w * h * o.fps * d * 0.32 : (d * (bitrateFor(w, h, o.fps, o.quality) + 192000)) / 8;
+  return o.kind === 'audio' ? (d * 192000) / 8 : o.kind === 'gif' ? w * h * o.fps * d * 0.32 : (d * (rateOf(w, h, o) + 192000)) / 8;
 };
 
 export function fontsIn(p: Project): { id: string; weight: number }[] {
@@ -46,11 +49,12 @@ export function fontsIn(p: Project): { id: string; weight: number }[] {
   return out;
 }
 
-export async function videoCodec(w: number, h: number, fps: number, bitrate: number): Promise<VideoCodec | null> {
+export async function videoCodec(w: number, h: number, fps: number, bitrate: number, hevc = false): Promise<VideoCodec | null> {
   if (typeof VideoEncoder === 'undefined') return null;
-  for (const c of ['avc', 'vp9', 'vp8'] as const) if (await canEncodeVideo(c, { width: w, height: h, frameRate: fps, bitrate }).catch(() => false)) return c;
+  for (const c of hevc ? (['hevc', 'avc', 'vp9', 'vp8'] as const) : (['avc', 'vp9', 'vp8'] as const)) if (await canEncodeVideo(c, { width: w, height: h, frameRate: fps, bitrate }).catch(() => false)) return c;
   return null;
 }
+export const canHevc = async (p: { w: number; h: number }): Promise<boolean> => { const [w, h] = sizeFor(p, 1080); return typeof VideoEncoder !== 'undefined' && (await canEncodeVideo('hevc', { width: w, height: h, frameRate: 30, bitrate: 6e6 }).catch(() => false)); };
 /** Largest short side this phone can encode as H.264, for the resolution menu. */
 export async function maxShort(p: { w: number; h: number }): Promise<number> {
   for (const s of [2160, 1440, 1080, 720]) { const [w, h] = sizeFor(p, s); if (typeof VideoEncoder !== 'undefined' && (await canEncodeVideo('avc', { width: w, height: h, bitrate: bitrateFor(w, h, 30, 'normal'), frameRate: 30 }).catch(() => false))) return s; }
@@ -77,11 +81,12 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
   if (o.kind === 'audio') return audioOnly(p, from, len, on, check);
 
   const [w, h] = sizeFor(p, o.short);
-  const bitrate = bitrateFor(w, h, o.fps, o.quality);
-  const codec = o.kind === 'gif' ? null : await videoCodec(w, h, o.fps, bitrate);
+  const bitrate = rateOf(w, h, o);
+  const codec = o.kind === 'gif' ? null : await videoCodec(w, h, o.fps, bitrate, o.hevc);
   if (o.kind === 'video' && !codec) return record(p, o, w, h, bitrate, from, to, on, stop);
 
-  await loadFonts(fontsIn(p));
+  const shot = o.cover && o.kind === 'video' && !from ? coverShot(p) : null, front = shot && new ExportFrames(shot.p, o.fps, shot.at, shot.at + 1 / o.fps);
+  await loadFonts([...fontsIn(p), ...(shot ? fontsIn(shot.p) : [])]);
   const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
   comp.resize(w, h);
   const frames = new ExportFrames(p, o.fps, from, to);
@@ -92,6 +97,11 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
   const draw = async (i: number) => {
     check();
     const t = from + i / o.fps;
+    if (shot && front && t < COVER_TIME) {
+      await front.prepare(shot.at);
+      for (let k = 0; !comp.render(shot.p, shot.at, front.provider, { lut: lutOf }) && k < 4; k++) await new Promise((r) => setTimeout(r, 30));
+      return;
+    }
     await frames.prepare(t);
     for (let k = 0; !comp.render(p, t, frames.provider, { lut: lutOf }) && k < 4 && !frames.missing.size; k++) await new Promise((r) => setTimeout(r, 30));
     if (comp.g.lost) throw new Error('gpu');
@@ -105,6 +115,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
   };
   try {
     await frames.stills();
+    await front?.stills();
     if (o.kind === 'gif') {
       const gif = new GifWriter(w, h), delay = Math.max(2, Math.round(100 / o.fps));
       const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
@@ -113,7 +124,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
       return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing] };
     }
 
-    const mp4 = codec === 'avc';
+    const mp4 = codec === 'avc' || codec === 'hevc';
     const ac = await audioCodec(mp4);
     const big = (len * bitrate) / 8 > 110e6;
     const sink = big ? blobTarget() : null;
@@ -150,7 +161,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
     } catch (e) { await output.cancel().catch(() => {}); throw e; }
     const mime = mp4 ? 'video/mp4' : 'video/webm';
     return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...frames.missing] };
-  } finally { frames.close(); comp.dispose(); }
+  } finally { frames.close(); front?.close(); comp.dispose(); }
 }
 
 async function audioOnly(p: Project, from: number, len: number, on: Progress, check: () => void): Promise<Result> {
@@ -206,7 +217,7 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
 }
 
 /** One frame as a picture. `textOnly` keeps text and stickers on a see-through background. */
-export async function exportFrame(p: Project, t: number, short: number, textOnly = false, type = 'image/png'): Promise<Blob> {
+export async function exportFrame(p: Project, t: number, short: number, textOnly = false, type = 'image/png', clear = textOnly): Promise<Blob> {
   const q: Project = textOnly ? { ...p, main: [], layers: p.layers.filter((l) => l.kind === 'text' || l.kind === 'sticker') } : p;
   await loadFonts(fontsIn(q));
   const [w, h] = sizeFor(p, short);
@@ -217,7 +228,7 @@ export async function exportFrame(p: Project, t: number, short: number, textOnly
   try {
     await frames.stills();
     await frames.prepare(at);
-    for (let k = 0; !comp.render(q, at, frames.provider, { lut: lutOf, transparent: textOnly }) && k < 5; k++) await new Promise((r) => setTimeout(r, 40));
+    for (let k = 0; !comp.render(q, at, frames.provider, { lut: lutOf, transparent: clear }) && k < 5; k++) await new Promise((r) => setTimeout(r, 40));
     return await new Promise<Blob>((ok, no) => (comp.canvas as HTMLCanvasElement).toBlob((b) => (b ? ok(b) : no(new Error('image'))), type, 0.94));
   } finally { frames.close(); comp.dispose(); }
 }

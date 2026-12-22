@@ -5,6 +5,7 @@ import { Compositor, type RenderOpts } from './gl/compositor';
 import { LiveFrames } from './media/live';
 import { lutOf } from './media/assets';
 import { fontVersion } from './text/fonts';
+import { watched } from './media/watch';
 import { pcmVersion, SR } from './audio/pcm';
 import { mix, prepareSounds, sameSounds, sounds, soundsReady } from './audio/mix';
 
@@ -45,7 +46,7 @@ export class Player {
   constructor(canvas: HTMLCanvasElement, private fixed: { size?: [number, number] } = {}) {
     this.comp = new Compositor(canvas);
     this.frames = new LiveFrames(() => this.redraw());
-    this.off.push(fontVersion.subscribe(() => this.redraw()), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
+    this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
     document.addEventListener('visibilitychange', this.hidden);
   }
   private hidden = () => { if (document.hidden) this.pause(); else this.redraw(); };

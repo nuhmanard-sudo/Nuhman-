@@ -352,13 +352,23 @@ export function combine(p: Project, ids: Id[]): { p: Project; id: Id } | null {
   const take = <T extends AnyItem>(l: T[]) => l.filter((i) => s.has(i.id)).map((i) => ({ ...i, start: Math.max(0, i.start - lo) }));
   const base: Project = { v: 1, id: uid('n'), name: '', created: Date.now(), updated: Date.now(), w: p.w, h: p.h, fps: p.fps, bg: p.bg, main: [], layers: take(q.layers), audio: take(q.audio), link: true };
   const sub = settle(base, { ...base, main: take(q.main) });
-  const sound = sub.audio.length > 0 || [...sub.main, ...sub.layers].some((i) => i.kind === 'media' && assetOf(i.asset)?.audio);
-  const c = newMedia(compId(sub, sound), duration(sub), { sub }), rest = <T extends AnyItem>(l: T[]) => l.filter((i) => !s.has(i.id));
+  const c = newMedia(compId(sub, hasSound(sub)), duration(sub), { sub }), rest = <T extends AnyItem>(l: T[]) => l.filter((i) => !s.has(i.id));
   if (!at.length) return { p: addLayer({ ...q, layers: rest(q.layers), audio: rest(q.audio) }, { ...c, start: lo }), id: c.id };
   const trans = q.main[at[at.length - 1]].trans, main = [...q.main];
   main.splice(at[0], at[at.length - 1] - at[0] + 1, trans ? { ...c, trans } : c);
   return { p: settle(q, { ...q, main, layers: rest(q.layers), audio: rest(q.audio) }), id: c.id };
 }
+
+/** Puts an edited timeline back into its combined clip. A clip that was shown whole stays whole; one that was trimmed keeps its place. */
+export function setInner(p: Project, id: Id, sub: Project): Project {
+  const c = find(p, id)?.item;
+  if (c?.kind !== 'media' || !c.sub) return p;
+  const d = duration(sub), used = srcSpan(c);
+  if (d < MIN_DUR) return remove(p, [id]);
+  const all = c.in < 0.02 && Math.abs(used - duration(c.sub)) < 0.05, from = all ? 0 : Math.min(c.in, d - MIN_DUR), dur = Math.max(MIN_DUR, (all ? d : Math.min(used, d - from)) / meanSpeed(c));
+  return patch<MediaItem>(p, id, (m) => ({ ...m, sub, asset: compId(sub, hasSound(sub)), in: from, dur }));
+}
+const hasSound = (sub: Project) => sub.audio.length > 0 || [...sub.main, ...sub.layers].some((i) => i.kind === 'media' && !!assetOf(i.asset)?.audio);
 
 /** Takes a combined clip apart again. What was trimmed off stays away. */
 export function uncombine(p: Project, id: Id): { p: Project; ids: Id[] } | null {
@@ -595,6 +605,7 @@ export function assetIds(p: Project): Set<Id> {
   const s = new Set<Id>(), back = (b: Project['bg'] | undefined) => { if (b?.t === 'image') s.add(b.asset); };
   back(p.bg);
   if (p.cover?.asset) s.add(p.cover.asset);
+  if (p.cover?.sub) for (const id of assetIds(p.cover.sub)) s.add(id);
   every(p, (i, q) => { back(q.bg); if ('asset' in i && !i.asset.startsWith('comp:')) s.add(i.asset); if ('lut' in i && i.lut) s.add(i.lut.asset); if (i.kind === 'media') back(i.bg); });
   return s;
 }

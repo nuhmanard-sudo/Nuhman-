@@ -228,7 +228,8 @@ export interface Project {
   /** Keep text, overlays and sounds attached to the clip they start on. */
   link: boolean;
   /** A moment of the video, or a picture of its own. */
-  cover?: { t: number; asset?: Id };
+  /** A moment of the video, or a picture instead of it, or `sub`: either one with things put on top. */
+  cover?: { t: number; asset?: Id; sub?: Project };
   markers?: Marker[];
   template?: string;
 }
@@ -451,6 +452,11 @@ export const RATIOS: { id: string; w: number; h: number; hint: string }[] = [
   { id: '4:3', w: 1440, h: 1080, hint: 'Classic TV' },
   { id: '2.35:1', w: 1920, h: 816, hint: 'Cinema' },
   { id: '2:1', w: 1920, h: 960, hint: 'Wide' },
+  { id: '1.85:1', w: 1920, h: 1038, hint: 'Film' },
+  { id: '21:9', w: 1920, h: 822, hint: 'Ultra wide' },
+  { id: '9:19.5', w: 1080, h: 2340, hint: 'Whole phone' },
+  { id: '2:3', w: 1080, h: 1620, hint: 'Pinterest' },
+  { id: '5:4', w: 1350, h: 1080, hint: 'Photo print' },
 ];
 
 export const ratioOf = (p: { w: number; h: number }): string =>
