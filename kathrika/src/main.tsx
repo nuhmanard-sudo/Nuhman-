@@ -1,7 +1,9 @@
 import './ui/px';
+import { computed, effect } from '@preact/signals';
 import { render } from 'preact';
 import { App } from './ui/app';
 import { loadAssets } from '@/engine/media/assets';
+import { lighten, lightRules, useLight } from '@/engine/media/light';
 import { newMedia, newProject } from '@/engine/model';
 import { keepStorage } from '@/lib/db';
 import { native, onGiven } from '@/platform';
@@ -10,7 +12,7 @@ import { exporting } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
 import { receive } from './ui/receive';
-import { ask, chooseNone, closeProject, full, leave, levels, multi, panel, screen, sel } from './ui/state';
+import { ask, busy, chooseNone, closeProject, full, leave, levels, multi, panel, prefs, project, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -66,5 +68,10 @@ void loadAssets().then(() => { onGiven(receive); return emptyOldBin(); });
 void loadMyFonts();
 void keepStorage();
 render(<App />, document.getElementById('app')!);
+
+const light = computed(() => prefs.value.light);
+lightRules(() => (exporting.peek() || filming.peek() || busy.peek() ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
+effect(() => { void useLight(light.value); });
+effect(() => lighten(light.value ? project.value : null));
 
 if (import.meta.env.PROD && !native() && !window.claude && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

@@ -3,6 +3,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { version } from '../../package.json';
 import { assets, type Asset } from '@/engine/media/assets';
+import { lightSize } from '@/engine/media/light';
 import { ZIP_MOST } from '@/lib/zip';
 import { saveFile } from '@/platform';
 import { fonts } from '@/engine/text/fonts';
@@ -54,8 +55,8 @@ function LicenceTexts() {
 }
 
 export function SettingsPage() {
-  const p = prefs.value, spare = useSignal<Asset[]>([]), room = useSignal<{ used?: number; all?: number }>({}), own = [...assets.value.values()].reduce((s, a) => s + a.size, 0), letters = myFonts.value.reduce((s, f) => s + f.data.byteLength + f.raw.byteLength, 0), free = spare.value.reduce((s, a) => s + a.size, 0);
-  const look = async () => { spare.value = await unusedFiles(); const e = await navigator.storage?.estimate?.().catch(() => undefined); room.value = { used: e?.usage, all: e?.quota }; };
+  const p = prefs.value, spare = useSignal<Asset[]>([]), room = useSignal<{ used?: number; all?: number }>({}), copies = useSignal(0), own = [...assets.value.values()].reduce((s, a) => s + a.size, 0), letters = myFonts.value.reduce((s, f) => s + f.data.byteLength + f.raw.byteLength, 0), free = spare.value.reduce((s, a) => s + a.size, 0);
+  const look = async () => { spare.value = await unusedFiles(); copies.value = await lightSize(); const e = await navigator.storage?.estimate?.().catch(() => undefined); room.value = { used: e?.usage, all: e?.quota }; };
   useEffect(() => { void loadDrafts(); void look(); }, []);
   return (
     <div class="page set">
@@ -65,6 +66,7 @@ export function SettingsPage() {
         <h2>{t('editing')}</h2>
         <Slider label={t('photo_len')} value={p.photo} min={0.5} max={10} step={0.5} def={3} unit="s" onInput={(photo) => setPref({ photo })} />
         <Toggle label={t('snap')} on={p.snap} onSet={(snap) => setPref({ snap })} />
+        <Toggle label={t('light_on')} hint={`${t('light_hint')}${copies.value ? ` ${t('light_now')}: ${size(copies.value)}` : ''}`} on={p.light} onSet={(light) => { setPref({ light }); if (!light) copies.value = 0; }} />
         <button type="button" class="li" onClick={() => { screen.value = 'langs'; }}><Icon n="globe" s={21} /><span>{t('langs')}<small>{tabs.value.map((x) => x.name).join(' · ')}</small></span><Icon n="next" s={18} /></button>
         <button type="button" class="li" onClick={() => { screen.value = 'fonts'; }}><Icon n="font" s={21} /><span>{t('my_fonts')}<small>{myFonts.value.length ? `${myFonts.value.length} · ${size(letters)}` : t('fonts_hint')}</small></span><Icon n="next" s={18} /></button>
       </section>

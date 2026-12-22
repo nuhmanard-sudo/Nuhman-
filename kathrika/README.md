@@ -21,6 +21,8 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); split, join and move lines, find and replace words; saved as SRT |
 | **Sound** | 46 pieces of music and 302 sound effects made by the app itself, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |
 | **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter. In the phone's gallery, *Share* opens videos and photos straight in the app |
+| **Timeline** | Every layer shows what it has on it: how long it animates in and out, keyframes, effects, filters, highlights, speed. Sound shows its waves, the beat can be marked |
+| **Preview** | Runs on across cuts, because the next clips, words and effects are made ready before they are seen. While a phone cannot keep up, the picture gets a little smaller instead of halting. Videos that are heavy to edit (4K, or files that can only be searched in steps of seconds) get a small copy in the background, which can be switched off in the settings. The finished video always comes from the originals |
 | **Saving** | MP4 in 480p, 720p, 1080p, 2K and 4K with up to 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG |
 | **Keeping** | Drafts save themselves, recently deleted, own templates and looks, a backup of everything in one file |
 
@@ -51,7 +53,7 @@ npm ci
 npm run dev          # the editor on http://localhost:5199, also for phones on the same Wi-Fi
 npm run typecheck
 npm test             # unit tests, a few seconds
-npm run e2e          # browser tests, about three minutes; only some: npm run e2e -- engine phone:camera
+npm run e2e          # browser tests, about four minutes; only some: npm run e2e -- engine phone:camera
 npm run build        # the finished web page, in dist/
 ```
 

@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check as note, chromium, clips, devices, finish, footage, pcm, probe, rgb, serve } from './lib.mjs';
+import { check as note, chromium, clips, devices, finish, footage, heavy, pcm, probe, rgb, serve } from './lib.mjs';
 
 const c = clips(), { SHOTS, URL: given } = process.env;
 footage(c.dir);
@@ -41,6 +41,8 @@ async function phone(name, device = 'Pixel 7', lang = 'en') {
     done: async () => { if (await page.locator('.sheet header .ok').count()) { await page.locator('.sheet header .ok').first().click(); await u.wait(250); } },
     /** Chooses a clip on the timeline. */
     clip: async (k = 0) => { await page.locator('.it.m').nth(k).dispatchEvent('click'); await u.wait(250); },
+    /** Waits a moment for that many of something on the page. */
+    count: async (what, n) => { for (let k = 0; k < 60; k++) { if (await page.locator(what).count() === n) return true; await u.wait(100); } return false; },
     none: async () => { await u.S((S) => { S.panel.value = null; S.chooseNone(); }); await u.wait(150); },
     /** Files for the next thing that asks for some. */
     files: async (list, act) => { const [f] = await Promise.all([page.waitForEvent('filechooser'), act()]); await f.setFiles(list.map((x) => (typeof x === 'string' ? c.at(x) : x))); },
@@ -213,12 +215,12 @@ FLOWS.backup = async () => {
   await u.back();
   const menu = async (label) => { await page.locator('.draft .ib').first().click(); await u.press(label, page.locator('.menu')); };
   await menu('Save as template'); await page.waitForSelector('.box'); await page.locator('.box input').fill('My trip'); await page.locator('.box .btn.pri').click(); await u.wait(400);
-  await menu('Duplicate'); await u.wait(500);
-  check(await page.locator('.draft').count() === 2, 'duplicate a project');
+  await menu('Duplicate');
+  check(await u.count('.draft', 2), 'duplicate a project');
   await page.locator('.draft .ib').first().click(); await u.press('Delete', page.locator('.menu'));
-  check(await page.locator('.draft').count() === 1 && await page.locator('.bin').count() === 1, 'a deleted project goes to Recently deleted');
-  await page.locator('.bin > .tx').click(); await u.wait(200); await u.shot('bin'); await page.locator('.bin-i .pill').first().click(); await u.wait(500);
-  check(await page.locator('.draft').count() === 2, 'and comes back');
+  check(await u.count('.draft', 1) && await u.count('.bin', 1), 'a deleted project goes to Recently deleted');
+  await page.locator('.bin > .tx').click(); await u.wait(200); await u.shot('bin'); await page.locator('.bin-i .pill').first().click();
+  check(await u.count('.draft', 2), 'and comes back');
   await u.press('Settings'); await u.wait(500); await u.shot('settings');
   const f = await u.saved(() => page.locator('.li', { hasText: 'Back up everything' }).click(), 'all.zip');
   check(readFileSync(f.file).subarray(0, 2).toString() === 'PK', 'back up everything into one file', `${f.name} ${(readFileSync(f.file).length / 1e6).toFixed(1)} MB`);
@@ -520,6 +522,39 @@ FLOWS.fits = async () => {
   const list = [['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['Pixel 7 landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en']], next = async () => { for (let d = list.shift(); d; d = list.shift()) await run(...d); };
   await Promise.all([next(), next()]);
   return { errors: all, name: 'fits', ctx: { close() {} } };
+};
+
+/* ---- a film that is slow to search through gets a small copy for the preview */
+FLOWS.light = async () => {
+  const u = await phone('light'), { page, check } = u;
+  heavy(c.dir);
+  await u.start(['heavy.mov']);
+  const id = (await u.project()).main[0].asset;
+  /** The number in the picture at `t`, and which copy it was read from. */
+  const look = async (t) => { await u.seek(t); await u.wait(450); return u.S((S) => { const pl = S.thePlayer(), r = pl.comp.pixels(S.project.value, pl.time.value, pl.frames.provider, {}, 640); let n = 0; for (let b = 0; b < 8; b++) if (r.px[(Math.round((630 / 720) * r.h) * r.w + Math.round(((70 + b * 60) / 1280) * r.w)) * 4] > 128) n |= 1 << b; return { n, light: pl.frames.slots.some((s) => s.light) }; }); };
+  const right = (l) => l.every(([t, g]) => near(g.n, Math.floor(t * 30 + 1e-6), 1)), told = (l) => l.map(([t, g]) => `${t}s: ${g.n}${g.light ? ' small' : ''}`).join(', '), TIMES = [0.3, 4.1, 1.7, 5.8];
+  const first = await look(2.5); check(near(first.n, 75, 1), 'right away the preview plays the file itself', told([[2.5, first]]));
+  await u.until(async (S, id) => { window.L ??= await import('/src/engine/media/light.ts'); return window.L.lightened.value?.id === id; }, id, 90000);
+  const seen = []; for (const t of TIMES) seen.push([t, await look(t)]);
+  check(right(seen) && seen.every(([, g]) => g.light), 'soon it plays a small copy, upright and at the same times', told(seen));
+  const b64 = await u.S(async (S, id) => { const { db } = await import('/src/lib/db.ts'), b = new Uint8Array(await (await db.get('blobs', 'light:' + id)).arrayBuffer()); let s = ''; for (let k = 0; k < b.length; k += 8192) s += String.fromCharCode(...b.subarray(k, k + 8192)); return btoa(s); }, id);
+  writeFileSync(c.at('small.mp4'), Buffer.from(b64, 'base64'));
+  const v = JSON.parse(probe(c.at('small.mp4'), '-select_streams', 'v', '-show_streams', '-show_entries', 'packet=pts_time,flags')), keys = v.packets.filter((x) => x.flags.startsWith('K')).map((x) => +x.pts_time).sort((a, b) => a - b);
+  check(v.packets.length === 180 && v.streams[0].width === 1280 && Math.max(...keys.slice(1).map((k, i) => k - keys[i])) < 0.6, 'with a picture to jump to twice a second', `${v.streams[0].width}x${v.streams[0].height}, ${v.packets.length} pictures, ${keys.length} to jump to`);
+  await u.S(async (S) => { S.thePlayer().play(1); }); await u.wait(900);
+  const runs = await u.S((S) => { const pl = S.thePlayer(), t = pl.time.value, r = pl.comp.pixels(S.project.value, t, pl.frames.provider, {}, 640); let n = 0; for (let b = 0; b < 8; b++) if (r.px[(Math.round((630 / 720) * r.h) * r.w + Math.round(((70 + b * 60) / 1280) * r.w)) * 4] > 128) n |= 1 << b; pl.pause(); return { t, n }; });
+  check(near(runs.n / 30, runs.t, 0.2) && runs.t > 1.2, 'and it plays', `${runs.n} at ${runs.t.toFixed(2)} s`);
+
+  await u.back(); await u.press('Settings'); await page.waitForSelector('.page.set'); await u.wait(400);
+  const row = page.locator('.set .tg', { hasText: 'Smooth preview' }), says = await row.textContent();
+  await u.shot('settings');
+  check(/Copies: \d/.test(says), 'Settings tells how much room the copies take', says);
+  await row.click(); await u.wait(700);
+  const left = await u.S(async () => { const { db } = await import('/src/lib/db.ts'); return (await db.keys('blobs')).filter((k) => k.startsWith('light:')).length; });
+  check(left === 0 && !/Copies/.test(await row.textContent()), 'switched off, they are gone', left);
+  await page.locator('.page.set .top .ib').first().click(); await page.waitForSelector('.hero'); await page.locator('.draft, .dr, .card').first().click(); await page.waitForSelector('.ed .it.m'); await u.wait(500);
+  const again = await look(3.3); check(near(again.n, 99, 1) && !again.light, 'and the preview plays the file itself again', told([[3.3, again]]));
+  return u;
 };
 
 const want = process.argv.slice(2), names = Object.keys(FLOWS).filter((n) => !want.length || want.includes(n));

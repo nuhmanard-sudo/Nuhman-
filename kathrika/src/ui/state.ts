@@ -50,10 +50,12 @@ export interface Prefs {
   guide: 'off' | 'thirds' | 'grid' | 'safe';
   /** Seconds a photo gets when it is added. */
   photo: number;
+  /** Small copies of heavy videos for the preview. */
+  light: boolean;
   /** Languages whose fonts stand beside Malayalam, English and Arabic, and those the person described. */
   langs: string[]; ownLangs: OwnLang[];
 }
-const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, langs: [], ownLangs: [] };
+const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, light: true, langs: [], ownLangs: [] };
 export const prefs = signal<Prefs>((() => { try { return { ...PREFS, ...JSON.parse(localStorage.getItem('kathrika.prefs') ?? '{}') }; } catch { return PREFS; } })());
 export function setPref(d: Partial<Prefs>) { prefs.value = { ...prefs.peek(), ...d }; try { localStorage.setItem('kathrika.prefs', JSON.stringify(prefs.peek())); } catch { /* only for now, then */ } }
 
