@@ -34,6 +34,8 @@ export function sounds(p: Project): Sound[] {
   return out;
 }
 
+export const sameSounds = (a: Sound[], b: Sound[]): boolean => a.length === b.length && a.every((x, i) => { const y = b[i]; return (Object.keys(x) as (keyof Sound)[]).every((k) => x[k] === y[k]); });
+
 const find = (s: Sound): { pcm: Pcm; worked: boolean } | null => {
   if (needsWork(s)) { const w = workNow(s); return w ? { pcm: w, worked: true } : null; }
   const r = pcmNow(s.asset);

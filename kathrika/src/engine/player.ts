@@ -6,7 +6,7 @@ import { LiveFrames } from './media/live';
 import { lutOf } from './media/assets';
 import { fontVersion } from './text/fonts';
 import { pcmVersion, SR } from './audio/pcm';
-import { mix, prepareSounds, sounds, soundsReady } from './audio/mix';
+import { mix, prepareSounds, sameSounds, sounds, soundsReady } from './audio/mix';
 
 const CHUNK = Math.round(SR * 0.4), AHEAD = 1.1;
 
@@ -22,6 +22,9 @@ export class Player {
   /** Stops here instead of at the end, for previewing one item. */
   until: number | null = null;
   onFrame?: () => void;
+  /** Plays without sound, for speaking over the picture. */
+  set silent(on: boolean) { this.hush = on; if (this.out) this.out.gain.value = on ? 0 : 1; }
+  private hush = false;
 
   private p: Project | null = null;
   private raf = 0;
@@ -49,14 +52,16 @@ export class Player {
 
   /* ------------------------------------------------------------ project and size */
 
-  setProject(p: Project | null, soundChanged = true) {
+  setProject(p: Project | null) {
     this.p = p;
     if (!p) return this.pause();
     const end = duration(p);
     if (this.time.peek() > end) this.time.value = end;
     this.resize();
-    if (soundChanged) {
-      this.list = sounds(p);
+    const list = sounds(p);
+    // most edits do not touch sound, and restarting it for them would be heard
+    if (!sameSounds(list, this.list)) {
+      this.list = list;
       this.check();
       if (this.playing.peek()) this.reschedule();
     }
@@ -113,6 +118,7 @@ export class Player {
         if (nav.audioSession) nav.audioSession.type = 'playback'; // heard even with the iPhone's silent switch on
         this.ctx = new AudioContext({ sampleRate: SR, latencyHint: 'interactive' });
         this.out = this.ctx.createGain();
+        this.out.gain.value = this.hush ? 0 : 1;
         this.out.connect(this.ctx.destination);
       } catch { this.ctx = null; }
     }

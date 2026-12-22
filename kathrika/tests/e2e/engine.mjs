@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+/** Imports real files, plays them, exports a video and inspects the result with ffprobe/ffmpeg. Run: node tests/e2e/engine.mjs */
+import { writeFileSync } from 'node:fs';
+import { check, chromium, clips, finish, pcm, probe, rgb, serve } from './lib.mjs';
+
+const c = clips(), s = await serve();
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const page = await browser.newPage();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(`${s.url}/tests/e2e/engine.html`);
+await page.waitForFunction(() => window.K, null, { timeout: 60000 });
+const save = async (h, name) => { writeFileSync(c.at(name), Buffer.from(h, 'base64')); return c.at(name); };
+
+/* ---- import */
+const info = await page.evaluate(async (f) => {
+  const { assets, file } = K; const out = {};
+  for (const [n, t] of [['count.mp4', 'video/mp4'], ['phone.mov', 'video/quicktime'], ['photo.jpg', 'image/jpeg'], ['song.mp3', 'audio/mpeg']]) { const a = await assets.importFile(file(f[n], n, t)); out[n] = { ...a, thumb: (a.thumb ?? '').length }; }
+  window.A = out; return out;
+}, { 'count.mp4': c.b64('count.mp4'), 'phone.mov': c.b64('phone.mov'), 'photo.jpg': c.b64('photo.jpg'), 'song.mp3': c.b64('song.mp3') });
+const v = info['count.mp4'], ph = info['phone.mov'];
+check(v.w === 1280 && v.h === 720 && Math.abs(v.dur - 6) < 0.05 && v.audio && v.thumb > 500, 'video import', JSON.stringify({ w: v.w, h: v.h, dur: v.dur, fps: v.fps, audio: v.audio }));
+check(ph.w === 1080 && ph.h === 1920, 'sideways phone clip is seen upright', `${ph.w}x${ph.h}`);
+check(info['photo.jpg'].w === 1500 && info['photo.jpg'].kind === 'image', 'photo import');
+check(Math.abs(info['song.mp3'].dur - 12) < 0.1, 'song import', info['song.mp3'].dur.toFixed(2));
+
+/* ---- project: counter from 1 s, transition into the phone clip, title, music under it */
+await page.evaluate(() => {
+  const { model: m, ops, player } = K;
+  let p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), [m.newMedia(A['count.mp4'].id, 3, { id: 'a', in: 1, trans: { id: 'dissolve', dur: 0.5 } }), m.newMedia(A['phone.mov'].id, 2, { id: 'b', in: 0.5 }), m.newMedia(A['photo.jpg'].id, 1.5, { id: 'c', fit: 'fill' })], 0);
+  p = ops.addLayer(p, m.newText('എന്റെ കേരളം', 0.5, 2, { tf: { x: 0, y: -0.2, scale: 1, rot: 0, opacity: 1 } }));
+  p = ops.addAudio(p, m.newAudio(A['song.mp3'].id, 'song', 0, 6, { duck: true, vol: 0.5, fadeIn: 0.5, fadeOut: 1 }));
+  window.P = p; player.setBox(640, 360); player.setProject(p);
+});
+await page.evaluate(() => K.mixer.prepareSounds(P));
+
+/* ---- preview: seeking shows exactly the right frame, playback keeps time */
+/** Reads the binary frame counter from a picture of the 1280x720 canvas. */
+const readBits = (px, w, h, ch) => { let n = 0; for (let b = 0; b < 8; b++) { const x = Math.round(((70 + b * 60) / 1280) * w), y = Math.round((630 / 720) * h); if (px[(y * w + x) * ch] > 128) n |= 1 << b; } return n; };
+const grab = () => page.evaluate(async () => {
+  const { player } = K, r = player.comp.pixels(P, player.time.value, player.frames.provider, {}, 640); return { px: [...r.px], w: r.w, h: r.h };
+});
+const seeks = [];
+for (const t of [0.02, 0.5, 1.234, 1.9, 0.7]) {
+  await page.evaluate((x) => K.player.seek(x), t);
+  await page.waitForTimeout(350);
+  const g = await grab();
+  seeks.push([t, readBits(g.px, g.w, g.h, 4), Math.floor((1 + t) * 30 + 1e-6)]);
+}
+check(seeks.every(([, got, want]) => Math.abs(got - want) <= 1), 'paused preview shows the right source frame', JSON.stringify(seeks));
+const run = await page.evaluate(async () => {
+  const { player } = K; player.seek(0); await player.play(0);
+  const w0 = performance.now(), t0 = player.time.value, log = [];
+  while (player.playing.value && performance.now() - w0 < 2200) { await new Promise((r) => setTimeout(r, 200)); const g = player.comp.pixels(P, player.time.value, player.frames.provider, {}, 640); let n = 0; for (let b = 0; b < 8; b++) { const x = Math.round(((70 + b * 60) / 1280) * g.w), y = Math.round((630 / 720) * g.h); if (g.px[(y * g.w + x) * 4] > 128) n |= 1 << b; } log.push([+player.time.value.toFixed(3), n]); }
+  const ran = player.time.value - t0, wall = (performance.now() - w0) / 1000; player.pause();
+  return { ran, wall, log };
+});
+check(Math.abs(run.ran - run.wall) < 0.15, 'playback runs in real time', `${run.ran.toFixed(2)} s in ${run.wall.toFixed(2)} s`);
+const lagMs = run.log.filter(([t]) => t < 2.4).map(([t, n]) => ((1 + t) * 30 - n) / 30);
+check(lagMs.every((x) => Math.abs(x) < 0.2), 'picture follows the clock while playing', lagMs.map((x) => x.toFixed(3)).join(' '));
+
+/* ---- export */
+const ex = await page.evaluate(async () => {
+  const t = performance.now(), stages = new Set();
+  const r = await K.exp.exportProject(P, { kind: 'video', short: 720, fps: 30, quality: 'normal' }, (x) => stages.add(x.stage), new AbortController().signal);
+  return { b: await K.b64(r.blob), ext: r.ext, w: r.w, h: r.h, missing: r.missing, ms: performance.now() - t, stages: [...stages] };
+});
+const out = await save(ex.b, 'out.' + ex.ext);
+const pr = JSON.parse(probe(out, '-show_streams', '-show_format', '-count_frames'));
+const vs = pr.streams.find((x) => x.codec_type === 'video'), as = pr.streams.find((x) => x.codec_type === 'audio');
+check(vs.codec_name === 'h264' && vs.width === 1280 && vs.height === 720 && vs.r_frame_rate === '30/1', 'exported H.264 1280x720 30 fps', `${(ex.ms / 1000).toFixed(1)} s, ${(pr.format.size / 1e6).toFixed(2)} MB, stages ${ex.stages}`);
+check(+vs.nb_read_frames === 180, 'frame count', vs.nb_read_frames);
+check(as?.codec_name === 'aac' && Math.abs(as.duration - 6) < 0.05, 'exported AAC sound', `${as?.codec_name} ${as?.duration}`);
+const seen = [0, 0.5, 1, 1.5, 2, 2.3].map((t) => [t, readBits(rgb(out, t + 0.001, 1280, 720), 1280, 720, 3), Math.round((1 + t) * 30)]);
+check(seen.every(([, a, b]) => a === b), 'every exported frame is the exact source frame', JSON.stringify(seen));
+const px = (t, x, y) => { const f = rgb(out, t, 1280, 720), i = (y * 1280 + x) * 3; return [f[i], f[i + 1], f[i + 2]]; };
+const top = px(3.5, 640, 60), low = px(3.5, 640, 500);
+check(top[0] > 180 && top[2] < 90, 'phone clip exports upright (red band on top)', `${top} / ${low}`);
+check(px(5.2, 640, 400)[1] > 120, 'photo fills the frame', String(px(5.2, 640, 400)));
+const a = pcm(out), sr = 48000;
+const band = (from, len, f) => { let re = 0, im = 0; const n = Math.round(len * sr), o = Math.round(from * sr); for (let i = 0; i < n; i++) { const w = (2 * Math.PI * f * i) / sr; re += a[o + i] * Math.cos(w); im += a[o + i] * Math.sin(w); } return (2 * Math.hypot(re, im)) / n; };
+const on = []; for (let i = 0; i < 2.6 * sr; i += 48) { const q = band(i / sr, 0.004, 1000); if (q > 0.25 && (!on.length || i / sr - on.at(-1) > 0.5)) on.push(i / sr); }
+check(on.length === 3 && on.every((t, i) => Math.abs(t - i) < 0.012), 'beeps land on their seconds', on.map((x) => x.toFixed(3)).join(' '));
+check(band(1.05, 0.04, 220) < band(1.6, 0.1, 220) * 0.6, 'music ducks under the beep', `${band(1.05, 0.04, 220).toFixed(3)} vs ${band(1.6, 0.1, 220).toFixed(3)}`);
+
+/* ---- other formats */
+const gif = await save((await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'gif', short: 240, fps: 10, quality: 'normal', from: 0.5, to: 2 }, () => {}, new AbortController().signal); return K.b64(r.blob); })), 'out.gif');
+const gp = JSON.parse(probe(gif, '-show_streams', '-count_frames')).streams[0];
+check(gp.codec_name === 'gif' && +gp.nb_read_frames === 15 && gp.height === 240, 'GIF export', `${gp.width}x${gp.height}, ${gp.nb_read_frames} frames`);
+const m4a = await save((await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'audio', short: 0, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return K.b64(r.blob); })), 'out.m4a');
+check(Math.abs(JSON.parse(probe(m4a, '-show_format')).format.duration - 6) < 0.06, 'sound-only export');
+await save((await page.evaluate(async () => K.b64(await K.exp.exportFrame(P, 1.5, 720, true)))), 'text.png');
+const pf = JSON.parse(probe(c.at('text.png'), '-show_streams')).streams[0];
+check(pf.pix_fmt.includes('a') && pf.width === 1280, 'text as see-through PNG', pf.pix_fmt);
+const cancelled = await page.evaluate(async () => { const c = new AbortController(); setTimeout(() => c.abort(), 250); try { await K.exp.exportProject(P, { kind: 'video', short: 720, fps: 30, quality: 'normal' }, () => {}, c.signal); return false; } catch (e) { return e instanceof K.exp.Cancelled; } });
+check(cancelled, 'export can be cancelled');
+check(!errors.length, 'no page errors', errors.slice(0, 5).join(' | '));
+console.log('files in', c.dir);
+await browser.close(); await s.close();
+finish();

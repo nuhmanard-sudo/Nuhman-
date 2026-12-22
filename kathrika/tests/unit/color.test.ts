@@ -45,8 +45,13 @@ describe('colour grading', () => {
   });
   test('a full bake is quick enough for live sliders', () => {
     const adj = { exp: 10, con: 10, sat: 10, temp: 10, sh: 10, hsl: { red: [5, 5, 5] as [number, number, number] }, curves: { m: [[0, 0.02], [0.5, 0.55], [1, 1]] as [number, number][] } };
-    // best of several runs, so other work on the machine does not decide the result
-    const ms = Math.min(...Array.from({ length: 6 }, () => { const t = performance.now(); bake({ adj }); return performance.now() - t; }));
-    expect(ms).toBeLessThan(90); expect(resample(() => {}).size).toBe(33);
+    // counted in units of plain arithmetic timed at the same moment, so a busy machine slows both alike
+    const time = (f: () => void) => { const t = performance.now(); f(); return performance.now() - t; };
+    let sink = 0;
+    const unit = () => { for (let i = 0; i < 33 ** 3 * 3; i++) sink += Math.pow((i % 97) / 97 + 0.01, 1.37); };
+    bake({ adj }); unit();
+    const runs = Array.from({ length: 7 }, () => time(() => bake({ adj })) / time(unit)).sort((x, y) => x - y);
+    expect(sink).toBeGreaterThan(0);
+    expect(runs[3]).toBeLessThan(12); expect(resample(() => {}).size).toBe(33);
   });
 });

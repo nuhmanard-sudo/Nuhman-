@@ -18,6 +18,8 @@ export interface Asset {
   thumb?: string;
   /** Imported file could not be stored, so it is gone after closing the app. */
   temp?: boolean;
+  /** Made by playing part of another file backwards. */
+  rev?: { of: Id; from: number; to: number };
 }
 
 export const assets = signal<ReadonlyMap<Id, Asset>>(new Map());
@@ -80,11 +82,11 @@ export function kindOf(f: Blob, name: string): AssetKind | null {
 export class ImportError extends Error { constructor(readonly code: 'unknown' | 'unreadable' | 'heic' | 'codec', readonly file: string) { super(code); } }
 
 /** Reads a file into the library. Storing the copy continues in the background. */
-export async function importFile(file: Blob, name = (file as File).name ?? 'file'): Promise<Asset> {
+export async function importFile(file: Blob, name = (file as File).name ?? 'file', extra: Partial<Asset> = {}): Promise<Asset> {
   const kind = kindOf(file, name);
   if (!kind) throw new ImportError('unknown', name);
   const id = uid('x');
-  const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now() };
+  const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now(), ...extra };
   blobs.set(id, file);
   let a: Asset;
   try {

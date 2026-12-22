@@ -317,6 +317,23 @@ export const setEase = <T extends Keyed>(i: T, t: number, e: Ease): T => ({ ...i
 
 export const setTransAll = (p: Project, tr: TransRef | undefined): Project => settle(p, { ...p, main: p.main.map((c) => ({ ...c, trans: tr && { ...tr } })) });
 
+/** Trims the main clips so every cut (or the middle of its transition) falls on a beat. `beats` are timeline seconds. */
+export function cutToBeats(p: Project, beats: number[], every: number): Project {
+  const marks = beats.filter((_, i) => i % every === 0);
+  if (marks.length < 2 || !p.main.length) return p;
+  let t = 0;
+  const main = p.main.map((c, i) => {
+    const a = assetOf(c.asset), over = transDur(c, p.main[i + 1]);
+    const room = isStill(a) ? 1e9 : ((a?.dur ?? 1e9) - c.in) / meanSpeed(c);
+    const ok = marks.filter((m) => m - t > Math.max(0.25, over) && m + over / 2 - t <= room);
+    if (!ok.length) { t += c.dur - over; return c; }
+    const n = { ...c, dur: ok[0] + over / 2 - t, anim: c.anim };
+    t = ok[0] - over / 2;
+    return n;
+  });
+  return settle(p, { ...p, main });
+}
+
 /** Copies one part of a clip's look onto every clip of the main track. */
 export function applyAll(p: Project, id: Id, keys: (keyof MediaItem)[]): Project {
   const src = find(p, id)?.item as MediaItem | undefined;

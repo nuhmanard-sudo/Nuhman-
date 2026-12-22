@@ -10,7 +10,7 @@ import { loadFonts } from '../text/fonts';
 import { mix, prepareSounds, sounds } from '../audio/mix';
 import { SR } from '../audio/pcm';
 import { Player } from '../player';
-import { STICKER_FONTS } from '@/data/stickers';
+import * as stickerLib from '@/data/stickers';
 import { blobTarget } from './blobTarget';
 import { GifWriter } from './gif';
 
@@ -37,11 +37,11 @@ const yieldNow = () => new Promise<void>((r) => { const c = new MessageChannel()
 
 export function fontsIn(p: Project): { id: string; weight: number }[] {
   const out = [...p.layers.filter((l) => l.kind === 'text').map((l) => ({ id: l.style.font, weight: l.style.weight }))];
-  if (p.layers.some((l) => l.kind === 'sticker')) out.push(...STICKER_FONTS);
+  if (p.layers.some((l) => l.kind === 'sticker')) out.push(...((stickerLib as { STICKER_FONTS?: { id: string; weight: number }[] }).STICKER_FONTS ?? []));
   return out;
 }
 
-async function videoCodec(w: number, h: number, fps: number, bitrate: number): Promise<VideoCodec | null> {
+export async function videoCodec(w: number, h: number, fps: number, bitrate: number): Promise<VideoCodec | null> {
   if (typeof VideoEncoder === 'undefined') return null;
   for (const c of ['avc', 'vp9', 'vp8'] as const) if (await canEncodeVideo(c, { width: w, height: h, frameRate: fps, bitrate }).catch(() => false)) return c;
   return null;
@@ -52,7 +52,7 @@ export async function maxShort(p: { w: number; h: number }): Promise<number> {
   return 1080;
 }
 
-async function audioCodec(mp4: boolean): Promise<AudioCodec | null> {
+export async function audioCodec(mp4: boolean): Promise<AudioCodec | null> {
   if (!mp4) return (await canEncodeAudio('opus').catch(() => false)) ? 'opus' : null;
   if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SR, bitrate: 192000 }).catch(() => false)) return 'aac';
   // most browsers cannot write AAC themselves, and phones expect it inside MP4
