@@ -1,0 +1,246 @@
+/** Draws laid-out text into an atlas the compositor can move piece by piece. */
+import type { Paint, TextStyle } from '../model';
+import type { Layout, Unit } from './layout';
+
+/** Rectangle on the text block (project px, origin at the block's centre) and where its picture sits in the atlas. */
+export interface Cell {
+  cx: number; cy: number; w: number; h: number;
+  under?: UV; fill?: UV; hi?: UV;
+  /** Order index, line and word, for animation. */
+  i: number; line: number; word: number; rot: number;
+  /** Horizontal extent of the letters themselves, for karaoke wipes. */
+  a: number; b: number;
+}
+export type UV = [number, number, number, number];
+export interface Sprite {
+  canvas: HTMLCanvasElement | OffscreenCanvas;
+  cells: Cell[];
+  /** Background shapes, drawn below all letters. */
+  plates: Cell[];
+  w: number; h: number; units: number; ready: boolean;
+}
+
+const paint = (c: CanvasRenderingContext2D, p: Paint, x: number, y: number, w: number, h: number): string | CanvasGradient => {
+  if (p.t === 'solid') return p.c;
+  const a = (p.a * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a);
+  const r = (Math.abs(dx) * w + Math.abs(dy) * h) / 2, mx = x + w / 2, my = y + h / 2;
+  const g = c.createLinearGradient(mx - dx * r, my - dy * r, mx + dx * r, my + dy * r);
+  p.c.forEach((col, i) => g.addColorStop(p.c.length > 1 ? i / (p.c.length - 1) : 0, col));
+  return g;
+};
+
+/** How far decoration reaches beyond the letters, in project px. */
+function reach(st: TextStyle, px: number): number {
+  const stroke = Math.max(0, ...(st.strokes ?? []).map((s) => s.w)) * px;
+  const sh = st.shadow ? (Math.max(Math.abs(st.shadow.x), Math.abs(st.shadow.y)) + st.shadow.blur * 1.6) * px : 0;
+  const gl = st.glow ? st.glow.size * px * 2.2 : 0;
+  const ex = st.extrude ? st.extrude.depth * px : 0;
+  return Math.ceil(stroke + Math.max(sh, gl, ex) + px * 0.12);
+}
+
+export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number, hiColor?: string): Sprite {
+  const pad = reach(st, L.px);
+  if (st.curve && unit !== 'char') unit = 'char';
+
+  interface Group { draws: { s: string; font: string; x: number; y: number }[]; x: number; w: number; line: number; word: number; y0: number; y1: number }
+  const groups: Group[] = [];
+  const top = (line: number) => L.lines[line].y - L.asc, bottom = (line: number) => L.lines[line].y + L.desc;
+  if (unit === 'char') {
+    for (const s of L.syls) groups.push({ draws: [{ s: s.s, font: s.font, x: s.x, y: L.lines[s.line].y }], x: s.x, w: s.w, line: s.line, word: s.word, y0: top(s.line), y1: bottom(s.line) });
+  } else {
+    const key = (r: { line: number; word: number }) => (unit === 'all' ? 0 : unit === 'line' ? r.line : r.word);
+    const map = new Map<number, Group>();
+    for (const r of L.runs) {
+      const k = key(r);
+      let g = map.get(k);
+      if (!g) { map.set(k, (g = { draws: [], x: Infinity, w: 0, line: r.line, word: r.word, y0: top(r.line), y1: bottom(r.line) })); groups.push(g); }
+      g.draws.push({ s: r.s, font: r.font, x: r.x, y: L.lines[r.line].y });
+      g.y0 = Math.min(g.y0, top(r.line)); g.y1 = Math.max(g.y1, bottom(r.line));
+    }
+    for (const s of L.syls) { const g = map.get(key(s))!; const e = Math.max(g.x + g.w, s.x + s.w); g.x = Math.min(g.x, s.x); g.w = (g.w ? e : s.x + s.w) - g.x; }
+  }
+
+  const strokes = [...(st.strokes ?? [])].filter((s) => s.w > 0).sort((a, b) => b.w - a.w);
+  const hasUnder = !!(strokes.length || st.shadow || st.glow || st.extrude);
+  const layers = [hasUnder, true, !!hiColor];
+  const nLayers = layers.filter(Boolean).length;
+
+  // shelf packing; the scale drops until everything fits a texture every phone supports
+  const extra = Math.ceil(L.px * 0.28); // marks above and below the measured ink
+  const MAXW = 2048, MAXH = 4096;
+  let place: { x: number; y: number; w: number; h: number }[][] = [];
+  let aw = 0, ah = 0;
+  for (;; scale *= 0.8) {
+    place = []; aw = 0; ah = 0;
+    let x = 0, y = 0, shelf = 0, ok = true;
+    for (const g of groups) {
+      const w = Math.ceil((g.w + pad * 2) * scale) + 2, h = Math.ceil((g.y1 - g.y0 + (pad + extra) * 2) * scale) + 2;
+      if (w > MAXW && scale > 0.05) { ok = false; break; }
+      const row = [];
+      for (let k = 0; k < nLayers; k++) {
+        if (x + w > MAXW) { x = 0; y += shelf; shelf = 0; }
+        row.push({ x, y, w, h });
+        x += w; shelf = Math.max(shelf, h); aw = Math.max(aw, x);
+      }
+      place.push(row);
+    }
+    ah = y + shelf;
+    if ((ok && ah <= MAXH && aw * ah < 7e6) || scale < 0.05) break;
+  }
+
+  // plates get their own strip at the bottom
+  const plateRects = plateShapes(L, st);
+  const plateScale = Math.min(scale, 1.2, MAXW / Math.max(1, ...plateRects.map((p) => p.w + 8)));
+  const plateAt = plateRects.map((p) => {
+    const w = Math.ceil(p.w * plateScale) + 4, h = Math.ceil(p.h * plateScale) + 4;
+    const at = { x: 0, y: ah, w, h };
+    ah += h; aw = Math.max(aw, w);
+    return at;
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, aw); canvas.height = Math.max(1, ah);
+  const c = canvas.getContext('2d')!;
+  c.textBaseline = 'alphabetic';
+  c.lineJoin = 'round'; c.lineCap = 'round'; c.miterLimit = 2;
+  const uv = (p: { x: number; y: number; w: number; h: number }): UV => [p.x / canvas.width, p.y / canvas.height, (p.x + p.w) / canvas.width, (p.y + p.h) / canvas.height];
+
+  const cells: Cell[] = groups.map((g, i) => {
+    const row = place[i];
+    const gx = g.x - pad, gy = g.y0 - pad - extra;
+    const begin = (p: { x: number; y: number; w: number; h: number }) => {
+      c.save();
+      c.beginPath(); c.rect(p.x, p.y, p.w, p.h); c.clip();
+      c.translate(p.x + 1, p.y + 1); c.scale(scale, scale); c.translate(-gx, -gy);
+    };
+    const each = (f: (s: string, x: number, y: number) => void, dx = 0, dy = 0) => { for (const d of g.draws) { c.font = d.font; f(d.s, d.x + dx, d.y + dy); } };
+    let k = 0;
+    const cell: Cell = {
+      cx: gx + row[0].w / scale / 2 - 1 / scale - L.w / 2, cy: gy + row[0].h / scale / 2 - 1 / scale - L.h / 2, w: row[0].w / scale, h: row[0].h / scale,
+      i, line: g.line, word: g.word, rot: 0, a: pad / (row[0].w / scale), b: (pad + g.w) / (row[0].w / scale),
+    };
+    if (hasUnder) {
+      const p = row[k++];
+      begin(p);
+      const outer = strokes[0];
+      const silhouette = () => {
+        if (outer) { c.lineWidth = outer.w * 2 * L.px; each((s, x, y) => c.strokeText(s, x, y)); }
+        if (!st.hollow) each((s, x, y) => c.fillText(s, x, y));
+      };
+      if (st.glow) {
+        c.fillStyle = c.strokeStyle = st.glow.c;
+        c.shadowColor = st.glow.c;
+        for (const m of [2, 1, 0.45]) { c.shadowBlur = st.glow.size * L.px * scale * m; silhouette(); }
+        c.shadowColor = 'transparent'; c.shadowBlur = 0;
+      }
+      if (st.shadow) {
+        c.shadowColor = st.shadow.c;
+        c.shadowBlur = st.shadow.blur * L.px * scale;
+        c.shadowOffsetX = st.shadow.x * L.px * scale; c.shadowOffsetY = st.shadow.y * L.px * scale;
+        c.fillStyle = c.strokeStyle = outer?.c ?? (st.fill.t === 'solid' ? st.fill.c : st.fill.c[0]);
+        silhouette();
+        c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetX = c.shadowOffsetY = 0;
+      }
+      if (st.extrude) {
+        const a = (st.extrude.a * Math.PI) / 180, d = st.extrude.depth * L.px, n = Math.max(1, Math.min(40, Math.ceil(d * scale)));
+        c.fillStyle = c.strokeStyle = st.extrude.c;
+        if (outer) c.lineWidth = outer.w * 2 * L.px;
+        for (let j = n; j > 0; j--) {
+          const dx = (Math.cos(a) * d * j) / n, dy = (Math.sin(a) * d * j) / n;
+          if (outer) each((s, x, y) => c.strokeText(s, x, y), dx, dy);
+          each((s, x, y) => c.fillText(s, x, y), dx, dy);
+        }
+      }
+      for (const s of strokes) { c.strokeStyle = s.c; c.lineWidth = s.w * 2 * L.px; each((t, x, y) => c.strokeText(t, x, y)); }
+      if (st.hollow) { c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; each((t, x, y) => c.fillText(t, x, y)); c.globalCompositeOperation = 'source-over'; }
+      c.restore();
+      cell.under = uv(p);
+    }
+    const letters = (style: string | CanvasGradient) => {
+      c.fillStyle = style;
+      each((s, x, y) => c.fillText(s, x, y));
+      if (st.under) for (const line of new Set(g.draws.map((d) => d.y))) {
+        const l = L.lines.find((q) => q.y === line)!;
+        const x0 = unit === 'all' ? l.x : g.x, w = unit === 'all' ? l.w : g.w;
+        c.fillRect(x0, line + L.desc * 0.55 + L.px * 0.06, w, Math.max(1, L.px * 0.055));
+      }
+    };
+    const p = row[k++];
+    begin(p);
+    if (!st.hollow) letters(paint(c, st.fill, 0, 0, L.w, L.h));
+    else if (!strokes.length) { c.strokeStyle = paint(c, st.fill, 0, 0, L.w, L.h); c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y)); }
+    c.restore();
+    cell.fill = uv(p);
+    if (hiColor) { const q = row[k++]; begin(q); letters(hiColor); c.restore(); cell.hi = uv(q); }
+    return cell;
+  });
+
+  if (st.curve) bend(cells, L.w, st.curve);
+
+  const plates: Cell[] = plateRects.map((p, i) => {
+    const at = plateAt[i];
+    c.save();
+    c.translate(at.x + 2, at.y + 2); c.scale(plateScale, plateScale);
+    p.draw(c);
+    c.restore();
+    return { cx: p.x + p.w / 2 - L.w / 2, cy: p.y + p.h / 2 - L.h / 2, w: at.w / plateScale, h: at.h / plateScale, fill: uv(at), i, line: p.line, word: 0, rot: 0, a: 0, b: 1 };
+  });
+  return { canvas, cells, plates, w: L.w, h: L.h, units: groups.length, ready: L.ready };
+}
+
+/** Bends lines around a circle. Positive values arch up in the middle. */
+function bend(cells: Cell[], width: number, amount: number) {
+  const ang = (amount / 100) * Math.PI * 1.35, dir = Math.sign(ang), R = width / Math.abs(ang);
+  const lift = (dir * (R - Math.cos(width / 2 / R) * R)) / 2;
+  for (const c of cells) {
+    const th = c.cx / R, rho = R - dir * c.cy;
+    c.cx = Math.sin(th) * rho;
+    c.cy = dir * (R - Math.cos(th) * rho) - lift;
+    c.rot = dir * th;
+  }
+}
+
+interface Plate { x: number; y: number; w: number; h: number; line: number; draw(c: CanvasRenderingContext2D): void }
+
+function plateShapes(L: Layout, st: TextStyle): Plate[] {
+  const b = st.bg;
+  if (!b || !L.syls.length) return [];
+  const px = b.px * L.px, py = b.py * L.px;
+  const fill = (c: CanvasRenderingContext2D) => { c.globalAlpha = b.a; c.fillStyle = b.c; c.fill(); if (b.border) { c.globalAlpha = 1; c.strokeStyle = b.border; c.lineWidth = L.px * 0.05; c.stroke(); } };
+  const m = b.border ? L.px * 0.05 : 1;
+  const block = b.shape === 'box' || b.shape === 'ticket' || b.shape === 'speech';
+  const rects = block ? [{ x: -px, y: -py, w: L.w + px * 2, h: L.h + py * 2, line: 0 }]
+    : L.lines.map((l, line) => ({ x: l.x - px, y: l.y - L.asc - py, w: l.w + px * 2, h: L.asc + L.desc + py * 2, line })).filter((r) => L.lines[r.line].w > 0);
+  return rects.map((r) => {
+    const { w, h } = r;
+    const rad = Math.min(w, h) * 0.5 * b.r;
+    const tail = b.shape === 'speech' ? L.px * 0.5 : 0;
+    return {
+      x: r.x - m, y: r.y - m, w: w + m * 2, h: h + m * 2 + tail, line: r.line,
+      draw(c) {
+        c.translate(m, m);
+        c.beginPath();
+        if (b.shape === 'box' || b.shape === 'line') c.roundRect(0, 0, w, h, rad);
+        else if (b.shape === 'skew') { const k = Math.min(h * 0.28, w * 0.2); c.moveTo(k, 0); c.lineTo(w, 0); c.lineTo(w - k, h); c.lineTo(0, h); c.closePath(); }
+        else if (b.shape === 'under') c.roundRect(0, h * 0.56, w, h * 0.36, Math.min(rad, h * 0.18));
+        else if (b.shape === 'speech') {
+          c.roundRect(0, 0, w, h, Math.max(rad, L.px * 0.2));
+          c.moveTo(w * 0.2, h - 1); c.lineTo(w * 0.16, h + tail); c.lineTo(w * 0.2 + L.px * 0.6, h - 1); c.closePath();
+        } else if (b.shape === 'ticket') {
+          const k = Math.min(h * 0.16, L.px * 0.3);
+          c.moveTo(0, 0); c.lineTo(w, 0); c.lineTo(w, h / 2 - k); c.arc(w, h / 2, k, -Math.PI / 2, Math.PI / 2, true); c.lineTo(w, h); c.lineTo(0, h); c.lineTo(0, h / 2 + k); c.arc(0, h / 2, k, Math.PI / 2, -Math.PI / 2, true); c.closePath();
+        } else { // brush: a stroke with ragged ends
+          const rnd = (i: number) => { const v = Math.sin(i * 127.1 + r.line * 311.7) * 43758.5453; return v - Math.floor(v); };
+          const n = 9, e = Math.min(w * 0.08, h * 0.55);
+          c.moveTo(e * rnd(0), h * 0.08);
+          for (let i = 1; i <= 6; i++) c.lineTo((w * i) / 7, h * 0.09 * rnd(i));
+          for (let i = 0; i <= n; i++) c.lineTo(w - e * rnd(20 + i) * (i % 2 ? 1 : 0.25), (h * (i + 0.2)) / (n + 0.6));
+          for (let i = 6; i >= 1; i--) c.lineTo((w * i) / 7, h - h * 0.09 * rnd(40 + i));
+          for (let i = n; i >= 0; i--) c.lineTo(e * rnd(60 + i) * (i % 2 ? 1 : 0.25), (h * (i + 0.2)) / (n + 0.6));
+          c.closePath();
+        }
+        fill(c);
+      },
+    };
+  });
+}

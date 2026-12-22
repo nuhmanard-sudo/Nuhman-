@@ -1,0 +1,64 @@
+/** Development only: renders contact sheets of the content libraries so every item can be checked by eye. */
+import { Compositor, type FrameProvider } from '@/engine/gl/compositor';
+import { newFx, newMedia, newProject, newSticker, newText, TEXT0, type Project } from '@/engine/model';
+import { loadFonts } from '@/engine/text/fonts';
+import * as D from '@/data';
+
+export interface SheetOpts { kind: string; from?: number; count?: number; cat?: string; only?: string; w?: number; h?: number; cols?: number; times?: number[]; text?: string; scene?: string; dur?: number; scale?: number }
+
+const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
+const frames: FrameProvider = (m, t) => ({ key: m.asset, w: comp.W, h: comp.H, scene: { id: m.asset.replace('scene:', ''), t, seed: 1 } });
+
+function shot(p: Project, t: number, w: number, h: number): HTMLCanvasElement {
+  comp.resize(w, h);
+  comp.render(p, t, frames);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d')!.drawImage(comp.canvas as HTMLCanvasElement, 0, 0);
+  return c;
+}
+
+async function sheet(o: SheetOpts): Promise<string> {
+  const w = o.w ?? 180, h = o.h ?? 240, W = 1080, H = Math.round((1080 * h) / w);
+  const scenes = D.SCENES.filter((s) => s.cat !== 'motion').map((s) => 'scene:' + s.id);
+  const sc = (i: number) => (o.scene ? 'scene:' + o.scene : scenes[i % scenes.length]);
+  const base = (i: number, dur = 3) => newProject({ w: W, h: H, main: [newMedia(sc(i), dur, { fit: 'fill' })] });
+  type Item = { id: string; name: string; cat?: string; kind?: string; make(i: number): { p: Project; times: number[] } };
+  let items: Item[] = [];
+  const text = o.text ?? 'എന്റെ കേരളം';
+  const long = o.dur ?? 3;
+  if (o.kind === 'fx') items = D.EFFECTS.map((d) => ({ ...d, make: (i) => { const p = base(i); p.layers = [newFx(d.id, 0, long, { fx: { id: d.id, amt: d.amt ?? 0.8, speed: 1 } })]; return { p, times: o.times ?? [0.4, 1.3] }; } }));
+  if (o.kind === 'trans') items = D.TRANSITIONS.map((d) => ({ ...d, make: (i) => { const p = base(i, 2); p.main[0].trans = { id: d.id, dur: 1 }; p.main.push(newMedia(sc(i + 3), 2, { fit: 'fill', start: 1 })); return { p, times: (o.times ?? [0.2, 0.4, 0.6, 0.8]).map((x) => 1 + x) }; } }));
+  if (o.kind === 'anim') items = D.CLIP_ANIMS.map((d) => ({ ...d, make: (i) => { const p = base(i, 3); p.main[0].anim = { [d.kind]: { id: d.id, dur: d.dur ?? 0.6 } }; const L = d.dur ?? 0.6; return { p, times: d.kind === 'out' ? [0.9, 0.6, 0.35, 0.1].map((x) => 3 - x * L) : [0.1, 0.35, 0.6, 0.9].map((x) => x * L) }; } }));
+  if (o.kind === 'textanim') items = D.TEXT_ANIMS.map((d) => ({ ...d, make: (i) => { const p = base(i, 3); const L = d.dur ?? 0.8; p.layers = [newText(text, 0, 3, { anim: { [d.kind]: { id: d.id, dur: L } }, style: { ...structuredClone(TEXT0), size: 15 } })]; return { p, times: d.kind === 'out' ? [0.8, 0.5, 0.25].map((x) => 3 - x * L) : [0.2, 0.45, 0.75].map((x) => x * L) }; } }));
+  if (o.kind === 'filter') items = D.FILTERS.map((d) => ({ ...d, make: (i) => { const p = base(i); p.main[0].filter = { id: d.id, amt: 1 }; return { p, times: [0.5] }; } }));
+  if (o.kind === 'sticker') items = D.STICKERS.map((d) => ({ ...d, make: () => { const p = newProject({ w: W, h: H, bg: { t: 'color', c: '#3c4a57' } }); p.layers = [newSticker(d.id, 0, 5, { tf: { x: 0, y: 0, scale: Math.min(3.2, 3.6 / (d.ar ?? 1)), rot: 0, opacity: 1 } })]; return { p, times: o.times ?? (d.anim ? [0.3, 0.9, 1.6] : [0.5]) }; } }));
+  if (o.kind === 'scene') items = D.SCENES.map((d) => ({ ...d, make: () => ({ p: newProject({ w: W, h: H, main: [newMedia('scene:' + d.id, 8, { fit: 'fill' })] }), times: o.times ?? [1, 3] }) }));
+  if (o.kind === 'textpreset') items = D.TEXT_PRESETS.map((d) => ({ ...d, make: (i) => { const p = o.scene === 'none' ? newProject({ w: W, h: H, bg: { t: 'color', c: '#46525e' } }) : base(i); p.layers = [newText(d.sample ?? text, 0, 3, { style: { ...structuredClone(TEXT0), size: 17, ...d.style }, blend: d.blend })]; return { p, times: [1] }; } }));
+  if (o.cat) items = items.filter((i) => i.cat === o.cat || i.kind === o.cat);
+  if (o.only) { const want = o.only.split(','); items = items.filter((i) => want.includes(i.id)); }
+  const total = items.length;
+  items = items.slice(o.from ?? 0, (o.from ?? 0) + (o.count ?? 40));
+  await loadFonts([{ id: 'manjari', weight: 700 }, { id: 'anek', weight: 600 }, ...D.TEXT_PRESETS.map((x) => ({ id: x.style.font ?? 'manjari', weight: x.style.weight ?? 700 }))]);
+
+  const built = items.map((it, i) => ({ it, ...it.make(i + (o.from ?? 0)) }));
+  const n = Math.max(1, ...built.map((b) => b.times.length));
+  const cols = o.cols ?? Math.max(1, Math.floor(1560 / (n * (w + 2) + 6)));
+  const cw = n * (w + 2) + 6, ch = h + 20;
+  const out = document.createElement('canvas');
+  out.width = cols * cw; out.height = Math.ceil(built.length / cols) * ch;
+  const c = out.getContext('2d')!;
+  c.fillStyle = '#181818'; c.fillRect(0, 0, out.width, out.height);
+  const errors: string[] = [];
+  built.forEach((b, i) => {
+    const x = (i % cols) * cw, y = Math.floor(i / cols) * ch;
+    try { b.times.forEach((t, k) => c.drawImage(shot(b.p, t, w, h), x + k * (w + 2), y + 16)); } catch (e) { errors.push(b.it.id + ': ' + (e as Error).message); }
+    c.fillStyle = errors.at(-1)?.startsWith(b.it.id + ':') ? '#f55' : '#fff';
+    c.font = '12px sans-serif';
+    c.fillText(`${(o.from ?? 0) + i} ${b.it.id}`, x + 2, y + 12);
+  });
+  (window as any).sheetInfo = { total, shown: items.length, errors };
+  return out.toDataURL('image/png');
+}
+(window as any).sheet = sheet;
+(window as any).lib = D;

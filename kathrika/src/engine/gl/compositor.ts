@@ -1,0 +1,586 @@
+/** Draws one frame of a project. Preview, thumbnails and export all go through here, so they always agree. */
+import {
+  clamp, covers, tfAt, transDur, TF0, srcTime,
+  type AdjustItem, type Background, type Blend, type ColorProps, type FxItem, type FxRef, type Id, type LayerItem, type Mask, type MediaItem,
+  type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
+} from '../model';
+import { Gl, type Target, type Tex } from './gl';
+import { BG_FS, COPY_FS, DOWN_FS, fxSource, PREP_FS, QUAD_FS, QUAD_VS, sceneSource, transSource, UP_FS } from './shaders';
+import { activeAnims, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
+import { bake, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
+import { layoutText, type Layout, type Unit } from '../text/layout';
+import { buildSprite, type Cell, type Sprite } from '../text/sprite';
+import { fontVersion } from '../text/fonts';
+import { clipAnimById, filterById, fxById, sceneById, stickerById, textAnimById, transById } from '@/data';
+
+/** A picture for a media layer: pixels to upload, or a procedural scene. */
+export interface FrameIn {
+  key: string;
+  w: number; h: number;
+  src?: TexImageSource;
+  /** Changes whenever the pixels change. */
+  ver?: number | string;
+  /** Quarter turns still to be applied, clockwise. */
+  rot?: 0 | 1 | 2 | 3;
+  /** Still pictures get mipmaps for clean downscaling. */
+  still?: boolean;
+  scene?: { id: string; t: number; seed: number; colors?: string[] };
+  matte?: { src: TexImageSource; w: number; h: number; ver: number | string };
+  stab?: [x: number, y: number, rot: number, zoom: number];
+  /** False while the exact frame is still being decoded. */
+  exact?: boolean;
+}
+export type FrameProvider = (item: MediaItem, srcT: number, t: number) => FrameIn | null;
+
+export interface RenderOpts {
+  hide?: ReadonlySet<Id>;
+  /** Cheaper colour tables while a slider is being dragged. */
+  live?: boolean;
+  /** Leave the background see-through. */
+  transparent?: boolean;
+  /** Show the picture before any colour or effects. */
+  original?: boolean;
+  lut?: (asset: Id) => LutData | undefined;
+}
+
+const BLENDS: Blend[] = ['normal', 'multiply', 'screen', 'overlay', 'softlight', 'hardlight', 'dodge', 'burn', 'darken', 'lighten', 'difference', 'exclusion', 'add', 'subtract', 'linearburn', 'hue', 'saturation', 'color', 'luminosity'];
+const MASKS: Mask['type'][] = ['line', 'band', 'circle', 'rect', 'heart', 'star', 'diamond'];
+export const PATTERNS = ['', '', 'dots', 'stripes', 'checks', 'grid', 'spot', 'rays', 'chevron', 'kolam', 'marble'];
+const UNITS: Unit[] = ['all', 'line', 'word', 'char'];
+const RAD = Math.PI / 180;
+const FULL = [0, 0, 1, 1] as const;
+
+const ids = new WeakMap<object, number>();
+let nextId = 1;
+const oid = (o: object | undefined): number => { if (!o) return 0; let i = ids.get(o); if (!i) ids.set(o, (i = nextId++)); return i; };
+
+/** Size of a media layer on a W x H canvas at scale 1. */
+export function mediaBox(item: MediaItem, sw: number, sh: number, W: number, H: number): { w: number; h: number; cw: number; ch: number } {
+  const c = item.crop;
+  let cw = sw * (c?.w ?? 1), ch = sh * (c?.h ?? 1);
+  if (c && c.turn % 2) [cw, ch] = [ch, cw];
+  const k = (item.fit === 'fill' ? Math.max : Math.min)(W / cw, H / ch);
+  return { w: cw * k, h: ch * k, cw, ch };
+}
+
+export class Compositor {
+  readonly g: Gl;
+  W = 1; H = 1;
+  private texs = new Map<string, Tex>();
+  private luts = new Map<string, { tex: WebGLTexture; used: number }>();
+  private sprites = new Map<string, { s: Sprite; used: number }>();
+  private layouts = new Map<string, Layout>();
+  private stick: HTMLCanvasElement | null = null;
+  private white: Target | null = null;
+  private p!: Project;
+  private frames!: FrameProvider;
+  private o: RenderOpts = {};
+  private ok = true;
+  private t = 0;
+
+  constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, opts?: WebGLContextAttributes) {
+    this.g = new Gl(canvas, opts);
+    this.g.onRestore = () => { this.texs.clear(); this.luts.clear(); this.sprites.clear(); this.white = null; };
+  }
+
+  resize(w: number, h: number) {
+    w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h));
+    if (this.canvas.width !== w) this.canvas.width = w;
+    if (this.canvas.height !== h) this.canvas.height = h;
+    this.W = w; this.H = h;
+  }
+
+  /** Returns false when some picture was not ready, so the caller knows to draw again. */
+  render(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): boolean {
+    const pic = this.compose(p, t, frames, o);
+    if (!pic) return false;
+    this.g.draw(this.g.program('copy', () => COPY_FS), null, { uTex: pic.tex });
+    this.g.release(pic);
+    this.sweep();
+    return this.ok;
+  }
+
+  /** Same picture, kept off screen. The caller releases it. */
+  compose(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): Target | null {
+    if (this.g.lost) return null;
+    this.g.frame++;
+    this.p = p; this.t = t; this.frames = frames; this.o = o; this.ok = true;
+
+    const i = p.main.findIndex((c) => covers(c, t));
+    const a = p.main[i], b = a && p.main[i + 1];
+    let pic = this.clipPicture(a, t);
+    if (a && b && covers(b, t)) {
+      const d = transDur(a, b);
+      const def = transById(a.trans!.id);
+      const to = this.clipPicture(b, t);
+      if (d > 0 && def) {
+        const next = this.g.target(this.W, this.H);
+        this.g.draw(this.g.program('t:' + def.id, () => transSource(def.glsl)), next, {
+          uFrom: pic.tex, uTo: to.tex, uRes: [this.W, this.H], uProg: clamp((t - b.start) / d, 0, 1), uRatio: this.W / this.H,
+          uA: def.a ?? 0, uColor: hex(def.color ?? '#ffffff'),
+        });
+        this.g.release(pic, to);
+        pic = next;
+      } else { this.g.release(pic); pic = to; }
+    }
+
+    const live = p.layers.filter((l) => covers(l, t) && !o.hide?.has(l.id));
+    const by = (f: (l: LayerItem) => boolean) => live.filter(f).sort((x, y) => x.lane - y.lane);
+    const screen = (l: LayerItem): l is FxItem | AdjustItem => l.kind === 'fx' || l.kind === 'adjust';
+    for (const l of by((x) => screen(x) && !x.all)) pic = this.screenLayer(pic, l as FxItem | AdjustItem);
+    for (const l of by((x) => x.kind === 'media')) this.mediaLayer(pic, l as MediaItem);
+    for (const l of by((x) => x.kind === 'text' || x.kind === 'sticker')) if (l.kind === 'text') this.textLayer(pic, l); else this.stickerLayer(pic, l as StickerItem);
+    for (const l of by((x) => screen(x) && !!x.all)) pic = this.screenLayer(pic, l as FxItem | AdjustItem);
+    return pic;
+  }
+
+  /* ---------------------------------------------------------------- main track */
+
+  private clipPicture(c: MediaItem | undefined, t: number): Target {
+    const { g, W, H } = this;
+    const out = g.target(W, H);
+    const layer = c && !this.o.hide?.has(c.id) ? this.prep(c, t) : null;
+    this.background(out, this.p.bg, layer);
+    if (c && layer) this.place(out, layer, c, t);
+    if (layer) g.release(layer.pic);
+    return out;
+  }
+
+  private background(to: Target, bg: Background, clip: { pic: Target; w: number; h: number } | null) {
+    const { g, W, H } = this;
+    if (this.o.transparent) return g.clear(to);
+    if (bg.t === 'blur' && clip) {
+      const small = g.target(W / 4, H / 4);
+      const k = Math.max(W / clip.w, H / clip.h) * 1.08;
+      g.clear(small, [0, 0, 0, 1]);
+      this.quad(small, clip.pic.tex, { cx: small.w / 2, cy: small.h / 2, w: (clip.w * k) / 4, h: (clip.h * k) / 4 }, null, { W: small.w, H: small.h });
+      const soft = this.blur(small.tex, small.w, small.h, Math.max(2, (bg.amt / 100) * small.h * 0.09));
+      g.clear(to, [0, 0, 0, 1]);
+      this.quad(to, soft.tex, { cx: W / 2, cy: H / 2, w: W, h: H }, null, { tint: [0, 0, 0, 0.18] });
+      g.release(small, soft);
+      return;
+    }
+    if (bg.t === 'image') {
+      const f = this.frames({ kind: 'media', id: 'bg', asset: bg.asset, start: 0, dur: 1e9, lane: 0, in: 0, speed: 1, keepPitch: true, vol: 0, fit: 'fill', tf: TF0 }, 0, this.t);
+      const tex = f && this.texture(f);
+      g.clear(to, [0, 0, 0, 1]);
+      if (f && tex) { const k = Math.max(W / f.w, H / f.h); this.quad(to, tex, { cx: W / 2, cy: H / 2, w: f.w * k, h: f.h * k }, null); }
+      return;
+    }
+    const cs = bg.t === 'color' ? [bg.c] : bg.t === 'grad' || bg.t === 'pattern' ? bg.c : ['#000000'];
+    const kind = bg.t === 'grad' ? 1 : bg.t === 'pattern' ? Math.max(0, PATTERNS.indexOf(bg.id)) : 0;
+    g.draw(g.program('bg', () => BG_FS), to, {
+      uC0: hexA(cs[0]), uC1: hexA(cs[1] ?? cs[0]), uC2: hexA(cs[2] ?? cs[cs.length - 1]), uKind: kind, uN: cs.length,
+      uAngle: (bg.t === 'grad' ? bg.a : 0) * RAD, uRes: [W, H],
+    });
+  }
+
+  /* ---------------------------------------------------------------- media */
+
+  /** Uploads the picture if it changed. Null for scenes. */
+  private texture(f: FrameIn): WebGLTexture | null {
+    if (f.exact === false) this.ok = false;
+    if (!f.src) return null;
+    const old = this.texs.get(f.key);
+    if (old && old.ver === f.ver && old.w === f.w) { old.used = this.g.frame; return old.tex; }
+    try {
+      const t = this.g.upload(old, f.src, f.w, f.h, f.ver ?? 0, f.still);
+      this.texs.set(f.key, t);
+      return t.tex;
+    } catch {
+      this.ok = false;
+      return old?.tex ?? null;
+    }
+  }
+
+  private scene(f: FrameIn, w: number, h: number): Target | null {
+    const def = sceneById(f.scene!.id);
+    if (!def) return null;
+    const out = this.g.target(w, h);
+    const c = f.scene!.colors ?? def.c ?? [];
+    this.g.draw(this.g.program('s:' + def.id, () => sceneSource(def.glsl)), out, {
+      uRes: [w, h], uTime: f.scene!.t, uSeed: f.scene!.seed, uC0: hex(c[0] ?? '#000'), uC1: hex(c[1] ?? '#fff'), uC2: hex(c[2] ?? '#888'),
+    });
+    return out;
+  }
+
+  /** The clip's own picture: cropped, keyed, graded and with its effects, at the size it is shown. */
+  private prep(c: MediaItem, t: number): { pic: Target; w: number; h: number } | null {
+    const { g, W, H } = this;
+    const local = t - c.start;
+    const f = this.frames(c, srcTime(c, local), t);
+    if (!f) { this.ok = false; return null; }
+    const turned = (f.rot ?? 0) % 2 === 1;
+    const sw = turned ? f.h : f.w, sh = turned ? f.w : f.h;
+    const box = mediaBox(c, sw, sh, W, H);
+    const show = tfAt(c, local).scale;
+    const step = show <= 0.3 ? 0.3 : show <= 0.55 ? 0.55 : show <= 1.02 ? 1 : show <= 1.5 ? 1.5 : 2;
+    const cap = f.scene ? 1 : Math.max(0.05, box.cw / box.w);
+    const q = Math.min(step, Math.max(cap, 0.25), (Math.max(W, H) * 1.6) / Math.max(box.w, box.h));
+    const lw = Math.max(2, Math.round(box.w * q)), lh = Math.max(2, Math.round(box.h * q));
+
+    let tex = this.texture(f), sceneT: Target | null = null;
+    if (f.scene) {
+      const big = c.crop ? Math.max(1 / c.crop.w, 1 / c.crop.h) : 1;
+      sceneT = this.scene(f, Math.min(2048, (c.crop?.turn ?? 0) % 2 ? lh * big : lw * big), Math.min(2048, (c.crop?.turn ?? 0) % 2 ? lw * big : lh * big));
+      tex = sceneT?.tex ?? null;
+    }
+    if (!tex) { this.ok = false; return null; }
+
+    // stored rotation of the file and the person's own turns are one operation for the shader
+    const turn = (((f.rot ?? 0) + (c.crop?.turn ?? 0)) % 4) as 0 | 1 | 2 | 3;
+    const cr = c.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+    const crop = turnRect([cr.x, cr.y, cr.w, cr.h], f.rot ?? 0);
+    let pic = this.grade(tex, lw, lh, this.o.original ? {} : c, {
+      uCrop: crop, uTurn: turn, uMirror: [c.tf.flipX ? 1 : 0, c.tf.flipY ? 1 : 0], uStab: f.stab ?? [0, 0, 0, 0],
+      ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
+    });
+    g.release(sceneT);
+    if (c.fx && !this.o.original) for (const r of c.fx) pic = this.runFx(pic, r, local, local / c.dur);
+    return { pic, w: box.w, h: box.h };
+  }
+
+  private grade(tex: WebGLTexture, w: number, h: number, c: ColorProps, extra: Record<string, number[] | number> = {}): Target {
+    const { g } = this;
+    const a = c.adj ?? {}, f = c.filter && filterById(c.filter.id);
+    const amt = c.filter?.amt ?? 0;
+    // spatial parts of a filter scale with its strength and add to the person's own settings
+    const sum = (k: 'sharp' | 'clar' | 'dehaze' | 'vig' | 'grain' | 'glow') => ((a[k] ?? 0) + (f?.r[k] ?? 0) * amt) / 100;
+    const detail = [sum('sharp') * 1.6, sum('clar') * 0.9, sum('dehaze') * 0.75, sum('glow')];
+    const lut = this.lut(c);
+    const base = { uTex: tex, uRes: [w, h], uCrop: FULL as unknown as number[], ...extra };
+    let soft: Target | null = null;
+    if (detail[1] || detail[2] || detail[3]) {
+      const small = g.target(w / 2, h / 2);
+      g.draw(g.program('prep', () => PREP_FS), small, { ...base, uRes: [small.w, small.h] });
+      soft = this.blur(small.tex, small.w, small.h, small.h * 0.035);
+      g.release(small);
+    }
+    const out = g.target(w, h);
+    g.draw(g.program('prep', () => PREP_FS), out, {
+      ...base, uSoftTex: soft?.tex, uDetail: detail, uVig: [sum('vig'), sum('grain') * 0.28], uTime: this.t,
+      uLut: lut?.tex, uLutOn: lut ? 1 : 0, uLutSize: lut?.n ?? LUT_N,
+    });
+    g.release(soft);
+    return out;
+  }
+
+  private lut(c: ColorProps): { tex: WebGLTexture; n: number } | null {
+    const f = c.filter && filterById(c.filter.id);
+    const user = c.lut && this.o.lut?.(c.lut.asset);
+    if (!hasPointwise(c.adj) && !(f && c.filter!.amt > 0) && !user) return null;
+    const n = this.o.live ? 17 : LUT_N;
+    const key = `${n}|${hasPointwise(c.adj) ? oid(c.adj) : 0}|${f ? `${f.id}:${c.filter!.amt}` : ''}|${user ? `${oid(user)}:${c.lut!.amt}` : ''}`;
+    let l = this.luts.get(key);
+    if (!l) {
+      l = { tex: this.g.lut3d(undefined, n, bake({ adj: c.adj, filter: f ? { r: f.r, amt: c.filter!.amt } : undefined, lut: user ? { data: user, amt: c.lut!.amt } : undefined }, n)), used: 0 };
+      this.luts.set(key, l);
+    }
+    l.used = this.g.frame;
+    return { tex: l.tex, n };
+  }
+
+  private poseOf(item: MediaItem | StickerItem, t: number): Pose {
+    const o = pose();
+    const local = t - item.start;
+    for (const a of activeAnims(item.anim, local, item.dur, clipAnimById)) a.def.fn(o, a.p, a.t);
+    return o;
+  }
+
+  private place(to: Target, l: { pic: Target; w: number; h: number }, c: MediaItem | StickerItem, t: number) {
+    const o = this.poseOf(c, t);
+    let pic = l.pic;
+    if (o.fx && o.fxAmt > 0) pic = this.runFx(pic, { id: o.fx, amt: o.fxAmt, speed: 1 }, t - c.start, 1 - o.fxAmt, true);
+    const tf = tfAt(c, t - c.start);
+    this.quad(to, pic.tex, this.rect(l.w, l.h, tf, o), o, { op: tf.opacity, blend: c.blend, mask: 'mask' in c ? c.mask : undefined, rot: tf.rot });
+    if (pic !== l.pic) this.g.release(pic);
+  }
+
+  private rect(w: number, h: number, tf: Transform, o: Pose) {
+    return { cx: this.W * (0.5 + tf.x + o.x), cy: this.H * (0.5 + tf.y + o.y), w: w * tf.scale * o.s * o.sx, h: h * tf.scale * o.s * o.sy };
+  }
+
+  private mediaLayer(to: Target, c: MediaItem) {
+    const l = this.prep(c, this.t);
+    if (!l) return;
+    this.place(to, l, c, this.t);
+    this.g.release(l.pic);
+  }
+
+  /* ---------------------------------------------------------------- drawing */
+
+  private quad(
+    to: Target, tex: WebGLTexture, r: { cx: number; cy: number; w: number; h: number }, o: Pose | null,
+    x: { op?: number; blend?: Blend; mask?: Mask; rot?: number; uv?: readonly number[]; tint?: number[]; W?: number; H?: number; prog?: number; reveal?: number; soft?: number } = {},
+  ) {
+    const { g } = this;
+    if (Math.abs(r.w) < 0.5 || Math.abs(r.h) < 0.5) return;
+    const op = (x.op ?? 1) * (o?.op ?? 1);
+    if (op <= 0.002) return;
+    const W = x.W ?? this.W, H = x.H ?? this.H;
+    const blend = Math.max(0, BLENDS.indexOf(x.blend ?? 'normal'));
+    let back: Target | null = null;
+    if (blend) { back = g.target(to.w, to.h); g.draw(g.program('copy', () => COPY_FS), back, { uTex: to.tex }); }
+    const blurry = o && (o.blur > 0.001 || Math.abs(o.mx) > 0.001 || Math.abs(o.my) > 0.001 || Math.abs(o.zoom) > 0.001);
+    const m = x.mask;
+    const uv = x.uv ?? FULL;
+    const src = [r.w < 0 ? uv[2] : uv[0], r.h < 0 ? uv[3] : uv[1], r.w < 0 ? uv[0] : uv[2], r.h < 0 ? uv[1] : uv[3]];
+    g.draw(g.program('quad', () => QUAD_FS, QUAD_VS), to, {
+      uTex: tex, uBack: back?.tex, uCanvas: [W, H], uSize: [Math.abs(r.w), Math.abs(r.h)], uCenter: [r.cx, r.cy],
+      uPivot: o ? [o.px, o.py] : [0, 0], uSkew: o ? [o.kx, o.ky] : [0, 0],
+      uRot: [(o?.rx ?? 0) * RAD, (o?.ry ?? 0) * RAD, ((x.rot ?? 0) + (o?.rot ?? 0)) * RAD], uPersp: Math.max(W, H) * 1.5,
+      uPad: blurry ? Math.min(0.6, o!.blur + Math.max(Math.abs(o!.mx), Math.abs(o!.my)) * 0.5) : 0,
+      uSrc: src, uAlpha: op, uBlend: blend, uTaps: blurry ? 26 : 0, uBlur: o ? [o.blur, o.mx, o.my, o.zoom] : [0, 0, 0, 0],
+      uMask: m ? MASKS.indexOf(m.type) + 1 : 0, uMaskA: m ? [m.x, m.y, 0, 0] : [0, 0, 0, 0], uMaskB: m ? [m.w, m.h, m.feather, m.round] : [0, 0, 0, 0],
+      uMaskInv: m?.invert ? 1 : 0, uMaskRot: (m?.rot ?? 0) * RAD,
+      uReveal: x.reveal ?? o?.reveal ?? 0, uProg: x.prog ?? o?.prog ?? 1, uSoft: x.soft ?? o?.soft ?? 0.05, uTint: x.tint ?? o?.tint ?? [0, 0, 0, 0],
+    }, blend ? 'none' : 'over');
+    g.release(back);
+  }
+
+  /** Wide, smooth blur. The result is half the size of the input. */
+  blur(tex: WebGLTexture, w: number, h: number, radius: number): Target {
+    const { g } = this;
+    const lv = clamp(Math.floor(Math.log2(Math.max(2, radius))), 1, 6);
+    const off = clamp(radius / 2 ** lv, 0.6, 2);
+    const down = g.program('down', () => DOWN_FS), up = g.program('up', () => UP_FS);
+    const chain: Target[] = [];
+    let src = tex, sw = w, sh = h;
+    for (let i = 0; i < lv; i++) {
+      const t = g.target(Math.max(2, Math.ceil(w / 2 ** (i + 1))), Math.max(2, Math.ceil(h / 2 ** (i + 1))));
+      g.draw(down, t, { uTex: src, uPx: [(0.5 * off) / sw * 2, (0.5 * off) / sh * 2] });
+      chain.push(t); src = t.tex; sw = t.w; sh = t.h;
+    }
+    let cur = chain.pop()!;
+    while (chain.length) {
+      const next = chain.pop()!;
+      const t = g.target(next.w, next.h);
+      g.draw(up, t, { uTex: cur.tex, uPx: [(0.5 * off) / cur.w, (0.5 * off) / cur.h] });
+      g.release(cur, next);
+      cur = t;
+    }
+    return cur;
+  }
+
+  /** Runs an effect and swaps the picture for the result. */
+  runFx(pic: Target, r: FxRef, time: number, prog: number, keep = false): Target {
+    const def = fxById(r.id);
+    if (!def) return pic;
+    const { g } = this;
+    const soft = def.blur ? this.blur(pic.tex, pic.w, pic.h, Math.max(2, def.blur * pic.h)) : null;
+    const out = g.target(pic.w, pic.h);
+    g.draw(g.program('f:' + def.id, () => fxSource(def.glsl)), out, {
+      uTex: pic.tex, uBlur: soft?.tex, uRes: [pic.w, pic.h], uTime: time * r.speed, uProg: clamp(prog, 0, 1), uAmt: r.amt,
+      uA: r.a ?? def.a?.def ?? 0.5, uB: r.b ?? def.b?.def ?? 0.5, uColor: hex(r.color ?? def.color ?? '#ffffff'),
+    });
+    g.release(soft);
+    if (!keep) g.release(pic);
+    return out;
+  }
+
+  private screenLayer(pic: Target, l: FxItem | AdjustItem): Target {
+    if (this.o.original) return pic;
+    const local = this.t - l.start;
+    if (l.kind === 'fx') return this.runFx(pic, l.fx, local, local / l.dur);
+    const out = this.grade(pic.tex, pic.w, pic.h, l);
+    this.g.release(pic);
+    return out;
+  }
+
+  /* ---------------------------------------------------------------- text */
+
+  layout(item: { text: string; style: TextStyle }, p: Project): Layout {
+    const key = `${item.text}\u0001${oid(item.style)}\u0001${p.w}x${p.h}\u0001${fontVersion.value}`;
+    let l = this.layouts.get(key);
+    if (!l) {
+      l = layoutText(item.text, item.style, p.w, Math.min(p.w, p.h));
+      if (this.layouts.size > 80) this.layouts.clear();
+      this.layouts.set(key, l);
+    }
+    return l;
+  }
+
+  private sprite(item: TextItem, L: Layout, unit: Unit, scale: number, hi?: string): { s: Sprite; tex: WebGLTexture } {
+    const step = 1.25 ** Math.ceil(Math.log(clamp(scale, 0.05, 6)) / Math.log(1.25));
+    const key = `${item.text}\u0001${oid(item.style)}\u0001${unit}\u0001${step.toFixed(3)}\u0001${hi ?? ''}\u0001${this.p.w}x${this.p.h}\u0001${fontVersion.value}`;
+    let e = this.sprites.get(key);
+    if (!e) {
+      e = { s: buildSprite(L, item.style, unit, step, hi), used: 0 };
+      this.sprites.set(key, e);
+      const c = e.s.canvas;
+      this.texs.set('txt:' + key, this.g.upload(undefined, c, c.width, c.height, 1));
+      c.width = c.height = 1; // the pixels live on the GPU now
+    }
+    e.used = this.g.frame;
+    if (!e.s.ready) this.ok = false;
+    const tx = this.texs.get('txt:' + key)!;
+    tx.used = this.g.frame;
+    return { s: e.s, tex: tx.tex };
+  }
+
+  private textLayer(to: Target, item: TextItem) {
+    if (!item.text.trim()) return;
+    const { g, W, H } = this;
+    const local = this.t - item.start;
+    const tf = tfAt(item, local);
+    const L = this.layout(item, this.p);
+    const act = activeAnims(item.anim, local, item.dur, textAnimById);
+    let unit: Unit = 'all';
+    const finer = (u: Unit) => { if (UNITS.indexOf(u) > UNITS.indexOf(unit)) unit = u; };
+    for (const a of act) finer(a.def.unit);
+    const kar = item.karaoke;
+    if (kar) finer(kar.mode === 'fill' ? 'char' : 'word');
+    const k = W / this.p.w;
+    const { s, tex } = this.sprite(item, L, unit, k * tf.scale, kar?.c);
+
+    const flat = !item.blend || item.blend === 'normal';
+    const dst = flat && tf.opacity >= 0.999 ? to : g.target(W, H);
+    if (dst !== to) g.clear(dst);
+
+    const em = L.px, kk = k * tf.scale, c = Math.cos(tf.rot * RAD), sn = Math.sin(tf.rot * RAD);
+    const cx = W * (0.5 + tf.x), cy = H * (0.5 + tf.y);
+    const at = (cell: Cell, o: Pose) => {
+      const x = (cell.cx + o.x * em) * kk * (tf.flipX ? -1 : 1), y = (cell.cy + o.y * em) * kk * (tf.flipY ? -1 : 1);
+      return { cx: cx + x * c - y * sn, cy: cy + x * sn + y * c, w: cell.w * kk * o.s * o.sx * (tf.flipX ? -1 : 1), h: cell.h * kk * o.s * o.sy * (tf.flipY ? -1 : 1) };
+    };
+
+    const plateP = this.platePose(act);
+    for (const pl of s.plates) this.quad(dst, tex, at(pl, plateP), plateP, { uv: pl.fill, rot: tf.rot });
+
+    const total = L.syls.length, prog = clamp(local / Math.max(0.1, item.dur * 0.94), 0, 1) * total;
+    const span = new Map<number, [number, number]>();
+    if (kar) for (const y of L.syls) { const e = span.get(y.word); if (e) e[1] = y.i + 1; else span.set(y.word, [y.i, y.i + 1]); }
+    const now = (cell: Cell) => { const e = span.get(cell.word); return !!e && prog >= e[0] && prog < e[1]; };
+
+    const poses = s.cells.map((cell) => {
+      const o = pose();
+      for (const a of act) this.glyphPose(o, a, cell, s, L, unit);
+      if (kar?.mode === 'pop' && now(cell)) { const e = span.get(cell.word)!; const u = clamp((prog - e[0]) / Math.max(0.6, (e[1] - e[0]) * 0.4), 0, 1); o.s *= 1 + 0.16 * Math.sin(Math.min(1, u) * Math.PI * 0.5); }
+      return o;
+    });
+
+    if (kar?.mode === 'box') s.cells.forEach((cell, i) => {
+      if (!now(cell)) return;
+      const o = poses[i], r = at(cell, o), pad = em * 0.16 * kk;
+      const lw = cell.w * (cell.b - cell.a) * kk + pad * 2, lh = (L.asc + L.desc) * kk + pad * 2;
+      this.quad(dst, this.solid(), { ...r, w: lw, h: lh }, null, { rot: tf.rot + cell.rot / RAD, tint: [...hex(kar.c), 1], mask: { type: 'rect', x: 0, y: 0, w: 1, h: 1, rot: 0, feather: 0, round: 0.35, invert: false } });
+    });
+
+    for (const layer of ['under', 'fill'] as const) s.cells.forEach((cell, i) => {
+      const uv = cell[layer];
+      if (uv) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv, rot: tf.rot + cell.rot / RAD });
+    });
+    if (kar && kar.mode !== 'box') s.cells.forEach((cell, i) => {
+      if (!cell.hi) return;
+      if (kar.mode === 'fill') {
+        const f = clamp(prog - i, 0, 1);
+        if (f > 0) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv: cell.hi, rot: tf.rot + cell.rot / RAD, ...(f < 1 ? { reveal: 1, prog: cell.a + (cell.b - cell.a) * f, soft: 0.02 } : {}) });
+      } else if (now(cell)) this.quad(dst, tex, at(cell, poses[i]), poses[i], { uv: cell.hi, rot: tf.rot + cell.rot / RAD });
+    });
+
+    if (dst !== to) {
+      this.quad(to, dst.tex, { cx: W / 2, cy: H / 2, w: W, h: H }, null, { op: tf.opacity, blend: item.blend });
+      g.release(dst);
+    }
+  }
+
+  private glyphPose(o: Pose, a: Active<TextAnimDef>, cell: Cell, s: Sprite, L: Layout, unit: Unit) {
+    const u = a.def.unit;
+    const i = u === unit ? cell.i : u === 'word' ? cell.word : u === 'line' ? cell.line : u === 'all' ? 0 : cell.i;
+    const n = u === unit ? s.units : u === 'word' ? L.words : u === 'line' ? L.lines.length : 1;
+    const p = a.def.kind === 'loop' ? a.p : staggered(a.p, rankOf(a.def.order, i, n), n, a.def.win ?? 1);
+    a.def.fn(o, p, { i, n, r: rnd(i, 1), r2: rnd(i, 2), t: a.t, cx: cell.cx / Math.max(1, s.w), cy: cell.cy / Math.max(1, s.h), word: cell.word, line: cell.line });
+  }
+
+  /** Backgrounds of animated text fade and settle in with the first letters. */
+  private platePose(act: Active<TextAnimDef>[]): Pose {
+    const o = pose();
+    for (const a of act) {
+      if (a.def.unit === 'all') a.def.fn(o, a.p, { i: 0, n: 1, r: 0.5, r2: 0.5, t: a.t, cx: 0, cy: 0, word: 0, line: 0 });
+      else if (a.def.kind !== 'loop') { const e = clamp(a.p * 3, 0, 1); o.op *= e; o.sx *= 0.86 + 0.14 * (1 - (1 - e) ** 3); }
+    }
+    return o;
+  }
+
+  private solid(): WebGLTexture {
+    if (!this.white) { this.white = this.g.target(4, 4); this.g.clear(this.white, [1, 1, 1, 1]); }
+    return this.white.tex;
+  }
+
+  /* ---------------------------------------------------------------- stickers */
+
+  private stickerLayer(to: Target, item: StickerItem) {
+    const def = stickerById(item.sticker);
+    const local = this.t - item.start;
+    const tf = tfAt(item, local);
+    const ar = def?.ar ?? 1;
+    const h = stickerHeight(this.p) * (this.W / this.p.w), w = h * ar;
+    const px = clamp(Math.ceil((h * tf.scale) / 48) * 48, 48, 768);
+    const tick = def?.anim ? Math.floor(local * 30) : 0;
+    const key = `stk:${item.id}`;
+    const ver = `${item.sticker}|${item.text ?? ''}|${item.color ?? ''}|${px}|${tick}`;
+    let tex = this.texs.get(key);
+    if (!tex || tex.ver !== ver) {
+      const cv = (this.stick ??= document.createElement('canvas'));
+      cv.width = Math.round(px * ar); cv.height = px;
+      const c = cv.getContext('2d')!;
+      c.save();
+      c.translate(cv.width / 2, cv.height / 2);
+      c.scale(px / 100, px / 100);
+      if (def) def.draw(c, tick / 30, { color: item.color ?? def.color ?? '#ffffff', text: item.text ?? def.text ?? '' });
+      c.restore();
+      tex = this.g.upload(tex, cv, cv.width, cv.height, ver);
+      this.texs.set(key, tex);
+    }
+    tex.used = this.g.frame;
+    const o = this.poseOf(item, this.t);
+    const r = this.rect(w, h, tf, o);
+    if (tf.flipX) r.w = -r.w;
+    if (tf.flipY) r.h = -r.h;
+    this.quad(to, tex.tex, r, o, { op: tf.opacity, blend: item.blend, rot: tf.rot });
+  }
+
+  /* ---------------------------------------------------------------- upkeep */
+
+  /** Frees textures that have not been drawn for a while. */
+  private sweep() {
+    const now = this.g.frame;
+    if (now % 40) return;
+    const { gl } = this.g;
+    for (const [k, e] of this.sprites) if (now - e.used > 90) this.sprites.delete(k);
+    for (const [k, t] of this.texs) if (now - t.used > 150) { gl.deleteTexture(t.tex); this.texs.delete(k); }
+    if (this.luts.size > 10) for (const [k, l] of this.luts) if (now - l.used > 30) { gl.deleteTexture(l.tex); this.luts.delete(k); }
+  }
+
+  /** Forgets a picture, for example when its file was replaced. */
+  forget(key: string) {
+    const t = this.texs.get(key);
+    if (t) { this.g.gl.deleteTexture(t.tex); this.texs.delete(key); }
+  }
+
+  /** Small copy of a frame's pixels for scopes, auto colour and colour match. First row is the top. */
+  pixels(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}, size = 160): { px: Uint8Array; w: number; h: number } | null {
+    const pic = this.compose(p, t, frames, o);
+    if (!pic) return null;
+    const k = size / Math.max(pic.w, pic.h);
+    const small = this.g.target(pic.w * k, pic.h * k);
+    this.g.draw(this.g.program('copy', () => COPY_FS), small, { uTex: pic.tex });
+    const px = this.g.read(small);
+    this.g.release(pic, small);
+    return { px, w: small.w, h: small.h };
+  }
+
+  dispose() { this.g.dispose(); }
+}
+
+export const stickerHeight = (p: { w: number; h: number }) => Math.min(p.w, p.h) * 0.26;
+
+/** Rewrites a crop rectangle given in upright coordinates into the stored orientation of the file. */
+function turnRect([x, y, w, h]: [number, number, number, number], rot: number): number[] {
+  switch (rot) {
+    case 1: return [y, 1 - x - w, h, w];
+    case 2: return [1 - x - w, 1 - y - h, w, h];
+    case 3: return [1 - y - h, x, h, w];
+    default: return [x, y, w, h];
+  }
+}
