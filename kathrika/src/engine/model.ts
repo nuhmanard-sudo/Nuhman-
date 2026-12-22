@@ -371,6 +371,8 @@ export const mainEnd = (p: Project): number => {
   return l ? l.start + l.dur : 0;
 };
 
+/** Made for reels and shorts, which lay their buttons over the picture. */
+export const tall = (p: { w: number; h: number }) => p.h / p.w > 1.5;
 /** Length of the finished video. Layers can outlast the main track; music alone never extends it. */
 export function duration(p: Project): number {
   let end = mainEnd(p);

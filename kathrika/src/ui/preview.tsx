@@ -1,7 +1,7 @@
 /** The picture, and everything done to it by touch: select, move, pinch, turn, pick a colour. */
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { covers, maskAt, tfAt, type AdjustItem, type AnyItem, type FxItem, type Mask, type MediaItem, type StickerItem, type TextItem, TF0, type Transform } from '@/engine/model';
+import { covers, maskAt, tfAt, type AdjustItem, type AnyItem, type FxItem, type Mask, type MediaItem, type StickerItem, tall, type TextItem, TF0, type Transform } from '@/engine/model';
 import { duplicate, patch, place, remove } from '@/engine/ops';
 import { swapCells } from '@/engine/collage';
 import { toHex } from '@/engine/color/lut';
@@ -227,9 +227,9 @@ function Handles({ k, mask }: { k: number; mask: boolean }) {
 
 /** Lines that help to place things. They are never part of the video. */
 function Guides({ p }: { p: { w: number; h: number } }) {
-  const g = prefs.value.guide, tall = p.h / p.w > 1.5;
+  const g = prefs.value.guide;
   if (g === 'off') return null;
-  if (g === 'safe') return <div class="gl safe">{tall ? <><i style={{ left: 0, right: 0, top: 0, height: '12%' }} /><i style={{ left: 0, right: 0, bottom: 0, height: '20%' }} /><i style={{ right: 0, width: '15%', top: '45%', bottom: '20%' }} /></> : <><b style={{ inset: '5%' }} /><b style={{ inset: '10%' }} /></>}</div>;
+  if (g === 'safe') return <div class="gl safe">{tall(p) ? <><i style={{ left: 0, right: 0, top: 0, height: '12%' }} /><i style={{ left: 0, right: 0, bottom: 0, height: '20%' }} /><i style={{ right: 0, width: '15%', top: '45%', bottom: '20%' }} /></> : <><b style={{ inset: '5%' }} /><b style={{ inset: '10%' }} /></>}</div>;
   const n = g === 'thirds' ? 3 : 8, m = g === 'thirds' ? 3 : Math.max(2, Math.round((8 * p.h) / p.w));
   return <div class="gl">{Array.from({ length: n - 1 }, (_, k) => <i key={'x' + k} style={{ left: `${((k + 1) / n) * 100}%`, top: 0, bottom: 0, width: 1 }} />)}{Array.from({ length: m - 1 }, (_, k) => <i key={'y' + k} style={{ top: `${((k + 1) / m) * 100}%`, left: 0, right: 0, height: 1 }} />)}</div>;
 }

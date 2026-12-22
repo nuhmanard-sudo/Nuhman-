@@ -2,7 +2,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { stripVersion } from '@/engine/media/assets';
-import { duration, type Id } from '@/engine/model';
+import { duration, tall, type Id } from '@/engine/model';
 import { find, MARKER_COLORS, pasteLook, sharedLooks, type LookPart } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { goToTime, jump, startChoosing } from '../arrange';
@@ -41,7 +41,7 @@ export function ViewPanel() {
       </div>
       <div class="fl"><span>{t('guides')}</span></div>
       <Seg opts={GUIDES.map(([v, l]) => [v, t(l)] as const)} value={o.guide} onPick={(guide) => setPref({ guide })} />
-      {o.guide === 'safe' && <p class="hint">{t('g_safe_hint')}</p>}
+      {o.guide === 'safe' && <p class="hint">{t(tall(p) ? 'g_safe_hint' : 'g_edge_hint')}</p>}
       <Toggle label={t('snap')} on={o.snap} onSet={(snap) => setPref({ snap })} />
       <Toggle label={t('link')} on={p.link} onSet={(link) => { edit((q) => ({ ...q, link })); say(link ? 'link_on' : 'link_off'); }} />
       <Slider label={t('photo_len')} value={o.photo} min={0.5} max={10} step={0.5} def={3} unit="s" onInput={(photo) => setPref({ photo })} />
