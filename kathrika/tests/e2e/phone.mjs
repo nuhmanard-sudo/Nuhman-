@@ -7,12 +7,12 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check as note, chromium, clips, devices, finish, footage, heavy, pcm, probe, rgb, serve } from './lib.mjs';
+import { check as note, chromium, clips, devices, finish, footage, heavy, NETS, pcm, probe, rgb, serve } from './lib.mjs';
 
 const c = clips(), { SHOTS, URL: given } = process.env;
 footage(c.dir);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const s = given ? { url: given, close() {} } : await serve();
+const s = given ? { url: given, close() {} } : await serve(process.argv.length < 3 || process.argv.includes('cutout') ? NETS : []);
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const near = (a, b, d) => Math.abs(a - b) <= d;
 
@@ -515,6 +515,63 @@ FLOWS.touch = async () => {
   return u;
 };
 
+/* ---- the background taken away: by itself, tapped on, painted, undone, and in the finished film */
+FLOWS.cutout = async () => {
+  const u = await phone('cutout'), { page, check } = u;
+  await u.start(['thing.mp4', 'photo.jpg']);
+  await u.S(async (S) => { const O = await import('/src/engine/ops.ts'); S.edit((p) => O.patch(p, p.main[0].id, (i) => ({ ...i, in: 0.8, dur: 1 }))); });
+  const cut = async () => (await u.project()).main[0].cut, cell = (name) => page.locator('.sheet .five .cell', { hasText: name }).click();
+  /** All of the first clip is done. */
+  const ready = () => u.until(async (S) => { const { cutting, asked } = await import('/src/ui/cutting.ts'), { lacksCut } = await import('/src/engine/cut/cut.ts'), m = S.project.value.main[0]; return !cutting.value && !asked.value && m.cut && !(await lacksCut(m)); }, undefined, 60000);
+  /** Where a point of the clip lies on the screen, and the colours there and beside the thing. The thing moves; `t` is the time of the project. */
+  const thing = (t) => [(145 + 100 * (0.8 + t)) / 640, (195 + 60 * Math.sin(2 * (0.8 + t))) / 360];
+  const spot = async (x, y) => { const q = await u.S(async (S, [x, y]) => { const { fileWay } = await import('/src/ui/geometry.ts'), p = S.project.value, [a, b] = fileWay(p, p.main[0], S.thePlayer().time.value).from(x, y), r = document.querySelector('.stage canvas, canvas').getBoundingClientRect(); return [r.left + (a / p.w) * r.width, r.top + (b / p.h) * r.height]; }, [x, y]); return q; };
+  const seen = (l) => u.S(async (S, l) => { const { fileWay } = await import('/src/ui/geometry.ts'), pl = S.thePlayer(), p = S.project.value, t = pl.time.value, way = fileWay(p, p.main[0], t), r = pl.comp.pixels(p, t, pl.frames.provider, {}, 640); return l.map(([u, v]) => { const [x, y] = way.from(u, v), i = (Math.floor((y / p.h) * r.h) * r.w + Math.floor((x / p.w) * r.w)) * 4; return [...r.px.slice(i, i + 3)]; }); }, l);
+  const is = (a, b, d = 40) => a.every((v, i) => Math.abs(v - b[i]) <= d), FAR = [0.06, 0.92];
+
+  await u.none(); await u.seek(0.5); await u.clip(0); await u.tool('Remove background'); await u.shot('panel');
+  const whole = await seen([thing(0.5), FAR]);
+  await cell('Auto'); await page.waitForSelector('.cutp'); await u.shot('at-work'); await ready(); await u.wait(300);
+  let now = await seen([thing(0.5), FAR]);
+  check((await cut()).what === 'auto' && is(now[0], whole[0]) && is(now[1], [0, 0, 0], 6) && !is(whole[1], [0, 0, 0]), 'what stands out stays, the background goes', JSON.stringify([whole, now]));
+  check(await page.locator('.cutp').count() === 0 && await page.locator('.it.m .sg').first().isVisible(), 'the timeline shows that the clip has a cut-out');
+
+  await u.tab('Behind'); await cell('Colour'); await u.wait(300); now = await seen([thing(0.5), FAR]);
+  check(is(now[1], [255, 255, 255], 6) && is(now[0], whole[0]), 'a colour behind it', JSON.stringify(now));
+  await cell('Blurred'); await u.wait(300); await u.slide('Strength', 0.8); now = await seen([thing(0.5), FAR]);
+  check((await cut()).back.how === 'blur' && (await cut()).back.amt > 0.7 && !is(now[1], [0, 0, 0]), 'or the background, blurred', JSON.stringify((await cut()).back));
+  await cell('See-through'); await u.tab('Edge'); await u.slide('Tighter, wider', 0.8); check((await cut()).grow > 40, 'its edge moves', `${(await cut()).grow}`); await u.shot('edge'); await u.press('Undo');
+
+  // painted: what the finger goes over comes back
+  await u.tab('Brush');
+  const [ax, ay] = await spot(0.05, 0.92), [bx, by] = await spot(0.2, 0.92);
+  await page.mouse.move(ax, ay); await page.mouse.down(); await page.mouse.move(bx, by, { steps: 8 }); await u.shot('painting'); await page.mouse.up(); await u.wait(300);
+  await u.done(); now = await seen([FAR, [0.5, 0.08]]);
+  check((await cut()).brush?.length === 1 && is(now[0], whole[1]) && is(now[1], [0, 0, 0], 6), 'what is painted over comes back', JSON.stringify(now));
+
+  // tapped: only what was touched, and away again with another tap
+  await u.tool('Remove background'); await u.tab('Brush'); await u.press('Clear', page.locator('.sheet')); await u.tab('Keep'); await cell('Tap');
+  await page.mouse.click(...(await spot(...thing(0.5)))); await u.until((S) => S.project.value.main[0].cut?.at?.length === 1); await page.waitForSelector('.tpt:not(.wait)'); await u.shot('tapped');
+  const pt = (await cut()).at[0]; now = thing(0.5);
+  check(near(pt[0], now[0], 0.01) && near(pt[1], now[1], 0.01) && near(pt[2], 1.3, 0.03), 'a tap lands where it was meant', JSON.stringify([pt, now]));
+  await ready(); await page.locator('.tpt').click(); await u.until((S) => S.project.value.main[0].cut?.at?.length === 0);
+  check(is((await seen([FAR]))[0], whole[1]), 'the point can be taken away again, and the clip is whole');
+  for (let k = 0; k < 20 && (await cut()); k++) await u.press('Undo');
+  check(!(await cut()), 'undone step by step');
+  await u.done();
+
+  // a picture in which nothing stands out stays as it is
+  await u.none(); await u.S((S) => S.thePlayer().seek(1.6)); await u.clip(1); await u.tool('Remove background'); await cell('Object'); await page.waitForSelector('.toast', { timeout: 40000 });
+  check(!(await u.project()).main[1].cut && /stands out/.test(await page.locator('.toast').textContent()), 'where nothing stands out, it says so', await page.locator('.toast').textContent()); await u.shot('nothing');
+  await u.done();
+
+  // saved
+  await u.none(); await u.S(async (S) => { const O = await import('/src/engine/ops.ts'); S.edit((p) => O.remove(p, [p.main[1].id])); S.edit((p) => O.patch(p, p.main[0].id, (i) => ({ ...i, dur: 0.5, cut: { what: 'auto', back: { how: 'color', amt: 1, c: '#ffffff' } } }))); });
+  const f = await u.export('cutout', async () => { await page.locator('.xp .seg button', { hasText: '480p' }).first().click(); }), v = JSON.parse(probe(f.file, '-show_streams')).streams.find((x) => x.codec_type === 'video'), px = rgb(f.file, 0.2, 640, 360), at = (x, y) => [...px.subarray((Math.round(y * 359) * 640 + Math.round(x * 639)) * 3).subarray(0, 3)];
+  check(v.width === 854 && is(at(...FAR), [255, 255, 255], 12) && !is(at(...thing(0.2)), [255, 255, 255], 12), 'the film has it too', JSON.stringify([v.width, at(...FAR), at(...thing(0.2))]));
+  return u;
+};
+
 /* ---- every panel fits on small and large screens, in both languages */
 FLOWS.fits = async () => {
   const all = [];
@@ -522,7 +579,9 @@ FLOWS.fits = async () => {
     const u = await phone(`${device} ${lang}`, device, lang), { page } = u;
     await u.start(['count.mp4', 'photo.jpg']);
     await u.S(async (S) => { const a = await import('/src/ui/actions.ts'); window.AC = a; a.addText(undefined, 'കേരളം സുന്ദരം'); a.addSticker('emoji', '😊'); a.addFxLayer('vhs', 0.5); a.addSound('music:house', 'House', 8); a.setCaptions([{ start: 0, end: 1, text: 'ഒന്ന്' }, { start: 1, end: 2, text: 'രണ്ട്' }], true); S.sel.value = null; S.panel.value = null; });
-    const PANELS = [['clip', 'speed volume filter adjust fx anim crop mask edge chroma blend place steady mblur voice eq denoise silence scenes'.split(' ')], ['text', ['text:kb', 'text:look', 'text:font', 'text:style', 'text:words', 'text:hi', 'track']], ['sticker', ['sticker']], ['fx', ['fx', 'area', 'strength']], ['sound', ['beats', 'volume']], ['none', ['canvas:ratio', 'canvas:bg', 'media:main', 'sound:music', 'sound:sfx sound:net', 'sound:mine', 'sound:rec', 'titles', 'captions', 'draw', 'cover', 'markers', 'view', 'tools']]];
+    // a cut-out that waits for somebody to go on with it
+    await u.S(async (S) => { const { paused } = await import('/src/ui/cutting.ts'), { cutKey } = await import('/src/engine/cut/cut.ts'), O = await import('/src/engine/ops.ts'), m = S.project.value.main[0], cut = { what: 'tap', at: [[0.5, 0.5, 0]], back: { how: 'blur', amt: 0.4 }, brush: [{ add: true, w: 0.1, p: [0.1, 0.1, 0.2, 0.2] }] }; paused.value = new Set([cutKey({ ...m, cut })]); S.edit((p) => O.patch(p, m.id, (i) => ({ ...i, cut }))); });
+    const PANELS = [['clip', 'speed volume filter adjust fx anim crop mask edge cutout cutout:back cutout:edge cutout:brush chroma blend place steady mblur voice eq denoise silence scenes'.split(' ')], ['text', ['text:kb', 'text:look', 'text:font', 'text:style', 'text:words', 'text:hi', 'track']], ['sticker', ['sticker']], ['fx', ['fx', 'area', 'strength']], ['sound', ['beats', 'volume']], ['none', ['canvas:ratio', 'canvas:bg', 'media:main', 'sound:music', 'sound:sfx sound:net', 'sound:mine', 'sound:rec', 'titles', 'captions', 'draw', 'cover', 'markers', 'view', 'tools']]];
     const bad = [];
     for (const [kind, list] of PANELS) for (const id of list) {
       const wrong = await u.S(async (S, [kind, id]) => {

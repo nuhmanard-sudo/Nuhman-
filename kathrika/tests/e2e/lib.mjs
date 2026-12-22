@@ -8,9 +8,10 @@ import { createRequire } from 'node:module';
 export const { chromium, devices } = createRequire(import.meta.url)('playwright');
 export const root = new URL('../..', import.meta.url).pathname;
 
-export async function serve() {
+/** `also`: more files that are looked through for packages at the start. Those that only a worker uses are found too late otherwise. */
+export async function serve(also = []) {
   const cacheDir = mkdtempSync(join(tmpdir(), 'kathrika-vite-')); // its own, so that several tests can run side by side
-  const server = await createServer({ root, cacheDir, server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
+  const server = await createServer({ root, cacheDir, server: { port: 0, hmr: false, watch: null }, logLevel: 'error', ...(also.length && { optimizeDeps: { entries: ['index.html', 'tests/e2e/engine.html', ...also] } }) });
   await server.listen();
   return { url: `http://localhost:${server.httpServer.address().port}`, close: async () => { await server.close(); rmSync(cacheDir, { recursive: true, force: true }); } };
 }
@@ -51,6 +52,8 @@ export function heavy(dir) {
   }
 }
 export const probe = (file, ...a) => execFileSync('ffprobe', ['-v', 'error', '-of', 'json', ...a, file]).toString();
+/** What the background removal uses. */
+export const NETS = ['net', 'gpu', 'cpu'].map((n) => `src/engine/cut/${n}.ts`);
 /** Frame `n` of a file as raw RGB. */
 export const rgb = (file, t, w, h) => execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', `scale=${w}:${h}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e8 });
 export const pcm = (file, sr = 48000) => { const b = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(sr), '-f', 'f32le', '-'], { maxBuffer: 1e9 }); return new Float32Array(b.buffer, b.byteOffset, b.length / 4); };

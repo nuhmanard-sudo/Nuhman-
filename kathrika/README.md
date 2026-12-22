@@ -15,6 +15,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Cutting** | Split, trim (also to the playhead), join, reorder, freeze, reverse, replace, overlays, select many, group, combine clips into one and open them again, copy and paste clips or only their look, markers, split at scene changes, remove silences, sync a separate sound |
 | **Speed** | 0.1× to 100×, curves with presets or your own points, ramps on the beat, smooth slow motion, motion blur |
 | **Picture** | Crop, turn, mirror, straighten, correct perspective, borders, masks (shapes, pen, brush, text), chroma key, blend modes, opacity, steady shaky video, remove flicker and noise, motion tracking, hide or blur an area |
+| **Background removal** | People, animals and things are cut out on the phone itself, in photos and in videos: found by the app, or tapped on. A brush puts back or takes away what it got wrong. Behind them: nothing, blur, grey, dark, a colour, or the clips below. It works on while the editing goes on, and can be stopped and taken up again |
 | **Colour** | 20 adjustments, HSL, curves, colour wheels, LUT files (.cube), match the colour of another clip, auto, scopes, 104 filters, also for one area only |
 | **Animation** | Keyframes for place, volume, strength and masks with ready or own easing, 117 clip animations, 158 transitions and a maker for your own, 194 effects |
 | **Text** | 131 looks, 115 animations, 54 titles, karaoke, vertical and curved text, a look per word, stickers, speech bubbles, drawing by hand, your own stickers |
@@ -26,7 +27,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Saving** | MP4 in 480p, 720p, 1080p, 2K and 4K with up to 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG |
 | **Keeping** | Drafts save themselves, recently deleted, own templates and looks, a backup of everything in one file |
 
-Left out on purpose: tools that need AI (automatic captions, background removal, text to speech, retouching) and a library of licensed songs.
+Left out on purpose: automatic captions, text to speech and retouching, which need large AI models or a server, and a library of licensed songs.
 
 ### Malayalam
 
@@ -91,6 +92,7 @@ The Python tools say at their top which packages they need.
 ## Good to know
 
 - The built-in music and 302 of the sound effects are made by code and free to use in published videos. So are the recorded sound effects: 320 are in the public domain (CC0), 922 are under the MIT licence, whose text has to stay with copies of the sounds themselves and is part of the app.
+- Cutting out (`src/engine/cut/`) runs three small networks with TensorFlow.js, 6 MB together, which are loaded when they are first needed. A clip is worked through once and the result is kept, about 5 KB a picture. Edges are best where somebody stands clear of what is behind them. Something held right in front of another person or animal can be taken along; tapping and the brush put that right.
 - Online music and sounds (`src/data/audio/online.ts`, `src/ui/online.ts`) need the internet once. Afterwards a piece is a file of the app like any other. Works under CC BY need their maker named: the export screen shows the words.
 - Older iPhones: the app needs iOS 16.4 or newer. On Android it needs a WebView from 2023 or newer, which the Play Store keeps up to date.
 - Making a video uses the phone's own encoder. Every size can be chosen on every phone. Where its encoder does not write 2K or 4K as MP4, the video becomes a WebM, and the export screen says so beforehand (`src/engine/export/ways.ts`).
