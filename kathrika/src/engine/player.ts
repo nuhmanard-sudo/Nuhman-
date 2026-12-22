@@ -8,6 +8,7 @@ import { lutOf, moved } from './media/assets';
 import { lightened } from './media/light';
 import { fontVersion } from './text/fonts';
 import { watched } from './media/watch';
+import { cutVersion } from './cut/cut';
 import { pcmVersion, SR } from './audio/pcm';
 import { mix, prepareSounds, sameSounds, sounds, soundsReady } from './audio/mix';
 import { moments, Pace, type Moment } from './ahead';
@@ -53,7 +54,7 @@ export class Player {
   constructor(canvas: HTMLCanvasElement, private fixed: { size?: [number, number] } = {}) {
     this.comp = new Compositor(canvas);
     this.frames = new LiveFrames(() => this.redraw());
-    this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), ...[lightened, moved].map((s) => s.subscribe((x) => { if (x) this.frames.renew(x.id); })), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
+    this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), cutVersion.subscribe(() => this.redraw()), ...[lightened, moved].map((s) => s.subscribe((x) => { if (x) this.frames.renew(x.id); })), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
     document.addEventListener('visibilitychange', this.hidden);
   }
   private hidden = () => { if (document.hidden) this.pause(); else this.redraw(); };

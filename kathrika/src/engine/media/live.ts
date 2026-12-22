@@ -1,6 +1,7 @@
 /** Pictures for the live preview: plays and seeks real <video> elements and hands their frames to the compositor. */
 import { clamp, inner, shown, speedNow, srcTime, type Id, type MediaItem, type Project, type Shown } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
+import { cutAt } from '../cut/cut';
 import { assetOf, bitmapOf, LIVE_SIDE, loopOf, stripOf } from './assets';
 import { playUrl } from './light';
 import { picAt } from './loops';
@@ -64,8 +65,8 @@ export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: numb
   }
   if (m.asset.startsWith('color:')) return { key: m.asset, w: p.w, h: p.h, src: swatch(m.asset.slice(6)), ver: 1 };
   const a = assetOf(m.asset), l = a?.loop ? loopOf(m.asset, ready) : null;
-  if (l) { const n = picAt(l, srcT); return { key: 'g:' + m.id, w: a!.w, h: a!.h, src: l.pic(n, m.id), ver: `${m.asset}:${n}` }; }
-  if (a?.kind === 'image') { const b = bitmapOf(m.asset, ready, side); return b && { key: `${m.asset}|${b.w}`, w: a.w, h: a.h, real: b.w / a.w, src: b.src, ver: 1, still: true, exact: !b.short }; }
+  if (l) { const n = picAt(l, srcT); return { key: 'g:' + m.id, w: a!.w, h: a!.h, src: l.pic(n, m.id), ver: `${m.asset}:${n}`, cut: cutAt(m, srcT) }; }
+  if (a?.kind === 'image') { const b = bitmapOf(m.asset, ready, side); return b && { key: `${m.asset}|${b.w}`, w: a.w, h: a.h, real: b.w / a.w, src: b.src, ver: 1, still: true, exact: !b.short, cut: cutAt(m, 0) }; }
   return a?.kind === 'video' ? undefined : null;
 }
 
@@ -93,6 +94,7 @@ export class LiveFrames {
       const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h };
       s.last = f; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = !s.seeking;
       if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
+      if (m.cut) f.cut = cutAt(m, s.at ?? s.el.currentTime);
       // the coming picture is already here, so the fade runs one picture behind
       if (m.smooth && this.playing && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
       return f;
@@ -102,7 +104,7 @@ export class LiveFrames {
     const st = stripOf(m.asset);
     if (st) {
       const i = clamp(Math.floor(srcT / st.step), 0, st.frames.length - 1);
-      for (let d = 0; d < st.frames.length; d++) for (const k of [i - d, i + d]) { const f = st.frames[k]; if (f) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: f, ver: 1, exact: !!s?.broken }; }
+      for (let d = 0; d < st.frames.length; d++) for (const k of [i - d, i + d]) { const f = st.frames[k]; if (f) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: f, ver: 1, exact: !!s?.broken, cut: cutAt(m, (k + 0.5) * st.step) }; }
     }
     return { key: 'none', w: a.w, h: a.h, exact: false };
   };
@@ -110,12 +112,13 @@ export class LiveFrames {
   /** Stands in for `provider` when a later picture is only gone through: tells what a clip will look like without playing it. */
   readonly later: FrameProvider = (m, srcT, p) => {
     const a = assetOf(m.asset);
-    if (a?.loop && !m.sub) return loopOf(m.asset, () => {}) && { key: 'g:' + m.id, w: a.w, h: a.h };
+    if (a?.loop && !m.sub) return loopOf(m.asset, () => {}) && { key: 'g:' + m.id, w: a.w, h: a.h, cut: cutAt(m, srcT, 0, true) };
     const still = stillFrame(p, m, srcT, () => {}, this.side(m));
     if (still !== undefined) return still;
     if (!a) return null;
     const s = this.slots.find((x) => x.item === m.id), f: FrameIn = { key: 'v:' + m.id, w: a.w, h: a.h, ...(s?.light && s.el.videoWidth && { real: s.el.videoWidth / a.w }) };
     if (m.steady || m.flicker) Object.assign(f, readings(m, srcT));
+    if (m.cut) f.cut = cutAt(m, srcT, 0, true);
     if (m.smooth) { f.mix = 0.5; f.then = { key: '', src: null as unknown as TexImageSource, ver: 0 }; }
     return f;
   };

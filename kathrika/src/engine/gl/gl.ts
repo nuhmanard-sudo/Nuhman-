@@ -338,6 +338,18 @@ export class Gl {
     return { tex, w, h, ver, used: this.frame };
   }
 
+  /** One channel of bytes, smoothed between points. */
+  bytes(old: Tex | undefined, data: Uint8Array, w: number, h: number, ver: number | string): Tex {
+    const { gl } = this, tex = this.renew(old);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (!old) this.params(false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    return { tex, w, h, ver, used: this.frame, bytes: w * h };
+  }
+
   lut3d(old: WebGLTexture | undefined, size: number, data: Uint16Array): WebGLTexture {
     const { gl } = this;
     const tex = old ?? gl.createTexture()!;

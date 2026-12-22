@@ -143,10 +143,10 @@ void main(){
 }`;
 
 /** What a picture may need besides being cropped and turned. A clip only gets the parts it uses, so a plain one costs next to nothing. */
-const PARTS = { b: 'CUBIC', m: 'MIX', g: 'GAIN', n: 'CALM', k: 'KEY', s: 'SHARP', d: 'SOFT', l: 'LUT', v: 'VIGN', r: 'GRAIN', '@': 'PLACED' } as const;
+const PARTS = { b: 'CUBIC', c: 'CUT', m: 'MIX', g: 'GAIN', n: 'CALM', k: 'KEY', s: 'SHARP', d: 'SOFT', l: 'LUT', v: 'VIGN', r: 'GRAIN', '@': 'PLACED' } as const;
 /** Crop, mirror, chroma key, detail and colour, in one pass at the size the layer is shown. With `@` it is drawn at its place on the canvas straight away. */
 export const prepSource = (parts: string) => LIB + [...parts].map((x) => `#define ${PARTS[x as keyof typeof PARTS]}\n`).join('') + `
-#if defined(GAIN)||defined(CALM)||defined(KEY)||defined(SHARP)||defined(SOFT)||defined(LUT)||defined(VIGN)||defined(GRAIN)
+#if defined(CUT)||defined(GAIN)||defined(CALM)||defined(KEY)||defined(SHARP)||defined(SOFT)||defined(LUT)||defined(VIGN)||defined(GRAIN)
 #define COLOUR
 #endif
 uniform sampler2D uTex;
@@ -161,6 +161,11 @@ uniform sampler2D uSoftTex; uniform sampler3D uLut; uniform float uLutOn, uLutSi
 uniform vec4 uDetail;     // sharpen, clarity, dehaze, glow
 uniform vec2 uVig;        // vignette, grain
 uniform vec4 uKey, uKeyB; // key colour; similarity, smoothness, spill
+#ifdef CUT
+uniform sampler2D uCut, uBehind; uniform mat3 uCutMap; // the mask; the blurred rest; from the shown picture to the mask
+uniform vec4 uCutK, uCutC; // a thousandth of the picture across and down, turned round, what becomes of the rest; its colour and strength
+float cut(vec2 uv){ vec3 q = uCutMap*vec3(uv,1.); float m = texture(uCut, q.xy/q.z).r; return mix(m, 1.-m, uCutK.z); }
+#endif
 vec2 srcUV(vec2 uv){ vec3 q = uMap*vec3(uv,1.); return q.xy/q.z; }
 vec4 tex(vec2 uv){
   uv = srcUV(uv); vec4 a = texture(uTex, uv);
@@ -214,6 +219,24 @@ void main(){
 #ifdef CALM
   c = calm(vUV, c, px);
 #endif
+#ifdef CUT
+  float m = cut(vUV), rim = 0., own_ = 1.;
+  { // what was behind shines into the rim, so its colour is taken from a little further inside
+    vec2 e = uCutK.xy*3.;
+    float x0 = cut(vUV-vec2(e.x,0.))*2., x1 = cut(vUV+vec2(e.x,0.))*2., y0 = cut(vUV-vec2(0.,e.y))*2., y1 = cut(vUV+vec2(0.,e.y))*2.;
+    float a0 = cut(vUV-e), a1 = cut(vUV+e), b0 = cut(vUV+vec2(e.x,-e.y)), b1 = cut(vUV+vec2(-e.x,e.y));
+    vec2 g = vec2(x1+a1+b0-x0-a0-b1, y1+a1+b1-y0-a0-b0)/24.;
+    float n = length(g);
+    if (uCutK.w!=1. && uCutK.w!=6.) rim = smoothstep(.004,.02,n)*(1.-smoothstep(.75,1.,m));
+    vec2 d = g/max(n,1e-5)*uCutK.xy;
+    vec4 f = tex(vUV+d*5.)+tex(vUV+d*8.5);
+    c = mix(c, f.a>0. ? f.rgb/f.a : c, rim);
+  }
+  if (uCutK.w==0.) a *= m;
+  else if (uCutK.w==1.) { vec4 h = texture(uBehind, vUV); c = mix(h.a>.004 ? h.rgb/h.a : c, c, m); own_ = m; }
+  else if (uCutK.w==6.) a *= 1.-smoothstep(0.,.35,m);
+  own_ *= 1.-rim;
+#endif
 #ifdef GAIN
   c *= uGain;
 #endif
@@ -228,6 +251,9 @@ void main(){
 #endif
 #ifdef SHARP
   vec3 n = tex(vUV+vec2(px.x,0.)).rgb+tex(vUV-vec2(px.x,0.)).rgb+tex(vUV+vec2(0.,px.y)).rgb+tex(vUV-vec2(0.,px.y)).rgb;
+#ifdef CUT
+  n = mix(c*4., n, own_);
+#endif
   c += (c-n*.25)*uDetail.x;
 #endif
 #ifdef SOFT
@@ -247,6 +273,12 @@ void main(){
 #ifdef GRAIN
   float g = hash(floor(vUV*uRes/max(uRes.y/900.,1.))+fract(uTime*7.13)*613.)-.5; c += g*uVig.y*(1.-.6*luma(c));
 #endif
+#ifdef CUT
+  if (uCutK.w>1. && uCutK.w<6.) {
+    vec3 o = uCutK.w==2. ? vec3(luma(c)) : uCutK.w==3. ? vec3(0.) : uCutK.w==4. ? uCutC.rgb : mix(vec3(luma(c))*.45, uCutC.rgb, .35);
+    c = mix(c, o, uCutC.a*(1.-m));
+  }
+#endif
   t = vec4(clamp(c,0.,1.)*a, a);
 #endif
 #ifdef PLACED
@@ -254,6 +286,14 @@ void main(){
   t *= e.x*e.y*uAlpha;
 #endif
   oC = t;
+}`;
+
+/** Everything within `uR` of what a picture shows, for outlines that follow it. */
+export const RIM_FS = LIB + `uniform sampler2D uTex; uniform vec2 uR;
+void main(){
+  float m = texture(uTex,vUV).a;
+  for (int k=0;k<3;k++) for (int i=0;i<24;i++){ float r = float(k+1)/3., a = (float(i)+float(k)*.5)*TAU/24.; m = max(m, texture(uTex, vUV+vec2(cos(a),sin(a))*uR*r).a); }
+  oC = vec4(smoothstep(.2,.8,m));
 }`;
 
 /** Dual-filter blur: cheap, wide and free of banding. */

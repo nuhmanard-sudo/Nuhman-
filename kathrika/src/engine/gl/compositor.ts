@@ -5,7 +5,7 @@ import {
   type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
 } from '../model';
 import { Gl, type Target, type Tex, type Uniform } from './gl';
-import { BG_FS, DOWN_FS, fxSource, prepSource, QUAD_FS, QUAD_VS, sceneSource, transSource, UP_FS } from './shaders';
+import { BG_FS, DOWN_FS, fxSource, prepSource, QUAD_FS, QUAD_VS, RIM_FS, sceneSource, transSource, UP_FS } from './shaders';
 import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
 import { baking, finish, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
@@ -37,6 +37,8 @@ export interface FrameIn {
   stab?: [x: number, y: number, rot: number, zoom: number];
   /** Brightness correction against flicker. */
   gain?: number;
+  /** What is cut out: one byte for every point of the upright picture, 255 where it stays. */
+  cut?: { w: number; h: number; v: Uint8Array; ver: string };
   /** Share of the following picture, for smooth slow motion. Without `then`, this picture is the following one and the last one shown is mixed in. */
   mix?: number;
   then?: { key: string; src: TexImageSource; ver: number | string };
@@ -54,6 +56,8 @@ export interface RenderOpts {
   transparent?: boolean;
   /** Show the picture before any colour or effects. */
   original?: boolean;
+  /** Shows what is cut away from this clip, dimmed, while somebody works on it. */
+  ghost?: Id;
   lut?: (asset: Id) => LutData | undefined;
   /** Draw nothing when the canvas already shows just this picture. `fresh` tells. */
   lazy?: boolean;
@@ -95,7 +99,7 @@ export function edgeRoom(item: MediaItem, W: number, H: number): { b: number; fo
 }
 
 /** A clip's picture at its place in the pipeline. Most are only made once it is known where they go, so they can be drawn right there. */
-interface Layer { w: number; h: number; pic: Target | null; make: { tex: WebGLTexture; w: number; h: number; c: ColorProps; extra: Record<string, Uniform>; str: number; big: boolean }; from: Target | null }
+interface Layer { w: number; h: number; pic: Target | null; make: { tex: WebGLTexture; w: number; h: number; c: ColorProps; extra: Record<string, Uniform>; str: number; big: boolean }; from: Target | null; behind?: Target | null }
 type Box = { cx: number; cy: number; w: number; h: number };
 
 export class Compositor {
@@ -220,7 +224,12 @@ export class Compositor {
       const small = g.target(W / 4, H / 4);
       const k = Math.max(W / clip.w, H / clip.h) * 1.08;
       g.clear(small, [0, 0, 0, 1]);
-      this.quad(small, this.picture(clip).tex, { cx: small.w / 2, cy: small.h / 2, w: (clip.w * k) / 4, h: (clip.h * k) / 4 }, null, { W: small.w, H: small.h });
+      const m = clip.make, box = { cx: small.w / 2, cy: small.h / 2, w: (clip.w * k) / 4, h: (clip.h * k) / 4 }, size = { W: small.w, H: small.h };
+      if (m.extra.uCut) { // the hole that is left where something was cut out is filled from around it, wider and wider
+        const rest = this.grade(m.tex, box.w, box.h, m.c, { ...m.extra, uCutK: [...(m.extra.uCutK as number[]).slice(0, 3), 6] }, m.str);
+        for (const r of [0.5, 0.2, 0.05]) { const b = this.blur(rest.tex, rest.w, rest.h, r * rest.h); this.quad(small, b.tex, box, null, size); g.release(b); }
+        g.release(rest);
+      } else this.quad(small, this.picture(clip).tex, box, null, size);
       const soft = this.blur(small.tex, small.w, small.h, Math.max(2, bg.amt * small.h * 0.09));
       g.clear(to, [0, 0, 0, 1]);
       this.quad(to, soft.tex, { cx: W / 2, cy: H / 2, w: W, h: H }, null, { tint: [0, 0, 0, 0.18] });
@@ -317,17 +326,34 @@ export class Compositor {
       const [ox, oy] = turnBack(c.pan?.x ?? 0, c.pan?.y ?? 0, c.crop?.turn ?? 0);
       x += (w * (1 - a) * (1 + ox)) / 2; y += (h * (1 - b) * (1 + oy)) / 2; w *= a; h *= b;
     }
-    const str = strengthAt(c, local);
+    const str = strengthAt(c, local), look = { crop: c.crop, flipX: c.tf.flipX, flipY: c.tf.flipY, stab: f.stab };
     const l: Layer = { w: box.w, h: box.h, pic: null, from: sceneT, make: { tex, w: lw, h: lh, c: this.o.original ? {} : c, str, big: !!this.o.fine && dense < 0.87, extra: {
-      uMap: pictureMap({ x, y, w, h }, sw, sh, { crop: c.crop, flipX: c.tf.flipX, flipY: c.tf.flipY, rot: f.rot, stab: f.stab }), uGain: f.gain ?? 0,
+      uMap: pictureMap({ x, y, w, h }, sw, sh, { ...look, rot: f.rot }), uGain: f.gain ?? 0,
       ...(tex2 ? { uTex2: tex2, uMix: mix } : {}),
       ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
     } } };
+    if (f.cut && !this.o.original) this.cutting(l, c, f.cut, pictureMap({ x, y, w, h }, sw, sh, look), Math.max(sw, sh) / 1024, box);
     if (c.fx && !this.o.original && str > 0.002) for (const r of c.fx) l.pic = this.runFx(this.picture(l), str < 1 ? { ...r, amt: r.amt * str } : r, local, local / c.dur);
     return l;
   }
   private picture(l: Layer): Target { const m = l.make; return (l.pic ??= this.grade(m.tex, m.w, m.h, m.c, m.extra, m.str, m.big)); }
-  private done(l: Layer) { this.g.release(l.pic, l.from); }
+  private done(l: Layer) { this.g.release(l.pic, l.from, l.behind); }
+
+  /** Cuts a clip out of its background. `u` is a thousandth of the picture's longer side, in points of the file. */
+  private cutting(l: Layer, c: MediaItem, m: NonNullable<FrameIn['cut']>, map: number[], u: number, box: { cw: number; ch: number }) {
+    const { g } = this, key = 'cut:' + c.id, b = c.cut?.back, e = l.make.extra, amt = b?.amt ?? 1;
+    let t = this.texs.get(key);
+    if (!g.dry && t?.ver !== m.ver) this.texs.set(key, (t = g.bytes(t, m.v, m.w, m.h, m.ver)));
+    if (t) t.used = g.frame;
+    const how = this.o.ghost === c.id ? 5 : b ? ['', 'blur', 'grey', 'dark', 'color'].indexOf(b.how) : 0;
+    Object.assign(e, { uCut: g.dry ? g.nothing : t!.tex, uCutMap: map, uCutK: [u / box.cw, u / box.ch, c.cut?.invert ? 1 : 0, how], uCutC: [...hex(how === 5 ? '#e5482d' : (b?.c ?? '#000000')), how === 5 ? 1 : amt] });
+    if (how !== 1) return;
+    // only what lies behind is blurred, so nothing of the person smears into it
+    const { tex, w, h } = l.make, rest = this.grade(tex, w / 2, h / 2, {}, { ...e, uGain: 0, uKey: undefined, uCutK: [u / box.cw, u / box.ch, c.cut?.invert ? 1 : 0, 6] });
+    l.behind = this.blur(rest.tex, rest.w, rest.h, Math.max(1.5, amt * 0.085 * Math.min(rest.w, rest.h)));
+    e.uBehind = l.behind.tex;
+    g.release(rest);
+  }
 
   /** Crop, key colour, detail and colour. With `at` the result is put at that place in a target instead of being a picture of its own. */
   private grade(tex: WebGLTexture, w: number, h: number, c: ColorProps, extra: Record<string, Uniform> = {}, str = 1, big = false, at?: { to: Target; spot: Record<string, Uniform>; op: number }): Target {
@@ -339,7 +365,7 @@ export class Compositor {
     const detail = [sum('sharp') * 1.6, sum('clar') * 0.9, sum('dehaze') * 0.75, sum('glow')];
     const lut = str > 0.002 ? this.lut(c) : null;
     const base: Record<string, Uniform> = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra }, vig = sum('vig'), grain = sum('grain') * 0.28;
-    const own = `${base.uMix ? 'm' : ''}${base.uGain ? 'g' : ''}${base.uNr as number > 0 ? 'n' : ''}${base.uKey ? 'k' : ''}`, wide = detail[1] || detail[2] || detail[3];
+    const own = `${base.uMix ? 'm' : ''}${base.uGain ? 'g' : ''}${base.uNr as number > 0 ? 'n' : ''}${base.uKey ? 'k' : ''}`, cut = base.uCut ? 'c' : '', wide = detail[1] || detail[2] || detail[3];
     const prep = (parts: string) => g.program('prep:' + parts, () => prepSource(parts), parts.endsWith('@') ? QUAD_VS : undefined);
     let soft: Target | null = null;
     if (wide) {
@@ -349,7 +375,7 @@ export class Compositor {
       g.release(small);
     }
     const out = at?.to ?? g.target(w, h);
-    g.draw(prep(`${big ? 'b' : ''}${own}${detail[0] ? 's' : ''}${wide ? 'd' : ''}${lut ? 'l' : ''}${vig ? 'v' : ''}${grain > 0 ? 'r' : ''}${at ? '@' : ''}`), out, {
+    g.draw(prep(`${big ? 'b' : ''}${cut}${own}${detail[0] ? 's' : ''}${wide ? 'd' : ''}${lut ? 'l' : ''}${vig ? 'v' : ''}${grain > 0 ? 'r' : ''}${at ? '@' : ''}`), out, {
       ...base, uSoftTex: soft?.tex, uDetail: detail, uVig: [vig, grain], uTime: this.t, uLut: lut?.tex, uLutOn: str, uLutSize: lut?.n ?? LUT_N, ...at?.spot, uAlpha: at?.op,
     }, at ? 'over' : 'none');
     g.release(soft);
@@ -397,7 +423,7 @@ export class Compositor {
     let { w, h } = l, pic = own;
     if (o.fx && o.fxAmt > 0) pic = this.runFx(pic, { id: o.fx, amt: o.fxAmt, speed: 1 }, local, 1 - o.fxAmt, true);
     if (c.edge) {
-      const k = this.card(pic, w, h, c, mask);
+      const k = l.make.extra.uCut && !c.cut?.back ? this.around(pic, w, h, c, mask) : this.card(pic, w, h, c, mask);
       if (pic !== own) this.g.release(pic);
       ({ pic, w, h } = k); mask = undefined;
     }
@@ -438,6 +464,28 @@ export class Compositor {
     }
     if (b || foot) this.quad(out, this.solid(), at(q, 0, ow, oh), null, { ...size, mask: outer, tint: [...hex(c.edge!.c), 1] });
     this.quad(out, pic.tex, at(q, -foot / 2, w, h), null, { ...size, mask: m && isDrawn(m) ? { ...m, round: 0 } : mask });
+    return { pic: out, w: tw, h: th };
+  }
+
+  /** The same for something that was cut out: the border follows its outline. */
+  private around(pic: Target, w: number, h: number, c: MediaItem, mask: Mask | undefined): { pic: Target; w: number; h: number } {
+    const { g } = this, u = Math.min(this.W, this.H) / 100, b = (c.edge!.w ?? 0) * u, sh = c.edge!.shadow ?? 0, pad = b + (sh ? 5 * u : 0) + 1;
+    const tw = w + 2 * pad, th = h + 2 * pad, q = Math.min(1.5, pic.w / w), out = g.target(Math.max(2, Math.round(tw * q)), Math.max(2, Math.round(th * q))), k = Math.min(q, 720 / Math.max(tw, th));
+    const at = (z: number, dy = 0) => ({ cx: (tw * z) / 2, cy: (th / 2 + dy) * z, w: tw * z, h: th * z });
+    const own = g.target(Math.max(2, Math.round(tw * k)), Math.max(2, Math.round(th * k))), size = { W: out.w, H: out.h };
+    g.clear(own);
+    this.quad(own, pic.tex, { ...at(k), w: w * k, h: h * k }, null, { W: own.w, H: own.h, mask });
+    let rim = own;
+    if (b > 0.2) { rim = g.target(own.w, own.h); g.draw(g.program('rim', () => RIM_FS), rim, { uTex: own.tex, uR: [b / tw, b / th] }); }
+    g.clear(out);
+    if (sh) {
+      const soft = this.blur(rim.tex, rim.w, rim.h, Math.max(2, 1.6 * u * k));
+      this.quad(out, soft.tex, at(q, u), null, { ...size, tint: [0, 0, 0, 1], op: Math.min(1, sh / 100) });
+      g.release(soft);
+    }
+    if (rim !== own) this.quad(out, rim.tex, at(q), null, { ...size, tint: [...hex(c.edge!.c), 1] });
+    this.quad(out, pic.tex, { ...at(q), w: w * q, h: h * q }, null, { ...size, mask });
+    g.release(own, rim === own ? null : rim);
     return { pic: out, w: tw, h: th };
   }
 

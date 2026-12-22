@@ -1,6 +1,7 @@
 /** Exact frames for export, decoded in order. Falls back to seeking a <video> when the browser cannot decode the file directly. */
 import { VideoSampleSink, type VideoSample } from 'mediabunny';
 import { covers, every, inner, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
+import { cutAt, cutClip, lacksCut } from '../cut/cut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, seekTo, videoElement } from './assets';
 import { stillFrame } from './live';
@@ -103,6 +104,7 @@ export class ExportFrames {
     if (s !== undefined) return s;
     const r = this.readers.get(m.id), f = r?.frame();
     if (f && (m.steady || m.flicker)) Object.assign(f, readings(m, r!.at()));
+    if (f && m.cut) f.cut = cutAt(m, r!.at(), f.mix);
     return f ?? null;
   };
 
@@ -114,7 +116,7 @@ export class ExportFrames {
 
   /** Loads what is needed all the time. Photos come when it is their turn: those of a long slideshow would not fit into a phone's memory together. */
   async stills() {
-    const need = new Set<Id>(), luts = new Set<Id>(), shaky: MediaItem[] = [];
+    const need = new Set<Id>(), luts = new Set<Id>(), shaky: MediaItem[] = [], cut: MediaItem[] = [];
     const back = (b: Background | undefined) => { if (b?.t === 'image') need.add(b.asset); };
     back(this.p.bg);
     every(this.p, (m, q) => {
@@ -123,11 +125,13 @@ export class ExportFrames {
       if (m.kind !== 'media') return;
       if (m.sub) back(m.bg);
       if (needsWatching(m)) shaky.push(m);
+      if (m.cut) cut.push(m);
     });
     this.always = [...need];
     this.keep([]);
     const job = { on: () => {}, stop: new AbortController().signal };
     for (const m of shaky) await watchClip(m, job).catch(() => {}); // normally known already
+    for (const m of cut) if (await lacksCut(m)) await cutClip(m, job).catch(() => {});
     await Promise.all([...[...need].map((id) => this.photo(behind(id))), ...[...luts].map((id) => ensureLut(id).catch(() => {}))]);
   }
 
