@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="old_webview">ഈ ഫോണിലെ \"%1$s\" പഴയതാണ്. പ്ലേ സ്റ്റോറിൽ അത് അപ്ഡേറ്റ് ചെയ്ത ശേഷം Kathrika വീണ്ടും തുറക്കുക.</string>
+    <string name="update">അപ്ഡേറ്റ് ചെയ്യുക</string>
+</resources>

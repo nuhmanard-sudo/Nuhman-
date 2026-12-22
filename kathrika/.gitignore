@@ -1,0 +1,32 @@
+# Made anew by "npm run android" and "npm run ios": the web build copied into both apps, and files that Capacitor writes itself
+android/app/src/main/assets/
+android/capacitor-cordova-android-plugins/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+ios/capacitor-cordova-ios-plugins/
+
+# What the builds leave behind
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+ios/App/build/
+ios/App/output/
+ios/DerivedData/
+xcuserdata/
+*.apk
+*.aab
+*.ipa
+
+# This computer only
+android/local.properties
+android/.idea/
+
+# Signing keys and passwords: whoever has them can publish in your name
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+keystore.properties

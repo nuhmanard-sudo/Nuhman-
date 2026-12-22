@@ -1,0 +1,36 @@
+apply plugin: 'com.android.application'
+
+// One version number for the web version and this app: the one in package.json. 1.4.2 becomes version code 10402; the Play Store wants a higher one each time.
+def appVersion = new groovy.json.JsonSlurper().parseText(file('../../package.json').text).version
+def (major, minor, patch) = appVersion.tokenize('.-').take(3)*.toInteger()
+
+android {
+    namespace = "app.kathrika.editor"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId = "app.kathrika.editor"
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = appVersion
+        aaptOptions {
+            // Android's own list leaves out folders that begin with "_", which a web build may have.
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$rootProject.ext.androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

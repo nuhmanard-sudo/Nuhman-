@@ -6,7 +6,7 @@ import { Compositor } from '@/engine/gl/compositor';
 import { canFilm, closeCamera, film, openCamera, setLens, snap, type Camera } from '@/engine/media/camera';
 import { deleteAsset, importFile, type Asset, type Look } from '@/engine/media/assets';
 import { newMedia, newProject, type Crop } from '@/engine/model';
-import { haptic, stayAwake } from '@/platform';
+import { haptic, native, stayAwake } from '@/platform';
 import { importAll } from './actions';
 import { chooseFiles } from './files';
 import { Icon, type IconName } from './icons';
@@ -121,7 +121,7 @@ export function CameraScreen() {
       {bad.value && (
         <div class="cam-e"><Icon n="swapcam" s={40} /><p>{t(bad.value)}</p>
           <div class="row acts"><button type="button" class="btn pri" onClick={() => void open()}>{t('try_again')}</button></div>
-          <div class="row acts"><button type="button" class="pill" onClick={() => void other('video/*')}><Icon n="video" s={18} />{t('cam_app_v')}</button><button type="button" class="pill" onClick={() => void other('image/*')}><Icon n="image" s={18} />{t('cam_app_p')}</button></div>
+          {!(native() && bad.value === 'cam_denied') && <div class="row acts"><button type="button" class="pill" onClick={() => void other('video/*')}><Icon n="video" s={18} />{t('cam_app_v')}</button><button type="button" class="pill" onClick={() => void other('image/*')}><Icon n="image" s={18} />{t('cam_app_p')}</button></div>}
         </div>
       )}
       <header>

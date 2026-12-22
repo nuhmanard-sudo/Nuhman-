@@ -6,7 +6,7 @@ import { mediaBox } from '@/engine/gl/compositor';
 import { assetOf } from '@/engine/media/assets';
 import { coverShot } from '@/engine/cover';
 import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, maxShort, sizeFor, type ExportOpts, type Result } from '@/engine/export/export';
-import { canShare, saveFile, shareFile, stayAwake } from '@/platform';
+import { canShare, native, saveFile, shareFile, stayAwake } from '@/platform';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { now, project, say, saveNow, thePlayer } from './state';
@@ -70,7 +70,7 @@ export function ExportScreen() {
         {r ? (
           <>
             <div class="xp-v" style={{ aspectRatio: String(r.w ? ratio : 2.4) }}>
-              {r.mime.startsWith('video') ? <video src={url.value} controls playsInline loop /> : r.mime.startsWith('audio') ? <audio src={url.value} controls /> : <img src={url.value} alt="" class={k === 'text' ? 'see' : ''} />}
+              {r.mime.startsWith('video') ? <video src={url.value} controls controlsList={native() === 'android' ? 'nofullscreen' : undefined} playsInline loop /> : r.mime.startsWith('audio') ? <audio src={url.value} controls /> : <img src={url.value} alt="" class={k === 'text' ? 'see' : ''} />}
             </div>
             <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}</p>
             {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.join(', ')}</p>}

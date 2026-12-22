@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.mjs. The launcher shows the middle 72 of these 108; its themed icon and the launch screen use this drawing too. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.1382"
+        android:scaleY="1.1382"
+        android:translateX="26.855"
+        android:translateY="26.684">
+        <path android:fillColor="#f3ece0" android:pathData="M17.5,17.8 L43,32.5 a2.2,2.2 0 0 1 -1.1,4.1 c-1.4,0 -2.8,-0.4 -4,-1.1 L15.3,22.4 z" />
+        <path android:fillColor="#e5482d" android:pathData="M17.5,30.2 L43,15.5 a2.2,2.2 0 0 0 -1.1,-4.1 c-1.4,0 -2.8,0.4 -4,1.1 L15.3,25.6 z" />
+        <path android:strokeColor="#f3ece0" android:strokeWidth="4.4" android:pathData="M4.7,14.5 a6.3,6.3 0 1 0 12.6,0 a6.3,6.3 0 1 0 -12.6,0 z" />
+        <path android:strokeColor="#e5482d" android:strokeWidth="4.4" android:pathData="M4.7,33.5 a6.3,6.3 0 1 0 12.6,0 a6.3,6.3 0 1 0 -12.6,0 z" />
+    </group>
+</vector>

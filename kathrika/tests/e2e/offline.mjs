@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+/** Checks the installed web version (public/sw.js) on finished builds: starts without a network, never shows an old page, tidies up, leaves video alone. Run: node tests/e2e/offline.mjs */
+import { build } from 'vite';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import { check, chromium, clips, finish, root } from './lib.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'kathrika-offline-')), at = (n) => join(dir, n), clip = readFileSync(clips().at('count.mp4'));
+/** A finished build; `mark` changes one script, as a new version would. */
+const make = (name, mark) => build({
+  root, logLevel: 'error', build: { outDir: at(name), emptyOutDir: true },
+  plugins: [{ name: 'mark', transform: (code, id) => (id.endsWith('/src/main.tsx') ? `${code}\nwindow.mark = '${mark}';` : null) }],
+});
+await make('one', 'one');
+await make('two', 'two');
+
+/** A web host with the usual habits (files may be reused for ten minutes, video in pieces) that can be updated, get stuck and go away. */
+const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+const host = { files: 'one', page: null, answer: null, asked: [] }, open = new Set();
+const http = createServer((q, r) => {
+  const path = decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/^\/app\//, ''), send = (code, head, body) => r.writeHead(code, { 'cache-control': 'max-age=600', vary: path.startsWith('assets/') ? 'Origin' : 'Accept-Encoding', ...head }).end(body);
+  host.asked.push(path || 'index.html');
+  if (host.answer?.(path, r)) return;
+  if (path === 'clip.mp4') { // as hosts do: whole without a Range header, else the piece
+    const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? ''), a = m ? +m[1] : 0, z = m?.[2] ? +m[2] : clip.length - 1;
+    return send(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(m ? { 'content-range': `bytes ${a}-${z}/${clip.length}` } : {}) }, clip.subarray(a, z + 1));
+  }
+  const file = join(at(path === '' ? host.page ?? host.files : host.files), path || 'index.html');
+  try { if (!statSync(file).isFile()) throw 0; } catch { return send(404, { 'content-type': 'text/plain' }, 'no such file'); }
+  const body = readFileSync(file), etag = `"${createHash('sha1').update(body).digest('hex')}"`;
+  if (q.headers['if-none-match'] === etag) return send(304, { etag });
+  send(200, { 'content-type': TYPE[extname(file)] ?? 'application/octet-stream', etag }, body);
+});
+http.on('connection', (c) => open.add(c.on('close', () => open.delete(c))));
+const start = (port = 0) => new Promise((ok) => http.listen(port, '127.0.0.1', ok));
+const stop = () => new Promise((ok) => { http.close(ok); for (const c of open) c.destroy(); });
+await start();
+const { port } = http.address(), url = `http://localhost:${port}/app/`;
+
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), context = await browser.newContext({ viewport: { width: 400, height: 860 } });
+const fresh = async () => {
+  const page = await context.newPage();
+  page.faults = []; page.seen = [];
+  page.on('pageerror', (e) => page.faults.push(e.message));
+  page.on('requestfailed', (r) => page.faults.push(`${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => page.seen.push({ path: r.url().replace(url, ''), worker: r.fromServiceWorker(), code: r.status() }));
+  return page;
+};
+const started = (page) => page.getByText('New project').first().waitFor({ timeout: 15000 }).then(() => page.evaluate(() => window.mark), () => 'did not start');
+/** Forgets the browser's own cache, so that only the worker can answer. */
+const forget = async (page) => { const c = await context.newCDPSession(page); await c.send('Network.clearBrowserCache'); await c.detach(); };
+const kept = (page) => page.evaluate(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (n) => [n, (await (await caches.open(n)).keys()).map((r) => r.url.slice(document.baseURI.length))]))));
+const list = (all, kind) => Object.entries(all).filter(([n]) => n.startsWith(`kathrika-${kind}`));
+
+/* ---- first visit */
+let page = await fresh();
+await page.goto(url);
+check((await started(page)) === 'one', 'the app opens on the first visit');
+await page.waitForTimeout(1500); // the home screen is drawing its templates with their fonts
+await page.evaluate(async () => { await navigator.serviceWorker.register('./sw.js'); if (!navigator.serviceWorker.controller) await new Promise((ok) => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true })); });
+await page.waitForTimeout(1500);
+let store = await kept(page);
+const scripts = readdirSync(at('one/assets')).map((f) => `assets/${f}`), used = new Set(page.seen.filter((r) => r.path.startsWith('fonts/')).map((r) => r.path));
+check(list(store, 'build').length === 1 && scripts.every((f) => list(store, 'build')[0][1].includes(f)), 'every script of the build is kept', `${scripts.length} files`);
+check(used.size > 1 && [...used].every((f) => list(store, 'files')[0][1].includes(f)), 'fonts of the first visit are kept, also those from before the worker', `${used.size} fonts`);
+
+/* ---- no network */
+await stop();
+await forget(page);
+page.seen.length = 0;
+await page.reload();
+check((await started(page)) === 'one', 'the app opens without a network');
+await page.waitForTimeout(1500);
+check(page.seen.every((r) => r.worker && r.code === 200) && !page.faults.length, 'and nothing it asks for is missing', page.faults.join(' | ') || `${page.seen.length} files`);
+check(await page.evaluate(async (f) => { const m = await import(new URL(f, document.baseURI).href); return Object.keys(m).length > 0; }, scripts.find((f) => f.includes('aac-encoder'))), 'the sound encoder, loaded only for some exports, is there too');
+await page.close();
+page = await fresh();
+await page.goto(url + '?from=home');
+check((await started(page)) === 'one', 'it also opens in a new window without a network');
+
+/* ---- a new version */
+await start(port);
+host.files = 'two'; host.page = 'one'; // halfway through an update: new files, old page
+await page.reload();
+await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update().catch(() => {}); for (let i = 0; r.installing && i < 50; i++) await new Promise((ok) => setTimeout(ok, 100)); });
+check(await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return r.active?.state === 'activated' && !r.waiting && !r.installing; }), 'a half-finished update is not taken over');
+host.page = null;
+await page.reload();
+check((await started(page)) === 'two', 'the new version shows at once, although the old one is kept and still fresh');
+await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); for (let i = 0; !r.waiting && i < 100; i++) await new Promise((ok) => setTimeout(ok, 100)); });
+await stop();
+await forget(page);
+await page.reload();
+check((await started(page)) === 'one', 'without a network, an open window keeps the version it has in full');
+await page.close();
+page = await fresh();
+await page.goto(url);
+check((await started(page)) === 'two', 'the next start without a network has the new version');
+const after = await kept(page), gone = scripts.filter((f) => !readdirSync(at('two/assets')).includes(f.slice(7)));
+check(list(after, 'build').length === 1 && gone.length > 0 && gone.every((f) => !list(after, 'build')[0][1].includes(f)), 'the files of the old version are gone', gone.join(' '));
+check(list(after, 'files').length === 1 && list(after, 'files')[0][0] === list(store, 'files')[0][0] && list(after, 'files')[0][1].length >= used.size, 'fonts that did not change are not fetched again');
+
+/* ---- a host in trouble */
+await start(port);
+host.answer = (path, r) => path === '' && !!r.writeHead(503).end('down');
+await page.reload();
+check((await started(page)) === 'two', 'an error of the host does not lock anyone out');
+host.answer = (path) => path === ''; // never answers
+const t0 = Date.now();
+await page.reload();
+check((await started(page)) === 'two' && Date.now() - t0 > 7000 && Date.now() - t0 < 14000, 'a network that hangs is given up on', `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+host.answer = null;
+
+/* ---- video, blobs and sending go past the worker */
+await page.reload();
+await started(page);
+page.seen.length = 0;
+const video = await page.evaluate(async (b64) => {
+  const play = async (src) => {
+    const v = Object.assign(document.createElement('video'), { src, muted: true }); document.body.append(v);
+    await v.play(); v.currentTime = 4; await new Promise((ok) => v.addEventListener('seeked', ok, { once: true }));
+    const r = { at: v.currentTime, long: v.duration }; v.remove(); return r;
+  };
+  const part = await fetch('./clip.mp4', { headers: { range: 'bytes=100-199' } }), sent = await fetch('./clip.mp4', { method: 'POST', body: 'x' });
+  const blob = new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'video/mp4' }), link = URL.createObjectURL(blob), again = await (await fetch(link)).blob();
+  return { controlled: !!navigator.serviceWorker.controller, web: await play('./clip.mp4'), blob: await play(link), part: [part.status, (await part.arrayBuffer()).byteLength], sent: sent.status, same: again.size === blob.size };
+}, clip.toString('base64'));
+check(video.controlled && video.web.at >= 4 && video.blob.at >= 4 && video.web.long > 5 && video.blob.long > 5, 'videos play and jump, from the host and from memory', JSON.stringify(video));
+check(video.part[0] === 206 && video.part[1] === 100 && video.same && page.seen.filter((r) => r.path.startsWith('clip')).every((r) => !r.worker), 'pieces of files are left to the browser');
+check(!Object.values(await kept(page)).flat().some((f) => f.includes('clip')), 'and are not kept');
+
+await browser.close();
+await stop();
+rmSync(dir, { recursive: true, force: true });
+finish();

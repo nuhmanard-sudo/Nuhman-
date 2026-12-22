@@ -50,7 +50,7 @@ export async function saveFile(b: Blob, name: string): Promise<SaveResult> {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 60000);
     return 'saved';
-  } catch (e) { console.error(e); return 'failed'; }
+  } catch (e) { if ((e as { code?: string }).code === 'CANCELLED') return 'cancelled'; console.error(e); return 'failed'; }
 }
 
 const asFile = (b: Blob, name: string) => new File([b], name, { type: b.type });
@@ -82,5 +82,7 @@ export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && typeof 
 
 /** Keeps the screen on during long jobs. Returns the function that lets it sleep again. */
 export async function stayAwake(): Promise<() => void> {
+  const k = cap()?.Plugins.Kathrika; // web views on older iPhones have no lock of their own
+  if (k?.awake) { await k.awake({ on: true }).catch(() => {}); return () => void k.awake({ on: false }).catch(() => {}); }
   try { const l = await navigator.wakeLock.request('screen'); return () => void l.release().catch(() => {}); } catch { return () => {}; }
 }

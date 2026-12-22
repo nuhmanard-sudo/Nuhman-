@@ -1,0 +1,5 @@
+/* What the iPhone says in Malayalam when it asks for permission. The English words are in Info.plist. */
+"NSCameraUsageDescription" = "ആപ്പിൽ വീഡിയോ റെക്കോർഡ് ചെയ്യുമ്പോഴും ഫോട്ടോ എടുക്കുമ്പോഴും Kathrika ക്യാമറ ഉപയോഗിക്കും.";
+"NSMicrophoneUsageDescription" = "ആപ്പിൽ നിങ്ങളുടെ ശബ്ദമോ ശബ്ദത്തോടെ വീഡിയോയോ റെക്കോർഡ് ചെയ്യുമ്പോൾ Kathrika മൈക്ക് ഉപയോഗിക്കും.";
+"NSPhotoLibraryAddUsageDescription" = "പൂർത്തിയായ വീഡിയോയും ചിത്രങ്ങളും Kathrika ഫോട്ടോസിൽ സേവ് ചെയ്യും.";
+"NSPhotoLibraryUsageDescription" = "എഡിറ്റ് ചെയ്യാനുള്ള ഫോട്ടോയും വീഡിയോയും തിരഞ്ഞെടുക്കാൻ Kathrika-യെ അനുവദിക്കുക.";
