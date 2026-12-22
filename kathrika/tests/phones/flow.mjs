@@ -62,97 +62,129 @@ const PICKED = async () => {
 };
 const count = (sel) => document.querySelectorAll(sel).length;
 const there = (sel) => !!document.querySelector(sel);
+/** In the page: what can be seen, in words, and how long the page takes to answer and to draw. */
+const SEEN = async () => {
+  const words = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().height).map((e) => (e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300), v = visualViewport, t = performance.now();
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+  return { drawn: `${Math.round(performance.now() - t)} ms`, page: document.querySelector('.hero') ? 'home' : document.querySelector('.ed') ? 'editor' : document.body.innerText.slice(0, 80), clips: document.querySelectorAll('.it').length, tools: words('.tool'), sheet: words('.sheet'), over: words('.veil, .xp, .cam, .toast'), field: document.activeElement?.tagName, room: [innerHeight, Math.round(v.height), Math.round(v.offsetTop)] };
+};
 
 export async function use(u) {
+  const seen = async (why) => console.log(`     ${why}:`, JSON.stringify(await u.run(SEEN).catch((e) => e.message)));
+  /** One thing that people do. When it goes wrong the report says what is on the screen, and the next thing is tried all the same. */
+  const part = async (what, from, f) => {
+    const t = Date.now();
+    try { await from(); await f(); } catch (e) { check(false, what, e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); await seen('on the screen'); }
+    console.log(`     (${what}: ${Math.round((Date.now() - t) / 1000)} s)`);
+  };
+  /** Taps until the next thing is there, as people do, and says so when once was not enough. */
+  const open = async (next, sel, text) => {
+    for (let i = 1; i < 4; i++) {
+      await u.tap(sel, text);
+      if (await u.until(there, next, 12000).catch(() => false)) return;
+      await seen(`${text ?? sel} was tapped ${i}×, but ${next} is not there`);
+    }
+    throw new Error(`${text ?? sel} does not open ${next}`);
+  };
+  /** One step back: the phone's own button where there is one. Waits until something has changed, so that a slow phone is not sent out of the app. */
+  const back = async () => {
+    const shown = () => u.run(() => ['.hero', '.ed', '.sheet', '.xp', '.cam', '.veil', '.tool'].map((x) => document.querySelectorAll(x).length).join()), was = await shown();
+    if (u.back) await u.back(); else await u.run(() => { history.back(); });
+    for (let i = 0; i < 16 && await shown() === was; i++) await sleep(250);
+    await sleep(400);
+  };
+  /** The video of this test, with nothing chosen and nothing open. */
+  const editor = async () => {
+    for (let i = 0; i < 8 && !await u.run(FIND, '.ed .tool', 'Text'); i++) if (await u.run(there, '.hero')) await open('.ed .it', '.draft .dr-o'); else await back();
+  };
+  const home = async () => { for (let i = 0; i < 10 && !await u.run(() => !!document.querySelector('.hero') && !document.querySelector('.ed, .cam')); i++) await back(); };
+
   await u.until(there, '.hero');
   const facts = await u.run(FACTS);
   console.log(JSON.stringify(facts, null, 1));
   check(!/no WebGL/.test(facts.drawing), 'the app opens and can draw', facts.drawing);
   await u.tap('.brand .seg button', 'മലയാളം'); await u.shot('home-malayalam');
   await u.tap('.brand .seg button', 'English'); await u.shot('home');
-
   if (u.frame) console.log('     the decoder answers:', JSON.stringify(await u.run(DECODES, u.frame)));
 
-  // a new video
-  await u.run(WATCH);
-  await u.pick('.hero', 'clip.mp4');
-  const came = Date.now();
-  if (!check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) {
-    await u.shot('not-opened');
-    console.log('     the phone gave:', JSON.stringify(await u.run(PICKED)));
-    await u.home(); await u.tap('.quick button', 'Text video'); await u.until(there, '.ed'); await sleep(800); // the other steps can be tried without it
-    for (let i = 0; i < 3 && !await u.run(FIND, '.tool', 'Text'); i++) { await u.run(() => { history.back(); }); await sleep(700); } // closes the tool, then lets go of the words
-  }
-  await sleep(1500); await u.shot('editor');
+  await part('a new video', home, async () => {
+    await u.run(WATCH);
+    await u.pick('.hero', 'clip.mp4');
+    const came = Date.now();
+    if (!check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) {
+      await u.shot('not-opened');
+      console.log('     the phone gave:', JSON.stringify(await u.run(PICKED)));
+      await home(); await open('.ed', '.quick button', 'Text video'); // the other things can be tried without it
+    }
+    await sleep(1500); await u.shot('editor'); await seen('the editor');
+  });
 
-  // words, with the phone's keyboard and the one that turns English letters into Malayalam
-  await u.tap('.tool', 'Text'); await u.tap('.sheet .seg button, .sheet .chips button', 'Phone keyboard'); await u.tap('.sheet textarea'); await sleep(2500);
-  const room = await u.run(() => { const r = document.querySelector('.sheet textarea').getBoundingClientRect(), v = visualViewport; return { bottom: Math.round(r.bottom), seen: Math.round(v.offsetTop + v.height), page: innerHeight, open: document.body.classList.contains('kb') }; });
-  await u.shot('keyboard');
-  check(room.bottom <= room.seen + 1, 'the words stay above the keyboard', JSON.stringify(room));
-  await u.tap('.sheet .seg button, .sheet .chips button', 'Manglish'); await u.tap('.sheet textarea');
-  await u.type('ente keralam '); await sleep(1500);
-  const words = await u.run(() => document.querySelector('.sheet textarea').value.trim());
-  await u.shot('malayalam');
-  check(/എന്റെ കേരളം/.test(words), 'English letters become Malayalam', words);
+  await part("words, with the phone's keyboard and the one that turns English letters into Malayalam", editor, async () => {
+    await open('.sheet textarea', '.ed .tool', 'Text'); await u.tap('.sheet .seg button', 'Phone keyboard'); await u.tap('.sheet textarea'); await sleep(2500);
+    const room = await u.run(() => { const r = document.querySelector('.sheet textarea').getBoundingClientRect(), v = visualViewport; return { bottom: Math.round(r.bottom), seen: Math.round(v.offsetTop + v.height), page: innerHeight, open: document.body.classList.contains('kb') }; });
+    await u.shot('keyboard');
+    check(room.bottom <= room.seen + 1, 'the words stay above the keyboard', JSON.stringify(room));
+    await u.tap('.sheet .seg button', 'Manglish'); await u.tap('.sheet textarea');
+    await u.type('ente keralam '); await sleep(1500);
+    const words = await u.run(() => document.querySelector('.sheet textarea').value.trim());
+    await u.shot('malayalam');
+    check(/എന്റെ കേരളം/.test(words), 'English letters become Malayalam', words);
+    if (u.back) {
+      for (let i = 0; i < 3 && await u.run(there, '.sheet'); i++) { await u.back(); await sleep(900); }
+      check(await u.run(there, '.ed') && !await u.run(there, '.sheet'), "the phone's back button closes the open tool, and the video stays");
+    } else await u.tap('.sheet header .ok');
+  });
 
-  // the phone's back button closes what is on top, and does not leave the video
-  if (u.back) {
-    for (let i = 0; i < 3 && await u.run(there, '.sheet'); i++) { await u.back(); await sleep(900); }
-    check(await u.run(there, '.ed') && !await u.run(there, '.sheet'), 'back closes the open tool, and the video stays');
-  } else await u.tap('.sheet header .ok');
+  await part('playing', editor, async () => {
+    await u.tap('.tp .play'); await sleep(400);
+    const play = await u.run(PLAYING, 2500);
+    await u.shot('playing');
+    check(play.from !== play.to, 'it plays', `${play.from} to ${play.to}, ${play.pictures} pictures a second`);
+    if (await u.run(there, '.tp .play[aria-label="pause"]')) await u.tap('.tp .play');
+  });
 
-  await u.tap('.tp .play'); await sleep(400);
-  const play = await u.run(PLAYING, 2500);
-  await u.shot('playing');
-  check(play.from !== play.to, 'it plays', `${play.from} to ${play.to}, ${play.pictures} pictures a second`);
-  if (await u.run(there, '.tp .play[aria-label="pause"]')) await u.tap('.tp .play');
+  await part("a finished video in the phone's gallery", editor, async () => {
+    await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {}); await u.shot('export');
+    const t0 = Date.now();
+    await u.tap('.xp-b > .btn.pri'); await sleep(3000); await u.shot('exporting');
+    for (let i = 0; i < 16 && !await u.until(there, '.xp-a', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
+    const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : ''));
+    if (!check(!!made, 'the video is made', `${made}, ${Math.round((Date.now() - t0) / 1000)} s`)) return;
+    await sleep(1200); await u.shot('exported');
+    await u.tap('.xp-a .btn.pri'); await u.allow?.();
+    check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved');
+    await sleep(800); await u.shot('saved');
+    const file = await u.gallery();
+    check(!!file, 'and the phone has it', file);
+    if (u.shared) { await u.tap('.xp-a .btn', 'Share'); await sleep(2500); await u.shot('share'); check(await u.shared(), 'the list of apps to share with opens'); }
+    await u.tap('.xp header .ib'); await sleep(500);
+  });
 
-  // a finished video in the phone's gallery
-  await u.tap('.top .btn.pri'); await u.until(there, '.xp'); await u.tap('.xp .seg button', '480p').catch(() => {}); await u.shot('export');
-  const t0 = Date.now();
-  await u.tap('.xp-b > .btn.pri'); await sleep(3000); await u.shot('exporting');
-  await u.until(there, '.xp-a', 240000);
-  const made = await u.run(() => document.querySelector('.xp-b .hint').textContent);
-  check(true, 'the video is made', `${made}, ${Math.round((Date.now() - t0) / 1000)} s`);
-  await sleep(1200); await u.shot('exported');
-  await u.tap('.xp-a .btn.pri'); await u.allow?.();
-  check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved');
-  await sleep(800); await u.shot('saved');
-  const file = await u.gallery();
-  check(!!file, 'and the phone has it', file);
-  if (u.shared) { await u.tap('.xp-a .btn', 'Share'); await sleep(2500); await u.shot('share'); check(await u.shared(), 'the list of apps to share with opens'); }
-  await u.tap('.xp header .ib'); await sleep(500);
+  await part('the app closed and opened again', home, async () => {
+    await sleep(800); await u.shot('drafts');
+    const before = await u.run(count, '.draft');
+    await u.restart(); await u.until(there, '.hero', 40000); await u.until(there, '.draft', 15000).catch(() => {});
+    check(before >= 1 && await u.run(count, '.draft') === before, 'drafts are there after the app was closed', before);
+    await open('.ed .it.m', '.draft .dr-o'); await sleep(2000); await u.shot('opened-again');
+    check(await u.run(() => [...document.querySelectorAll('.it')].some((e) => /കേരളം/.test(e.textContent))), 'with its words');
+  });
 
-  // closed and opened again: the draft is there
-  await u.tap('.top .ib'); await u.until(there, '.hero'); await sleep(800); await u.shot('drafts');
-  const before = await u.run(count, '.draft');
-  await u.restart(); await u.until(there, '.hero', 40000); await u.until(there, '.draft', 15000).catch(() => {});
-  check(before >= 1 && await u.run(count, '.draft') === before, 'drafts are there after the app was closed', before);
-  await u.tap('.draft .dr-o'); await u.until(there, '.ed .it.m'); await sleep(2000); await u.shot('opened-again');
-  check(await u.run(() => [...document.querySelectorAll('.it')].some((e) => /കേരളം/.test(e.textContent))), 'with its words');
-  await u.tap('.top .ib'); await u.until(there, '.hero');
+  // everything that moves in it has to be drawn
+  await part('a ready template', home, async () => { await u.tap('.tstrip .tcard'); await sleep(4000); await u.shot('template'); await seen('the template'); });
 
-  // a ready template, with everything that moves in it
-  await u.tap('.tstrip .tcard'); await sleep(4000); await u.shot('template');
-  await u.home();
-
-  // "Share" in the gallery, with this app chosen
-  if (u.give) {
+  if (u.give) await part('"Share" in the gallery, with this app chosen', home, async () => {
     await u.give('clip.mp4');
-    check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a video shared from the gallery opens in the app'); await sleep(1500); await u.shot('shared-in');
-    await u.tap('.top .ib'); await u.until(there, '.hero');
-  }
+    check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a video shared from the gallery opens in the app'); await sleep(1500); await u.shot('shared-in');
+  });
 
-  if (u.films) {
+  if (u.films) await part('the camera', home, async () => {
     await u.tap('.quick button', 'Camera'); await u.allow?.();
     const ready = await u.until(there, '.cam-go:not([disabled])', 25000).catch(() => false);
     await sleep(1500); await u.shot('camera');
-    if (check(ready, 'the camera opens inside the app')) {
-      await u.tap('.cam-go'); await sleep(3500); await u.tap('.cam-go');
-      check(await u.until(there, '.cam-ok:not([disabled])', 30000).catch(() => false), 'and films'); await u.shot('filmed');
-      await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');
-      await u.tap('.top .ib'); await u.until(there, '.hero');
-    }
-  }
+    if (!check(ready, 'the camera opens inside the app')) return void await seen('the camera');
+    await u.tap('.cam-go'); await sleep(3500); await u.tap('.cam-go');
+    check(await u.until(there, '.cam-ok:not([disabled])', 30000).catch(() => false), 'and films'); await u.shot('filmed');
+    await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');
+  });
+  await home();
 }

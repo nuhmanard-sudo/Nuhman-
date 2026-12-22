@@ -115,7 +115,6 @@ const u = {
     console.log('     ' + sh(`am start -a android.intent.action.SEND -d ${uri} -t video/mp4 --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity 2>&1`).split('\n').slice(0, 3).join(' ').slice(0, 300));
   },
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
-  async home() { for (let i = 0; i < 4 && !await run(() => !!document.querySelector('.hero') && !document.querySelector('.ed')); i++) { await u.back(); await sleep(900); } },
   films: true,
 };
 async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); }

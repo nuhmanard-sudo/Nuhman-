@@ -18,7 +18,8 @@ const simctl = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'ut
 const log = (...a) => console.log(`     [${Math.round((Date.now() - began) / 1000)} s]`, ...a);
 
 /* ---- a phone with rounded corners and an island, like most people have */
-const all = Object.values(JSON.parse(simctl('list', 'devices', 'available', '--json')).devices).flat();
+const version = ([name]) => { const [, a, b] = /iOS-(\d+)-(\d+)/.exec(name) ?? [0, 0, 0]; return a * 100 + +b; };
+const all = Object.entries(JSON.parse(simctl('list', 'devices', 'available', '--json')).devices).sort((a, b) => version(a) - version(b)).flatMap(([, l]) => l); // the newest iOS last
 const phone = all.filter((d) => /^iPhone \d+$/.test(d.name)).pop() ?? all.filter((d) => /^iPhone/.test(d.name)).pop();
 if (phone.state !== 'Booted') simctl('bootstatus', phone.udid, '-b');
 log(phone.name, 'is on');
@@ -116,7 +117,6 @@ const u = {
     await sleep(1500); return open;
   },
   async restart() { await context('NATIVE_APP'); await mobile('terminateApp', { bundleId: APP }); await sleep(1000); await mobile('launchApp', { bundleId: APP }); await sleep(2000); await attach(); },
-  async home() { for (let i = 0; i < 4 && !await run(() => !!document.querySelector('.hero') && !document.querySelector('.ed')); i++) await u.tap('header.top button, .top .ib'); },
 };
 
 const had = new Set(films());
