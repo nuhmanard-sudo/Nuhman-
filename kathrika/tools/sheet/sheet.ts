@@ -6,6 +6,8 @@ import { loadFonts } from '@/engine/text/fonts';
 import { fontsIn } from '@/engine/export/export';
 import { stillFrame } from '@/engine/media/live';
 import { TEMPLATES } from '@/data/templates';
+import { TITLES } from '@/data/titles';
+import { placeTitle } from '@/engine/ops';
 import * as D from '@/data';
 
 export interface SheetOpts { kind: string; from?: number; count?: number; cat?: string; only?: string; w?: number; h?: number; cols?: number; times?: number[]; text?: string; scene?: string; dur?: number; scale?: number }
@@ -70,6 +72,7 @@ async function sheet(o: SheetOpts): Promise<string> {
   if (o.kind === 'filter') items = D.FILTERS.map((d) => ({ ...d, make: (i) => { const p = base(i); p.main[0].filter = { id: d.id, amt: 1 }; return { p, times: [0.5] }; } }));
   if (o.kind === 'sticker') items = D.STICKERS.map((d) => ({ ...d, make: () => { const p = newProject({ w: W, h: H, bg: { t: 'color', c: '#3c4a57' } }); p.layers = [newSticker(d.id, 0, 5, { tf: { x: 0, y: 0, scale: Math.min(3.2, 3.6 / (d.ar ?? 1)), rot: 0, opacity: 1 } })]; return { p, times: o.times ?? (d.anim ? [0.3, 0.9, 1.6] : [0.5]) }; } }));
   if (o.kind === 'scene') items = D.SCENES.map((d) => ({ ...d, make: () => ({ p: newProject({ w: W, h: H, main: [newMedia('scene:' + d.id, 8, { fit: 'fill' })] }), times: o.times ?? [1, 3] }) }));
+  if (o.kind === 'title') items = TITLES.map((d) => ({ ...d, make: (i) => { const p = o.scene === 'none' ? newProject({ w: W, h: H, bg: { t: 'color', c: '#46525e' } }) : base(i, 8); const { layers, dur } = d.make(); p.layers = placeTitle(p, { layers, at: d.at }); return { p, times: o.times ?? [dur * 0.12, dur * 0.5] }; } }));
   if (o.kind === 'textpreset') items = D.TEXT_PRESETS.map((d) => ({ ...d, make: (i) => { const p = o.scene === 'none' ? newProject({ w: W, h: H, bg: { t: 'color', c: '#46525e' } }) : base(i); p.layers = [newText(d.sample ?? text, 0, 3, { style: { ...structuredClone(TEXT0), size: 17, ...d.style }, blend: d.blend })]; return { p, times: [1] }; } }));
   if (o.cat) items = items.filter((i) => i.cat === o.cat || i.kind === o.cat);
   if (o.only) { const want = o.only.split(','); items = items.filter((i) => want.includes(i.id)); }
@@ -78,6 +81,7 @@ async function sheet(o: SheetOpts): Promise<string> {
   await loadFonts([...STICKER_FONTS, { id: 'manjari', weight: 700 }, { id: 'anek', weight: 600 }, ...D.TEXT_PRESETS.map((x) => ({ id: x.style.font ?? 'manjari', weight: x.style.weight ?? 700 }))]);
 
   const built = items.map((it, i) => ({ it, ...it.make(i + (o.from ?? 0)) }));
+  if (o.kind === 'title') await loadFonts(built.flatMap((b) => fontsIn(b.p)));
   const n = Math.max(1, ...built.map((b) => b.times.length));
   const cols = o.cols ?? Math.max(1, Math.floor(1560 / (n * (w + 2) + 6)));
   const cw = n * (w + 2) + 6, ch = h + 20;
