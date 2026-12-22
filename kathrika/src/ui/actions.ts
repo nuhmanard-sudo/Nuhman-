@@ -5,10 +5,11 @@ import {
   type AnyItem, type AudioItem, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, remove, reorder, replaceAsset, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { assetOf, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
 import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
+import { titleById } from '@/data/titles';
 import { grabStill, reverseClip } from '@/engine/media/tools';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import { haptic } from '@/platform';
@@ -123,6 +124,25 @@ export function addText(preset?: string, text = '') {
   const i = newText(text || d?.sample || '', now(), room(), d ? { style: { ...structuredClone(TEXT0), ...structuredClone(d.style) }, blend: d.blend } : {});
   put(i);
   return i.id;
+}
+/** Puts a ready-made title in at the line, or in place of an earlier one, whose words it takes over. */
+export function addTitle(id: string, instead?: Id) {
+  const d = titleById(id), p = project.peek();
+  if (!d || !p) return;
+  const words = (l: LayerItem): l is TextItem => l.kind === 'text', old = instead ? p.layers.filter((l) => l.group === instead) : [], was = old.filter(words), plain = (old[0]?.title && titleById(old[0].title)?.make().layers.filter(words)) || [];
+  const at = old.length ? Math.min(...old.map((l) => l.start)) : now(), { layers, dur } = d.make(), long = old.length ? dur : Math.max(1.2, room(dur)), k = Math.min(1, long / dur);
+  let n = 0;
+  const fresh = placeTitle(p, { layers, at: d.at }, 0, uid('g')).map((l) => {
+    const q = { ...l, title: id, start: at + l.start * k, dur: l.dur * k };
+    if (k < 1 && 'anim' in q && q.anim) q.anim = Object.fromEntries(Object.entries(q.anim).map(([s, a]) => [s, a && s !== 'loop' ? { ...a, dur: a.dur * k } : a]));
+    if (!words(q)) return q;
+    const mine = was[n], first = plain[n++];
+    return mine && mine.text !== first?.text ? { ...q, text: mine.text, marks: undefined } : q;
+  });
+  edit((q) => fresh.reduce((r, l) => addLayer(r, l), old.length ? remove(q, old.map((l) => l.id)) : q));
+  sel.value = fresh.find(words)?.id ?? fresh[0].id;
+  const pl = thePlayer();
+  if (pl) { pl.pause(); pl.until = at + dur * k * 0.62; void pl.play(at + 0.001); }
 }
 export function addSticker(id: string, text?: string) {
   const n = project.peek()!.layers.filter((l) => l.kind === 'sticker' && covers(l, now())).length;

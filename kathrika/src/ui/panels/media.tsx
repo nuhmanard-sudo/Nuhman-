@@ -15,16 +15,19 @@ import { addMain, addOver, addSound, cutMainToBeats, findBeatsSel, importAll, PI
 import { Icon } from '../icons';
 import { lang, nameOf, t } from '../i18n';
 import { confirmBox, edit, now, panel, project, say, selected, thePlayer, whole } from '../state';
+import { Item, star, starred, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
 import { clock } from '../timeline';
-import { cats, Cell, chooseFiles, Chips, Seg, Sheet, SWATCHES } from '../widgets';
+import { Cell, chooseFiles, Chips, Seg, Sheet, SWATCHES } from '../widgets';
 import { setBg } from './clip';
 import { demo } from './library';
+
+const STOCK = SCENES.filter((s) => s.stock), STOCK_CATS = SCENE_CATS.filter((c) => STOCK.some((s) => s.cat === c[0]));
 
 /* ------------------------------------------------------------------ photos and videos */
 
 export function MediaPanel() {
-  const to = panel.value?.tab ?? 'main', tab = useSignal<'mine' | 'stock' | 'color'>('mine'), cat = useSignal('all'), many = to === 'main' || to === 'over', picked = useSignal<string[]>([]);
+  const to = panel.value?.tab ?? 'main', tab = useSignal<'mine' | 'stock' | 'color'>('mine'), shelf = useShelf('scene', STOCK, STOCK_CATS, [['all', t('all')]]), many = to === 'main' || to === 'over', picked = useSignal<string[]>([]);
   const list = [...assets.value.values()].filter((a) => (a.kind === 'video' || (a.kind === 'image' )) && ((to !== 'bg' && to !== 'cover') || a.kind === 'image')).sort((a, b) => b.created - a.created);
   const use = (l: Asset[]) => {
     if (!l.length) return;
@@ -49,7 +52,7 @@ export function MediaPanel() {
           {list.map((a) => <Cell key={a.id} on={picked.value.includes(a.id)} onClick={() => tap(a.id)} hold={() => drop(a)}><img src={a.thumb} alt="" loading="lazy" />{a.kind === 'video' && <em>{clock(a.dur)}</em>}{picked.value.includes(a.id) && <b>{picked.value.indexOf(a.id) + 1}</b>}</Cell>)}
         </div>
       )}
-      {tab.value === 'stock' && <><Chips opts={[['all', t('all')], ...cats(SCENE_CATS).filter(([c]) => SCENES.some((s) => s.cat === c && s.stock))]} value={cat.value} onPick={(v) => { cat.value = v; }} /><div class="grid big">{SCENES.filter((s) => s.stock && (cat.value === 'all' || s.cat === cat.value)).map((s) => <Cell key={s.id} name={nameOf(s)} onClick={() => use([assetOf('scene:' + s.id)!])}><Thumb p={scenes.get(s.id)!} w={92} h={92} loop={6} /></Cell>)}</div></>}
+      {tab.value === 'stock' && <>{shelf.tabs}{shelf.field}<div class="grid big">{shelf.items.map((s) => <Item key={s.id} lib="scene" d={s} onClick={() => use([assetOf('scene:' + s.id)!])}><Thumb p={scenes.get(s.id)!} w={92} h={92} loop={6} /></Item>)}</div></>}
       {tab.value === 'color' && <div class="grid">{SWATCHES.map((c) => <Cell key={c} onClick={() => use([assetOf('color:' + c)!])}><i class="fillc" style={{ background: c }} /></Cell>)}</div>}
       {!!picked.value.length && <button type="button" class="btn pri float" onClick={() => use(picked.value.map((id) => assetOf(id)!).filter(Boolean))}>{t('add')} ({picked.value.length})</button>}
     </Sheet>
@@ -64,7 +67,8 @@ const stereo = (p: Pcm, from: number, sec: number): [Float32Array, Float32Array]
 };
 
 export function SoundPanel() {
-  const tab = useSignal<'music' | 'sfx' | 'mine' | 'rec'>((panel.value?.tab as 'sfx') ?? 'music'), lib = useSignal<SoundLibrary | null>(null), cat = useSignal(''), q = useSignal(''), on = useSignal('');
+  const tab = useSignal<'music' | 'sfx' | 'mine' | 'rec'>((panel.value?.tab as 'sfx') ?? 'music'), lib = useSignal<SoundLibrary | null>(null), on = useSignal('');
+  const songs = useShelf<SoundInfo>('music', lib.value?.music ?? [], lib.value?.musicCats ?? []), hits = useShelf<SoundInfo>('sfx', lib.value?.sfx ?? [], lib.value?.sfxCats ?? []);
   const node = useRef<AudioBufferSourceNode | null>(null), ask = useRef(0);
   useEffect(() => { void soundLibrary().then((l) => { lib.value = l; }); return () => stop(); }, []);
   const stop = () => { ask.current++; try { node.current?.stop(); } catch { /* ended already */ } node.current = null; on.value = ''; };
@@ -83,20 +87,17 @@ export function SoundPanel() {
       if (n) { node.current = n; n.onended = () => { if (mine === ask.current) on.value = ''; }; }
     } catch { on.value = ''; say('err_unreadable'); }
   };
-  const l = lib.value, kind = tab.value, list: SoundInfo[] = l ? (kind === 'music' ? l.music : l.sfx) : [], cs = l ? (kind === 'music' ? l.musicCats : l.sfxCats) : [];
-  const find = q.value.trim().toLowerCase(), c = cat.value && cs.some((x) => x[0] === cat.value) ? cat.value : cs[0]?.[0];
-  const shown = list.filter((s) => (find ? s.name.toLowerCase().includes(find) || s.ml.includes(find) : s.cat === c));
+  const l = lib.value, kind = tab.value, shelf = kind === 'sfx' ? hits : songs;
   const use = async (id: string, name: string, dur?: number) => { stop(); let d = dur; if (!d) { try { const p = await ensurePcm(id); d = p.len / p.sr; } catch { return say('err_unreadable'); } } addSound(id, name, d); panel.value = null; };
   const mine = [...assets.value.values()].filter((a) => a.kind === 'audio').sort((a, b) => b.created - a.created);
   const open = async (accept: string) => { const got = (await importAll(await chooseFiles(accept, false)))[0]; if (!got) return; if (got.kind === 'video' ? !got.audio : got.kind !== 'audio') return say('err_unknown'); addSound(got.id, got.name, got.dur); panel.value = null; };
   return (
-    <Sheet title={t('sound')} tall tabs={<Chips opts={[['music', t('music')], ['sfx', t('sfx')], ['mine', t('mine')], ['rec', t('record')]]} value={tab.value} onPick={(v) => { stop(); tab.value = v; cat.value = ''; }} />}>
+    <Sheet title={t('sound')} tall tabs={<Chips opts={[['music', t('music')], ['sfx', t('sfx')], ['mine', t('mine')], ['rec', t('record')]]} value={tab.value} onPick={(v) => { stop(); tab.value = v; }} />}>
       {(kind === 'music' || kind === 'sfx') && (
         <>
-          <div class="row"><label class="find"><Icon n="search" s={17} /><input class="in" type="search" placeholder={t('search')} value={q.value} onInput={(e) => { q.value = e.currentTarget.value; }} /></label></div>
-          {!find && <Chips opts={cats(cs)} value={c ?? ''} onPick={(v) => { cat.value = v; }} />}
-          {!l && <p class="hint">{t('loading')}</p>}
-          <div class="snds">{shown.map((s) => { const id = `${kind}:${s.id}`; return <SoundRow key={id} id={id} name={lang.value === 'ml' ? s.ml : s.name} note={[s.bpm && `${s.bpm} BPM`, s.dur && `${s.dur < 10 ? s.dur.toFixed(1) : Math.round(s.dur)}s`].filter(Boolean).join(' · ')} on={on.value === id} hear={() => hear(id)} use={() => use(id, lang.peek() === 'ml' ? s.ml : s.name, s.dur)} />; })}</div>
+          {l ? shelf.tabs : <p class="hint">{t('loading')}</p>}
+          {shelf.field}
+          <div class="snds">{shelf.items.map((s) => { const id = `${kind}:${s.id}`; return <SoundRow key={id} id={id} fav={[starred(kind, s.id), () => star(kind, s.id)]} name={lang.value === 'ml' ? s.ml : s.name} note={[s.bpm && `${s.bpm} BPM`, s.dur && `${s.dur < 10 ? s.dur.toFixed(1) : Math.round(s.dur)}s`].filter(Boolean).join(' · ')} on={on.value === id} hear={() => hear(id)} use={() => { used(kind, s.id); void use(id, lang.peek() === 'ml' ? s.ml : s.name, s.dur); }} />; })}</div>
         </>
       )}
       {kind === 'mine' && (
@@ -110,12 +111,13 @@ export function SoundPanel() {
   );
 }
 
-function SoundRow({ id, name, note, on, hear, use }: { id: string; name: string; note: string; on: boolean; hear(): void; use(): void }) {
+function SoundRow({ id, name, note, on, hear, use, fav }: { id: string; name: string; note: string; on: boolean; hear(): void; use(): void; fav?: [boolean, () => void] }) {
   const p = on ? pcmNow(id) : undefined;
   return (
     <div class={`snd ${on ? 'on' : ''}`}>
       <button type="button" class="snd-p" aria-label={`${t('sound')}: ${name}`} onClick={hear}><Icon n={on ? 'stop' : 'play'} s={18} /></button>
       <button type="button" class="snd-n" onClick={hear}>{name}<small>{note}</small>{on && !p && <i class="spin" />}</button>
+      {fav && <button type="button" class={`ib fav ${fav[0] ? 'on' : ''}`} aria-label={`${t('favs')}: ${name}`} aria-pressed={fav[0]} onClick={fav[1]}><Icon n="star" s={18} /></button>}
       <button type="button" class="ib add" aria-label={`${t('add')}: ${name}`} onClick={use}><Icon n="plus" s={22} /></button>
     </div>
   );

@@ -15,7 +15,9 @@ import { Icon } from '../icons';
 import { nameOf, t, type Str } from '../i18n';
 import { clipAtHead, edit, panel, project, say, seal, sel, selected, thePlayer } from '../state';
 import { endOf, snapOf, StickerThumb, Thumb } from '../thumbs';
-import { Cell, cats, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
+import { Item, starsFirst, useShelf } from '../shelf';
+import { dropLook, keepLook, myLooks, type ColorLook } from '../mine';
+import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
 
 const S = 68;
 /** Small square project showing one asset, for previews. */
@@ -25,12 +27,11 @@ export function useSnap(plain = true): string {
   const i = selected.peek(), p = project.peek()!, m = i?.kind === 'media' ? i : p.main.find((c) => c.id === clipAtHead()) ?? null;
   return useMemo(() => snapOf(p, m, plain), [m?.id]);
 }
-const by = <T extends { cat: string }>(list: readonly T[], cat: string) => (cat === 'all' ? list : list.filter((x) => x.cat === cat));
 
 /* ------------------------------------------------------------------ filters */
 
 export function FilterPanel() {
-  const i = selected.value, snap = useSnap(), cat = useSignal(FILTER_CATS[0][0]);
+  const i = selected.value, snap = useSnap(), shelf = useShelf('filter', FILTERS, FILTER_CATS, [['mine', t('my_looks')]], FILTER_CATS[0][0]);
   const host = i && (i.kind === 'media' || i.kind === 'adjust') ? i : null, cur = host?.filter, clip = host?.kind === 'media';
   const demos = useMemo(() => new Map(FILTERS.map((f) => [f.id, demo(snap, { filter: { id: f.id, amt: 1 } })])), [snap]);
   const set = (id: string | null) => {
@@ -38,21 +39,40 @@ export function FilterPanel() {
     edit((p) => patch<MediaItem | AdjustItem>(p, host.id, (x) => ({ ...x, filter: id ? { id, amt: x.filter?.amt ?? 0.9 } : undefined })));
   };
   return (
-    <Sheet title={t('filters')} tabs={<Chips opts={cats(FILTER_CATS)} value={cat.value} onPick={(v) => { cat.value = v; }} />}
+    <Sheet title={t('filters')} tabs={shelf.tabs}
       onAll={clip && project.value!.main.length > 1 && project.value!.main.some((m) => m.id === host!.id) ? () => { edit((p) => applyAll(p, host!.id, ['filter'])); say('applied_all'); } : undefined}>
       {cur && <Slider label={t('intensity')} value={Math.round(cur.amt * 100)} min={0} max={100} def={90} onInput={(v) => edit((p) => patch<MediaItem | AdjustItem>(p, host!.id, (x) => ({ ...x, filter: x.filter && { ...x.filter, amt: v / 100 } })), 'filter')} />}
-      <div class="grid">
-        <NoneCell on={!cur} onClick={() => set(null)} />
-        {by(FILTERS, cat.value).map((f) => <Cell key={f.id} on={cur?.id === f.id} name={nameOf(f)} onClick={() => set(f.id)}><Thumb p={demos.get(f.id)!} w={S} h={S} at={0.5} /></Cell>)}
-      </div>
+      {shelf.field}
+      {shelf.at === 'mine' ? <MyColors host={host} snap={snap} /> : (
+        <div class="grid">
+          <NoneCell on={!cur} onClick={() => set(null)} />
+          {shelf.items.map((f) => <Item key={f.id} lib="filter" d={f} on={cur?.id === f.id} onClick={() => set(f.id)}><Thumb p={demos.get(f.id)!} w={S} h={S} at={0.5} /></Item>)}
+        </div>
+      )}
     </Sheet>
+  );
+}
+
+/** Saved looks: filter, colour settings, table and effects together. */
+function MyColors({ host, snap }: { host: MediaItem | AdjustItem | null; snap: string }) {
+  const list = myLooks.value.color, fx = host?.kind === 'media' ? host.fx : undefined, can = !!host && !!(host.filter || host.adj || host.lut || fx?.length);
+  const demos = useMemo(() => new Map(list.map((l) => [l.id, demo(snap, { filter: l.filter, adj: l.adj, lut: l.lut, fx: l.fx })])), [list, snap]);
+  const use = ({ filter, adj, lut, fx: f }: ColorLook) => (host ? edit((p) => patch<MediaItem | AdjustItem>(p, host.id, (x) => ({ ...x, filter, adj, lut, ...(x.kind === 'media' ? { fx: f } : {}) }))) : addColorLayer({ filter, adj, lut }));
+  return (
+    <>
+      <div class="grid">
+        <button type="button" class="cell pickbig" disabled={!can} onClick={() => void keepLook('color', { filter: host!.filter, adj: host!.adj, lut: host!.lut, fx })}><span class="cell-p"><Icon n="plus" s={26} /></span><span class="cell-n">{t('keep_look')}</span></button>
+        {list.map((l) => <Cell key={l.id} name={l.name} onClick={() => use(l)} hold={() => void dropLook('color', l.id)}><Thumb p={demos.get(l.id)!} w={S} h={S} at={0.5} /></Cell>)}
+      </div>
+      <p class="hint">{t(can || list.length ? 'my_look_hint' : 'my_look_first')}</p>
+    </>
   );
 }
 
 /* ------------------------------------------------------------------ effects */
 
 export function FxPanel() {
-  const i = selected.value, snap = useSnap(), cat = useSignal(EFFECT_CATS[0][0]), at = useSignal(0);
+  const i = selected.value, snap = useSnap(), shelf = useShelf('fx', EFFECTS, EFFECT_CATS), at = useSignal(0);
   const layer = i?.kind === 'fx' ? i : null, clip = i?.kind === 'media' ? i : null;
   const list: FxRef[] = layer ? [layer.fx] : clip?.fx ?? [];
   const n = Math.min(at.value, Math.max(0, list.length - 1)), cur = list[n], def = cur && fxById(cur.id);
@@ -70,7 +90,7 @@ export function FxPanel() {
   };
   const tune = (d: Partial<FxRef>) => write((l) => l.map((x, k) => (k === n ? { ...x, ...d } : x)), 'fx' + n);
   return (
-    <Sheet title={t('effects')} tabs={<Chips opts={cats(EFFECT_CATS)} value={cat.value} onPick={(v) => { cat.value = v; }} />}>
+    <Sheet title={t('effects')} tabs={shelf.tabs}>
       {list.length > 1 && <Chips opts={list.map((x, k) => [String(k), nameOf(fxById(x.id) ?? { name: '?' })] as [string, string])} value={String(n)} onPick={(v) => { at.value = +v; }} />}
       {cur && def && (
         <div class="ctl">
@@ -82,9 +102,10 @@ export function FxPanel() {
           {layer && <Toggle label={t('over_all')} on={!!layer.all} onSet={(v) => edit((p) => patch<FxItem>(p, layer.id, (x) => ({ ...x, all: v || undefined })))} />}
         </div>
       )}
+      {shelf.field}
       <div class="grid">
         {!layer && <NoneCell on={!list.length} onClick={() => clip && write(() => [])} />}
-        {by(EFFECTS, cat.value).map((f) => <Cell key={f.id} on={list.some((x) => x.id === f.id)} name={nameOf(f)} onClick={() => tap(f.id)}><Thumb p={demos.get(f.id)!} w={S} h={S} loop={3} /></Cell>)}
+        {shelf.items.map((f) => <Item key={f.id} lib="fx" d={f} on={list.some((x) => x.id === f.id)} onClick={() => tap(f.id)}><Thumb p={demos.get(f.id)!} w={S} h={S} loop={3} /></Item>)}
       </div>
     </Sheet>
   );
@@ -122,7 +143,7 @@ export function AnimPanel() {
       {cur && <Slider label={t('duration')} value={cur.dur} min={0.1} max={k === 'loop' ? 6 : Math.max(0.3, Math.min(5, i.dur))} step={0.1} def={look(cur.id)?.dur ?? 0.8} unit="s" onInput={(v) => put({ ...cur, dur: v }, 'anim' + k)} />}
       <div class="grid">
         <NoneCell on={!cur} onClick={() => put(undefined)} />
-        {(defs as { id: string; name: string; ml?: string; kind: AnimKind; dur?: number }[]).filter((d) => d.kind === k).map((d) => { const m = demos.get(d.id)!; return <Cell key={d.id} on={cur?.id === d.id} name={nameOf(d)} onClick={() => { put({ id: d.id, dur: Math.min(d.dur ?? 0.8, k === 'loop' ? 9 : i.dur) }); show(); }}>{m && <Thumb p={m.p} w={S} h={S} loop={m.len} />}</Cell>; })}
+        {starsFirst(text ? 'textanim' : 'anim', (defs as { id: string; name: string; ml?: string; kind: AnimKind; dur?: number }[]).filter((d) => d.kind === k)).map((d) => { const m = demos.get(d.id)!; return <Item key={d.id} lib={text ? 'textanim' : 'anim'} d={d} on={cur?.id === d.id} onClick={() => { put({ id: d.id, dur: Math.min(d.dur ?? 0.8, k === 'loop' ? 9 : i.dur) }); show(); }}>{m && <Thumb p={m.p} w={S} h={S} loop={m.len} />}</Item>; })}
       </div>
     </Sheet>
   );
@@ -131,7 +152,7 @@ export function AnimPanel() {
 /* ------------------------------------------------------------------ transitions */
 
 export function TransPanel() {
-  const p = project.value!, at = p.main.findIndex((m) => m.id === sel.value), a = p.main[at], b = p.main[at + 1], cat = useSignal(TRANSITION_CATS[0][0]);
+  const p = project.value!, at = p.main.findIndex((m) => m.id === sel.value), a = p.main[at], b = p.main[at + 1], shelf = useShelf('trans', TRANSITIONS, TRANSITION_CATS);
   const demos = useMemo(() => {
     if (!a || !b) return new Map<string, Project>();
     const x = endOf(a, 'end'), y = endOf(b, 'start');
@@ -142,11 +163,12 @@ export function TransPanel() {
   const show = () => { const pl = thePlayer(), q = project.peek()!, m = q.main[at]; if (!pl || !m) return; const d = transDur(m, q.main[at + 1]), end = m.start + m.dur; pl.pause(); pl.until = end + 0.45; void pl.play(Math.max(0, end - d - 0.45)); };
   const put = (id: string | null) => { edit((q) => patch<MediaItem>(q, a.id, (x) => ({ ...x, trans: id ? { id, dur: x.trans?.dur ?? transById(id)?.dur ?? 0.6 } : undefined }))); if (id) show(); };
   return (
-    <Sheet title={t('transition')} tabs={<Chips opts={cats(TRANSITION_CATS)} value={cat.value} onPick={(v) => { cat.value = v; }} />} onAll={p.main.length > 2 ? () => { edit((q) => setTransAll(q, cur)); say('applied_all'); } : undefined}>
+    <Sheet title={t('transition')} tabs={shelf.tabs} onAll={p.main.length > 2 ? () => { edit((q) => setTransAll(q, cur)); say('applied_all'); } : undefined}>
       {cur && <Slider label={t('duration')} value={cur.dur} min={0.1} max={3} step={0.1} def={transById(cur.id)?.dur ?? 0.6} unit="s" onInput={(v) => edit((q) => patch<MediaItem>(q, a.id, (x) => ({ ...x, trans: x.trans && { ...x.trans, dur: v } })), 'trans')} />}
+      {shelf.field}
       <div class="grid">
         <NoneCell on={!cur} onClick={() => put(null)} />
-        {by(TRANSITIONS, cat.value).map((d) => <Cell key={d.id} on={cur?.id === d.id} name={nameOf(d)} onClick={() => put(d.id)}><Thumb p={demos.get(d.id)!} w={S} h={S} from={0.3} loop={1.5} /></Cell>)}
+        {shelf.items.map((d) => <Item key={d.id} lib="trans" d={d} on={cur?.id === d.id} onClick={() => put(d.id)}><Thumb p={demos.get(d.id)!} w={S} h={S} from={0.3} loop={1.5} /></Item>)}
       </div>
     </Sheet>
   );
@@ -159,7 +181,7 @@ const EMOJI = '😀 😂 🥰 😍 😎 🤩 🥳 😭 😡 😱 🤔 🙄 😴 
 /** Stickers that read more than plain words out of their text. */
 const HINT: Record<string, Str> = { breaking: 'st_break', poll: 'st_poll', views: 'st_num', 'five-stars': 'st_num', 'percent-ring': 'st_num' };
 export function StickerPanel() {
-  const cat = useSignal(STICKER_CATS[0][0]), i = selected.value, own = i?.kind === 'sticker' ? i : null, d = own && stickerById(own.sticker), extra = useSignal('');
+  const shelf = useShelf('sticker', STICKERS, STICKER_CATS), i = selected.value, own = i?.kind === 'sticker' ? i : null, d = own && stickerById(own.sticker), extra = useSignal('');
   const edits = own && panel.value?.tab === 'edit';
   const put = (f: Partial<StickerItem>, tag = '') => edit((p) => patch<StickerItem>(p, own!.id, (x) => ({ ...x, ...f })), tag);
   if (edits && d) {
@@ -174,13 +196,14 @@ export function StickerPanel() {
   }
   const tap = (id: string, text?: string) => { if (own && panel.value?.tab === 'swap') { put({ sticker: id, text, color: undefined }); panel.value = null; } else { addSticker(id, text); panel.value = { id: 'sticker' }; } };
   return (
-    <Sheet title={t('sticker')} tall tabs={<Chips opts={cats(STICKER_CATS)} value={cat.value} onPick={(v) => { cat.value = v; }} />}>
-      {cat.value === 'emoji' ? (
+    <Sheet title={t('sticker')} tall tabs={shelf.tabs}>
+      {shelf.field}
+      {shelf.at === 'emoji' ? (
         <>
           <div class="emo">{EMOJI.map((e) => <button type="button" key={e} onClick={() => tap('emoji', e)}>{e}</button>)}</div>
           <form class="fl" onSubmit={(e) => { e.preventDefault(); if (extra.value.trim()) { tap('emoji', extra.value.trim()); extra.value = ''; } }}><input class="in" placeholder="😊" value={extra.value} aria-label="emoji" onInput={(e) => { extra.value = e.currentTarget.value; }} /><button type="submit" class="btn" aria-label={t('add')}><Icon n="plus" s={18} /></button></form>
         </>
-      ) : <div class="grid">{by(STICKERS, cat.value).filter((s) => s.id !== 'emoji').map((s) => <Cell key={s.id} name={nameOf(s)} onClick={() => tap(s.id, s.text)}><StickerThumb id={s.id} s={S} /></Cell>)}</div>}
+      ) : <div class="grid">{shelf.items.filter((s) => s.id !== 'emoji').map((s) => <Item key={s.id} lib="sticker" d={s} onClick={() => tap(s.id, s.text)}><StickerThumb id={s.id} s={S} /></Item>)}</div>}
     </Sheet>
   );
 }

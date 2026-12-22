@@ -1,5 +1,5 @@
 /** Template gallery, full preview with music, and putting the person's clips in. */
-import { signal, useSignal } from '@preact/signals';
+import { signal } from '@preact/signals';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { TEMPLATE_CATS, TEMPLATES, type TemplateDef } from '@/data/templates';
 import { soundLibrary } from '@/engine/audio/pcm';
@@ -10,9 +10,10 @@ import { importAll, PICTURES } from './actions';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
 import { openProject, screen, thePlayer, view } from './state';
+import { star, starred, used, useShelf } from './shelf';
 import { Thumb } from './thumbs';
 import { clock } from './timeline';
-import { cats, chooseFiles, Chips, IconBtn } from './widgets';
+import { chooseFiles, IconBtn, useHold } from './widgets';
 
 const made = new Map<string, Project>();
 export const templateProject = (d: TemplateDef): Project => made.get(d.id) ?? made.set(d.id, d.make()).get(d.id)!;
@@ -21,8 +22,8 @@ export const chosen = signal<TemplateDef | null>(null);
 export function TemplateCard({ d, w }: { d: TemplateDef; w: number }) {
   const p = templateProject(d), h = Math.round(w * Math.min(1.5, p.h / p.w));
   return (
-    <button type="button" class="tcard" style={{ width: w }} onClick={() => { chosen.value = d; screen.value = 'templates'; }}>
-      <span style={{ height: h }}><Thumb p={p} w={w} h={Math.round((w * p.h) / p.w)} loop={Math.min(12, duration(p))} /></span>
+    <button type="button" class="tcard" style={{ width: w }} {...useHold(() => star('template', d.id), () => { used('template', d.id); chosen.value = d; screen.value = 'templates'; })}>
+      <span style={{ height: h }}><Thumb p={p} w={w} h={Math.round((w * p.h) / p.w)} loop={Math.min(12, duration(p))} />{starred('template', d.id) && <i class="cell-s"><Icon n="star" s={13} /></i>}</span>
       <b>{nameOf(d)}</b>
     </button>
   );
@@ -44,13 +45,14 @@ export function fillTemplate(d: TemplateDef, files: Asset[]): Project {
 }
 
 export function Templates() {
-  const cat = useSignal('all'), d = chosen.value, wide = Math.min(window.innerWidth, 1100), n = wide > 900 ? 5 : wide > 600 ? 4 : wide > 440 ? 3 : 2, w = Math.floor((wide - 16 * 2 - 12 * (n - 1)) / n);
+  const shelf = useShelf('template', TEMPLATES, TEMPLATE_CATS, [['all', `${t('all')} (${TEMPLATES.length})`]]), d = chosen.value, wide = Math.min(window.innerWidth, 1100), n = wide > 900 ? 5 : wide > 600 ? 4 : wide > 440 ? 3 : 2, w = Math.floor((wide - 16 * 2 - 12 * (n - 1)) / n);
   if (d) return <TemplateView d={d} />;
   return (
     <div class="page">
       <header class="top"><IconBtn n="back" label={t('back')} onClick={() => { screen.value = 'home'; }} /><b>{t('templates')}</b></header>
-      <Chips opts={[['all', `${t('all')} (${TEMPLATES.length})`], ...cats(TEMPLATE_CATS)]} value={cat.value} onPick={(v) => { cat.value = v; }} />
-      <div class="tgrid" style={{ gridTemplateColumns: `repeat(${n}, ${w}px)` }}>{TEMPLATES.filter((x) => cat.value === 'all' || x.cat === cat.value).map((x) => <TemplateCard key={x.id} d={x} w={w} />)}</div>
+      {shelf.tabs}
+      {shelf.field}
+      <div class="tgrid" style={{ gridTemplateColumns: `repeat(${n}, ${w}px)` }}>{shelf.items.map((x) => <TemplateCard key={x.id} d={x} w={w} />)}</div>
     </div>
   );
 }

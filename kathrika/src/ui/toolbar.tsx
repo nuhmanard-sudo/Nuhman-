@@ -24,7 +24,7 @@ const marked = computed(() => { const p = project.value, pl = thePlayer(); retur
 const root = (): Tool[] => [
   tool('cut', 'cut', 'edit', onClip(() => {})),
   open('add', 'music', 'sound', 'sound'),
-  tool('add', 'text', 'text', () => { addText(); panel.value = { id: 'text' }; }),
+  tool('add', 'text', 'text', () => { addText(); panel.value = { id: 'text' }; }), open('add', 'style', 'titles', 'titles'),
   open('add', 'caption', 'captions', 'captions'), open('add', 'overlay', 'overlay', 'media', 'over'), open('add', 'sticker', 'sticker', 'sticker'), open('add', 'brush', 'draw', 'draw'),
   open('add', 'fx', 'effects', 'fx'), open('add', 'filter', 'filters', 'filter'), open('add', 'adjust', 'adjust', 'adjust'),
   open('add', 'canvas', 'canvas', 'canvas'), open('add', 'bg', 'background', 'canvas', 'bg'),
@@ -48,6 +48,7 @@ function tools(i: AnyItem, main: boolean): Tool[] {
   const anim = open('look', 'anim', 'animation', 'anim'), blend = open('look', 'blend', 'blend', 'blend'), place = open('shape', 'move', 'position', 'place'), track = open('shape', 'target', 'track', 'track');
   const kf = when('kf' in i && hasKeys(i, i.kind === 'media' || i.kind === 'text' || i.kind === 'sticker' ? 'place' : undefined), open('shape', 'key', 'ease', 'ease'));
   const stack = [tool('order', 'up', 'arrange', () => stackLayer(1)), tool('order', 'down', 'arrange', () => stackLayer(-1))];
+  const words = when(i.group && project.value!.layers.filter((l) => l.group === i.group && l.kind === 'text').length > (i.title ? 0 : 1), open('look', 'edit', 'title_words', 'titles', 'edit'));
   const over = (all?: boolean) => tool('order', 'layers', 'over_all', () => edit((p) => patch<FxItem | AdjustItem>(p, i.id, (x) => ({ ...x, all: !x.all || undefined }))), { on: !!all });
   switch (i.kind) {
     case 'media': {
@@ -67,10 +68,10 @@ function tools(i: AnyItem, main: boolean): Tool[] {
         ...(main ? [] : stack), ...when(main, open('shape', 'bg', 'background', 'canvas', 'bg')), ...common(i),
       ];
     }
-    case 'text': return [open('look', 'edit', 'edit', 'text', 'kb'), open('look', 'style', 'presets', 'text', 'look'), open('look', 'font', 'font', 'text', 'font'), open('look', 'adjust', 'style', 'text', 'style'), anim, split, del, ...ends, copy, open('look', 'caption', 'karaoke', 'text', 'hi'), track, blend, place, ...kf, ...stack, ...common(i)];
+    case 'text': return [open('look', 'edit', 'edit', 'text', 'kb'), ...words, open('look', 'style', 'presets', 'text', 'look'), open('look', 'font', 'font', 'text', 'font'), open('look', 'adjust', 'style', 'text', 'style'), anim, split, del, ...ends, copy, open('look', 'caption', 'karaoke', 'text', 'hi'), track, blend, place, ...kf, ...stack, ...common(i)];
     case 'sticker': {
       const d = stickerById(i.sticker), can = !!d?.color || d?.text !== undefined || i.sticker === 'emoji';
-      return [...(i.art ? [open('look', 'brush', 'edit', 'draw')] : [...when(can, open('look', 'edit', 'edit', 'sticker', 'edit')), open('look', 'replace', 'replace', 'sticker', 'swap')]), anim, split, del, ...ends, copy, track, blend, place, ...kf, ...stack, ...common(i)];
+      return [...words, ...(i.art ? [open('look', 'brush', 'edit', 'draw')] : [...when(can, open('look', 'edit', 'edit', 'sticker', 'edit')), open('look', 'replace', 'replace', 'sticker', 'swap')]), anim, split, del, ...ends, copy, track, blend, place, ...kf, ...stack, ...common(i)];
     }
     case 'fx': return [open('look', 'fx', 'effects', 'fx'), open('look', 'strength', 'strength', 'strength'), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
     case 'adjust': return [open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'strength', 'strength', 'strength'), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];

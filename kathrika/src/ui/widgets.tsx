@@ -49,10 +49,11 @@ export function Seg<T extends string>({ opts, value, onPick, small }: { opts: re
   return <div class={`seg ${small ? 'sm' : ''}`} role="tablist">{opts.map(([v, l]) => <button type="button" role="tab" key={v} aria-selected={v === value} class={v === value ? 'on' : ''} onClick={() => onPick(v)}>{l}</button>)}</div>;
 }
 
-export function Chips<T extends string>({ opts, value, onPick }: { opts: readonly (readonly [T, string])[]; value: T; onPick(v: T): void }) {
+/** Each choice has its value, what it shows, and a spoken name when that is only a picture. */
+export function Chips<T extends string>({ opts, value, onPick }: { opts: readonly (readonly [T, ComponentChildren, string?])[]; value: T; onPick(v: T): void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [value]);
-  return <div class="chips" ref={ref}>{opts.map(([v, l]) => <button type="button" key={v} class={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onPick(v)}>{l}</button>)}</div>;
+  return <div class="chips" ref={ref}>{opts.map(([v, l, name]) => <button type="button" key={v} class={v === value ? 'on' : ''} aria-label={name} aria-pressed={v === value} onClick={() => onPick(v)}>{l}</button>)}</div>;
 }
 export const cats = (list: readonly (readonly [string, string, string])[]): [string, string][] => list.map((c) => [c[0], catOf(c)]);
 
@@ -60,11 +61,27 @@ export function Toggle({ label, on, onSet, hint }: { label: string; on: boolean;
   return <label class="tg"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={(e) => { haptic(6); onSet(e.currentTarget.checked); }} /><i /></label>;
 }
 
+/** Press and hold, also where the browser has no such event of its own. The tap that ends it does nothing. */
+export function useHold(hold: (() => void) | undefined, tap: () => void) {
+  const timer = useRef(0), held = useRef(false), at = useRef([0, 0]);
+  const end = () => clearTimeout(timer.current), fire = () => { end(); if (held.current) return; held.current = true; hold!(); };
+  useEffect(() => end, []);
+  const onClick = () => { if (held.current) { held.current = false; return; } tap(); };
+  if (!hold) return { onClick };
+  return {
+    onClick,
+    onPointerDown: (e: PointerEvent) => { end(); held.current = false; at.current = [e.clientX, e.clientY]; if (e.button === 0) timer.current = window.setTimeout(fire, 480); },
+    onPointerMove: (e: PointerEvent) => { if (Math.hypot(e.clientX - at.current[0], e.clientY - at.current[1]) > 9) end(); },
+    onPointerUp: end, onPointerCancel: end, onPointerLeave: end,
+    onContextMenu: (e: MouseEvent) => { e.preventDefault(); fire(); },
+  };
+}
+
 /** Library cell: picture, name, chosen state. */
-export function Cell({ on, name, onClick, children, cls = '', hold }: { on?: boolean; name?: string; onClick(): void; cls?: string; hold?: () => void } & Kids) {
+export function Cell({ on, name, onClick, children, cls = '', hold, star }: { on?: boolean; name?: string; onClick(): void; cls?: string; hold?: () => void; star?: boolean } & Kids) {
   return (
-    <button type="button" class={`cell ${on ? 'on' : ''} ${cls}`} aria-pressed={on} onClick={onClick} onContextMenu={hold && ((e) => { e.preventDefault(); hold(); })}>
-      <span class="cell-p">{children}</span>{name && <span class="cell-n">{name}</span>}
+    <button type="button" class={`cell ${on ? 'on' : ''} ${cls}`} aria-pressed={on} {...useHold(hold, onClick)}>
+      <span class="cell-p">{children}{star && <i class="cell-s"><Icon n="star" s={13} /></i>}</span>{name && <span class="cell-n">{name}</span>}
     </button>
   );
 }

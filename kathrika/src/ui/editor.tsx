@@ -23,6 +23,7 @@ import { MaskPanel } from './panels/mask';
 import { BeatsPanel, MediaPanel, SoundPanel } from './panels/media';
 import { BlurPanel, ScenesPanel, SteadyPanel, StrengthPanel, TrackPanel } from './panels/motion';
 import { EqPanel, SilencePanel } from './panels/sound';
+import { TitlePanel } from './panels/titles';
 import { CaptionsPanel } from './panels/captions';
 import { TextPanel } from './panels/text';
 
@@ -30,10 +31,10 @@ const PANELS: Record<string, () => unknown> = {
   media: MediaPanel, sound: SoundPanel, text: TextPanel, sticker: StickerPanel, fx: FxPanel, filter: FilterPanel, adjust: AdjustPanel, anim: AnimPanel, trans: TransPanel,
   speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, edge: EdgePanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
   tools: ToolsPanel, view: ViewPanel, markers: MarkersPanel, look: LookPanel, cover: CoverPanel,
-  steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel,
+  steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel, titles: TitlePanel,
 };
 /** Panels that need room for a grid or a keyboard. */
-const TALL = new Set(['media', 'sound', 'text', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
+const TALL = new Set(['media', 'sound', 'text', 'titles', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
 export const full = signal(false);
 
 export function Editor() {

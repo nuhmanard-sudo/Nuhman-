@@ -26,6 +26,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .btn.big{min-height:52px;width:100%;font-size:17px;border-radius:14px}
 .btn:active:not(:disabled),.pill:active:not(:disabled){filter:brightness(.88)}
 .tx{min-height:40px;padding:0 10px;color:var(--tx2);font-weight:600;font-size:14px;white-space:nowrap}
+.tx.ic{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .tx:active{color:var(--tx)}
 .hint{color:var(--tx2);font-size:13px;line-height:1.45;padding:4px 2px}
 .hint.bad{color:#ff9a86}
@@ -255,6 +256,9 @@ select.in{width:auto;padding-right:6px}
 .cell.on .cell-p{box-shadow:0 0 0 2px var(--s1),0 0 0 4px var(--pri);color:var(--tx)}
 .cell-n{font-size:11.500px;line-height:1.2;color:var(--tx2);text-align:center;width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .cell.on .cell-n{color:var(--tx)}
+.cell-s{position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:10px;background:#000a;color:var(--pri);display:grid;place-items:center}
+.grid.mid{grid-template-columns:repeat(auto-fill,minmax(106px,1fr))}
+.mid .cell{width:112px}.mid .cell-p{width:112px;height:112px}
 .cell img{width:100%;height:100%;object-fit:cover}
 .cell em{position:absolute;right:4px;bottom:4px;font-style:normal;font-size:11px;background:#000a;border-radius:4px;padding:1px 4px}
 .cell b{position:absolute;right:4px;top:4px;min-width:22px;height:22px;border-radius:11px;background:var(--pri);color:var(--pri-t);display:grid;place-items:center;font-size:12px}
@@ -266,6 +270,8 @@ select.in{width:auto;padding-right:6px}
 .emo{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr))}
 .emo button{height:46px;font-size:28px;line-height:1}
 .fl{display:flex;gap:8px;align-items:center;padding:6px 0}
+.wf{display:flex;gap:6px;align-items:flex-start;padding:4px 0}
+.wf .in{flex:1;min-width:0;resize:none;line-height:1.4;padding-block:9px}
 .fl span{flex:none;color:var(--tx2);font-size:13px}
 .ratios{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0}
 .ratios button{flex:none;width:80px;padding:10px 4px 8px;border-radius:12px;display:flex;flex-direction:column;align-items:center;gap:3px}
@@ -295,6 +301,8 @@ select.in{width:auto;padding-right:6px}
 .cov .acts{flex-wrap:wrap}
 .title.lv{display:flex;align-items:center;gap:6px;color:var(--tx)}
 .btn.acc{background:var(--acc);color:#fff}
+.words .pill{position:relative}
+.words i{position:absolute;left:12px;right:12px;bottom:4px;height:3px;border-radius:2px}
 .mks>div{display:flex;align-items:center;gap:8px;padding:4px 0}
 .mks>.on .in{background:var(--s3)}
 .mks-t{width:74px;min-height:44px;text-align:left;color:var(--tx2);font-size:13px;font-variant-numeric:tabular-nums;flex:none}
@@ -326,6 +334,8 @@ select.in{width:auto;padding-right:6px}
 .snd-n{flex:1;min-width:0;text-align:left;min-height:48px;font-weight:600;position:relative}
 .snd-n small{display:block;color:var(--tx3);font-weight:500;font-size:12px}
 .snd-n .spin{position:absolute;right:4px;top:16px}
+.ib.fav{color:var(--tx3);width:36px}.ib.fav.on{color:var(--pri);background:none}
+.ib.fav.on path{fill:currentColor}.cell-s path{fill:currentColor}
 .rec{display:flex;flex-direction:column;align-items:center;gap:22px;padding:30px 0}
 .rec button{width:84px;height:84px;border-radius:50%;background:#fff;display:grid;place-items:center;transition:box-shadow .08s}
 .rec button i{width:66px;height:66px;border-radius:50%;background:var(--acc);transition:.15s}
@@ -392,7 +402,7 @@ body.kb .ed .pv{min-height:60px}
 .quick span{font-size:12px;line-height:1.2;color:var(--tx2);text-align:center}
 .tstrip{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:4px 16px}
 .tcard{flex:none;display:flex;flex-direction:column;gap:6px;text-align:left}
-.tcard>span{border-radius:12px;overflow:hidden;background:var(--s2);display:grid;place-items:center;width:100%}
+.tcard>span{position:relative;border-radius:12px;overflow:hidden;background:var(--s2);display:grid;place-items:center;width:100%}
 .tcard b{font-size:13px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tgrid{display:grid;gap:16px 12px;padding:12px 0;justify-content:center;align-items:start}
 .tview{display:flex;flex-direction:column;overflow:hidden}
