@@ -83,7 +83,7 @@ function TemplateView({ d }: { d: TemplateDef }) {
   return (
     <div class="page tview">
       <header class="top"><IconBtn n="back" label={t('back')} onClick={leave} /><b>{nameOf(d)}</b></header>
-      <div class="tbox" onClick={() => pl?.toggle()}><div ref={box} style={{ aspectRatio: `${p.w}/${p.h}` }} /></div>
+      <div class="tbox" onClick={() => pl?.toggle()}><div ref={box} style={{ aspectRatio: `${p.w}/${p.h}`, '--ar': p.w / p.h }} /></div>
       <div class="tbar"><i style={{ width: `${end ? (time / end) * 100 : 0}%` }} /></div>
       <footer>
         <p class="hint">{clock(end)}{d.slots ? ` · ${d.slots} ${t('slots_hint')}` : ''}</p>

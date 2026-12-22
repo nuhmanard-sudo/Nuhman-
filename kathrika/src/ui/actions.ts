@@ -7,13 +7,14 @@ import {
 import {
   addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
-import { BEAT_MUSIC, makeBeat, type Source } from '@/engine/beat';
+import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
 import { assetOf, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
 import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
 import { titleById } from '@/data/titles';
 import { grabStill, reverseClip } from '@/engine/media/tools';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
+import type { Cue } from '@/lib/cues';
 import { haptic } from '@/platform';
 import { chooseFiles } from './files';
 import { lang, nameOf, t } from './i18n';
@@ -174,12 +175,12 @@ export function addMain(list: Asset[]) {
   panel.value = null;
   thePlayer()?.seek(first.start + 0.001);
 }
-export function addOver(list: Asset[]) {
+export function addOver(list: Asset[], scale = 0.55) {
   const p = project.peek();
   if (!p || !list.length) return;
   let id = '';
   edit((q) => list.reduce((r, a, i) => {
-    const m = { ...clipFor(a), start: now(), tf: { x: list.length > 1 ? (i % 2 ? 0.16 : -0.16) : 0, y: list.length > 1 ? (Math.floor(i / 2) % 3) * 0.2 - 0.2 : 0, scale: 0.55, rot: 0, opacity: 1 } };
+    const m = { ...clipFor(a), start: now(), tf: { x: list.length > 1 ? (i % 2 ? 0.16 : -0.16) : 0, y: list.length > 1 ? (Math.floor(i / 2) % 3) * 0.2 - 0.2 : 0, scale, rot: 0, opacity: 1 } };
     id = m.id;
     return addLayer(r, m);
   }, q));
@@ -350,8 +351,8 @@ export function replaceWith(a: Asset) {
 
 /* ------------------------------------------------------------------ music */
 
-export async function findBeatsSel(): Promise<number | null> {
-  const i = selected.peek();
+export const findBeatsSel = () => findBeats(selected.peek());
+async function findBeats(i: AnyItem | null): Promise<number | null> {
   if (i?.kind !== 'audio') return null;
   busy.value = { text: t('find_beats') };
   try {
@@ -363,6 +364,18 @@ export async function findBeatsSel(): Promise<number | null> {
     edit((p) => patch<AudioItem>(p, i.id, (x) => ({ ...x, beats: r.beats })));
     return r.bpm;
   } catch { busy.value = null; say('no_beats'); return null; }
+}
+/** Music that plays while the item is shown: what its speed can go along with. */
+export const musicOver = (p: Project, i: AnyItem) => p.audio.filter((a) => a.start < i.start + i.dur - 0.3 && a.start + a.dur > i.start + 0.3 && a.dur > 2).sort((a, b) => +!!b.beats?.length - +!!a.beats?.length || b.dur - a.dur)[0] as AudioItem | undefined;
+/** Speeds the chosen clip up and down with the music. It keeps its length. */
+export async function rampToBeats() {
+  const i = selected.peek(), song = i && musicOver(project.peek()!, i);
+  if (i?.kind !== 'media' || !song) return;
+  if (!song.beats?.length && !(await findBeats(song))) return;
+  const beats = project.peek()!.audio.find((a) => a.id === song.id)?.beats ?? [], a = assetOf(i.asset), all = i.sub ? duration(i.sub) : a?.dur ?? 0;
+  const curve = beatRamp(i.dur, beats.map((b) => song.start + (b - song.in) / song.speed - i.start), Math.max(0.2, all - i.in));
+  edit((p) => patch<MediaItem>(p, i.id, (x) => ({ ...x, speed: 1, curve })));
+  haptic(14);
 }
 export function cutMainToBeats(every: number) {
   const i = selected.peek(), p = project.peek();
@@ -382,30 +395,7 @@ export function muteMain() {
 
 /* ------------------------------------------------------------------ captions */
 
-export interface Cue { start: number; end: number; text: string }
-/** Reads SRT, VTT and LRC. */
-export function parseCues(s: string): Cue[] {
-  s = s.replace(/\r/g, '').replace(/^\uFEFF/, '');
-  const sec = (h: string | undefined, m: string, x: string) => +(h ?? 0) * 3600 + +m * 60 + +x.replace(',', '.');
-  const out: Cue[] = [];
-  if (/-->/.test(s)) {
-    const re = /(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})[^\n]*\n([\s\S]*?)(?=\n\s*\n|\n\d+\s*\n\s*(?:\d+:)?\d{1,2}:\d{1,2}[.,]|$)/g;
-    for (const m of s.matchAll(re)) { const text = m[7].replace(/<[^>]+>|\{[^}]*\}/g, '').trim(); if (text) out.push({ start: sec(m[1], m[2], m[3]), end: sec(m[4], m[5], m[6]), text }); }
-    return out;
-  }
-  for (const line of s.split('\n')) {
-    const tags = [...line.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)], text = line.replace(/\[[^\]]*\]|<[^>]*>/g, '').trim();
-    for (const g of tags) out.push({ start: +g[1] * 60 + +g[2].replace(':', '.'), end: 0, text });
-  }
-  out.sort((a, b) => a.start - b.start);
-  out.forEach((c, i) => { c.end = Math.min(out[i + 1]?.start ?? c.start + 4, c.start + 8); });
-  return out.filter((c) => c.text);
-}
 export const captionsOf = (p: Project): TextItem[] => p.layers.filter((l): l is TextItem => l.kind === 'text' && !!l.cap).sort((a, b) => a.start - b.start);
-export function toSrt(list: TextItem[]): string {
-  const f = (s: number) => { const ms = Math.round(s * 1000), p = (n: number, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
-  return list.map((c, i) => `${i + 1}\n${f(c.start)} --> ${f(c.start + c.dur)}\n${c.text}\n`).join('\n');
-}
 export function setCaptions(cues: Cue[], keep = false) {
   const p = project.peek();
   if (!p || !cues.length) return;

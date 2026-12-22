@@ -1,14 +1,15 @@
 /** A video cut to music by itself. What is shown when follows from the plan alone, so the same clips can be put together again in another way. */
-import { clamp, MIN_DUR, newAudio, newMedia, type BeatPlan, type Id, type MediaItem, type Project } from './model';
+import { clamp, meanSpeed, MIN_DUR, newAudio, newMedia, type BeatPlan, type Id, type MediaItem, type Project } from './model';
 import { settle } from './ops';
 
 export interface Source { id: Id; dur: number; still: boolean }
 
 /** How the pictures follow each other: transitions in turn, or a movement inside every picture. */
-export const JOINS: { id: string; name: string; ml: string; trans: string[]; loop?: string }[] = [
+export const JOINS: { id: string; name: string; ml: string; trans: string[]; loop?: string; ramp?: boolean }[] = [
   { id: 'mix', name: 'Mixed', ml: 'പലതരം', trans: ['', 'rush-zoom', '', 'flash', 'whip-bounce', '', 'zoom-out', 'rgb-cut'] },
   { id: 'cut', name: 'Cuts only', ml: 'വെറും മുറി', trans: [''] },
   { id: 'pulse', name: 'Pulse', ml: 'തുടിപ്പ്', trans: [''], loop: 'l-beat' },
+  { id: 'ramp', name: 'Speed ramp', ml: 'വേഗം മാറി മാറി', trans: [''], ramp: true },
   { id: 'zoom', name: 'Zoom', ml: 'സൂം', trans: ['rush-zoom', 'zoom-out', 'punch-in'] },
   { id: 'whip', name: 'Whip', ml: 'വീശൽ', trans: ['whip-bounce', 'swoop', 'whip-corner'] },
   { id: 'flash', name: 'Flash', ml: 'ഫ്ലാഷ്', trans: ['flash', 'exposure'] },
@@ -24,6 +25,20 @@ const MOVES = ['l-zoom', 'l-pan', 'l-out', 'l-panl'];
 export const BEAT_SOUND = 'beat-music';
 
 function dice(seed: number) { let a = (seed * 0x9e3779b1) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+/**
+ * A speed curve for a clip that keeps its length: slow on every beat, fast on the way to the next. `at` are the beats in seconds from its
+ * start, `most` is how much of the video there is to show, `end` the speed at which it is left.
+ */
+export function beatRamp(dur: number, at: number[], most: number, end = 0.5): [number, number][] {
+  const SLOW = 0.5, FAST = 2.6, inside = at.filter((b) => b > 0.15 && b < dur - 0.15), nth = Math.ceil(inside.length / 10) || 1;
+  const marks = [0, ...inside.filter((_, i) => i % nth === 0), dur], pts: [number, number][] = [[0, SLOW]];
+  for (let i = 1; i < marks.length; i++) { const a = marks[i - 1], d = marks[i] - a; pts.push([a + d * 0.3, SLOW], [a + d * 0.74, FAST], [marks[i], i === marks.length - 1 ? end : SLOW]); }
+  // how much of the video goes by between two moments, when the speed changes evenly in its logarithm along the video
+  let sum = 0;
+  const far = pts.map(([t, v], i) => { if (i) { const [t0, v0] = pts[i - 1]; sum += v === v0 ? (t - t0) * v : ((t - t0) * Math.log(v / v0)) / (1 / v0 - 1 / v); } return sum; }), k = Math.min(1, most / sum);
+  return pts.map(([, v], i) => [far[i] / sum, +(v * k).toFixed(3)]);
+}
 
 /** Main clips for a plan. `beats` are the seconds of the music's beats. */
 export function beatClips(plan: BeatPlan, src: Source[], beats: number[]): MediaItem[] {
@@ -53,9 +68,10 @@ export function beatClips(plan: BeatPlan, src: Source[], beats: number[]): Media
   const len = (n: number) => cuts[n + 1] - cuts[n], trans = shots.map((_, n) => { const id = join.trans[n % join.trans.length]; return id && n < shots.length - 1 ? { id, dur: +Math.min(join.id === 'soft' ? 0.5 : 0.32, Math.min(len(n), len(n + 1)) * 0.45).toFixed(3) } : undefined; });
   return shots.map(({ s, k }, n) => {
     const a = src[s], dur = len(n) + ((trans[n - 1]?.dur ?? 0) + (trans[n]?.dur ?? 0)) / 2, part = a.dur / times[s], speed = a.still || a.dur >= dur ? 1 : Math.max(0.3, a.dur / dur);
+    const curve = join.ramp && !a.still ? beatRamp(dur, [], a.dur, 2.6) : undefined, used = dur * (curve ? meanSpeed({ in: 0, dur, speed, curve }) : speed);
     return newMedia(a.id, Math.max(MIN_DUR, dur), {
-      fit: 'fill', muted: true, speed, trans: trans[n],
-      in: a.still ? 0 : +clamp(part * k + (part - dur) * (plan.seed ? roll() : 0.35), 0, Math.max(0, a.dur - dur * speed)).toFixed(3),
+      fit: 'fill', muted: true, speed: curve ? 1 : speed, curve, trans: trans[n],
+      in: a.still ? 0 : +clamp(part * k + (part - used) * (plan.seed ? roll() : 0.35), 0, Math.max(0, a.dur - used)).toFixed(3),
       anim: join.loop ? { loop: { id: join.loop, dur: step } } : a.still ? { loop: { id: MOVES[(n + plan.seed) % MOVES.length], dur } } : undefined,
     });
   });

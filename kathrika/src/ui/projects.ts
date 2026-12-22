@@ -8,7 +8,7 @@ import { db } from '@/lib/db';
 import { openZip, packZip, ZIP_MOST, type ZipEntry } from '@/lib/zip';
 import { loadMyFonts, myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
-import { myLooks } from './mine';
+import { myLooks, myStickers, setStickers } from './mine';
 import { loadDrafts, promptBox, whole } from './state';
 
 /** Days a deleted project can still be brought back. */
@@ -24,6 +24,7 @@ async function needed(): Promise<Set<Id>> {
   add(whole());
   for (const x of ownTemplates.peek()) add(x.p);
   for (const l of myLooks.peek().color) if (l.lut) s.add(l.lut.asset);
+  for (const id of myStickers.peek()) s.add(id);
   return s;
 }
 /** Deletes those of the given files that nothing uses any more. */
@@ -89,7 +90,7 @@ export const templateOf = (x: OwnTemplate): TemplateDef => ({ id: 'own:' + x.id,
 
 /* ------------------------------------------------------------------ backups */
 
-interface Backup { app: 'kathrika'; v: 1; projects: Project[]; thumbs: Record<Id, string>; assets: Asset[]; fonts: Omit<MyFont, 'data' | 'raw'>[]; templates?: OwnTemplate[]; looks?: typeof myLooks.value }
+interface Backup { app: 'kathrika'; v: 1; projects: Project[]; thumbs: Record<Id, string>; assets: Asset[]; fonts: Omit<MyFont, 'data' | 'raw'>[]; templates?: OwnTemplate[]; looks?: typeof myLooks.value; stickers?: Id[] }
 const fontsOf = (p: Project): Set<string> => { const s = new Set<string>(); every(p, (i) => { if (i.kind === 'text') { s.add(i.style.font); for (const m of i.marks ?? []) if (m.font) s.add(m.font); } }); return s; };
 
 /** Everything the given projects need in one file: photos, videos, sounds and added fonts too. Without `ids`: all projects, templates and looks. */
@@ -97,12 +98,14 @@ export async function backup(ids: Id[] | null, on: (share: number) => void): Pro
   const projects = (await all()).filter((p) => (ids ? ids.includes(p.id) : !p.trash)), templates = ids ? undefined : ownTemplates.peek(), looks = ids ? undefined : myLooks.peek(), from = [...projects, ...(templates ?? []).map((x) => x.p)];
   const need = new Set(from.flatMap((p) => [...assetIds(p)])), letters = new Set(from.flatMap((p) => [...fontsOf(p)])), thumbs: Record<Id, string> = {}, files: ZipEntry[] = [], list: Asset[] = [];
   for (const l of looks?.color ?? []) if (l.lut) need.add(l.lut.asset);
+  const stickers = ids ? undefined : myStickers.peek();
+  for (const id of stickers ?? []) need.add(id);
   for (const p of projects) { const s = await db.get<string>('kv', 'thumb:' + p.id).catch(() => undefined); if (s) thumbs[p.id] = s; }
   for (const id of need) { const a = assets.peek().get(id), b = a && made(id) ? await blobOf(id).catch(() => null) : null; if (a && b) { list.push(a); files.push({ name: `files/${id}`, data: b }); } }
   const fonts = myFonts.peek().filter((f) => !ids || letters.has(f.id));
   for (const f of fonts) files.push({ name: `fonts/${f.id}`, data: new Blob([f.data]) }, { name: `fonts/${f.id}.raw`, data: new Blob([f.raw]) });
   if (files.reduce((s, f) => s + f.data.size, 0) > ZIP_MOST) throw new RangeError('too_big');
-  const what: Backup = { app: 'kathrika', v: 1, projects, thumbs, assets: list, fonts: fonts.map(({ data: _, raw: __, ...f }) => f), templates, looks };
+  const what: Backup = { app: 'kathrika', v: 1, projects, thumbs, assets: list, fonts: fonts.map(({ data: _, raw: __, ...f }) => f), templates, looks, stickers };
   return packZip([{ name: 'kathrika.json', data: new Blob([JSON.stringify(what)]) }, ...files], on);
 }
 
@@ -134,6 +137,7 @@ export async function restore(file: Blob, on: (share: number) => void): Promise<
   const mine = new Set(ownTemplates.peek().map((x) => x.id)), more = (b.templates ?? []).filter((x) => !mine.has(x.id));
   if (more.length) await keep([...ownTemplates.peek(), ...more]);
   if (b.looks) { const l = myLooks.peek(), add = <T extends { id: Id }>(x: T[], y: T[] = []) => [...x, ...y.filter((z) => !x.some((q) => q.id === z.id))]; myLooks.value = { text: add(l.text, b.looks.text), color: add(l.color, b.looks.color) }; await db.put('kv', 'looks', myLooks.peek()).catch(() => {}); }
+  if (b.stickers?.length) setStickers([...myStickers.peek(), ...b.stickers.filter((id) => assets.peek().has(id))]);
   await loadDrafts();
   return n;
 }

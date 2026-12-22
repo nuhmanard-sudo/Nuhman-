@@ -417,6 +417,7 @@ select.in{width:auto;padding-right:6px}
 .rec p{color:var(--tx2);text-align:center}
 .cues>div{display:flex;gap:6px;align-items:center;padding:3px 0}
 .cues>div.on .in{background:var(--s3)}
+.cues .in{resize:none;field-sizing:content}
 .cues button{width:52px;min-height:44px;color:var(--tx3);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
 .tap{display:flex;flex-direction:column;gap:10px;height:100%}
 .tapbig{flex:1;min-height:150px;border-radius:16px;background:var(--s2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;position:relative;touch-action:none}
@@ -450,6 +451,7 @@ body.kb .ed .low{height:auto;padding-bottom:0}
 body.kb .ed .tl,body.kb .ed .bar,body.kb .ed .plus,body.kb .ed .tp{display:none}
 body.kb .ed .sheet{position:relative;max-height:calc(var(--vh,100dvh)*.58)}
 body.kb .ed .pv{min-height:60px}
+.cell-p .stk{object-fit:contain;padding:8%}
 .fonts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:8px 0}
 .font{border-radius:11px;background:var(--s2);overflow:hidden;display:flex;flex-direction:column;align-items:center;padding-bottom:6px;min-height:72px}
 .font small{color:var(--tx3);font-size:11px;padding:0 6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

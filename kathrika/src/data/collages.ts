@@ -29,6 +29,8 @@ const poly = (id: string, ...shapes: [number, number][][]): CollageDef => ({
 const top = (s: CellDef['s'], x: number, y: number, w: number, h = w): CellDef => ({ b: [x - w / 2, y - h / 2, w, h], s, top: true });
 
 export const COLLAGES: CollageDef[] = [
+  grid('a'),
+
   grid('ab'), grid('a/b'), grid('aab'), grid('abb'), grid('a/a/b'), grid('a/b/b'),
   poly('slant2', [[0, 0], [0.62, 0], [0.38, 1], [0, 1]], [[0.62, 0], [1, 0], [1, 1], [0.38, 1]]),
   poly('slope2', [[0, 0], [1, 0], [1, 0.4], [0, 0.6]], [[0, 0.6], [1, 0.4], [1, 1], [0, 1]]),

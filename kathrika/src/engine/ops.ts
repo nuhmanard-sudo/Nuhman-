@@ -476,7 +476,6 @@ export function detachAudio(p: Project, id: Id): { p: Project; id: Id } | null {
 /* ------------------------------------------------------------------ keyframes */
 
 const NEAR = 0.05;
-/** What one tap on the keyframe button records, depending on the tool that is open. */
 /** Fits a ready-made title, built on a square, onto a canvas: the parts keep their sizes and distances, and its middle goes where it belongs. */
 export function placeTitle(p: { w: number; h: number }, d: { layers: LayerItem[]; at: readonly [number, number] }, start = 0, group?: Id): LayerItem[] {
   const s = Math.min(p.w, p.h), kx = s / p.w, ky = s / p.h;
@@ -489,6 +488,7 @@ export function placeTitle(p: { w: number; h: number }, d: { layers: LayerItem[]
   });
 }
 
+/** What one tap on the keyframe button records, depending on the tool that is open. */
 export const KEYSETS = {
   place: ['x', 'y', 'scale', 'rot', 'opacity'],
   vol: ['vol'],

@@ -45,7 +45,7 @@ export async function loadAssets(): Promise<void> {
 }
 
 /** Names and lengths of built-in sounds, filled in when the sound library loads. */
-export const builtinSounds = new Map<Id, { name: string; dur: number }>();
+export const builtinSounds = new Map<Id, { name: string; ml?: string; dur: number }>();
 
 export function assetOf(id: Id): Asset | undefined {
   const real = assets.value.get(id);
@@ -170,8 +170,13 @@ async function probeImage(id: Id, file: Blob, name: string): Promise<Partial<Ass
 function cover(src: CanvasImageSource, w: number, h: number, size = 200): string {
   const k = size / Math.min(w, h) , c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(Math.min(w * k, size * 2))); c.height = Math.max(1, Math.round(Math.min(h * k, size * 2)));
-  c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.72);
+  const x = c.getContext('2d')!;
+  x.drawImage(src, 0, 0, c.width, c.height);
+  // logos and stickers keep their see-through ground
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let clear = false;
+  for (let i = 3; i < d.length && !clear; i += 4) clear = d[i] < 240;
+  return c.toDataURL(clear ? 'image/webp' : 'image/jpeg', clear ? 0.8 : 0.72);
 }
 
 export function openInput(file: Blob) { return new Input({ source: new BlobSource(file), formats: ALL_FORMATS }); }

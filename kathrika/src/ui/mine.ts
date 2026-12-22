@@ -13,6 +13,11 @@ export const myLooks = signal<Looks>({ text: [], color: [] });
 void db.get<Looks>('kv', 'looks').then((l) => { if (l) myLooks.value = { text: [...myLooks.peek().text, ...l.text], color: [...myLooks.peek().color, ...l.color] }; }).catch(() => {});
 const set = (l: Looks) => { myLooks.value = l; void db.put('kv', 'looks', l).catch(() => {}); };
 
+/** Pictures and GIFs from the phone that are used as stickers, the newest first. */
+export const myStickers = signal<Id[]>([]);
+void db.get<Id[]>('kv', 'stickers').then((l) => { if (l) myStickers.value = [...new Set([...myStickers.peek(), ...l])]; }).catch(() => {});
+export const setStickers = (l: Id[]) => { myStickers.value = [...new Set(l)]; void db.put('kv', 'stickers', myStickers.peek()).catch(() => {}); };
+
 /** Asks for a name and keeps the look. */
 export async function keepLook<K extends keyof Looks>(kind: K, look: Omit<Looks[K][number], 'id' | 'name'>) {
   const l = myLooks.peek(), name = await promptBox(t('look_name'), `${t('my_look')} ${l[kind].length + 1}`, t('save'));

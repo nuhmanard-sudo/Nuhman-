@@ -11,7 +11,8 @@ declare global { interface Window { Capacitor?: NativeBridge; claude?: Partial<C
 const cap = () => (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform() ? window.Capacitor : null);
 export const native = (): 'android' | 'ios' | null => (cap()?.getPlatform() as 'android' | 'ios') ?? null;
 export const isIOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
-const hosted = () => typeof window !== 'undefined' && typeof window.claude?.use === 'function';
+/** On a claude.ai page. */
+export const hosted = () => typeof window !== 'undefined' && typeof window.claude?.use === 'function';
 
 /** A tiny tick under the finger, where the phone can do that. */
 export function haptic(ms = 10) {

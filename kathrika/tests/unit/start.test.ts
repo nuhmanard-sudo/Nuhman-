@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { COLLAGES } from '@/data/collages';
 import { transById, clipAnimById } from '@/data';
 import { MUSIC } from '@/data/audio/music';
-import { BEAT_MUSIC, beatClips, JOINS, makeBeat, type Source } from '@/engine/beat';
+import { BEAT_MUSIC, beatClips, beatRamp, JOINS, makeBeat, type Source } from '@/engine/beat';
 import { cellItems, cellsOf, collageOf, layoutsFor, STILL, swapCells, tidy } from '@/engine/collage';
-import { duration, newMedia, newProject, newText, transDur, type MediaItem, type Project } from '@/engine/model';
+import { duration, newMedia, newProject, newText, speedNow, srcSpan, srcTime, transDur, type MediaItem, type Project } from '@/engine/model';
 import { addLayer, insertMain, remove, setCanvas } from '@/engine/ops';
 
 const still = (n: number): Source[] => Array.from({ length: n }, (_, i) => ({ id: 'p' + i, dur: 0, still: true })), grid = (bpm: number, n = 200) => Array.from({ length: n }, (_, k) => (k * 60) / bpm);
 const collage = (n: number, over: Partial<Project> = {}) => tidy(newProject({ w: 1080, h: 1350, ...collageOf(Array.from({ length: n }, (_, i) => newMedia('p' + i, 3))), ...over }));
 
 describe('collage', () => {
-  it('has a layout for two to nine pictures, none of them reaching outside', () => {
+  it('has a layout for up to nine pictures, none of them reaching outside', () => {
     for (let n = 2; n <= 9; n++) expect(layoutsFor(n).length, String(n)).toBeGreaterThan(3);
     for (const d of COLLAGES) for (const [w, h] of [[1080, 1920], [1920, 1080]]) for (const c of cellsOf(d, w, h, { gap: 2, pad: 2, round: 4 })) {
       const u = 2 / 100 * 1080 - 1e-6;
@@ -31,7 +31,9 @@ describe('collage', () => {
     expect(cellItems(q).map((i) => i.id)).toEqual([ids[0], ids[1], ids[3], ids[4]]);
     expect(cellItems(q).map((i) => i.cell)).toEqual([0, 1, 2, 3]);
     expect(layoutsFor(4).some((d) => d.id === q.collage!.id)).toBe(true);
-    expect(tidy(remove(q, ids.slice(1))).collage).toBeUndefined;
+    const one = tidy(remove(q, ids.slice(1)));
+    expect(cellItems(one)[0]).toMatchObject({ id: ids[0], cell: 0, tf: { x: 0, y: 0 } }); expect(cellItems(one)[0].frame![0]).toBeGreaterThan(0.9); expect(one.collage!.id).toBe('a');
+    expect(tidy(remove(one, [ids[0]])).collage).toBeUndefined();
   });
   it('swaps two pictures and follows the canvas', () => {
     const p = collage(3), [a, b] = cellItems(p), q = swapCells(p, a.id, b.id);
@@ -53,6 +55,20 @@ describe('photo', () => {
     expect(p.main).toHaveLength(1); expect(p.layers).toHaveLength(3); expect(duration(p)).toBe(STILL);
     expect(tidy(p)).toBe(p);
   });
+});
+
+describe('speed that goes with the music', () => {
+  const near = (c: MediaItem, t: number) => speedNow(c, t);
+  it('is slow on the beats, fast in between, and keeps the length of the clip', () => {
+    const beats = [0.8, 1.6, 2.4, 3.2], c = newMedia('v', 4, { in: 1, curve: beatRamp(4, beats, 20) });
+    for (const b of [0, ...beats]) { expect(near(c, b + 0.02)).toBeLessThan(0.75); expect(near(c, b + 0.8 * 0.74)).toBeGreaterThan(2); }
+    expect(c.curve!.every((p, i) => !i || p[0] > c.curve![i - 1][0])).toBe(true); expect(c.curve![0][0]).toBe(0); expect(c.curve!.at(-1)![0]).toBeCloseTo(1, 9);
+    expect(srcTime(c, 4)).toBeCloseTo(1 + srcSpan(c), 6);
+  });
+  it('never asks for more than the video has', () => {
+    for (const most of [0.7, 2, 3.5]) { const c = newMedia('v', 4, { curve: beatRamp(4, [1, 2, 3], most) }); expect(srcSpan(c)).toBeLessThan(most * 1.01); expect(srcSpan(c)).toBeGreaterThan(most * 0.95); }
+  });
+  it('leaves out beats when there are too many to see', () => { expect(beatRamp(30, Array.from({ length: 80 }, (_, i) => i * 0.37), 99).length).toBeLessThan(40); });
 });
 
 describe('beat video', () => {

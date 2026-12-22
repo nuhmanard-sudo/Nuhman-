@@ -7,16 +7,18 @@ import { FILTER_CATS } from '@/data/filters';
 import { STICKER_CATS } from '@/data/stickers';
 import { TRANSITION_CATS } from '@/data/transitions';
 import type { AnimKind } from '@/engine/anim';
+import { assetOf } from '@/engine/media/assets';
 import { newMedia, newProject, newText, transDur, type AdjustItem, type AnimRef, type FxItem, type FxRef, type MediaItem, type Project, type StickerItem, type TextItem } from '@/engine/model';
 import { applyAll, patch, setTransAll } from '@/engine/ops';
 import { isJoinedScript } from '@/ml/script';
-import { addColorLayer, addFxLayer, addSticker } from '../actions';
+import { addColorLayer, addFxLayer, addOver, addSticker, importAll } from '../actions';
+import { chooseFiles } from '../files';
 import { Icon } from '../icons';
 import { nameOf, t, type Str } from '../i18n';
-import { clipAtHead, edit, panel, project, say, seal, sel, selected, thePlayer } from '../state';
+import { clipAtHead, confirmBox, edit, panel, project, say, seal, sel, selected, thePlayer } from '../state';
 import { endOf, snapOf, StickerThumb, Thumb } from '../thumbs';
 import { Item, starsFirst, useShelf } from '../shelf';
-import { dropLook, keepLook, myLooks, type ColorLook } from '../mine';
+import { dropLook, keepLook, myLooks, myStickers, setStickers, type ColorLook } from '../mine';
 import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
 
 const S = 68;
@@ -181,7 +183,7 @@ const EMOJI = '😀 😂 🥰 😍 😎 🤩 🥳 😭 😡 😱 🤔 🙄 😴 
 /** Stickers that read more than plain words out of their text. */
 const HINT: Record<string, Str> = { breaking: 'st_break', poll: 'st_poll', views: 'st_num', 'five-stars': 'st_num', 'percent-ring': 'st_num' };
 export function StickerPanel() {
-  const shelf = useShelf('sticker', STICKERS, STICKER_CATS), i = selected.value, own = i?.kind === 'sticker' ? i : null, d = own && stickerById(own.sticker), extra = useSignal('');
+  const shelf = useShelf('sticker', STICKERS, STICKER_CATS, [['mine', t('mine')]], STICKER_CATS[0][0]), i = selected.value, own = i?.kind === 'sticker' ? i : null, d = own && stickerById(own.sticker), extra = useSignal('');
   const edits = own && panel.value?.tab === 'edit';
   const put = (f: Partial<StickerItem>, tag = '') => edit((p) => patch<StickerItem>(p, own!.id, (x) => ({ ...x, ...f })), tag);
   if (edits && d) {
@@ -194,11 +196,19 @@ export function StickerPanel() {
       </Sheet>
     );
   }
+  /** Pictures from the phone: they stay in this list, and one alone is put to use at once. */
+  const pickOwn = async () => { const l = (await importAll(await chooseFiles('image/*', true))).filter((a) => a.kind === 'image'); if (!l.length) return; setStickers([...l.map((a) => a.id), ...myStickers.peek()]); if (l.length === 1) addOver(l, 0.4); };
   const tap = (id: string, text?: string) => { if (own && panel.value?.tab === 'swap') { put({ sticker: id, text, color: undefined }); panel.value = null; } else { addSticker(id, text); panel.value = { id: 'sticker' }; } };
   return (
     <Sheet title={t('sticker')} tall tabs={shelf.tabs}>
       {shelf.field}
-      {shelf.at === 'emoji' ? (
+      {shelf.at === 'mine' && <p class="hint">{t('own_stk')}</p>}
+      {shelf.at === 'mine' ? (
+        <div class="grid">
+          <button type="button" class="cell pickbig" onClick={() => void pickOwn()}><span class="cell-p"><Icon n="plus" s={26} /></span><span class="cell-n">{t('from_phone')}</span></button>
+          {myStickers.value.flatMap((id) => assetOf(id) ?? []).map((a) => <Cell key={a.id} name={a.name} onClick={() => addOver([a], 0.4)} hold={() => void confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true).then((y) => { if (y) setStickers(myStickers.peek().filter((x) => x !== a.id)); })}><img src={a.thumb} alt="" loading="lazy" class="stk" /></Cell>)}
+        </div>
+      ) : shelf.at === 'emoji' ? (
         <>
           <div class="emo">{EMOJI.map((e) => <button type="button" key={e} onClick={() => tap('emoji', e)}>{e}</button>)}</div>
           <form class="fl" onSubmit={(e) => { e.preventDefault(); if (extra.value.trim()) { tap('emoji', extra.value.trim()); extra.value = ''; } }}><input class="in" placeholder="😊" value={extra.value} aria-label="emoji" onInput={(e) => { extra.value = e.currentTarget.value; }} /><button type="submit" class="btn" aria-label={t('add')}><Icon n="plus" s={18} /></button></form>

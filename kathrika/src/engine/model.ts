@@ -244,7 +244,6 @@ export interface Project {
   audio: AudioItem[];
   /** Keep text, overlays and sounds attached to the clip they start on. */
   link: boolean;
-  /** A moment of the video, or a picture of its own. */
   /** A moment of the video, or a picture instead of it, or `sub`: either one with things put on top. */
   cover?: { t: number; asset?: Id; sub?: Project };
   markers?: Marker[];

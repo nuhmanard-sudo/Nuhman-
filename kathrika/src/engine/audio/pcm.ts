@@ -44,8 +44,8 @@ export interface SoundLibrary { sfx: SoundInfo[]; sfxCats: [string, string, stri
 let lib: Promise<SoundLibrary> | null = null;
 export function soundLibrary(): Promise<SoundLibrary> {
   return (lib ??= call<SoundLibrary>({ op: 'list' }).then((l) => {
-    for (const s of l.sfx) if (!builtinSounds.has('sfx:' + s.id)) builtinSounds.set('sfx:' + s.id, { name: s.name, dur: s.dur ?? 1 });
-    for (const m of l.music) builtinSounds.set('music:' + m.id, { name: m.name, dur: m.dur ?? 30 });
+    for (const s of l.sfx) if (!builtinSounds.has('sfx:' + s.id)) builtinSounds.set('sfx:' + s.id, { name: s.name, ml: s.ml, dur: s.dur ?? 1 });
+    for (const m of l.music) builtinSounds.set('music:' + m.id, { name: m.name, ml: m.ml, dur: m.dur ?? 30 });
     return l;
   }));
 }
@@ -67,7 +67,7 @@ export function ensurePcm(id: Id): Promise<Pcm> {
   let j = jobs.get(id);
   if (!j) {
     j = load(id).then(
-      (p) => { ready.set(id, p); jobs.delete(id); if (id.startsWith('sfx:')) builtinSounds.set(id, { name: assetOf(id)?.name ?? '', dur: p.len / p.sr }); pcmVersion.value++; return p; },
+      (p) => { ready.set(id, p); jobs.delete(id); if (id.startsWith('sfx:')) builtinSounds.set(id, { name: assetOf(id)?.name ?? '', ml: builtinSounds.get(id)?.ml, dur: p.len / p.sr }); pcmVersion.value++; return p; },
       (e) => { failed.add(id); jobs.delete(id); pcmVersion.value++; throw e; },
     );
     jobs.set(id, j);

@@ -7,7 +7,7 @@ import { assetOf, isStill } from '@/engine/media/assets';
 import { bezier, clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { applyAll, find, hasKeys, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt } from '@/engine/ops';
 import { sourceSize } from '../geometry';
-import { keySet, shapeFor } from '../actions';
+import { keySet, musicOver, rampToBeats, shapeFor } from '../actions';
 import { toSource, toView, type Part } from '@/engine/gl/map';
 import { Icon } from '../icons';
 import { lang, t, type Str } from '../i18n';
@@ -37,6 +37,7 @@ export function SpeedPanel() {
   if (!i) return null;
   const still = i.kind === 'media' && isStill(assetOf(i.asset));
   const v = i.kind === 'media' && i.curve ? meanSpeed(i) : i.speed, put = (s: number, c?: [number, number][], tag = 'speed') => edit((p) => setSpeed(p, i.id, s, c), tag);
+  const song = i.kind === 'media' && !still ? musicOver(project.value!, i) : undefined;
   const LO = Math.log(0.1), HI = Math.log(16), curve = (i.kind === 'media' && i.curve) || null;
   return (
     <Sheet title={t('speed')} onReset={v !== 1 || curve ? () => put(1, undefined, '') : undefined} tabs={i.kind === 'media' && !still ? <Seg opts={[['normal', t('normal')], ['curve', t('curve')]]} value={tab.value} onPick={(x) => { tab.value = x; }} /> : undefined}>
@@ -50,6 +51,7 @@ export function SpeedPanel() {
         <>
           <div class="ramps">
             <button type="button" class={curve ? '' : 'on'} onClick={() => put(1, undefined, '')}><Icon n="close" s={20} /><span>{t('none')}</span></button>
+            {song && <button type="button" onClick={() => void rampToBeats().then(() => hear(6))}><Icon n="beat" s={24} /><span>{t('to_beat')}</span></button>}
             {RAMPS.map((r) => <button type="button" key={r.id} class={curve && JSON.stringify(curve) === JSON.stringify(r.c) ? 'on' : ''} onClick={() => { put(1, r.c, ''); hear(6); }}><svg viewBox="0 0 48 30"><path d={r.c.map(([x, s], k) => `${k ? 'L' : 'M'}${2 + x * 44} ${rampY(s) * 26 + 2}`).join('')} /></svg><span>{lang.value === 'ml' ? r.ml : r.en}</span></button>)}
           </div>
           {curve && <Ramp pts={curve} onPts={(c) => put(1, c)} />}

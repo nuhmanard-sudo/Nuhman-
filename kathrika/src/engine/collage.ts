@@ -50,7 +50,7 @@ const alike = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.
 /** Puts the pictures of a collage where its layout says. With more or fewer pictures than places it takes the first layout that fits. */
 function lay(p: Project): Project {
   const items = cellItems(p), c = p.collage!;
-  if (items.length < 2) return items.length ? p : { ...p, collage: undefined };
+  if (!items.length) return { ...p, collage: undefined };
   const def = [layoutById(c.id), ...layoutsFor(items.length)].find((d) => d?.n === items.length);
   if (!def) return p;
   // the colour between the pictures also runs around the ones that lie on top
