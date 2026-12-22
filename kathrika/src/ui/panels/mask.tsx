@@ -3,16 +3,19 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { MASK_SHAPES } from '@/data/maskShapes';
 import { brush, maskTextShape, outline, usable } from '@/engine/gl/field';
-import { clamp, maskAt, type Mask, type MediaItem, type Stroke } from '@/engine/model';
+import { clamp, maskAt, type AdjustItem, type AnyItem, type FxItem, type Mask, type MediaItem, type Stroke } from '@/engine/model';
 import { patch, setProps } from '@/engine/ops';
 import { haptic } from '@/platform';
-import { boxOf, type Box } from '../geometry';
+import { maskBox, type Box } from '../geometry';
 import { Icon } from '../icons';
 import { nameOf, t } from '../i18n';
 import { edit, now, project, say, seal, selected, thePlayer } from '../state';
 import { Cell, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
 
 const KEYED = { x: 'mx', y: 'my', w: 'mw', h: 'mh', rot: 'mr', feather: 'mf' } as const;
+/** What a mask can be on. */
+export type Masked = MediaItem | FxItem | AdjustItem;
+export const canMask = (i: AnyItem | null | undefined): i is Masked => i?.kind === 'media' || i?.kind === 'fx' || i?.kind === 'adjust';
 /** Changes a mask. What moves over time gets a keyframe at the line. */
 export const setMask = (id: string, d: Partial<Mask>, tag = 'mask:' + id) => edit((p) => patch<MediaItem>(p, id, (i) => {
   if (!i.mask) return i;
@@ -31,13 +34,13 @@ const PLAIN: [Mask['type'], string, string, string][] = [['line', 'Half', 'à´ªà´
 const kindOf = (m: Mask | undefined): Kind => (m?.type === 'text' || m?.type === 'pen' || m?.type === 'brush' ? m.type : 'shape');
 const BLANK: Omit<Mask, 'type'> = { x: 0, y: 0, w: 0.6, h: 0.6, rot: 0, feather: 0, round: 0, invert: false };
 /** A box of the picture's own shape, as wide as asked, that is `ar` times as wide as it is high. */
-const boxFor = (i: MediaItem, ar: number, w = 0.62) => { const b = boxOf(project.peek()!, i, clamp(now(), i.start, i.start + i.dur - 0.001)), a = b ? b.w / b.h : 1, h = (w * a) / ar; return h > 0.8 ? { w: (0.8 * ar) / a, h: 0.8 } : { w, h }; };
+const boxFor = (i: Masked, ar: number, w = 0.62) => { const b = maskBox(project.peek()!, i, clamp(now(), i.start, i.start + i.dur - 0.001)), a = b ? b.w / b.h : 1, h = (w * a) / ar; return h > 0.8 ? { w: (0.8 * ar) / a, h: 0.8 } : { w, h }; };
 
 export function MaskPanel() {
-  const i = selected.value as MediaItem | null, kind = useKind(i?.mask);
+  const i = selected.value as Masked | null, kind = useKind(i?.mask);
   void thePlayer()?.time.value;
   useEffect(() => { open.value = false; }, [i?.id]);
-  if (i?.kind !== 'media') return null;
+  if (!canMask(i)) return null;
   const m = i.mask && maskAt(i, clamp(now() - i.start, 0, i.dur)), start = (d: Partial<Mask> & Pick<Mask, 'type'>) => edit((p) => patch<MediaItem>(p, i.id, (x) => { const { mx: _1, my: _2, mw: _3, mh: _4, mr: _5, mf: _6, ...kf } = x.kf ?? {}; return { ...x, mask: { ...BLANK, feather: x.mask?.feather ?? 0, invert: x.mask?.invert ?? false, ...d }, kf: Object.keys(kf).length ? kf : undefined }; }));
   const clear = () => { edit((p) => patch<MediaItem>(p, i.id, (x) => { const { mx: _1, my: _2, mw: _3, mh: _4, mr: _5, mf: _6, ...kf } = x.kf ?? {}; return { ...x, mask: undefined, kf: Object.keys(kf).length ? kf : undefined }; })); open.value = false; };
   const go = (k: Kind) => {
@@ -109,7 +112,7 @@ function closeOutline(id: string) {
 
 const cl = (v: number) => clamp(v, 0.03, 6);
 /** The mask over the picture, with what can be dragged. `k` is screen pixels per project pixel. */
-export function MaskHandles({ k, b, i }: { k: number; b: Box; i: MediaItem }) {
+export function MaskHandles({ k, b, i }: { k: number; b: Box; i: Masked }) {
   const m = maskAt(i, clamp(now() - i.start, 0, i.dur))!, w = m.w * b.w * k, h = m.h * b.h * k, wide = m.type === 'line' || m.type === 'band';
   const drag = (f: (dx: number, dy: number) => void) => (e: PointerEvent) => {
     e.stopPropagation(); e.preventDefault();
@@ -137,7 +140,7 @@ export function MaskHandles({ k, b, i }: { k: number; b: Box; i: MediaItem }) {
 }
 
 /** Points of a drawn outline. While it is open, a tap adds one; the first point closes it. */
-function Outline({ i, m, w, h, turn, done }: { i: MediaItem; m: Mask; w: number; h: number; turn: number; done?: boolean }) {
+function Outline({ i, m, w, h, turn, done }: { i: Masked; m: Mask; w: number; h: number; turn: number; done?: boolean }) {
   const pts = m.pts ?? [], ref = useRef<HTMLDivElement>(null);
   /** From the screen to fractions of this box, which may be turned. */
   const at = (e: PointerEvent): [number, number] => { const r = ref.current!.getBoundingClientRect(), dx = e.clientX - (r.left + r.right) / 2, dy = e.clientY - (r.top + r.bottom) / 2, a = (-turn * Math.PI) / 180; return [(dx * Math.cos(a) - dy * Math.sin(a)) / w, (dx * Math.sin(a) + dy * Math.cos(a)) / h]; };
@@ -166,7 +169,7 @@ function Outline({ i, m, w, h, turn, done }: { i: MediaItem; m: Mask; w: number;
 }
 
 /** Painting: the finger's line shows at once, the picture follows when it is lifted. */
-function Paint({ i, m, w, h, turn }: { i: MediaItem; m: Mask; w: number; h: number; turn: number }) {
+function Paint({ i, m, w, h, turn }: { i: Masked; m: Mask; w: number; h: number; turn: number }) {
   const cv = useRef<HTMLCanvasElement>(null), line = useRef<Stroke | null>(null);
   const at = (e: PointerEvent): [number, number] => { const r = cv.current!.getBoundingClientRect(), dx = e.clientX - (r.left + r.right) / 2, dy = e.clientY - (r.top + r.bottom) / 2, a = (-(turn + m.rot) * Math.PI) / 180, x = dx - m.x * w, y = dy - m.y * h; return [(x * Math.cos(a) - y * Math.sin(a)) / (w * m.w), (x * Math.sin(a) + y * Math.cos(a)) / (h * m.h)]; };
   const draw = () => {

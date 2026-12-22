@@ -2,11 +2,11 @@
 import { computed } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { stickerById } from '@/data';
-import { assetOf } from '@/engine/media/assets';
+import { assetOf, isLoop } from '@/engine/media/assets';
 import type { AdjustItem, AnyItem, FxItem, Id, Project } from '@/engine/model';
 import { find, hasKeys, markerAt, patch } from '@/engine/ops';
 import { chooseFiles } from './files';
-import { addSplitScreen, addText, copySel, deleteSel, detachSel, freezeSel, reverseSel, shiftClip, splitHere, stackLayer, toggleLayer } from './actions';
+import { addArea, addSplitScreen, addText, copySel, deleteSel, detachSel, freezeSel, reverseSel, shiftClip, splitHere, stackLayer, toggleLayer } from './actions';
 import { apartSel, combineSel, copyItems, copyLook, flag, groupSel, markHere, pasteItems, splitEverything, startChoosing, trimTo } from './arrange';
 import { Icon, type IconName } from './icons';
 import { t, type Str } from './i18n';
@@ -30,7 +30,7 @@ const root = (): Tool[] => [
   open('add', 'music', 'sound', 'sound'),
   tool('add', 'text', 'text', () => { addText(); panel.value = { id: 'text' }; }), open('add', 'style', 'titles', 'titles'),
   open('add', 'caption', 'captions', 'captions'), open('add', 'overlay', 'overlay', 'media', 'over'), open('add', 'sticker', 'sticker', 'sticker'), open('add', 'brush', 'draw', 'draw'),
-  open('add', 'fx', 'effects', 'fx'), open('add', 'filter', 'filters', 'filter'), open('add', 'adjust', 'adjust', 'adjust'),
+  open('add', 'fx', 'effects', 'fx'), open('add', 'filter', 'filters', 'filter'), open('add', 'adjust', 'adjust', 'adjust'), tool('add', 'area', 'hide_area', addArea),
   ...(project.value?.collage ? [open('add', 'collage', 'collage', 'collage')] : when(!project.value?.photo, tool('add', 'collage', 'split_screen', async () => void addSplitScreen(await chooseFiles(PICTURES))))),
   open('add', 'canvas', 'canvas', 'canvas'), open('add', 'bg', 'background', 'canvas', 'bg'),
   tool('order', 'flag', 'marker', markHere, { on: marked.value }),
@@ -65,7 +65,7 @@ function tools(i: AnyItem, main: boolean): Tool[] {
       ];
       return [
         split, ...when(i.sub, tool('order', 'edit', 'open_in', openCombined), tool('order', 'apart', 'uncombine', apartSel)),
-        ...when(video || a?.kind === 'scene', open('cut', 'speed', 'speed', 'speed')), ...when(sound, open('sound', 'volume', 'volume', 'volume')),
+        ...when(video || isLoop(i.asset), open('cut', 'speed', 'speed', 'speed')), ...when(sound, open('sound', 'volume', 'volume', 'volume')),
         anim, open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), del, ...ends,
         open('shape', 'crop', 'crop', 'crop'), open('shape', 'mask', 'mask', 'mask'), open('shape', 'border', 'border', 'edge'), open('look', 'chroma', 'chroma', 'chroma'), blend, open('look', 'opacity', 'opacity', 'blend'), place, ...kf,
         ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')),
@@ -83,8 +83,8 @@ function tools(i: AnyItem, main: boolean): Tool[] {
       const d = stickerById(i.sticker), can = !!d?.color || d?.text !== undefined || i.sticker === 'emoji';
       return [...words, ...(i.art ? [open('look', 'brush', 'edit', 'draw')] : [...when(can, open('look', 'edit', 'edit', 'sticker', 'edit')), open('look', 'replace', 'replace', 'sticker', 'swap')]), anim, split, del, ...ends, copy, track, blend, place, ...kf, ...stack, ...common(i)];
     }
-    case 'fx': return [open('look', 'fx', 'effects', 'fx'), open('look', 'strength', 'strength', 'strength'), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
-    case 'adjust': return [open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'strength', 'strength', 'strength'), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
+    case 'fx': return [open('look', 'fx', 'effects', 'fx'), open('shape', 'area', 'area', 'area'), open('look', 'strength', 'strength', 'strength'), ...when(i.mask, track), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
+    case 'adjust': return [open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('shape', 'area', 'area', 'area'), open('look', 'strength', 'strength', 'strength'), ...when(i.mask, track), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
     case 'audio': return [split, open('sound', 'volume', 'volume', 'volume'), open('sound', 'beat', 'beats', 'beats'), open('cut', 'speed', 'speed', 'speed'), del, ...ends, open('sound', 'voice', 'voice', 'voice'), open('sound', 'eq', 'eq', 'eq'), open('sound', 'denoise', 'denoise', 'denoise'), ...kf, open('sound', 'silence', 'silence', 'silence'), tool('sound', 'sync', 'sync', () => void syncSel()), copy, ...common(i)];
   }
 }

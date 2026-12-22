@@ -30,6 +30,7 @@ const e = (id: string, name: string, ml: string, glsl: string, o: Partial<FxDef>
 
 cat = 'basic';
 e('blur', 'Blur', 'ബ്ലർ', `vec4 fx(vec2 uv){ return mix(T(uv), B(uv), sat(uAmt*1.4)); }`, { blur: 0.03 });
+e('cover', 'Solid colour', 'ഒറ്റ നിറം', `vec4 fx(vec2 uv){ return put(T(uv), uColor, uAmt); }`, { color: '#101010', amt: 1 });
 e('pixelate', 'Pixelate', 'പിക്സൽ', `
 vec4 fx(vec2 uv){ float n = mix(160., 9., sqrt(uAmt)*mix(.6,1.,uA)); vec2 g = vec2(n*uRes.x/uRes.y, n);
   vec2 q = (floor(uv*g)+.5)/g; return mix(T(uv), T(q), step(.001,uAmt)); }`, { a: { name: 'Size', ml: 'വലിപ്പം', def: 0.5 }, amt: 0.5 });

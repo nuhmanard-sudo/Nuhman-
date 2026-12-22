@@ -5,12 +5,15 @@ import { db } from '@/lib/db';
 import { uid, type Id, type MediaItem } from '../model';
 import { parseCube, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
+import { readLoop, type Loop } from './loops';
 
 export type AssetKind = 'video' | 'image' | 'audio' | 'scene' | 'lut';
 export interface Asset {
   id: Id; kind: AssetKind; name: string; mime: string; size: number;
   w: number; h: number; dur: number;
   fps?: number;
+  /** Length of one round of a picture that moves, such as a GIF. */
+  loop?: number;
   /** Video with sound. */
   audio?: boolean;
   created: number;
@@ -30,6 +33,7 @@ const blobs = new Map<Id, Blob>();
 const urls = new Map<Id, string>();
 const bitmaps = new Map<Id, ImageBitmap | HTMLImageElement>();
 const luts = new Map<Id, LutData>();
+const loops = new Map<Id, Loop>();
 
 const setAsset = (a: Asset) => { const m = new Map(assets.peek()); m.set(a.id, a); assets.value = m; };
 
@@ -56,6 +60,8 @@ export function assetOf(id: Id): Asset | undefined {
 }
 /** Still pictures and scenes can be any length on the timeline. */
 export const isStill = (a: Asset | undefined) => !a || a.kind === 'image' || a.kind === 'scene';
+/** Any length too, but something happens in them: they can be fast or slow, and a cut carries on where the first part stopped. */
+export const isLoop = (id: Id) => id.startsWith('scene:') || !!assetOf(id)?.loop;
 
 export async function blobOf(id: Id): Promise<Blob> {
   let b = blobs.get(id);
@@ -85,8 +91,7 @@ export function kindOf(f: Blob, name: string): AssetKind | null {
 
 export class ImportError extends Error { constructor(readonly code: 'unknown' | 'unreadable' | 'heic' | 'codec', readonly file: string) { super(code); } }
 
-/** Reads a file into the library. Storing the copy continues in the background. */
-/** `extra` is added to what is found out about the file. As a function it is asked once size and length are known. */
+/** Reads a file into the library. Storing the copy continues in the background. `extra` is added to what is found out about the file. As a function it is asked once size and length are known. */
 export async function importFile(file: Blob, name = (file as File).name ?? 'file', extra: Partial<Asset> | ((a: Asset) => Partial<Asset>) = {}): Promise<Asset> {
   const kind = kindOf(file, name);
   if (!kind) throw new ImportError('unknown', name);
@@ -129,7 +134,7 @@ export async function deleteAsset(id: Id) {
   assets.value = m;
   const u = urls.get(id);
   if (u) URL.revokeObjectURL(u);
-  for (const c of [urls, blobs, bitmaps, luts, strips]) c.delete(id);
+  for (const c of [urls, blobs, bitmaps, luts, loops, strips]) c.delete(id);
   await Promise.all([db.del('assets', id), db.del('blobs', id)]).catch(() => {});
 }
 
@@ -157,8 +162,9 @@ async function probeImage(id: Id, file: Blob, name: string): Promise<Partial<Ass
   let b: ImageBitmap | HTMLImageElement;
   try { b = await decodeImage(file); } catch { throw new ImportError(/\.hei[cf]$/i.test(name) || /hei[cf]/.test(file.type) ? 'heic' : 'unreadable', name); }
   bitmaps.set(id, b);
-  const [w, h] = sizeOf(b);
-  return { w, h, thumb: cover(b, w, h) };
+  const [w, h] = sizeOf(b), l = await readLoop(file);
+  if (l) loops.set(id, l);
+  return { w, h, thumb: cover(b, w, h), loop: l?.dur };
 }
 
 function cover(src: CanvasImageSource, w: number, h: number, size = 200): string {
@@ -247,7 +253,16 @@ export function bitmapOf(id: Id, ready: () => void): { src: ImageBitmap | HTMLIm
   }
   return null;
 }
-export async function ensureBitmap(id: Id) { if (!bitmaps.has(id)) bitmaps.set(id, await decodeImage(await blobOf(id))); }
+export async function ensureBitmap(id: Id) {
+  if (!bitmaps.has(id)) bitmaps.set(id, await decodeImage(await blobOf(id)));
+  if (assetOf(id)?.loop && !loops.has(id)) { const l = await readLoop(await blobOf(id)); if (l) loops.set(id, l); }
+}
+/** A picture that moves, or null while it loads. */
+export function loopOf(id: Id, ready: () => void): Loop | null {
+  const l = loops.get(id), key = 'loop:' + id;
+  if (!l && !loading.has(key)) { loading.add(key); ensureBitmap(id).then(() => { if (loops.has(id)) { loading.delete(key); ready(); } }, () => {}); }
+  return l ?? null;
+}
 
 export function lutOf(id: Id): LutData | undefined {
   const l = luts.get(id);

@@ -6,7 +6,7 @@ import { ensurePcm } from '@/engine/audio/pcm';
 import { assetOf, importFile } from '@/engine/media/assets';
 import { followOn } from '@/engine/media/follow';
 import type { Job } from '@/engine/media/watch';
-import { clamp, duration, MIN_DUR, newMedia, newProject, srcSpan, srcTime, tfAt, type AudioItem, type Keyframe, type KfProp, type MediaItem, type Project, type StickerItem, type TextItem } from '@/engine/model';
+import { clamp, duration, maskAt, MIN_DUR, newMedia, newProject, srcSpan, srcTime, tfAt, type AudioItem, type Keyframe, type KfProp, type MediaItem, type Project, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { followPath, patch, setInner } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { t, type Str } from './i18n';
@@ -60,18 +60,18 @@ type Placed = MediaItem | TextItem | StickerItem;
 /** Lets the chosen item move along with whatever is inside the frame, from the line to the item's end. */
 export async function trackSel(resize: boolean) {
   const p = project.peek(), i = selected.peek(), box = target.peek(), from = now();
-  if (!p || !box || !i || !('tf' in i)) return;
+  if (!p || !box || !i || !('tf' in i || ('mask' in i && i.mask))) return;
   const to = i.start + i.dur, hide = new Set(p.layers.filter((l) => l.id === i.id || l.kind === 'text' || l.kind === 'sticker').map((l) => l.id));
   const r = await working('tracking', 'track_none', (job) => followOn(p, hide, box, from, to, job));
   if (!r) return;
   const steps = r.steps;
   if (steps.length < 4) return say('track_none');
-  const base = tfAt(i, from - i.start), s0 = steps[0], old = i.kf ?? {}, path: Partial<Record<KfProp, Keyframe[]>> = {};
-  const put = (k: 'x' | 'y' | 'scale', f: (s: (typeof steps)[number]) => number) => { path[k] = [...(old[k] ?? []).filter((x) => x.t < from - i.start - 0.01), ...steps.map((s) => ({ t: s.t - i.start, v: f(s) }))]; };
+  const m = 'tf' in i ? null : maskAt(i, from - i.start)!, base = 'tf' in i ? tfAt(i, from - i.start) : m!, s0 = steps[0], old = i.kf ?? {}, path: Partial<Record<KfProp, Keyframe[]>> = {};
+  const put = (k: KfProp, f: (s: (typeof steps)[number]) => number) => { path[k] = [...(old[k] ?? []).filter((x) => x.t < from - i.start - 0.01), ...steps.map((s) => ({ t: s.t - i.start, v: f(s) }))]; };
   const grow = (k: number) => (resize ? k / s0.k : 1);
-  put('x', (s) => s.x + (base.x - s0.x) * grow(s.k)); put('y', (s) => s.y + (base.y - s0.y) * grow(s.k));
-  if (resize) put('scale', (s) => base.scale * grow(s.k));
-  edit((q) => patch<Placed>(q, i.id, (x) => followPath(x, path, { x: 0.0025, y: 0.0025, scale: 0.01 })));
+  put(m ? 'mx' : 'x', (s) => s.x + (base.x - s0.x) * grow(s.k)); put(m ? 'my' : 'y', (s) => s.y + (base.y - s0.y) * grow(s.k));
+  if (resize && m) { put('mw', (s) => m.w * grow(s.k)); put('mh', (s) => m.h * grow(s.k)); } else if (resize) put('scale', (s) => (base as Transform).scale * grow(s.k));
+  edit((q) => patch<Placed>(q, i.id, (x) => followPath(x, path, { x: 0.0025, y: 0.0025, mx: 0.0025, my: 0.0025, scale: 0.01 })));
   const pl = thePlayer(), last = steps[steps.length - 1];
   if (r.lost) { say('track_lost', undefined, 5000); pl?.seek(last.t); target.value = { ...box, x: last.x, y: last.y }; return; }
   panel.value = null;

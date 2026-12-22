@@ -2,7 +2,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { needsWatching, scenesIn, watchClip } from '@/engine/media/watch';
-import { clamp, srcTime, type AnyItem, type MediaItem } from '@/engine/model';
+import { clamp, maskAt, srcTime, type AnyItem, type MediaItem } from '@/engine/model';
 import { hasKeys, patch, setProps, splitMany, valueAt } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { clock } from '../clock';
@@ -56,16 +56,17 @@ export function StrengthPanel() {
 export function TrackPanel() {
   const i = selected.value, size = useSignal(false);
   useEffect(() => {
-    const p = project.peek()!, b = Math.min(p.w, p.h) * 0.24;
-    target.value = { x: 0, y: 0, w: b / p.w, h: b / p.h };
     // starts from the line, so the line has to be on the item
     const c = selected.peek(), pl = thePlayer();
     if (c && pl) { pl.pause(); if (now() < c.start || now() > c.start + c.dur - 0.3) pl.seek(c.start + 0.001); }
+    // a hidden spot follows what is under it; other things follow whatever the frame is put on
+    const p = project.peek()!, b = Math.min(p.w, p.h) * 0.24, m = c && !('tf' in c) && 'mask' in c && c.mask ? maskAt(c, clamp(now() - c.start, 0, c.dur)) : undefined;
+    target.value = m && m.type !== 'line' && m.type !== 'band' ? { x: m.x, y: m.y, w: clamp(m.w, 0.04, 0.9), h: clamp(m.h, 0.04, 0.9) } : { x: 0, y: 0, w: b / p.w, h: b / p.h };
     return () => { target.value = null; };
   }, [i?.id]);
-  if (!i || !('tf' in i)) return null;
+  if (!i || !('tf' in i || ('mask' in i && i.mask))) return null;
   return (
-    <Sheet title={t('track')} onReset={hasKeys(i, 'place') ? () => edit((p) => patch<MediaItem>(p, i.id, (x) => { const { x: _x, y: _y, scale: _s, ...kf } = x.kf ?? {}; return { ...x, kf: Object.keys(kf).length ? kf : undefined }; })) : undefined}>
+    <Sheet title={t('track')} onReset={hasKeys(i, 'tf' in i ? 'place' : 'mask') ? () => edit((p) => patch<MediaItem>(p, i.id, (x) => { const { x: _x, y: _y, scale: _s, mx: _1, my: _2, mw: _3, mh: _4, ...rest } = x.kf ?? {}, kf = 'tf' in x ? { ...rest, ...(_1 && { mx: _1 }), ...(_2 && { my: _2 }), ...(_3 && { mw: _3 }), ...(_4 && { mh: _4 }) } : rest; return { ...x, kf: Object.keys(kf).length ? kf : undefined }; })) : undefined}>
       <p class="hint">{t(project.value!.main.length ? 'track_hint' : 'track_no')}</p>
       <Toggle label={t('track_size')} on={size.value} onSet={(v) => { size.value = v; }} />
       <button type="button" class="btn pri big" disabled={!project.value!.main.length} onClick={() => void trackSel(size.value)}><Icon n="target" s={20} />{t('track_go')}</button>

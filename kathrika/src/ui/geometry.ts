@@ -33,6 +33,8 @@ export function pictureOf(p: Project, i: MediaItem, t: number): Box | null {
   const k = tfAt(i, t - i.start).scale, a = (b.rot * Math.PI) / 180, d = (-e.foot / 2) * k;
   return { ...b, cx: b.cx - d * Math.sin(a), cy: b.cy + d * Math.cos(a), w: b.w - 2 * e.b * k, h: b.h - (2 * e.b + e.foot) * k };
 }
+/** What an item's mask is measured on: its picture, or the whole canvas for effects and colour. */
+export const maskBox = (p: Project, i: AnyItem, t: number): Box | null => (i.kind === 'media' ? pictureOf(p, i, t) : { cx: p.w / 2, cy: p.h / 2, w: p.w, h: p.h, rot: 0 });
 export type Pan = NonNullable<MediaItem['pan']>;
 export const PAN0: Pan = { x: 0, y: 0, z: 1 };
 /** Moves the picture behind its window by canvas pixels and brings it `f` times closer, never so far that the window shows an edge. */

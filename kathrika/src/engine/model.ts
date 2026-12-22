@@ -95,6 +95,8 @@ export interface Crop {
   x: number; y: number; w: number; h: number; turn: 0 | 1 | 2 | 3;
   /** Straightening, in degrees. The picture grows just enough to leave no empty corners. */
   tilt?: number;
+  /** Perspective from side to side and from top to bottom, -100..100. */
+  kx?: number; ky?: number;
 }
 
 /** Border around a picture. Sizes are percent of the canvas's short side; `foot` is extra room below, as on an instant photo. */
@@ -208,8 +210,9 @@ export interface StickerItem extends Item {
   anim?: { in?: AnimRef; out?: AnimRef; loop?: AnimRef };
 }
 
-export interface FxItem extends Item { kind: 'fx'; fx: FxRef; all?: boolean; str?: number; kf?: Keyframes }
-export interface AdjustItem extends Item, ColorProps { kind: 'adjust'; all?: boolean; str?: number; kf?: Keyframes }
+/** Effects and colour over everything below. With a mask only that part of the picture changes. */
+export interface FxItem extends Item { kind: 'fx'; fx: FxRef; all?: boolean; str?: number; mask?: Mask; kf?: Keyframes }
+export interface AdjustItem extends Item, ColorProps { kind: 'adjust'; all?: boolean; str?: number; mask?: Mask; kf?: Keyframes }
 export type LayerItem = MediaItem | TextItem | StickerItem | FxItem | AdjustItem;
 
 export interface AudioItem extends Item, SoundProps {
@@ -324,7 +327,7 @@ export const strengthAt = (i: { str?: number; kf?: Keyframes }, t: number): numb
 
 export const MASK_KEYS = { mx: 'x', my: 'y', mw: 'w', mh: 'h', mr: 'rot', mf: 'feather' } as const;
 /** The mask `t` seconds into the clip. The same object when nothing about it moves. */
-export function maskAt(i: MediaItem, t: number): Mask | undefined {
+export function maskAt(i: { mask?: Mask; kf?: Keyframes }, t: number): Mask | undefined {
   const { mask, kf } = i;
   if (!mask || !kf) return mask;
   let m = mask;
@@ -511,6 +514,8 @@ export const newSticker = (sticker: string, start: number, dur: number, over: Pa
 export const newFx = (id: string, start: number, dur: number, over: Partial<FxItem> = {}): FxItem => ({
   kind: 'fx', id: uid('f'), fx: { id, amt: 1, speed: 1 }, start, dur, lane: 0, ...over,
 });
+/** A frame in the middle for an effect that is only wanted in one place, `k` of the short side wide. */
+export const areaMask = (p: { w: number; h: number }, type: Mask['type'], k = 0.4): Mask => { const s = Math.min(p.w, p.h) * k; return { type, x: 0, y: 0, w: s / p.w, h: s / p.h, rot: 0, feather: 0, round: type === 'rect' ? 0.15 : 0, invert: false }; };
 export const newAdjust = (start: number, dur: number, over: Partial<AdjustItem> = {}): AdjustItem => ({
   kind: 'adjust', id: uid('a'), start, dur, lane: 0, ...over,
 });

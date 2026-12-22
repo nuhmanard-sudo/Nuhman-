@@ -97,6 +97,7 @@ export class Gl {
       case gl.INT: case gl.BOOL: return { fn: (v) => gl.uniform1i(loc, +(v as number)), zero: 0 };
       case gl.FLOAT_VEC2: return { fn: (v) => gl.uniform2fv(loc, v as number[]), zero: zeros(2) };
       case gl.FLOAT_VEC3: return { fn: (v) => gl.uniform3fv(loc, v as number[]), zero: zeros(3) };
+      case gl.FLOAT_MAT3: return { fn: (v) => gl.uniformMatrix3fv(loc, true, v as number[]), zero: zeros(9) };
       case gl.FLOAT_VEC4: return { fn: (v) => gl.uniform4fv(loc, v as number[]), zero: zeros(4) };
       case gl.SAMPLER_2D: case gl.SAMPLER_3D: {
         const is3d = type === gl.SAMPLER_3D;

@@ -3,11 +3,12 @@ import { signal, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { VOICES } from '@/engine/audio/dsp';
 import { mediaBox, PATTERNS } from '@/engine/gl/compositor';
-import { assetOf } from '@/engine/media/assets';
+import { assetOf, isStill } from '@/engine/media/assets';
 import { bezier, clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { applyAll, find, hasKeys, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt } from '@/engine/ops';
 import { sourceSize } from '../geometry';
 import { keySet, shapeFor } from '../actions';
+import { toSource, toView, type Part } from '@/engine/gl/map';
 import { Icon } from '../icons';
 import { lang, t, type Str } from '../i18n';
 import { clipAtHead, edit, now, panel, pick, project, promptBox, say, seal, sel, selected, thePlayer, view } from '../state';
@@ -34,15 +35,16 @@ const RAMPS: { id: string; en: string; ml: string; c: [number, number][] }[] = [
 export function SpeedPanel() {
   const i = selected.value as MediaItem | AudioItem | null, tab = useSignal<'normal' | 'curve'>(i?.kind === 'media' && i.curve ? 'curve' : 'normal');
   if (!i) return null;
+  const still = i.kind === 'media' && isStill(assetOf(i.asset));
   const v = i.kind === 'media' && i.curve ? meanSpeed(i) : i.speed, put = (s: number, c?: [number, number][], tag = 'speed') => edit((p) => setSpeed(p, i.id, s, c), tag);
   const LO = Math.log(0.1), HI = Math.log(16), curve = (i.kind === 'media' && i.curve) || null;
   return (
-    <Sheet title={t('speed')} onReset={v !== 1 || curve ? () => put(1, undefined, '') : undefined} tabs={i.kind === 'media' ? <Seg opts={[['normal', t('normal')], ['curve', t('curve')]]} value={tab.value} onPick={(x) => { tab.value = x; }} /> : undefined}>
+    <Sheet title={t('speed')} onReset={v !== 1 || curve ? () => put(1, undefined, '') : undefined} tabs={i.kind === 'media' && !still ? <Seg opts={[['normal', t('normal')], ['curve', t('curve')]]} value={tab.value} onPick={(x) => { tab.value = x; }} /> : undefined}>
       {tab.value === 'normal' || i.kind === 'audio' ? (
         <>
           <Chips opts={[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => [String(x), `${x}x`] as [string, string])} value={curve ? '' : String(i.speed)} onPick={(x) => put(+x, undefined, '')} />
           <Slider label={t('speed')} value={Math.round(((Math.log(i.speed) - LO) / (HI - LO)) * 1000) / 10} min={0} max={100} step={0.5} def={Math.round(((0 - LO) / (HI - LO)) * 1000) / 10} fmt={() => `${(curve ? v : i.speed).toFixed(2)}x`} onInput={(x) => { const s = Math.exp(LO + (x / 100) * (HI - LO)); put(Math.abs(s - 1) < 0.03 ? 1 : +s.toFixed(2)); }} />
-          <Toggle label={t('keep_pitch')} on={i.keepPitch} onSet={(on) => setClip({ keepPitch: on })} />
+          {!still && <Toggle label={t('keep_pitch')} on={i.keepPitch} onSet={(on) => setClip({ keepPitch: on })} />}
         </>
       ) : (
         <>
@@ -53,7 +55,7 @@ export function SpeedPanel() {
           {curve && <Ramp pts={curve} onPts={(c) => put(1, c)} />}
         </>
       )}
-      {i.kind === 'media' && (curve ? curve.some((x) => x[1] < 1) : i.speed < 1) && <Toggle label={t('smooth_slow')} hint={t('smooth_hint')} on={!!i.smooth} onSet={(on) => setClip({ smooth: on || undefined })} />}
+      {i.kind === 'media' && !still && (curve ? curve.some((x) => x[1] < 1) : i.speed < 1) && <Toggle label={t('smooth_slow')} hint={t('smooth_hint')} on={!!i.smooth} onSet={(on) => setClip({ smooth: on || undefined })} />}
       <p class="hint">{i.dur.toFixed(1)}s</p>
     </Sheet>
   );
@@ -116,34 +118,32 @@ export function DenoisePanel() {
 
 /* ------------------------------------------------------------------ crop */
 
-type Rect = { x: number; y: number; w: number; h: number };
-const toView = (r: Rect, n: number): Rect => { for (; n > 0; n--) r = { x: 1 - r.y - r.h, y: r.x, w: r.h, h: r.w }; return r; };
-const toSource = (r: Rect, n: number) => toView(r, (4 - n) % 4);
-
 export function CropPanel() {
   const i = selected.value as MediaItem | null, id = i?.id, shape = useSignal('free');
-  const turn = i?.crop?.turn ?? 0, tilt = i?.crop?.tilt;
+  const turn = i?.crop?.turn ?? 0, { tilt, kx, ky } = i?.crop ?? {};
   useEffect(() => {
     const p = project.value, c = p && (find(p, id)?.item as MediaItem | undefined);
     if (!p || !c) return;
     const [sw, sh] = sourceSize(p, { ...c, crop: undefined }), [w, h] = turn % 2 ? [sh, sw] : [sw, sh], k = 1080 / Math.min(w, h);
-    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, bg: undefined, off: undefined, crop: { x: 0, y: 0, w: 1, h: 1, turn, tilt }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, frame: undefined, edge: undefined }] };
-  }, [id, turn, tilt, i?.tf.flipX, i?.tf.flipY]);
+    view.value = { ...p, w: Math.round(w * k), h: Math.round(h * k), bg: { t: 'color', c: '#000000' }, layers: [], audio: [], main: [{ ...c, start: c.start, bg: undefined, off: undefined, crop: { x: 0, y: 0, w: 1, h: 1, turn, tilt, kx, ky }, fit: 'fit', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, flipX: c.tf.flipX, flipY: c.tf.flipY }, kf: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, frame: undefined, edge: undefined }] };
+  }, [id, turn, tilt, kx, ky, i?.tf.flipX, i?.tf.flipY]);
   useEffect(() => () => { view.value = null; }, []);
   if (!i) return null;
-  const set = (c: Crop | undefined, tag = '') => setCrop({ crop: c && (c.x > 0.001 || c.y > 0.001 || c.w < 0.999 || c.h < 0.999 || c.turn || c.tilt) ? c : undefined }, tag);
-  const full = { x: 0, y: 0, w: 1, h: 1, turn, tilt } as Crop;
+  const set = (c: Crop | undefined, tag = '') => setCrop({ crop: c && (c.x > 0.001 || c.y > 0.001 || c.w < 0.999 || c.h < 0.999 || c.turn || c.tilt || c.kx || c.ky) ? c : undefined }, tag);
+  const full = { x: 0, y: 0, w: 1, h: 1, turn, tilt, kx, ky } as Crop;
   const asp = (v: string) => {
     shape.value = v;
     if (v === 'free') return;
     if (v === 'orig') return set(full);
     const [sw, sh] = sourceSize(project.peek()!, { ...i, crop: undefined }), a = (turn % 2 ? sh / sw : sw / sh), [x, y] = v.split(':').map(Number), r = x / y;
     const w = r < a ? r / a : 1, h = r < a ? 1 : a / r;
-    set({ ...toSource({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }, turn), turn, tilt });
+    set({ ...toSource({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }, turn), turn, tilt, kx, ky });
   };
   return (
     <Sheet title={t('crop')} onReset={i.crop || i.tf.flipX || i.tf.flipY ? () => { shape.value = 'free'; setCrop({ crop: undefined, tf: { ...i.tf, flipX: undefined, flipY: undefined } }); } : undefined}>
       <Slider label={t('straighten')} value={tilt ?? 0} min={-45} max={45} step={0.5} unit="°" onInput={(v) => set({ ...(i.crop ?? full), tilt: v || undefined }, 'tilt')} />
+      <Slider label={t('persp_v')} value={ky ?? 0} min={-100} max={100} onInput={(v) => set({ ...(i.crop ?? full), ky: v || undefined }, 'ky')} />
+      <Slider label={t('persp_h')} value={kx ?? 0} min={-100} max={100} onInput={(v) => set({ ...(i.crop ?? full), kx: v || undefined }, 'kx')} />
       <Chips opts={[['free', t('free')], ['orig', t('original')], ...['9:16', '16:9', '1:1', '4:5', '3:4', '4:3', '2.35:1'].map((x) => [x, x] as [string, string])]} value={shape.value} onPick={asp} />
       <div class="row acts">
         <button type="button" class="pill" onClick={() => set({ ...(i.crop ?? full), turn: ((turn + 1) % 4) as Crop['turn'] })}><Icon n="rotate" s={18} />90°</button>
@@ -168,12 +168,12 @@ const setCrop = (d: Partial<MediaItem>, tag = '') => edit((p) => {
 
 /** The crop frame drawn over the whole picture. */
 export function CropBox({ w, h }: { w: number; h: number }) {
-  const i = selected.value as MediaItem | null, base = useRef<Rect | null>(null), from = useRef({ x: 0, y: 0 });
+  const i = selected.value as MediaItem | null, base = useRef<Part | null>(null), from = useRef({ x: 0, y: 0 });
   if (!i) return null;
   const turn = i.crop?.turn ?? 0;
-  const fx = (r: Rect): Rect => ({ x: i.tf.flipX ? 1 - r.x - r.w : r.x, y: i.tf.flipY ? 1 - r.y - r.h : r.y, w: r.w, h: r.h });
+  const fx = (r: Part): Part => ({ x: i.tf.flipX ? 1 - r.x - r.w : r.x, y: i.tf.flipY ? 1 - r.y - r.h : r.y, w: r.w, h: r.h });
   const r = fx(toView(i.crop ?? { x: 0, y: 0, w: 1, h: 1 }, turn));
-  const put = (q: Rect) => setCrop({ crop: { ...toSource(fx(q), turn), turn, tilt: i.crop?.tilt } }, 'crop');
+  const put = (q: Part) => setCrop({ crop: { ...i.crop, ...toSource(fx(q), turn), turn } }, 'crop');
   const grab = (sx: number, sy: number) => ({
     onPointerDown: (e: PointerEvent) => { e.stopPropagation(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); base.current = r; from.current = { x: e.clientX, y: e.clientY }; },
     onPointerMove: (e: PointerEvent) => {

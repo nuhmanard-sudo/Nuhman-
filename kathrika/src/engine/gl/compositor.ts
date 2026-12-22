@@ -12,6 +12,7 @@ import { layoutText, type Layout, type Unit } from '../text/layout';
 import { buildSprite, type Cell, type Sprite } from '../text/sprite';
 import { drawArt } from '../art';
 import { fieldKey, isDrawn, maskField, usable } from './field';
+import { ID, pictureMap } from './map';
 import { fontVersion } from '../text/fonts';
 import { clipAnimById, filterById, fxById, sceneById, stickerById, textAnimById, transById } from '@/data';
 
@@ -266,17 +267,15 @@ export class Compositor {
     }
     if (!tex) { this.ok = false; return null; }
 
-    // stored rotation of the file and the person's own turns are one operation for the shader
-    const turn = (((f.rot ?? 0) + (c.crop?.turn ?? 0)) % 4) as 0 | 1 | 2 | 3;
     let { x, y, w, h } = c.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     if (c.frame) { // the middle of the picture, as much of it as the window's shape can show
       const side = (c.crop?.turn ?? 0) % 2 === 1, a = (side ? box.ch : box.cw) / (sw * w), b = (side ? box.cw : box.ch) / (sh * h);
       const [ox, oy] = turnBack(c.pan?.x ?? 0, c.pan?.y ?? 0, c.crop?.turn ?? 0);
       x += (w * (1 - a) * (1 + ox)) / 2; y += (h * (1 - b) * (1 + oy)) / 2; w *= a; h *= b;
     }
-    const crop = turnRect([x, y, w, h], f.rot ?? 0), str = strengthAt(c, local);
+    const str = strengthAt(c, local);
     let pic = this.grade(tex, lw, lh, this.o.original ? {} : c, {
-      uCrop: crop, uTurn: turn, uMirror: [c.tf.flipX ? 1 : 0, c.tf.flipY ? 1 : 0], uStab: level(c, f, [x, y, w, h], sw, sh, box.w / box.h), uGain: f.gain ?? 0,
+      uMap: pictureMap({ x, y, w, h }, sw, sh, { crop: c.crop, flipX: c.tf.flipX, flipY: c.tf.flipY, rot: f.rot, stab: f.stab }), uGain: f.gain ?? 0,
       ...(tex2 ? { uTex2: tex2, uMix: mix } : {}),
       ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
     }, str);
@@ -293,7 +292,7 @@ export class Compositor {
     const sum = (k: 'sharp' | 'clar' | 'dehaze' | 'vig' | 'grain' | 'glow') => (((a[k] ?? 0) + (f?.r[k] ?? 0) * amt) / 100) * str;
     const detail = [sum('sharp') * 1.6, sum('clar') * 0.9, sum('dehaze') * 0.75, sum('glow')];
     const lut = str > 0.002 ? this.lut(c) : null;
-    const base = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uCrop: FULL as unknown as number[], ...extra };
+    const base = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra };
     let soft: Target | null = null;
     if (detail[1] || detail[2] || detail[3]) {
       const small = g.target(w / 2, h / 2);
@@ -485,10 +484,14 @@ export class Compositor {
     if (this.o.original) return pic;
     const local = this.t - l.start, str = strengthAt(l, local);
     if (str <= 0.002) return pic;
-    if (l.kind === 'fx') return this.runFx(pic, str < 1 ? { ...l.fx, amt: l.fx.amt * str } : l.fx, local, local / l.dur);
-    const out = this.grade(pic.tex, pic.w, pic.h, l, {}, str);
-    this.g.release(pic);
-    return out;
+    const area = maskAt(l, local);
+    if (area && !usable(area)) return pic; // its outline is still being drawn
+    const out = l.kind === 'fx' ? this.runFx(pic, str < 1 ? { ...l.fx, amt: l.fx.amt * str } : l.fx, local, local / l.dur, true) : this.grade(pic.tex, pic.w, pic.h, l, {}, str);
+    if (out === pic) return pic;
+    if (!area) { this.g.release(pic); return out; }
+    this.quad(pic, out.tex, { cx: this.W / 2, cy: this.H / 2, w: this.W, h: this.H }, null, { mask: area });
+    this.g.release(out);
+    return pic;
   }
 
   /* ---------------------------------------------------------------- text */
@@ -685,31 +688,3 @@ export function stickerSize(i: StickerItem, p: { w: number; h: number }): { w: n
   return { w: s * 0.26 * (stickerById(i.sticker)?.ar ?? 1), h: s * 0.26 };
 }
 
-/** Straightening and the stabiliser as one move of the picture inside its own edges: shift, turn and zoom before mirroring and turning. */
-function level(c: MediaItem, f: FrameIn, [x, y, w, h]: number[], sw: number, sh: number, asp: number): number[] {
-  const tilt = (c.crop?.tilt ?? 0) * RAD;
-  if (!tilt && !f.stab) return NONE;
-  // a turned picture must grow until its corners are outside again
-  let rot = -tilt, zoom = Math.cos(tilt) + Math.max(asp, 1 / asp) * Math.abs(Math.sin(tilt)), dx = 0, dy = 0;
-  if (f.stab) {
-    const [sx, sy, r, z] = f.stab, ox = (x + w / 2 - 0.5) * sw, oy = (y + h / 2 - 0.5) * sh, cs = Math.cos(r), sn = Math.sin(r);
-    // the move was measured around the middle of the whole picture; seen from the middle of the crop it is this much
-    const u = (sx * sw + (ox * cs - oy * sn) / z - ox) / (w * sw), v = (sy * sh + (ox * sn + oy * cs) / z - oy) / (h * sh);
-    [dx, dy] = [[u, v], [-v, u], [-u, -v], [v, -u]][c.crop?.turn ?? 0];
-    if (c.tf.flipX) dx = -dx;
-    if (c.tf.flipY) dy = -dy;
-    rot += c.tf.flipX !== c.tf.flipY ? -r : r;
-    zoom *= z;
-  }
-  return [dx, dy, rot, zoom];
-}
-
-/** Rewrites a crop rectangle given in upright coordinates into the stored orientation of the file. */
-function turnRect([x, y, w, h]: [number, number, number, number], rot: number): number[] {
-  switch (rot) {
-    case 1: return [y, 1 - x - w, h, w];
-    case 2: return [1 - x - w, 1 - y - h, w, h];
-    case 3: return [1 - y - h, x, h, w];
-    default: return [x, y, w, h];
-  }
-}

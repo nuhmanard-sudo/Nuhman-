@@ -1,7 +1,7 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
 import { Cancelled } from '@/engine/export/export';
 import {
-  clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, uid,
+  areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, uid,
   type AnyItem, type AudioItem, type BeatPlan, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
@@ -39,7 +39,7 @@ export async function importAll(files: File[]): Promise<Asset[]> {
   return out;
 }
 
-export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? prefs.peek().photo : Math.max(MIN_DUR, a.dur), a.look);
+export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? Math.max(prefs.peek().photo, Math.min(a.loop ?? 0, 15)) : Math.max(MIN_DUR, a.dur), a.look);
 
 /** Closest common shape for the first clip, or exactly its own. */
 export function shapeFor(a: { w: number; h: number }, exact = false): { w: number; h: number } {
@@ -224,6 +224,12 @@ export function addSticker(id: string, text?: string) {
   put(newSticker(id, now(), room(), { text, tf: { x: ((n % 3) - 1) * 0.12 * Math.min(1, n), y: (n % 4) * 0.06, scale: 1, rot: 0, opacity: 1 } }));
 }
 export const addFxLayer = (id: string, amt: number) => put(newFx(id, now(), room(), { fx: { id, amt, speed: 1 } }));
+/** Hides a spot, from the line to the end of the clip there. */
+export function addArea() {
+  const p = project.peek()!, c = p.main.find((m) => covers(m, now())), end = c ? c.start + c.dur : 0, start = end - now() > 0.5 || !c ? now() : c.start;
+  put(newFx('pixelate', start, c ? end - start : room(), { fx: { id: 'pixelate', amt: 0.8, a: 1, speed: 1 }, mask: areaMask(p, 'rect') }));
+  panel.value = { id: 'area' };
+}
 export const addColorLayer = (over: Partial<ReturnType<typeof newAdjust>>) => put(newAdjust(now(), room(), over));
 
 export function addSound(asset: Id, name: string, dur: number, over: Partial<AudioItem> = {}) {
@@ -277,8 +283,8 @@ export function toggleLayer() {
 /** What the keyframe button records: the setting of the open tool, otherwise the place in the picture. */
 export function keySet(i: AnyItem, open = panel.value?.id): KeySet {
   if (i.kind === 'audio' || open === 'volume') return 'vol';
-  if (i.kind === 'fx' || i.kind === 'adjust' || open === 'strength') return 'str';
-  return open === 'mask' ? 'mask' : 'place';
+  if (open === 'mask' || open === 'area') return 'mask';
+  return i.kind === 'fx' || i.kind === 'adjust' || open === 'strength' ? 'str' : 'place';
 }
 export function keyHere() {
   const i = selected.peek();

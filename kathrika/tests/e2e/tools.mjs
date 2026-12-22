@@ -90,6 +90,43 @@ check(masks.soft[1] > masks.soft[0] * 5, 'soft edge', masks.soft.join(' -> '));
 check(Math.abs(masks.grow[0] - 0.22) < 0.03 && Math.abs(masks.grow[1] - 0.6) < 0.03 && Math.abs(masks.grow[2] - 0.98) < 0.03, 'mask keyframes', masks.grow.join(' '));
 check(near(masks.ring[0], GREEN) && masks.ring[1] >= 8 && masks.ring[1] <= 26, 'border follows a drawn outline', JSON.stringify(masks.ring));
 
+/* ---- effects in one place, the crop frame, pictures that move */
+const spots = await page.evaluate(async () => {
+  const { model: m, ops, assets, file } = K, out = {}, box = (o) => ({ type: 'rect', x: 0.2, y: 0, w: 0.3, h: 0.5, rot: 0, feather: 0, round: 0, invert: false, ...o });
+  const over = (l) => ops.addLayer(photo(), l), cover = (o) => m.newFx('cover', 0, 2, { fx: { id: 'cover', amt: 1, speed: 1, color: '#ff0000' }, ...o }), look = (s) => [[0.7, 0.5], [0.3, 0.5], [0.7, 0.9]].map(([x, y]) => at(s, x, y));
+  out.fx = look((await shots(over(cover({ mask: box() })), [0.5]))[0]);
+  out.around = look((await shots(over(cover({ mask: box({ invert: true }) })), [0.5]))[0]);
+  out.grey = look((await shots(over(m.newAdjust(0, 2, { adj: { sat: -100 }, mask: box({ type: 'circle' }) })), [0.5]))[0]);
+  out.moves = (await shots(over(cover({ mask: box({ x: -0.3 }), kf: { mx: [{ t: 0, v: -0.3, e: 'linear' }, { t: 2, v: 0.3, e: 'linear' }] } })), [0.05, 1.95])).map((s) => [0.2, 0.8].map((x) => at(s, x, 0.5)[0] > 200));
+  // the same part of a leaning picture, cut out by the crop and looked up in the whole
+  const c = { x: 0.2, y: 0.3, w: 0.5, h: 0.5 }, bent = { turn: 0, tilt: 9, ky: -40, kx: 15 }, pic = (crop, o) => { const p = m.newProject({ w: 640, h: 360 }); return ops.insertMain(p, [m.newMedia(A.count, 2, { in: 1, crop, ...o })], 0); };
+  for (const o of [{}, { tf: { ...m.TF0, flipX: true } }]) {
+    const all = (await shots(pic({ x: 0, y: 0, w: 1, h: 1, ...bent }, o), [0.5], 640))[0], cut = (await shots(pic({ ...c, ...bent }, o), [0.5], 640))[0];
+    let d = 0, n = 0;
+    for (let y = 0.05; y < 1; y += 0.1) for (let x = 0.05; x < 1; x += 0.1) { const a = at(cut, x, y), b = at(all, (o.tf ? 1 - c.x - c.w : c.x) + x * c.w, c.y + y * c.h); d += Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]); n += 3; }
+    (out.crop ??= []).push(+(d / n).toFixed(1));
+  }
+  // red for 0.2 s, then blue for 0.3 s, with a see-through left half
+  const g = document.createElement('canvas'); g.width = 40; g.height = 20;
+  const px = (r, gr, b) => { const d = new Uint8Array(3200); for (let i = 0; i < 800; i++) d.set([r, gr, b, 255], i * 4); return d; };
+  const w = new K.GifWriter(40, 20); w.add(px(250, 0, 0), 20); w.add(px(0, 0, 250), 30);
+  const a = await assets.importFile(file(await K.b64(w.finish()), 'two.gif', 'image/gif'));
+  out.loop = a.loop;
+  let p = ops.insertMain(m.newProject({ w: 640, h: 320 }), [m.newMedia(a.id, 3, { id: 'g', fit: 'fill' })], 0);
+  const see = async (q, l) => (await shots(q, l)).map((s) => { const v = at(s, 0.5, 0.5); return v[0] > 150 ? 'r' : v[2] > 150 ? 'b' : '?'; }).join('');
+  out.gif = await see(p, [0.1, 0.3, 0.6, 0.8, 2.55]);
+  out.fast = await see(ops.setSpeed(p, 'g', 2), [0.05, 0.15, 0.3, 0.4]);
+  const cutAt = ops.split(p, 'g', 0.3); out.split = await see(cutAt.p, [0.31, 0.45, 0.55, 0.75]);
+  return out;
+});
+const RED = [255, 0, 0], PLAIN = (c) => Math.max(...c.slice(0, 3)) - Math.min(...c.slice(0, 3)) < 10;
+check(near(spots.fx[0], RED) && near(spots.fx[1], GREEN) && near(spots.fx[2], GREEN), 'an effect only in one place', JSON.stringify(spots.fx));
+check(near(spots.around[0], GREEN) && near(spots.around[1], RED) && near(spots.around[2], RED), 'or everywhere else');
+check(PLAIN(spots.grey[0]) && near(spots.grey[1], GREEN), 'colours only in one place', JSON.stringify(spots.grey));
+check(JSON.stringify(spots.moves) === '[[true,false],[false,true]]', 'and the place can move', JSON.stringify(spots.moves));
+check(spots.crop.every((d) => d < 14), 'the crop frame shows what comes out, also when leaning and mirrored', spots.crop.join(' '));
+check(Math.abs(spots.loop - 0.5) < 1e-6 && spots.gif === 'rbrbr' && spots.fast === 'rbrb' && spots.split === 'bbrb', 'GIF pictures come at their time, faster, and go on after a cut', JSON.stringify([spots.loop, spots.gif, spots.fast, spots.split]));
+
 /* ---- strength, straighten, background, motion blur, drawing */
 const looks = await page.evaluate(async () => {
   const { model: m, ops } = K, out = {};

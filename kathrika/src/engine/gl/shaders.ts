@@ -146,18 +146,13 @@ void main(){
 export const PREP_FS = LIB + `
 uniform sampler2D uTex, uTex2, uSoftTex; uniform sampler3D uLut;
 uniform float uMix, uGain, uNr; // share of the second picture; brightness correction; noise reduction
-uniform vec4 uCrop; uniform int uTurn; uniform vec2 uMirror, uRes;
+uniform mat3 uMap;        // from the shown picture to its file
+uniform vec2 uRes;
 uniform float uLutOn, uLutSize, uTime;
 uniform vec4 uDetail;     // sharpen, clarity, dehaze, glow
 uniform vec2 uVig;        // vignette, grain
 uniform vec4 uKey, uKeyB; // key colour + on; similarity, smoothness, spill
-uniform vec4 uStab;       // shift x, y, rotation, zoom: stabiliser and straightening
-vec2 srcUV(vec2 uv){
-  if (uStab.w>0.) { vec2 a=vec2(uRes.x/uRes.y,1.); vec2 q=(uv-.5)*a; q=rot(uStab.z)*q/uStab.w; uv=q/a+.5+uStab.xy; }
-  if (uMirror.x>.5) uv.x = 1.-uv.x; if (uMirror.y>.5) uv.y = 1.-uv.y;
-  if (uTurn==1) uv = vec2(uv.y, 1.-uv.x); else if (uTurn==2) uv = 1.-uv; else if (uTurn==3) uv = vec2(1.-uv.y, uv.x);
-  return uCrop.xy + uv*uCrop.zw;
-}
+vec2 srcUV(vec2 uv){ vec3 q = uMap*vec3(uv,1.); return q.xy/q.z; }
 vec4 tex(vec2 uv){ uv = srcUV(uv); vec4 a = texture(uTex, uv); return uMix>0. ? mix(a, texture(uTex2, uv), uMix) : a; }
 /* average of the neighbours that look alike, so edges stay sharp */
 vec3 calm(vec2 uv, vec3 c, vec2 px){

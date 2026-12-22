@@ -4,7 +4,7 @@ import {
   type AnyItem, type AudioItem, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
 } from './model';
 import { tidy } from './collage';
-import { assetOf, isStill } from './media/assets';
+import { assetOf, isLoop, isStill } from './media/assets';
 
 export type Group = 'over' | 'text' | 'fx' | 'audio';
 export const groupOf = (i: AnyItem): Group => (i.kind === 'audio' ? 'audio' : i.kind === 'media' ? 'over' : i.kind === 'fx' || i.kind === 'adjust' ? 'fx' : 'text');
@@ -145,7 +145,7 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
   if (item.kind === 'media' || item.kind === 'audio') {
     const A = a as MediaItem, B = b as MediaItem, mid = srcTime(item, at);
     if (item.kind === 'media' && item.curve?.length) { const [x, y] = splitCurve(item.curve, clamp((mid - item.in) / srcSpan(item), 0.01, 0.99)); A.curve = x; B.curve = y; A.dur = (mid - item.in) / meanSpeed(A); B.dur = (item.in + srcSpan(item) - mid) / meanSpeed(B); }
-    if (item.kind !== 'media' || !isStill(assetOf(item.asset)) || item.asset.startsWith('scene:')) B.in = mid;
+    if (item.kind !== 'media' || !isStill(assetOf(item.asset)) || isLoop(item.asset)) B.in = mid;
     A.fadeOut = undefined; B.fadeIn = undefined;
     delete (A as Partial<MediaItem>).trans; delete B.slot;
   }
@@ -428,7 +428,7 @@ const scaleKeys = (kf: Keyframes | undefined, k: number): Keyframes | undefined 
 /** New playback speed for the same piece of footage, so the clip gets shorter or longer. */
 export function setSpeed(p: Project, id: Id, speed: number, curve?: [number, number][]): Project {
   return patch<MediaItem | AudioItem>(p, id, (i) => {
-    if (isStill(assetOf(i.asset)) && !i.asset.startsWith('scene:')) return i;
+    if (isStill(assetOf(i.asset))) return isLoop(i.asset) ? { ...i, speed: clamp(speed, 0.1, 16) } as MediaItem : i;
     const span = srcSpan(i), n = { ...i, speed: clamp(speed, 0.1, 16) } as MediaItem;
     if (i.kind === 'media') n.curve = curve?.length ? curve : undefined;
     n.dur = Math.max(MIN_DUR, span / meanSpeed(n));

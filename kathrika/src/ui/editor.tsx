@@ -20,6 +20,7 @@ import { AdjustPanel } from './panels/color';
 import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePanel, EdgePanel, PlacePanel, SpeedPanel, VoicePanel, VolumePanel } from './panels/clip';
 import { DrawPanel } from './panels/draw';
 import { AnimPanel, FilterPanel, FxPanel, StickerPanel, TransPanel } from './panels/library';
+import { AreaPanel } from './panels/area';
 import { MaskPanel } from './panels/mask';
 import { BeatPanel } from './panels/beat';
 import { CollagePanel } from './panels/collage';
@@ -34,7 +35,7 @@ const PANELS: Record<string, () => unknown> = {
   media: MediaPanel, sound: SoundPanel, text: TextPanel, sticker: StickerPanel, fx: FxPanel, filter: FilterPanel, adjust: AdjustPanel, anim: AnimPanel, trans: TransPanel,
   speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, edge: EdgePanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
   tools: ToolsPanel, view: ViewPanel, markers: MarkersPanel, look: LookPanel, cover: CoverPanel,
-  steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel, titles: TitlePanel, collage: CollagePanel, beat: BeatPanel,
+  steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel, titles: TitlePanel, collage: CollagePanel, area: AreaPanel, beat: BeatPanel,
 };
 /** Panels that need room for a grid or a keyboard. */
 const TALL = new Set(['media', 'sound', 'text', 'titles', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
@@ -94,7 +95,7 @@ export function Editor() {
 }
 
 /** Whether this setting of an item can change over time. */
-const canKey = (i: AnyItem, set: KeySet) => (set === 'place' ? 'tf' in i : set === 'vol' ? 'vol' in i : set === 'mask' ? i.kind === 'media' && !!i.mask : i.kind === 'fx' || i.kind === 'adjust' || (i.kind === 'media' && !!(i.filter || i.adj || i.lut || i.fx?.length)));
+const canKey = (i: AnyItem, set: KeySet) => (set === 'place' ? 'tf' in i : set === 'vol' ? 'vol' in i : set === 'mask' ? 'mask' in i && !!i.mask : i.kind === 'fx' || i.kind === 'adjust' || (i.kind === 'media' && !!(i.filter || i.adj || i.lut || i.fx?.length)));
 
 function Transport() {
   const p = project.value!, pl = thePlayer()!, i = multi.value ? null : selected.value, time = pl.time.value, on = pl.playing.value, end = duration(p), set = i ? keySet(i) : 'place';

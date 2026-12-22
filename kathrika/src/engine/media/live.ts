@@ -1,7 +1,8 @@
 /** Pictures for the live preview: plays and seeks real <video> elements and hands their frames to the compositor. */
 import { clamp, inner, shown, speedNow, srcTime, type Id, type MediaItem, type Project, type Shown } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
-import { assetOf, bitmapOf, stripOf, urlOf } from './assets';
+import { assetOf, bitmapOf, loopOf, stripOf, urlOf } from './assets';
+import { picAt } from './loops';
 import { readings } from './watch';
 
 interface Slot {
@@ -50,7 +51,8 @@ export function stillFrame(p: { w: number; h: number }, m: MediaItem, srcT: numb
     return { key: m.asset, w: turned ? h : w, h: turned ? w : h, scene: { id, t: srcT, seed: 1, colors: q ? q.split(',').map((c) => '#' + c) : undefined } };
   }
   if (m.asset.startsWith('color:')) return { key: m.asset, w: p.w, h: p.h, src: swatch(m.asset.slice(6)), ver: 1 };
-  const a = assetOf(m.asset);
+  const a = assetOf(m.asset), l = a?.loop ? loopOf(m.asset, ready) : null;
+  if (l) { const n = picAt(l, srcT); return { key: 'g:' + m.id, w: a!.w, h: a!.h, src: l.pic(n, m.id), ver: `${m.asset}:${n}` }; }
   if (a?.kind === 'image') { const b = bitmapOf(m.asset, ready); return b && { key: m.asset, w: b.w, h: b.h, src: b.src, ver: 1, still: true }; }
   return a?.kind === 'video' ? undefined : null;
 }

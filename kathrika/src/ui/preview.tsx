@@ -1,18 +1,18 @@
 /** The picture, and everything done to it by touch: select, move, pinch, turn, pick a colour. */
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { covers, maskAt, tfAt, type AnyItem, type Mask, type MediaItem, type StickerItem, type TextItem, type Transform } from '@/engine/model';
+import { covers, maskAt, tfAt, type AdjustItem, type AnyItem, type FxItem, type Mask, type MediaItem, type StickerItem, type TextItem, TF0, type Transform } from '@/engine/model';
 import { duplicate, patch, place, remove } from '@/engine/ops';
 import { swapCells } from '@/engine/collage';
 import { toHex } from '@/engine/color/lut';
 import { haptic } from '@/platform';
-import { boxOf, hit, inside, PAN0, panBy, pictureOf, type Box, type Pan } from './geometry';
+import { boxOf, hit, inside, maskBox, PAN0, panBy, type Box, type Pan } from './geometry';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { target } from './jobs';
 import { CropBox } from './panels/clip';
 import { DrawPad } from './panels/draw';
-import { MaskHandles, setMask } from './panels/mask';
+import { canMask, MaskHandles, setMask, type Masked } from './panels/mask';
 import { edit, now, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
 
 const guides = signal<{ x?: boolean; y?: boolean; r?: boolean }>({});
@@ -23,6 +23,9 @@ type Placed = MediaItem | TextItem | StickerItem;
 export const swapping = signal<string | null>(null);
 const isCell = (i: AnyItem): i is MediaItem => i.kind === 'media' && i.cell !== undefined && !!i.frame;
 const isPlaced = (i: AnyItem | null): i is Placed => !!i && 'tf' in i && !i.lock && !i.off;
+/** An effect or colour that is limited to a part of the picture: its frame can be moved whenever it is chosen. */
+const isArea = (i: AnyItem | null): i is FxItem | AdjustItem => !!i && (i.kind === 'fx' || i.kind === 'adjust') && !!i.mask && !i.lock && !i.off;
+const onArea = (p: { w: number; h: number }, m: Mask, x: number, y: number, pad: number) => m.type === 'line' || m.type === 'band' || inside({ cx: p.w * (0.5 + m.x), cy: p.h * (0.5 + m.y), w: p.w * m.w, h: p.h * m.h, rot: m.rot }, x, y, pad);
 const setTf = (id: string, d: Partial<Transform>) => edit((p) => patch<Placed>(p, id, (i) => place(i, now() - i.start, d)), 'tf:' + id);
 
 export function Preview() {
@@ -61,9 +64,9 @@ const pull = (v: number, to: number[], d: number) => { for (const x of to) if (M
 function Touch({ k }: { k: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const pts = useRef(new Map<number, { x: number; y: number; x0: number; y0: number }>());
-  const g = useRef<{ base: Transform; item: Placed; mask?: Mask; box: Box; pan: Pan; moved: boolean; two?: { d: number; a: number; cx: number; cy: number; base: Transform; mask?: Mask; pan: Pan } } | null>(null);
+  const g = useRef<{ base: Transform; item: Placed | Masked; mask?: Mask; box: Box; pan: Pan; moved: boolean; two?: { d: number; a: number; cx: number; cy: number; base: Transform; mask?: Mask; pan: Pan } } | null>(null);
   const p = project.value!, pl = thePlayer()!;
-  const maskOn = panel.value?.id === 'mask';
+  const maskOn = panel.value?.id === 'mask', areaOn = maskOn || panel.value?.id === 'area';
 
   const at = (e: PointerEvent) => { const r = ref.current!.getBoundingClientRect(); return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; };
   const sample = useRef<{ px: Uint8Array; w: number; h: number } | null>(null);
@@ -79,10 +82,10 @@ function Touch({ k }: { k: number }) {
     if (l) { l.style.cssText = `left:${q.x * k}px;top:${q.y * k}px;background:${c};display:block`; }
   };
 
-  const grab = (item: Placed) => {
+  const grab = (item: Placed | Masked) => {
     const lt = now() - item.start;
-    const mask = maskOn && item.kind === 'media' ? maskAt(item, lt) : undefined;
-    g.current = { item, base: { ...tfAt(item, lt) }, mask, box: (mask ? pictureOf(p, item as MediaItem, now()) : boxOf(p, item, now()))!, pan: (item.kind === 'media' && item.pan) || PAN0, moved: false };
+    const mask = canMask(item) && (maskOn || isArea(item)) ? maskAt(item, lt) : undefined;
+    g.current = { item, base: 'tf' in item ? { ...tfAt(item, lt) } : TF0, mask, box: (mask ? maskBox(p, item, now()) : boxOf(p, item, now()))!, pan: (item.kind === 'media' && item.pan) || PAN0, moved: false };
   };
   /** Pictures of a collage stay in their place; the finger moves what shows of them. */
   const slide = (m: MediaItem, from: Pan, f: number, dx: number, dy: number) => edit((q) => patch<MediaItem>(q, m.id, (x) => ({ ...x, pan: panBy(q, x, from, f, dx, dy) })), 'pan:' + m.id);
@@ -96,14 +99,14 @@ function Touch({ k }: { k: number }) {
     if (pts.current.size === 1) {
       const q = at(e), found = hit(p, now(), q.x, q.y, 14 / k);
       // a selected item keeps the finger even when something else lies under it
-      const own = isPlaced(cur) && covers(cur, now()) && !isCell(cur) && inside(boxOf(p, cur, now())!, q.x, q.y, 14 / k) ? cur : null;
-      const target = own ?? (found && isPlaced(found) && (!cur || found.kind !== 'media' || !p.main.includes(found as MediaItem)) ? found : isPlaced(cur) ? cur : null);
+      const own = isArea(cur) && covers(cur, now()) && (areaOn || onArea(p, maskAt(cur, now() - cur.start)!, q.x, q.y, 16 / k)) ? cur : isPlaced(cur) && covers(cur, now()) && !isCell(cur) && inside(boxOf(p, cur, now())!, q.x, q.y, 14 / k) ? cur : null;
+      const target: Placed | Masked | null = own ?? (found && isPlaced(found) && (!cur || found.kind !== 'media' || !p.main.includes(found as MediaItem)) ? found : isPlaced(cur) ? cur : null);
       g.current = null;
       if (target && covers(target, now())) grab(target);
     } else if (pts.current.size === 2) {
-      if (!g.current) { const c = isPlaced(cur) ? cur : p.main.find((m) => covers(m, now())); if (c) grab(c); }
+      if (!g.current) { const c = isPlaced(cur) || (isArea(cur) && covers(cur, now())) ? cur : p.main.find((m) => covers(m, now())); if (c) grab(c); }
       const s = g.current;
-      if (s) { const [a, b] = [...pts.current.values()]; const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed; s.two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, base: { ...tfAt(i, now() - i.start) }, mask: i.kind === 'media' ? maskAt(i, now() - i.start) : undefined, pan: (i.kind === 'media' && i.pan) || PAN0 }; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
+      if (s) { const [a, b] = [...pts.current.values()]; const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed | Masked; s.two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, base: 'tf' in i ? { ...tfAt(i, now() - i.start) } : TF0, mask: s.mask && canMask(i) ? maskAt(i, now() - i.start) : undefined, pan: (i.kind === 'media' && i.pan) || PAN0 }; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
     }
   };
   const move = (e: PointerEvent) => {
@@ -116,7 +119,7 @@ function Touch({ k }: { k: number }) {
       const [a, b] = [...pts.current.values()], w = s.two;
       const f = Math.hypot(a.x - b.x, a.y - b.y) / Math.max(20, w.d), turn = ((Math.atan2(b.y - a.y, b.x - a.x) - w.a) * 180) / Math.PI;
       const dx = ((a.x + b.x) / 2 - w.cx) / k, dy = ((a.y + b.y) / 2 - w.cy) / k;
-      if (maskOn && w.mask && s.item.kind === 'media') return setMask(s.item.id, { w: w.mask.w * f, h: w.mask.h * f, rot: w.mask.rot + turn });
+      if (w.mask) return setMask(s.item.id, { w: w.mask.w * f, h: w.mask.h * f, rot: w.mask.rot + turn });
       if (isCell(s.item)) return slide(s.item, w.pan, f, dx, dy);
       const r = pull(norm(w.base.rot + turn), [-180, -90, -45, 0, 45, 90, 180], 3.5);
       tell({ r: r % 90 === 0 && Math.abs(turn) > 1 });
@@ -124,7 +127,7 @@ function Touch({ k }: { k: number }) {
     }
     const dx = (pt.x - pt.x0) / k, dy = (pt.y - pt.y0) / k;
     if (!s.moved) { if (Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 5) return; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
-    if (maskOn && s.mask) { const a = (-s.box.rot * Math.PI) / 180; return setMask(s.item.id, { x: s.mask.x + (dx * Math.cos(a) - dy * Math.sin(a)) / s.box.w, y: s.mask.y + (dx * Math.sin(a) + dy * Math.cos(a)) / s.box.h }); }
+    if (s.mask) { const a = (-s.box.rot * Math.PI) / 180; return setMask(s.item.id, { x: s.mask.x + (dx * Math.cos(a) - dy * Math.sin(a)) / s.box.w, y: s.mask.y + (dx * Math.sin(a) + dy * Math.cos(a)) / s.box.h }); }
     if (isCell(s.item)) return slide(s.item, s.pan, 1, dx, dy);
     // centre lines, and edges of the frame for anything smaller than it
     const hw = s.box.w / p.w / 2, hh = s.box.h / p.h / 2, sq = p.w / p.h;
@@ -137,7 +140,7 @@ function Touch({ k }: { k: number }) {
     const pt = pts.current.get(e.pointerId), s = g.current;
     pts.current.delete(e.pointerId);
     if (pts.current.size) { // one finger stays down after a pinch: carry on moving from here
-      if (s) { const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed; if (i) { grab(i); g.current!.moved = true; } for (const q of pts.current.values()) { q.x0 = q.x; q.y0 = q.y; } }
+      if (s) { const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed | Masked; if (i) { grab(i); g.current!.moved = true; } for (const q of pts.current.values()) { q.x0 = q.x; q.y0 = q.y; } }
       return;
     }
     guides.value = {};
@@ -166,13 +169,15 @@ const tell = (n: { x?: boolean; y?: boolean; r?: boolean }) => { const o = guide
 
 function Handles({ k, mask }: { k: number; mask: boolean }) {
   const pl = thePlayer()!, i = selected.value, p = project.value!;
-  if (pl.playing.value || !isPlaced(i) || pick.value) return null;
-  const t0 = pl.time.value;
+  if (pl.playing.value || pick.value) return null;
+  const t0 = pl.time.value, open = panel.value?.id;
+  if (isArea(i)) return covers(i, t0) && (open === 'mask' || i.mask!.type !== 'brush') ? <MaskHandles k={k} b={maskBox(p, i, t0)!} i={i} /> : null;
+  if (!isPlaced(i)) return null;
   if (!covers(i, t0) && !(t0 >= i.start + i.dur - 1e-3 && t0 <= i.start + i.dur + 1e-3)) return null;
   const b = boxOf(p, i, Math.min(t0, i.start + i.dur - 1e-3));
   if (!b) return null;
   const main = p.main.includes(i as MediaItem);
-  if (mask && i.kind === 'media' && i.mask) return <MaskHandles k={k} b={pictureOf(p, i, Math.min(t0, i.start + i.dur - 1e-3))!} i={i} />;
+  if (mask && i.kind === 'media' && i.mask) return <MaskHandles k={k} b={maskBox(p, i, Math.min(t0, i.start + i.dur - 1e-3))!} i={i} />;
   if (i.kind === 'text' && !i.text.trim()) return <span class="ph" style={{ left: b.cx * k, top: b.cy * k }}>{t('type_here')}</span>;
   const w = Math.abs(b.w * k), h = Math.abs(b.h * k), pad = i.kind === 'text' ? 8 : 0;
   // handles keep apart on small items and stay in view on large ones
