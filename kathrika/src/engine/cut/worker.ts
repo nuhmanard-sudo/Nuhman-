@@ -1,0 +1,22 @@
+/** Finds what is to be cut out, away from the main thread. One picture after the other. */
+import { Finder, type Shot, type Wish } from './find';
+import type { Way } from './net';
+
+export type Ask =
+  | { op: 'start'; at: string; way: Way | null; gpu: boolean }
+  | { op: 'find'; shot: Shot; wish: Wish }
+  | { op: 'crowd'; shot: Shot };
+
+let finder: Finder, line: Promise<unknown> = Promise.resolve();
+async function answer(r: Ask): Promise<unknown> {
+  if (r.op === 'start') { finder = new Finder(r.at, r.way, r.gpu); return null; }
+  if (r.op === 'crowd') return finder.crowd(r.shot);
+  return { ...(await finder.find(r.shot, r.wish)), way: finder.way };
+}
+self.onmessage = (e: MessageEvent<Ask & { id: number }>) => {
+  const { id, ...r } = e.data;
+  line = line.then(() => answer(r as Ask)).then(
+    (out) => { const m = (out as { mask?: Uint8Array } | null)?.mask; (self as unknown as Worker).postMessage({ id, out }, m ? [m.buffer] : []); },
+    (x) => (self as unknown as Worker).postMessage({ id, err: String((x as Error)?.message ?? x) }),
+  );
+};

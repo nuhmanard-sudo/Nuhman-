@@ -130,6 +130,24 @@ export interface Item {
   title?: string;
 }
 
+/** What is cut out of its background. The masks themselves are worked out on the phone and kept beside the file (engine/cut). */
+export interface Cut {
+  what: 'auto' | 'people' | 'thing' | 'tap';
+  /** Finer edges in videos, for more time. */
+  fine?: boolean;
+  /** Points on what is wanted: shares of the upright picture, and the time in the file. */
+  at?: [x: number, y: number, t: number][];
+  /** Edge further out or in, -100..100, and how soft it is, 0..100. */
+  grow?: number; soft?: number;
+  /** Leaves the background and takes the thing out. */
+  invert?: boolean;
+  /** Painted by hand, in shares of the upright picture. `w` is a share of its longer side. */
+  brush?: CutStroke[];
+  /** What becomes of the rest. Without it, one sees through. */
+  back?: { how: 'blur' | 'grey' | 'dark' | 'color'; amt: number; c?: string };
+}
+export interface CutStroke { add?: boolean; w: number; p: number[] }
+
 export interface MediaItem extends Item, ColorProps, SoundProps {
   kind: 'media';
   asset: Id;
@@ -142,6 +160,8 @@ export interface MediaItem extends Item, ColorProps, SoundProps {
   tf: Transform; kf?: Keyframes;
   fit: 'fit' | 'fill';
   crop?: Crop; mask?: Mask; chroma?: Chroma; blend?: Blend;
+  /** Cut out of its background. */
+  cut?: Cut;
   /** A window of fixed shape, in fractions of the canvas. Whatever is put in fills it, so collages keep their shape. */
   frame?: [w: number, h: number];
   /** Which part of the picture shows in its window: how far off the middle (-1..1, as far as it goes) and how much closer. */

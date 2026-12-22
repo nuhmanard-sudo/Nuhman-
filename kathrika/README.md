@@ -61,7 +61,7 @@ The browser tests need [Playwright](https://playwright.dev) with Chromium, and f
 
 | Folder | What is in it |
 | --- | --- |
-| `src/engine` | The project format (`model.ts`), all editing steps (`ops.ts`), drawing with WebGL2 (`gl/`), video and sound (`media/`, `audio/`), export |
+| `src/engine` | The project format (`model.ts`), all editing steps (`ops.ts`), drawing with WebGL2 (`gl/`), video and sound (`media/`, `audio/`), cutting out people and things (`cut/`), export |
 | `src/ml` | Malayalam: FML and ML-TT code, Manglish, reading font files |
 | `src/data` | Everything to choose from: templates, effects, transitions, filters, animations, stickers, sounds, music, fonts, languages. `scripts.json` says which letters each writing needs |
 | `src/ui` | The screens. All words in English and Malayalam are in `i18n.ts` |

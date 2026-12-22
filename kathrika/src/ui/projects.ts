@@ -30,10 +30,10 @@ async function needed(): Promise<Set<Id>> {
 /** Deletes those of the given files that nothing uses any more. */
 async function sweep(ids: Iterable<Id>) {
   const keep = await needed();
-  for (const id of new Set(ids)) if (made(id) && !keep.has(id)) { await deleteAsset(id); await db.del('kv', 'watch:' + id).catch(() => {}); }
+  for (const id of new Set(ids)) if (made(id) && !keep.has(id)) await deleteAsset(id);
 }
 export async function unusedFiles(): Promise<Asset[]> { const keep = await needed(); return [...assets.peek().values()].filter((a) => made(a.id) && !keep.has(a.id)); }
-export const clearUnused = async () => { const l = await unusedFiles(); for (const a of l) { await deleteAsset(a.id); await db.del('kv', 'watch:' + a.id).catch(() => {}); } };
+export const clearUnused = async () => { const l = await unusedFiles(); for (const a of l) await deleteAsset(a.id); };
 
 /* ------------------------------------------------------------------ drafts */
 

@@ -5,21 +5,25 @@ import { db } from '@/lib/db';
 import { clamp, srcSpan, type Id, type MediaItem } from '../model';
 import { breathe, Cancelled } from '../stop';
 import { assetOf, blobOf, openInput, seekTo, videoElement } from './assets';
-import { between, evenLight, findCuts, greyOf, Meter, steadyPath, type Grey, type Steady, type Track } from './motion';
+import { between, evenLight, findCuts, greyOf, Meter, steadyPath, type Steady, type Track } from './motion';
 
 export interface Job { on(done: number): void; stop: AbortSignal }
 
-/** Small grey pictures of a video, in order. `begin` is called again if a second way of reading has to start over. */
-async function watch(id: Id, from: number, to: number, side: number, begin: () => (g: Grey, t: number) => void, { on, stop }: Job) {
+/**
+ * Small upright pictures of a video, in order. `begin` is called again if a second way of reading has to start over.
+ * What it gives gets every picture and may take its time.
+ */
+export async function look(id: Id, from: number, to: number, side: number, begin: () => (d: ImageData, t: number) => void | Promise<void>, { on, stop }: Job) {
   const a = assetOf(id)!, k = side / Math.max(a.w, a.h), w = Math.max(16, Math.round(a.w * k)), h = Math.max(16, Math.round(a.h * k));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const x = c.getContext('2d', { willReadFrequently: true })!;
   let last = performance.now();
-  const see = async (src: CanvasImageSource, t: number, f: (g: Grey, t: number) => void) => {
+  const see = async (src: CanvasImageSource, t: number, f: (d: ImageData, t: number) => void | Promise<void>) => {
     x.drawImage(src, 0, 0, w, h);
-    f(greyOf(x.getImageData(0, 0, w, h).data, w, h), t);
-    if (performance.now() - last > 50) { on(clamp((t - from) / (to - from), 0, 1)); await breathe(); last = performance.now(); if (stop.aborted) throw new Cancelled(); }
+    await f(x.getImageData(0, 0, w, h), t);
+    if (performance.now() - last > 50) { on(clamp((t - from) / (to - from), 0, 1)); await breathe(); last = performance.now(); }
+    if (stop.aborted) throw new Cancelled();
   };
   try {
     const v = await openInput(await blobOf(id)).getPrimaryVideoTrack();
@@ -28,7 +32,7 @@ async function watch(id: Id, from: number, to: number, side: number, begin: () =
       for await (const p of new CanvasSink(v, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases(Math.max(await v.getFirstTimestamp(), from), to)) await see(p.canvas, p.timestamp, f);
       return;
     }
-  } catch (e) { if (e instanceof Cancelled) throw e; }
+  } catch (e) { if (e instanceof Cancelled || stop.aborted) throw e; }
   const el = await videoElement(id), fps = clamp(a.fps ?? 30, 10, 60), f = begin();
   try { for (let t = from; t < Math.min(to, el.duration); t += 1 / fps) { await seekTo(el, t); await see(el, t, f); } } finally { el.removeAttribute('src'); el.load(); }
 }
@@ -58,7 +62,7 @@ export async function measure(id: Id, from: number, to: number, move: boolean, j
   // a little more than asked for, so small trims later need no second pass
   const a = assetOf(id)!, lo = Math.max(0, from - 1), hi = Math.min(a.dur, to + 1);
   let m!: Meter;
-  await watch(id, lo, hi, move ? 320 : 160, () => { m = new Meter(move); return (g, t) => m.add(g, t); }, job);
+  await look(id, lo, hi, move ? 320 : 160, () => { m = new Meter(move); return (d, t) => m.add(greyOf(d.data, d.width, d.height), t); }, job);
   const k: Seen = { ...m.done(lo, hi), moved: move }, rest = l.filter((o) => !fits(k, o.from, o.to, o.moved));
   seen.set(id, [...rest, k]);
   void db.put('kv', 'watch:' + id, [...rest, k]).catch(() => {});

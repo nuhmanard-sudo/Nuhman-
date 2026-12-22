@@ -171,7 +171,7 @@ export async function deleteAsset(id: Id) {
   const u = urls.get(id);
   if (u) URL.revokeObjectURL(u);
   for (const c of [urls, blobs, pics, gone, luts, loops, strips]) c.delete(id);
-  await Promise.all([db.del('assets', id), db.del('blobs', id), db.del('blobs', 'light:' + id)]).catch(() => {});
+  await Promise.all([db.del('assets', id), db.del('blobs', id), db.del('blobs', 'light:' + id), db.keys('kv').then((l) => Promise.all(l.filter((k) => k === 'watch:' + id || k.startsWith(`cut:${id}:`)).map((k) => db.del('kv', k))))]).catch(() => {});
 }
 
 const MAX_SIDE = 4096;
