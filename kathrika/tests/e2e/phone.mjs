@@ -597,6 +597,8 @@ FLOWS.fits = async () => {
         const body = sheet.querySelector('.sheet-b'), b = body?.getBoundingClientRect();
         if (body && body.scrollWidth > body.clientWidth + 1) out.push(`slides sideways by ${body.scrollWidth - body.clientWidth}`);
         for (const k of sheet.querySelectorAll('.kbd .k')) { const q = k.getBoundingClientRect(); if (q.bottom > H || q.right > W + 1 || q.left < -1) { out.push('a key is cut off: ' + name(k)); break; } }
+        const field = sheet.querySelector('.wr .ta'); if (field && field.clientWidth < 120) out.push(`only ${field.clientWidth} px to write in`);
+        const under = document.querySelector('.ed .tp')?.getBoundingClientRect(); if (under?.width) for (const e of document.querySelectorAll('.ed .tp button')) { const q = e.getBoundingClientRect(); if (q.width && (q.right > under.right + 1 || q.left < under.left - 1)) { out.push('under the picture, cut off: ' + name(e)); break; } }
         // words that are cut off inside a button or label
         for (const e of sheet.querySelectorAll('.pill, .btn, .sl-l, .tg span, h2, .seg button, .tool span, .sa span')) { if (e.closest('.chips') || getComputedStyle(e).overflow === 'visible' && !e.matches('.sl-l')) continue; if (e.scrollWidth > e.clientWidth + 2 && e.clientWidth) out.push('cut off: ' + name(e)); }
         for (const e of sheet.querySelectorAll('button, .sl')) { const q = e.getBoundingClientRect(); if (!q.width) continue; if ((q.right > W + 1 || q.left < -1) && !slides(e)) { out.push('sticks out: ' + name(e)); break; } if (q.height < 24 && !e.closest('.cues')) { out.push('too small to hit: ' + name(e)); break; } }
@@ -606,12 +608,18 @@ FLOWS.fits = async () => {
       for (const w of wrong) bad.push(`${id}: ${w}`);
     }
     await u.none(); await page.locator('.top .btn.pri').click(); await u.wait(300);
-    const flat = await page.evaluate(() => [...document.querySelectorAll('.xp .seg button')].filter((b) => b.getBoundingClientRect().height < 26).length); if (flat) bad.push(`export: ${flat} flat buttons`); await u.shot('export');
+    bad.push(...await page.evaluate(() => {
+      const out = [], b = [...document.querySelectorAll('.xp .seg button')], go = document.querySelector('.xp-f .btn.pri')?.getBoundingClientRect(), flat = b.filter((e) => e.getBoundingClientRect().height < 26).length, cut = b.find((e) => e.scrollWidth > e.clientWidth + 2 || e.getBoundingClientRect().right > innerWidth);
+      if (flat) out.push(`export: ${flat} flat buttons`);
+      if (cut) out.push(`export: cut off: ${cut.textContent}`);
+      if (!go || go.bottom > innerHeight || go.right > innerWidth) out.push('export: no way to start');
+      return out;
+    })); await u.shot('export');
     note(!bad.length, `fits: every panel on ${device} (${lang})`, bad.slice(0, 12).join(' | '));
     all.push(...u.errors);
     await u.ctx.close();
   };
-  const list = [['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['Pixel 7 landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en']], next = async () => { for (let d = list.shift(); d; d = list.shift()) await run(...d); };
+  const list = [['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['iPhone SE landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en']], next = async () => { for (let d = list.shift(); d; d = list.shift()) await run(...d); };
   await Promise.all([next(), next()]);
   return { errors: all, name: 'fits', ctx: { close() {} } };
 };

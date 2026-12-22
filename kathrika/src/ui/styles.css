@@ -125,6 +125,7 @@ select.in{width:auto;padding-right:6px}
 .sl{display:grid;grid-template-columns:minmax(74px,27%) 1fr 48px;align-items:center;gap:10px;min-height:42px;border-radius:8px}
 .sl-l{color:var(--tx2);font-size:13.5px;line-height:1.2}
 @media (max-width:380px){.sl{grid-template-columns:31% 1fr 44px;gap:8px}.sl-l{font-size:12.5px}}
+@container (max-width:380px){.sl{grid-template-columns:minmax(92px,31%) 1fr 44px;gap:8px}.sl-l{font-size:12.5px}}
 .sl-v{font-variant-numeric:tabular-nums;text-align:right;font-size:13.5px}
 .sl-t{position:relative;height:42px;touch-action:none;cursor:pointer}
 .sl-t i{position:absolute;top:50%;pointer-events:none}
@@ -509,7 +510,7 @@ select.in{width:auto;padding-right:6px}
 .wr{display:flex;flex-direction:column;gap:8px}
 .ta{resize:none;font-size:18px;min-height:64px;max-height:120px}
 .tallta{min-height:130px;max-height:40vh}
-.kbm .seg{flex:1}
+.kbm .seg{flex:1}.kbm .sh{display:none}
 .fml{font-size:12px;letter-spacing:.02em;border:1.500px solid currentColor;border-radius:6px;padding:3px 5px;line-height:1}
 .kb-s{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-height:40px;align-items:center}
 .kb-s button{flex:none;min-height:38px;padding:0 12px;border-radius:9px;background:var(--s2);font-size:17px}
@@ -680,13 +681,19 @@ body.kb .ed .pv{min-height:60px}
   .ed .low,.ed.tall .low{grid-column:2;grid-row:2/4;height:auto}
   .ed.full{display:flex}
   /* the built-in keyboard gets most of the width, and its rows fit under the text */
-  .ed:has(.kbd){grid-template-columns:minmax(0,1fr) minmax(0,2.300fr)}
+  .ed:has(.kbd){grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(0,2.300fr)}
+  .ed:has(.kbd)>.top,.ed:has(.kbd) .tp{display:none}
+  .ed:has(.kbd) .pv,.ed:has(.kbd) .low{grid-row:1}
   .sheet:has(.kbd) header{min-height:42px;padding-top:0}
+  .sheet:has(.kbd) .sheet-b{padding-top:5px;padding-bottom:calc(5px + var(--sab))}
   .wr:has(.kbd){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
   .wr:has(.kbd) .ta{min-height:0;height:44px;padding-top:8px;padding-bottom:8px}
   .wr:has(.kbd) .kbm{padding:0}
   .wr .kbd{grid-column:1/-1;gap:4px}
-  .wr .kbd .k{height:calc(var(--vh,100dvh)*.081)}
+  .wr .kbd .k{height:clamp(24px,calc((var(--vh,100dvh) - 158px - var(--sab))/5),46px)}
+  .kbm .lg{display:none}.kbm .sh{display:grid;place-items:center}.kbm .seg button{min-width:44px}
   .kbd .kb-s{min-height:30px;height:30px}.kbd .kb-s button{min-height:30px;font-size:15px}
 }
+@media (max-height:520px) and (orientation:landscape) and (max-width:740px){.ed:not(.full) .tm span{display:none}}
+@media (max-height:520px) and (orientation:landscape) and (max-width:620px){.ed:not(.full) .tp .fr{display:none}}
 @media (prefers-reduced-motion:reduce){.sheet,.toast{animation:none}.low{transition:none}}

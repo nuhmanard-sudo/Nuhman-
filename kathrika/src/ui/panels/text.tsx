@@ -1,5 +1,6 @@
 /** Text editor: phone keyboard, Malayalam keyboard, Manglish, FML code, looks, fonts, styling, word highlight. */
 import { useSignal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { TEXT_PRESETS } from '@/data';
 import { TEXT_PRESET_CATS } from '@/data/textPresets';
@@ -102,7 +103,7 @@ export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: str
       <textarea ref={ta} class="in ta" rows={rows} value={raw.value} placeholder={hint ?? t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : m === 'ml' || isMalayalam(raw.value) ? 'ml' : undefined} dir={wayOf(raw.value)}
         onInput={input} onPaste={paste} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
       <div class="row kbm">
-        <Seg small opts={[['ml', t('kb_ml')], ['manglish', t('kb_manglish')], ['phone', t('kb_phone')]]} value={m} onPick={setMode} />
+        <Seg small opts={[['ml', <Two l={t('kb_ml')} s="മ" />, t('kb_ml')], ['manglish', <Two l={t('kb_manglish')} s="ma" />, t('kb_manglish')], ['phone', <Two l={t('kb_phone')} s={<Icon n="keyboard" s={22} />} />, t('kb_phone')]]} value={m} onPick={setMode} />
         <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(text)} onClick={async () => say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
       </div>
       {m === 'manglish' && <Strip class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</Strip>}
@@ -110,6 +111,9 @@ export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: str
     </div>
   );
 }
+
+/** The name of a keyboard, and what stands for it where the phone is held sideways and the text needs the width. */
+const Two = ({ l, s }: { l: string; s: ComponentChildren }) => <><span class="lg">{l}</span><span class="sh">{s}</span></>;
 
 /** One text of a title as a plain field. Pasted FML code is turned into Malayalam here too. */
 export function WordField({ i }: { i: TextItem }) {
