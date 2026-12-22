@@ -48,8 +48,13 @@ const DECODES = async (frame) => {
   }
   return out;
 };
-/** In the page: remembers the file that the phone hands over. */
-const WATCH = () => { document.addEventListener('change', (e) => { window.picked = e.target.files?.[0] ?? window.picked; }, true); };
+/** In the page: remembers the file that the phone hands over, and what was touched, for a tap that does nothing. */
+const WATCH = () => {
+  if (window.touched) return;
+  window.touched = [];
+  document.addEventListener('change', (e) => { window.picked = e.target.files?.[0] ?? window.picked; }, true);
+  for (const what of ['pointerdown', 'pointercancel', 'click']) document.addEventListener(what, (e) => window.touched.push([what, String(e.target.closest('[class]')?.className).slice(0, 40), Math.round(performance.now())]), true);
+};
 /** In the page: what it was, how long reading and showing it takes, and what the app says about it. */
 const PICKED = async () => {
   const f = window.picked, says = [...document.querySelectorAll('.toast, .busy')].map((e) => e.textContent).join(' | ');
@@ -82,7 +87,7 @@ const there = (sel) => !!document.querySelector(sel);
 const SEEN = async () => {
   const words = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().height).map((e) => (e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300), v = visualViewport, t = performance.now();
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
-  return { drawn: `${Math.round(performance.now() - t)} ms`, page: document.querySelector('.hero') ? 'home' : document.querySelector('.ed') ? 'editor' : document.body.innerText.slice(0, 80), clips: document.querySelectorAll('.it').length, tools: words('.tool'), sheet: words('.sheet'), over: words('.veil, .xp, .cam, .toast'), field: document.activeElement?.tagName, room: [innerHeight, Math.round(v.height), Math.round(v.offsetTop)] };
+  return { drawn: `${Math.round(performance.now() - t)} ms`, page: document.querySelector('.hero') ? 'home' : document.querySelector('.ed') ? 'editor' : document.body.innerText.slice(0, 80), clips: document.querySelectorAll('.it').length, tools: words('.tool'), sheet: words('.sheet'), over: words('.veil, .xp, .cam, .toast'), touched: window.touched?.slice(-6).map(([what, on, at]) => `${what} on ${on}, ${((performance.now() - at) / 1000).toFixed(1)} s ago`), field: document.activeElement?.tagName, room: [innerHeight, Math.round(v.height), Math.round(v.offsetTop)] };
 };
 
 export async function use(u) {
@@ -205,7 +210,7 @@ export async function use(u) {
       console.log('     what the page may use:', JSON.stringify(await u.run(async () => ({ devices: (await navigator.mediaDevices.enumerateDevices()).map((d) => d.kind), camera: await navigator.permissions.query({ name: 'camera' }).then((r) => r.state, String), said: document.querySelector('.cam-e')?.textContent })).catch((e) => e.message)));
       return void await seen('the camera');
     }
-    await u.tap('.cam-go'); await sleep(3500); await u.tap('.cam-go');
+    await u.run(WATCH); await open('.cam-r', '.cam-go'); await sleep(3500); await open('.cam-ok', '.cam-go');
     const filmed = await u.until(there, '.cam-ok:not([disabled])', 30000).catch(() => false);
     if (!filmed) console.log('     what it can film:', JSON.stringify(await u.run(FILMS).catch((e) => e.message)));
     check(filmed, 'and films'); await u.shot('filmed');

@@ -87,18 +87,28 @@ async function readGiven(at: string, { name, type }: Given): Promise<File> {
   }
   return new File(parts, name || 'video', { type: type || parts[0].type });
 }
+const opens = (f: Blob) => f.slice(0, 1).arrayBuffer().then((b) => b.byteLength > 0, () => false);
+/** How the app itself reads what was chosen. */
+const byApp = new WeakMap<Blob, () => Promise<File>>();
 /** The files as the page can really read them. Some Android web views get files from the phone's photo picker that they cannot open; the app itself can. `slow` runs before that. */
 export async function readable(files: File[], slow = () => {}): Promise<File[]> {
   const c = cap(), k = c?.Plugins.Kathrika;
   if (!c || !k?.chosen || !files.length) return files;
-  const good = await Promise.all(files.map((f) => f.slice(0, 1).arrayBuffer().then((b) => b.byteLength > 0, () => false)));
-  if (good.every(Boolean)) return files;
-  slow();
-  const same = ((await k.chosen().catch(() => ({ files: [] }))) as { files: Given[] }).files;
+  const [good, same] = await Promise.all([Promise.all(files.map(opens)), k.chosen().then((r) => (r as { files: Given[] }).files, () => [])]);
   if (same.length !== files.length) return files;
   const out: File[] = [];
-  for (let i = 0; i < files.length; i++) out.push(good[i] ? files[i] : await readGiven(c.convertFileSrc(same[i].url), { ...same[i], name: same[i].name || files[i].name, type: same[i].type || files[i].type }).catch((e) => { console.error(e); return files[i]; }));
+  for (const [i, f] of files.entries()) {
+    const get = () => readGiven(c.convertFileSrc(same[i].url), { ...same[i], name: same[i].name || f.name, type: same[i].type || f.type });
+    if (good[i]) { byApp.set(f, get); out.push(f); continue; }
+    slow();
+    out.push(await get().catch((e) => { console.error(e); return f; }));
+  }
   return out;
+}
+/** A chosen file once more, for when the page can no longer read it: the phone's gallery gives a film that was only just made a new date, and web views refuse a file whose date has changed. */
+export async function again(f: Blob): Promise<File | undefined> {
+  const get = byApp.get(f);
+  return !get || (await opens(f)) ? undefined : get().catch((e) => { console.error(e); return undefined; });
 }
 /** Files that another app hands over ("Share" in the gallery). `use` gets one lot after the other, and reads it when it is ready for it. */
 export function onGiven(use: (read: () => Promise<File[]>) => Promise<void>) {

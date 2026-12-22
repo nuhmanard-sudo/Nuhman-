@@ -5,7 +5,7 @@
  * SHOTS=<folder> also saves a picture of every step. URL=<address> uses a dev server that is already running.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check as note, chromium, clips, devices, finish, footage, heavy, pcm, probe, rgb, serve } from './lib.mjs';
 
@@ -16,9 +16,9 @@ const s = given ? { url: given, close() {} } : await serve();
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const near = (a, b, d) => Math.abs(a - b) <= d;
 
-/** One phone with the app open. */
-async function phone(name, device = 'Pixel 7', lang = 'en') {
-  const ctx = await browser.newContext({ ...devices[device], deviceScaleFactor: 1, permissions: ['microphone', 'camera'], acceptDownloads: true }), page = await ctx.newPage(), errors = [];
+/** One phone with the app open. With `keep` it stores things in that folder, as a real one does. */
+async function phone(name, device = 'Pixel 7', lang = 'en', keep = '') {
+  const as = { ...devices[device], deviceScaleFactor: 1, permissions: ['microphone', 'camera'], acceptDownloads: true }, ctx = keep ? await chromium.launchPersistentContext(keep, as) : await browser.newContext(as), page = await ctx.newPage(), errors = [];
   let n = 0;
   page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => errors.push(String(e.stack || e)));
@@ -326,6 +326,39 @@ FLOWS.sound = async () => {
   p = await u.project();
   check(near(p.audio[0].start - p.audio[0].in, 0, 0.03), 'separate sound is matched with the video', `${(p.audio[0].start - p.audio[0].in).toFixed(3)}s off`);
   return u;
+};
+
+/* ---- a film that was only just made: the phone's gallery is still filing it away, which gives it a new date, and then the web view refuses to read what was chosen */
+FLOWS.fresh = async () => {
+  rmSync(c.at('phone-data'), { recursive: true, force: true });
+  const u = await phone('fresh', 'Pixel 7', 'en', c.at('phone-data')), { page, check } = u, film = c.at('fresh.mp4'), same = readFileSync(c.at('count.mp4'));
+  let turn = 0;
+  copyFileSync(c.at('count.mp4'), film);
+  await page.exposeFunction('refile', () => utimesSync(film, new Date(), new Date(Date.now() + ++turn * 5000)));
+  await page.route(/\/_capacitor_content_\//, (r) => r.fulfill({ body: same }));
+  await page.addInitScript(() => {
+    const none = async () => ({});
+    window.Capacitor = {
+      isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => location.origin + x.replace('content:/', '/_capacitor_content_'),
+      Plugins: { Kathrika: { tick: none, awake: none, leave: none, given: async () => ({ files: [] }), chosen: async () => ({ files: [{ url: 'content://media/fresh', name: '17.mp4', type: 'video/mp4' }] }), addListener: () => {} } },
+    };
+  });
+  for (const when of ['it is looked at', 'it is stored', 'it is edited']) {
+    await u.home();
+    await page.evaluate(async (when) => {
+      let n = 0;
+      if (when === 'it is looked at') { const read = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = async function () { const b = await read.call(this); if (this.size === 1 && !n++) await window.refile(); return b; }; }
+      if (when === 'it is stored') { const { db } = await import('/src/lib/db.ts'), put = db.put; db.put = async (at, k, v) => { if (at === 'blobs' && !n++) await window.refile(); return put(at, k, v); }; }
+    }, when);
+    const [box] = await Promise.all([page.waitForEvent('filechooser'), page.click('.hero')]);
+    await box.setFiles(film); await page.waitForSelector('.ed .it.m'); await u.wait(1500);
+    if (when === 'it is edited') await page.evaluate(() => window.refile());
+    await u.seek(4.2); await u.wait(900); await u.shot(when.replaceAll(' ', '-'));
+    const { asset } = (await u.project()).main[0], got = await page.evaluate(async (id) => { const { db } = await import('/src/lib/db.ts'), { assetOf, blobOf } = await import('/src/engine/media/assets.ts'), size = async (b) => (await b.arrayBuffer().catch(() => null))?.byteLength; return { kept: await size(await db.get('blobs', id)), used: await size(await blobOf(id)), temp: !!assetOf(id).temp }; }, asset);
+    const lit = await u.S((S) => { const pl = S.thePlayer(); return Math.max(...pl.comp.pixels(S.project.value, pl.time.value, pl.frames.provider, {}, 64).px.filter((_, i) => i % 4 < 3)); });
+    check(turn > 0 && got.kept === same.length && got.used === same.length && !got.temp && lit > 60, `a film stays readable when its date changes while ${when}`, JSON.stringify({ ...got, lit }));
+  }
+  return { ...u, errors: u.errors.filter((e) => !/ERR_UPLOAD_FILE_CHANGED/.test(e)) }; // the browser's own note about the file that it refused
 };
 
 /* ---- "Share" in the phone's gallery: the finished apps get addresses of files from the phone's side, which is played here */

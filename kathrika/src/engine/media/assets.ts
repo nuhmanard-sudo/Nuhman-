@@ -39,6 +39,8 @@ const urls = new Map<Id, string>();
 interface Pic { src: ImageBitmap | HTMLImageElement; w: number; h: number; used: number }
 const pics = new Map<Id, Map<number, Pic>>();
 const luts = new Map<Id, LutData>();
+/** The file whose contents come from somewhere else now. */
+export const moved = signal<{ id: Id } | null>(null);
 const loops = new Map<Id, Loop>();
 
 const setAsset = (a: Asset) => { const m = new Map(assets.peek()); m.set(a.id, a); assets.value = m; };
@@ -69,8 +71,20 @@ export const isStill = (a: Asset | undefined) => !a || a.kind === 'image' || a.k
 /** Any length too, but something happens in them: they can be fast or slow, and a cut carries on where the first part stopped. */
 export const isLoop = (id: Id) => id.startsWith('scene:') || !!assetOf(id)?.loop;
 
+/** Files that are still the phone's own, until a copy of them is stored here. The phone may delete them or give them a new date, and then they cannot be read any more. */
+const lent = new Map<Id, Promise<void>>();
+const opens = (b: Blob) => b.slice(0, 1).arrayBuffer().then(() => true, () => false);
+/** The same contents from somewhere else, from now on. */
+function exchange(id: Id, b: Blob) {
+  const u = urls.get(id);
+  blobs.set(id, b); urls.delete(id);
+  moved.value = { id };
+  if (u) setTimeout(() => URL.revokeObjectURL(u), 20000);
+}
+
 export async function blobOf(id: Id): Promise<Blob> {
   let b = blobs.get(id);
+  if (b && lent.has(id) && !(await opens(b))) { await lent.get(id); b = blobs.get(id); }
   if (!b) {
     b = await db.get<Blob>('blobs', id);
     if (!b) throw new Error('missing-file');
@@ -95,6 +109,10 @@ export function kindOf(f: Blob, name: string): AssetKind | null {
   return t === 'video' || t === 'image' || t === 'audio' ? t : null;
 }
 
+/** Another way to a file that cannot be read any longer, where there is one. */
+let lost: (f: Blob) => Promise<Blob | undefined> = async () => undefined;
+export const onLost = (f: typeof lost) => { lost = f; };
+
 export class ImportError extends Error { constructor(readonly code: 'unknown' | 'unreadable' | 'heic' | 'codec', readonly file: string) { super(code); } }
 
 /** Reads a file into the library. Storing the copy continues in the background. `extra` is added to what is found out about the file. As a function it is asked once size and length are known. */
@@ -113,20 +131,31 @@ export async function importFile(file: Blob, name = (file as File).name ?? 'file
     else { luts.set(id, parseCube(await file.text())); a = base; }
   } catch (e) {
     blobs.delete(id);
+    const other = await lost(file);
+    if (other) return importFile(other, name, extra);
     if (e instanceof ImportError) throw e;
     throw new ImportError(/\.hei[cf]$/i.test(name) ? 'heic' : 'unreadable', name);
   }
   if (typeof extra === 'function') a = { ...a, ...extra(a) };
   setAsset(a);
-  void store(a, file);
+  const kept = store(a, file);
+  if (file instanceof File) lent.set(id, kept.finally(() => lent.delete(id)));
   return a;
 }
 
-async function store(a: Asset, file: Blob) {
+async function store(a: Asset, file: Blob): Promise<void> {
   try {
     await db.put('blobs', a.id, file);
     await db.put('assets', a.id, a);
-  } catch { setAsset({ ...a, temp: true }); }
+  } catch {
+    const other = await lost(file);
+    if (!other) return setAsset({ ...a, temp: true });
+    exchange(a.id, other);
+    return store(a, other);
+  }
+  if (!(file instanceof File)) return;
+  const mine = await db.get<Blob>('blobs', a.id).catch(() => undefined);
+  if (mine && blobs.has(a.id) && (await opens(mine))) exchange(a.id, mine);
 }
 
 /** Takes in a file that is described already, from a backup. */

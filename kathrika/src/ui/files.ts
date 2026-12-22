@@ -1,6 +1,9 @@
-import { readable } from '@/platform';
+import { again, readable } from '@/platform';
+import { onLost } from '@/engine/media/assets';
 import { t } from './i18n';
 import { busy } from './state';
+
+onLost(again);
 
 /** Asks for files. Must run inside a tap. With `camera`, phones open their camera instead of the gallery. */
 export function chooseFiles(accept: string, multiple = true, camera = false): Promise<File[]> {

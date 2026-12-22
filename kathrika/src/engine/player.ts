@@ -4,7 +4,7 @@ import { STILL_AT } from './collage';
 import { clamp, duration, type Project } from './model';
 import { Compositor, type RenderOpts } from './gl/compositor';
 import { LiveFrames } from './media/live';
-import { lutOf } from './media/assets';
+import { lutOf, moved } from './media/assets';
 import { lightened } from './media/light';
 import { fontVersion } from './text/fonts';
 import { watched } from './media/watch';
@@ -53,7 +53,7 @@ export class Player {
   constructor(canvas: HTMLCanvasElement, private fixed: { size?: [number, number] } = {}) {
     this.comp = new Compositor(canvas);
     this.frames = new LiveFrames(() => this.redraw());
-    this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), lightened.subscribe((x) => { if (x) this.frames.renew(x.id); }), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
+    this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), ...[lightened, moved].map((s) => s.subscribe((x) => { if (x) this.frames.renew(x.id); })), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
     document.addEventListener('visibilitychange', this.hidden);
   }
   private hidden = () => { if (document.hidden) this.pause(); else this.redraw(); };
