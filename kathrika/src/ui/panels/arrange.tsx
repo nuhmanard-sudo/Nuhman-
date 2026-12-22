@@ -12,7 +12,7 @@ import { t, type Str } from '../i18n';
 import { openCover } from '../jobs';
 import { chosenIds, edit, lookFrom, now, panel, prefs, project, say, seal, setPref, thePlayer, type Prefs } from '../state';
 import { drawCover } from '../thumbs';
-import { allTools, type Group } from '../toolbar';
+import { allTools, ToolButton, type Group } from '../toolbar';
 import { IconBtn, Seg, Sheet, Slider, Toggle } from '../widgets';
 
 const GROUPS: [Group, Str][] = [['add', 'add'], ['cut', 'g_cut'], ['look', 'g_look'], ['shape', 'g_shape'], ['sound', 'g_sound'], ['order', 'g_order']];
@@ -23,7 +23,7 @@ export function ToolsPanel() {
     <Sheet title={t('all_tools')}>
       {GROUPS.map(([g, name]) => {
         const l = list.filter((x) => x.g === g);
-        return l.length ? <section key={g}><h3>{t(name)}</h3><div class="tools">{l.map((x, n) => <button type="button" key={x.label + n} class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={() => { panel.value = null; x.run(); }}><Icon n={x.icon} s={23} /><span>{t(x.label)}</span></button>)}</div></section> : null;
+        return l.length ? <section key={g}><h3>{t(name)}</h3><div class="tools">{l.map((x, n) => <ToolButton key={x.label + n} x={x} run={() => { panel.value = null; x.run(); }} />)}</div></section> : null;
       })}
     </Sheet>
   );

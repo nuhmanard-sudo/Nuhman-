@@ -125,9 +125,13 @@ FLOWS.edit = async () => {
   await u.tool('Animation'); await u.wait(700); await page.locator('.sheet .grid .cell').nth(3).click(); await u.wait(300); await u.done();
   const text = (await u.project()).layers.find((l) => l.kind === 'text');
   check(!!text.anim?.in?.id && text.text === 'എന്റെ കേരളം', 'a text animation', text.anim?.in?.id);
+  const told = await u.S((S) => { const i = document.querySelector('.it.k-text'), r = i.querySelector('.rmp.l'); return { long: r?.getBoundingClientRect().width, scale: S.pps.value, signs: i.querySelector('.sg')?.getAttribute('aria-label'), tool: !!document.querySelector('.tool:has(svg + i)') && [...document.querySelectorAll('.tool')].find((x) => x.textContent === 'Animation').querySelector('i') !== null }; });
+  check(Math.abs(told.long - text.anim.in.dur * told.scale) < 1.5 && /Animation/.test(told.signs) && told.tool, 'which its layer shows on the timeline for as long as it runs, and its tool with a dot', JSON.stringify(told));
 
   await u.none(); await u.clip(1); await u.tool('Filters'); await u.wait(900); await page.locator('.sheet .grid .cell').nth(4).click(); await u.wait(300); await u.shot('filters'); await u.done();
   check(!!(await u.project()).main[1].filter?.id, 'a filter on one clip');
+  const shows = await page.evaluate(() => [...document.querySelectorAll('.it.m')].filter((e) => /Filters/.test(e.querySelector('.sg')?.getAttribute('aria-label'))).map((e) => e.classList.contains('on')));
+  check(shows.join() === 'true', 'and only that clip shows it', shows.join());
   await u.none(); await u.seek(0); await u.tool('Sound'); await page.waitForSelector('.snds .snd'); await page.locator('.snds .snd .add').first().click(); await u.until((S) => S.project.value.audio.length === 1);
   check((await u.project()).audio[0].asset.startsWith('music:'), 'music from the library', (await u.project()).audio[0].asset);
   await u.none(); await u.shot('timeline');

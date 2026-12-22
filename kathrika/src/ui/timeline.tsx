@@ -14,6 +14,7 @@ import { drawThumb, StickerThumb } from './thumbs';
 import { addMediaFlow, addText, muteMain } from './actions';
 import { toggleChosen } from './arrange';
 import { clock } from './clock';
+import { Motion, Signs, waves } from './signs';
 
 const H: Record<'main' | Group, number> = { main: 54, over: 42, text: 30, fx: 30, audio: 38 };
 const GAP = 5, RULER = 22;
@@ -247,7 +248,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
   };
   return (
     <div class={`it k-${i.kind} ${main ? 'm' : ''} ${on || many ? 'on' : ''} ${moving ? 'mv' : ''} ${w < 26 ? 'thin' : ''} ${i.off ? 'off' : ''}`} style={{ left: x, top: y, width: w, height: h }} onClick={pick} onPointerDown={press} onContextMenu={(e) => e.preventDefault()}>
-      <div class="it-b"><Body i={i} w={w} h={h} x={pad + i.start * k} /></div>
+      <div class={`it-b ${waves(i) ? 'wv' : ''}`}><Body i={i} w={w} h={h} x={pad + i.start * k} /><Motion i={i} w={w} k={k} a={a - pad - i.start * k} b={b - pad - i.start * k} keys={!on} /></div>
       {(i.off || i.lock || i.group) && <span class="st">{i.group && <Icon n="group" s={12} />}{i.lock && <Icon n="lock" s={12} />}{i.off && <Icon n="eyeoff" s={12} />}</span>}
       {on && !lift.value && !i.lock && <><i class="h l" onPointerDown={edge('l')} /><i class="h r" onPointerDown={edge('r')} /><Keys i={i} c={c} /></>}
       {on && <span class="len">{i.dur.toFixed(1)}s</span>}
@@ -275,13 +276,14 @@ function Keys({ i, c }: { i: AnyItem; c: Ctx }) {
 /* ------------------------------------------------------------------ what an item looks like */
 
 function Body({ i, w, h, x }: { i: AnyItem; w: number; h: number; x: number }) {
+  const more = i.kind !== 'media' && <Signs i={i} room={w - 64} />; // some of the name stays
   switch (i.kind) {
-    case 'media': return <><Film i={i} w={w} h={h} x={x} /><span class="tag">{i.muted && assetOf(i.asset)?.audio && <Icon n="mute" s={12} />}{(i.curve || i.speed !== 1) && <em>{i.curve ? '~' : ''}{i.curve ? t('curve') : `${+i.speed.toFixed(2)}x`}</em>}{(i.filter || i.adj || i.lut) && <Icon n="filter" s={12} />}{!!i.fx?.length && <Icon n="fx" s={12} />}{i.anim && (i.anim.in || i.anim.out || i.anim.loop) && <Icon n="anim" s={12} />}</span></>;
-    case 'text': return <span class="cap"><Icon n="text" s={14} />{i.text.replace(/\n/g, ' ')}</span>;
-    case 'sticker': return i.art ? <span class="cap"><Icon n="brush" s={14} />{t('draw')}</span> : <span class="cap"><StickerThumb id={i.sticker} s={24} text={i.text} color={i.color} />{nameOf(stickerById(i.sticker) ?? { name: '' })}</span>;
-    case 'fx': return <span class="cap"><Icon n="fx" s={14} />{nameOf(fxById(i.fx.id) ?? { name: '' })}</span>;
-    case 'adjust': return <span class="cap"><Icon n={i.filter && !i.adj ? 'filter' : 'adjust'} s={14} />{i.filter ? nameOf(filterById(i.filter.id) ?? { name: '' }) : t('adjust')}</span>;
-    case 'audio': return <><Wave i={i} w={w} h={h} x={x} /><span class="cap">{i.asset.startsWith('sfx:') ? null : <Icon n="music" s={13} />}{nameOf(builtinSounds.get(i.asset) ?? { name: i.name })}</span></>;
+    case 'media': return <><Film i={i} w={w} h={h} x={x} /><span class="tag"><Signs i={i} room={w - 12} /></span></>;
+    case 'text': return <span class="cap"><Icon n="text" s={14} />{more}<bdi>{i.text.replace(/\n/g, ' ')}</bdi></span>;
+    case 'sticker': return i.art ? <span class="cap"><Icon n="brush" s={14} />{more}{t('draw')}</span> : <span class="cap"><StickerThumb id={i.sticker} s={24} text={i.text} color={i.color} />{more}{nameOf(stickerById(i.sticker) ?? { name: '' })}</span>;
+    case 'fx': return <span class="cap"><Icon n="fx" s={14} />{more}{nameOf(fxById(i.fx.id) ?? { name: '' })}</span>;
+    case 'adjust': return <span class="cap"><Icon n={i.filter ? 'filter' : 'adjust'} s={14} />{more}{i.filter ? nameOf(filterById(i.filter.id) ?? { name: '' }) : t('adjust')}</span>;
+    case 'audio': return <><Wave i={i} w={w} h={h} x={x} /><span class="cap">{i.asset.startsWith('sfx:') ? null : <Icon n="music" s={13} />}{more}{nameOf(builtinSounds.get(i.asset) ?? { name: i.name })}</span></>;
   }
 }
 

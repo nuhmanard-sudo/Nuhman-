@@ -13,10 +13,11 @@ import { t, type Str } from './i18n';
 import { openCombined, syncSel } from './jobs';
 import { PICTURES } from './actions';
 import { swapping } from './preview';
+import { signsOf } from './signs';
 import { adding, chooseNone, clipAtHead, clipboard, edit, lookFrom, multi, onMain, panel, project, say, sel, selected, thePlayer } from './state';
 
 export type Group = 'add' | 'cut' | 'look' | 'shape' | 'sound' | 'order';
-export interface Tool { g: Group; icon: IconName; label: Str; run(): void; off?: boolean; on?: boolean; warn?: boolean }
+export interface Tool { g: Group; icon: IconName; label: Str; run(): void; off?: boolean; on?: boolean; warn?: boolean; /** Something was already done with it to the chosen layer. */ used?: boolean }
 const tool = (g: Group, icon: IconName, label: Str, run: () => void, more?: Partial<Tool>): Tool => ({ g, icon, label, run, ...more });
 const open = (g: Group, icon: IconName, label: Str, id: string, tab?: string, more?: Partial<Tool>) => tool(g, icon, label, () => { panel.value = { id, tab }; }, more);
 const when = (yes: unknown, ...l: Tool[]): Tool[] => (yes ? l : []);
@@ -46,7 +47,8 @@ const common = (i: AnyItem): Tool[] => [
   ...when(i.kind !== 'audio', tool('order', i.off ? 'eye' : 'eyeoff', i.off ? 'show' : 'hide', () => flag('off'), { on: !!i.off })), tool('order', 'lock', 'lock', () => flag('lock')),
 ];
 
-function tools(i: AnyItem, main: boolean): Tool[] {
+const tools = (i: AnyItem, main: boolean): Tool[] => { const has = new Set(signsOf(i).map((s) => s.w)); return toolsFor(i, main).map((x) => (has.has(x.label) ? { ...x, used: true } : x)); };
+function toolsFor(i: AnyItem, main: boolean): Tool[] {
   if (i.lock) return [tool('order', 'unlock', 'unlock', () => flag('lock'), { on: true }), tool('order', 'copy', 'duplicate', copySel), tool('order', 'copy', 'copy', copyItems), tool('order', 'roller', 'copy_look', copyLook), tool('order', i.off ? 'eye' : 'eyeoff', i.off ? 'show' : 'hide', () => flag('off'))];
   const split = tool('cut', 'split', 'split', splitHere), del = tool('cut', 'trash', 'delete', deleteSel, { warn: true }), copy = tool('order', 'copy', 'duplicate', copySel);
   const ends = [tool('cut', 'triml', 'trim_l', () => trimTo('l')), tool('cut', 'trimr', 'trim_r', () => trimTo('r'))];
@@ -110,6 +112,8 @@ export function allTools(): Tool[] {
   return c ? [...current().filter((x) => x.label !== 'edit'), ...fits(tools(c, true)).filter((x) => x.label !== 'select_many').map((x) => ({ ...x, run: onClip(x.run) }))] : current();
 }
 
+export const ToolButton = ({ x, run }: { x: Tool; run(): void }) => <button type="button" class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={run}><Icon n={x.icon} s={23} />{x.used && <i role="img" aria-label={t('in_use')} />}<span>{t(x.label)}</span></button>;
+
 export function Toolbar() {
   const i = selected.value, m = multi.value, ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.scrollTo({ left: 0 }); }, [i?.id, i?.kind, !m]);
@@ -118,7 +122,7 @@ export function Toolbar() {
       {(i || m) && <button type="button" class="bar-x" aria-label={t('back')} onClick={chooseNone}><Icon n="down" s={22} /></button>}
       {m && <span class="bar-n">{m.size ? <><b>{m.size}</b>{t('n_chosen')}</> : t('choose_more')}</span>}
       <div class="bar-s" ref={ref}>
-        {current().map((x, n) => <button type="button" key={x.label + x.icon + n} class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={x.run}><Icon n={x.icon} s={23} /><span>{t(x.label)}</span></button>)}
+        {current().map((x, n) => <ToolButton key={x.label + x.icon + n} x={x} run={x.run} />)}
       </div>
       <button type="button" class="bar-all" aria-label={t('all_tools')} title={t('all_tools')} onClick={() => { panel.value = { id: 'tools' }; }}><Icon n="grid" s={21} /></button>
     </nav>
