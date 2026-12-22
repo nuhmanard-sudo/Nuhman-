@@ -443,7 +443,7 @@ FLOWS.templates = async () => {
   await u.home(); await u.wait(600); await u.shot('home');
   await page.locator('section h2 .tx').first().click(); await page.waitForSelector('.tgrid .tcard'); const t0 = Date.now(); await u.wait(700); await u.shot('gallery');
   await u.hold(page.locator('.tgrid .tcard').nth(1)); check(await page.locator('.tgrid .tcard').nth(1).locator('.cell-s').count() === 1, 'press and hold keeps a template as favourite');
-  await page.locator('.page > .chips button').nth(1).click(); await u.wait(400); check(await page.locator('.tgrid .tcard').count() === 1, 'favourites have their own list');
+  await page.locator('.page .shf .chips button').first().click(); await u.wait(400); check(await page.locator('.tgrid .tcard').count() === 1, 'favourites have their own list');
   await page.locator('.tgrid .tcard').first().click(); await page.waitForSelector('.tview'); await u.wait(1500); await u.shot('preview');
   const play = await u.S((S) => S.thePlayer().time.value);
   check(play > 0.2, 'the preview plays', `${play.toFixed(1)}s after ${Date.now() - t0} ms`);
@@ -539,7 +539,7 @@ FLOWS.fits = async () => {
         if (body && body.scrollWidth > body.clientWidth + 1) out.push(`slides sideways by ${body.scrollWidth - body.clientWidth}`);
         for (const k of sheet.querySelectorAll('.kbd .k')) { const q = k.getBoundingClientRect(); if (q.bottom > H || q.right > W + 1 || q.left < -1) { out.push('a key is cut off: ' + name(k)); break; } }
         // words that are cut off inside a button or label
-        for (const e of sheet.querySelectorAll('.pill, .btn, .sl-l, .tg span, h2, .seg button, .tool span')) { if (e.closest('.chips') || getComputedStyle(e).overflow === 'visible' && !e.matches('.sl-l')) continue; if (e.scrollWidth > e.clientWidth + 2 && e.clientWidth) out.push('cut off: ' + name(e)); }
+        for (const e of sheet.querySelectorAll('.pill, .btn, .sl-l, .tg span, h2, .seg button, .tool span, .sa span')) { if (e.closest('.chips') || getComputedStyle(e).overflow === 'visible' && !e.matches('.sl-l')) continue; if (e.scrollWidth > e.clientWidth + 2 && e.clientWidth) out.push('cut off: ' + name(e)); }
         for (const e of sheet.querySelectorAll('button, .sl')) { const q = e.getBoundingClientRect(); if (!q.width) continue; if ((q.right > W + 1 || q.left < -1) && !slides(e)) { out.push('sticks out: ' + name(e)); break; } if (q.height < 24 && !e.closest('.cues')) { out.push('too small to hit: ' + name(e)); break; } }
         return out;
       }, [kind, id]);
@@ -626,7 +626,7 @@ FLOWS.online = async () => {
   await u.press('Undo');
 
   // searching: only what every video may use, and the second site is asked only when the person wants it
-  await u.none(); await u.tool('Sound'); await u.tab('Music'); await page.locator('.sheet-b .chips button').first().click(); await page.locator('.sheet .find input').fill('bell'); await u.wait(200);
+  await u.none(); await u.tool('Sound'); await u.tab('Music'); await page.locator('.sheet-b .shf > .ib').click(); await page.locator('.sheet .find input').fill('bell'); await u.wait(200);
   await page.locator('.seek').click(); await page.waitForSelector('.net-f'); await row('Bell nearby').waitFor();
   check(JSON.stringify(await names()) === '["Bell nearby","Bell in Thrissur"]' && !asked.some((a) => a.includes('openverse')), 'a search finds free works only', (await names()).join(', '));
   check(/gsrsearch=filetype%3Aaudio\+bell\+/.test(asked.find((a) => a.includes('commons.wiki'))), 'with the typed words');

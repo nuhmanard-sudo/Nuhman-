@@ -110,11 +110,16 @@ select.in{width:auto;padding-right:6px}
 .pill.on{background:var(--pri);color:var(--pri-t)}
 .pill .dot{width:16px;height:16px;border-radius:50%;border:1.5px solid #fff8}
 .row{display:flex;align-items:center;gap:8px;min-width:0}
-.row>.chips,.row>.seg{flex:1;min-width:0}
+.row>.chips,.row>.seg{flex:1;min-width:0}.acts>.seg{flex:none}
 .acts{overflow-x:auto;scrollbar-width:none;padding:2px 0}
 .wrap{display:flex;flex-wrap:wrap;gap:7px}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--tx3);border-top-color:var(--tx);animation:sp .8s linear infinite;display:inline-block}
 @keyframes sp{to{transform:rotate(1turn)}}
+
+/* rows that scroll sideways: an edge fades where there is more */
+[data-more]{-webkit-mask-image:linear-gradient(90deg,var(--ml,#000),#000 30px,#000 calc(100% - 30px),var(--mr,#000));mask-image:linear-gradient(90deg,var(--ml,#000),#000 30px,#000 calc(100% - 30px),var(--mr,#000))}
+[data-more*=l]{--ml:#0000}[data-more*=r]{--mr:#0000}
+.shf{display:flex;align-items:center;min-width:0}.shf .chips{flex:1;min-width:0}.shf>.ib{width:40px;margin-left:-8px;color:var(--tx2)}.shf>.ib.on{color:var(--acc)}
 
 /* sliders */
 .sl{display:grid;grid-template-columns:minmax(74px,27%) 1fr 48px;align-items:center;gap:10px;min-height:42px;border-radius:8px}
@@ -215,7 +220,7 @@ select.in{width:auto;padding-right:6px}
 .tp-c,.tp-r{display:flex;justify-content:flex-end;align-items:center}
 .tp-r .ib{width:39px}
 .fr{width:36px;color:var(--tx2)}
-@media (max-width:374px){.tm span{display:none}}
+@media (max-width:374px){.tm span{display:none}.top button.title{visibility:hidden}.top .btn{padding:0 12px;font-size:14px}.sheet-t :is(.chips,.seg) button{padding:0 8px;font-size:14px}.five .cell-n{font-size:10.5px;letter-spacing:-.01em}}
 .low{position:relative;flex:none;height:clamp(236px,41%,390px);display:flex;flex-direction:column;background:var(--bg);padding-bottom:var(--sab);transition:height .18s ease-out}
 .ed.tall .low{height:clamp(300px,58%,540px)}
 .ed.photo:not(.open) .low{height:auto}
@@ -311,7 +316,7 @@ select.in{width:auto;padding-right:6px}
 .bar{height:66px;flex:none;display:flex;border-top:1px solid var(--line);background:var(--bg);padding:0 var(--sar) 0 var(--sal)}
 .bar.sub{background:var(--s1)}
 .bar-x{width:46px;flex:none;display:grid;place-items:center;border-right:1px solid var(--line);color:var(--tx2)}
-.bar-s{flex:1;display:flex;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;padding:0 4px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),#0003);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),#0003)}
+.bar-s{flex:1;display:flex;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;padding:0 4px}
 .bar-s::-webkit-scrollbar{display:none}
 .tool{flex:none;min-width:62px;max-width:88px;padding:7px 6px 4px;display:flex;flex-direction:column;align-items:center;gap:3px}
 .tool span{font-size:11.500px;line-height:1.15;color:var(--tx2);text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -330,14 +335,27 @@ select.in{width:auto;padding-right:6px}
 /* panels */
 .sheet{position:absolute;inset:0;background:var(--s1);display:flex;flex-direction:column;z-index:8;border-top:1px solid var(--line);animation:up .17s ease-out}
 @keyframes up{from{transform:translateY(18px);opacity:.4}}
-.sheet header{display:flex;align-items:center;gap:4px;flex:none;padding:4px 6px 2px 14px;min-height:50px}
-.sheet h2{font-size:15px;font-weight:650;white-space:nowrap}
+.sheet{container-type:inline-size}
+.sheet header{display:flex;align-items:center;gap:2px;flex:none;padding:0 6px 0 14px;min-height:48px;border-bottom:1px solid var(--line)}
+.sheet h2{font-size:15px;font-weight:650;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .sheet h3{font-size:13px;color:var(--tx2);padding:10px 2px 6px}
 .sheet .sp{flex:0 1 auto;margin-left:auto}
-.sheet-t{flex:1;min-width:0;margin-left:8px}
-.sheet-t.own{flex:none;margin:0;padding:0 14px 4px}
+/* what a panel is divided into: words with a mark under the open one. Choices inside it are pills. */
+.sheet-t{flex:1 1 auto;min-width:0;margin-left:-10px}
+.sheet-t .chips,.sheet-t .seg{background:none;padding:0;gap:0;border-radius:0}
+.sheet-t :is(.chips,.seg) button{position:relative;flex:none;min-height:48px;padding:0 10px;border-radius:0;font-size:15px;color:var(--tx2)}
+.sheet-t :is(.chips,.seg) .on{background:none;box-shadow:none;color:var(--tx)}
+.sheet-t .on:after{content:"";position:absolute;left:50%;bottom:6px;width:20px;height:3px;margin-left:-10px;border-radius:2px;background:var(--acc)}
+.sheet-t .shf>.ib{margin-left:0}.sheet-t .shf>.ib.on{position:relative;color:var(--tx)}
+.sheet header.own{flex-wrap:wrap}
+.own .sheet-t{order:1;flex:1 0 100%;margin:-4px -6px 0 -14px;padding:0 4px}
+.own .sheet-t .seg button{flex:1 0 auto;min-height:42px}
+@container (min-width:600px){.sheet header.own{flex-wrap:nowrap}.own .sheet-t{order:0;flex:1 1 auto;margin:0 0 0 14px;padding:0}.own .sheet-t .seg button{flex:none;min-height:48px}}
+.sa{flex:none;min-width:44px;height:46px;padding:0 5px;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--tx2)}
+.sa span{font-size:10px;line-height:1.15;font-weight:600;white-space:nowrap}
+.sa:active:not(:disabled){background:var(--s2);color:var(--tx)}
 .sheet .ok{color:var(--pri)}
-.sheet-b{flex:1;min-height:0;overflow:auto;padding:4px 14px calc(14px + var(--sab));overscroll-behavior:contain;scrollbar-width:none}
+.sheet-b{flex:1;min-height:0;overflow:auto;padding:8px 14px calc(14px + var(--sab));overscroll-behavior:contain;scrollbar-width:none}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:10px 8px;padding:6px 0 10px;justify-items:center}
 .grid.big{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
 .grid.wide{grid-template-columns:repeat(auto-fill,minmax(106px,1fr))}

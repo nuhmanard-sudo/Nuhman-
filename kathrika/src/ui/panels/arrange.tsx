@@ -13,7 +13,7 @@ import { openCover } from '../jobs';
 import { chosenIds, edit, lookFrom, now, panel, prefs, project, say, seal, setPref, thePlayer, type Prefs } from '../state';
 import { drawCover } from '../thumbs';
 import { allTools, ToolButton, type Group } from '../toolbar';
-import { IconBtn, Seg, Sheet, Slider, Toggle } from '../widgets';
+import { IconBtn, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
 const GROUPS: [Group, Str][] = [['add', 'add'], ['cut', 'g_cut'], ['look', 'g_look'], ['shape', 'g_shape'], ['sound', 'g_sound'], ['order', 'g_order']];
 /** Every tool that fits what is chosen, sorted by purpose. */
@@ -34,11 +34,11 @@ export function ViewPanel() {
   const p = project.value!, o = prefs.value;
   return (
     <Sheet title={t('view_opts')}>
-      <div class="row acts">
+      <Strip class="row acts">
         <button type="button" class="pill" onClick={() => jump(-1)}><Icon n="prev" s={17} />{t('prev_cut')}</button><button type="button" class="pill" onClick={() => jump(1)}><Icon n="next" s={17} />{t('next_cut')}</button>
         <button type="button" class="pill" onClick={() => void goToTime()}><Icon n="timer" s={17} />{t('goto_time')}</button>
         <button type="button" class="pill" onClick={() => { panel.value = { id: 'markers' }; }}><Icon n="flag" s={17} />{t('markers')}</button><button type="button" class="pill" onClick={startChoosing}><Icon n="select" s={17} />{t('select_many')}</button>
-      </div>
+      </Strip>
       <div class="fl"><span>{t('guides')}</span></div>
       <Seg opts={GUIDES.map(([v, l]) => [v, t(l)] as const)} value={o.guide} onPick={(guide) => setPref({ guide })} />
       {o.guide === 'safe' && <p class="hint">{t(tall(p) ? 'g_safe_hint' : 'g_edge_hint')}</p>}
@@ -94,11 +94,11 @@ export function CoverPanel() {
         <div>
           <p class="hint">{t(c?.sub ? 'cover_own' : 'cover_hint')}</p>
           <Slider label={t('time')} value={Math.min(time, end)} min={0} max={Math.max(0.1, end)} step={1 / p.fps} onInput={(v) => { pl?.pause(); pl?.seek(Math.min(v, end - 0.01)); }} fmt={(v) => clock(v, true, p.fps)} />
-          <div class="row acts">
+          <Strip class="row acts">
             <button type="button" class={`pill ${c ? '' : 'pri'}`} onClick={() => { haptic(10); edit((q) => ({ ...q, cover: { t: now() } })); }}><Icon n="image" s={17} />{t('use_frame')}</button>
             <button type="button" class="pill" onClick={() => { panel.value = { id: 'media', tab: 'cover' }; }}><Icon n="download" s={17} />{t('cover_pic')}</button>
             <button type="button" class="pill" onClick={() => void openCover()}><Icon n="text" s={17} />{t('cover_edit')}</button>
-          </div>
+          </Strip>
         </div>
       </div>
     </Sheet>

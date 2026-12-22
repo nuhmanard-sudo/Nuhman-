@@ -8,7 +8,7 @@ import { addCells, PICTURES } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
 import { edit, panel, project } from '../state';
-import { Cell, chooseFiles, ColorRow, Seg, Sheet, Slider } from '../widgets';
+import { Cell, chooseFiles, ColorRow, Seg, Sheet, Slider, Strip } from '../widgets';
 
 const HEART = 'M12 23C4 16.500 0 12.500 0 7.500A6.300 6.300 0 0112 4.500 6.300 6.300 0 0124 7.500C24 12.500 20 16.500 12 23z';
 /** Small drawing of a layout, in the shape of the canvas. */
@@ -49,7 +49,7 @@ export function CollagePanel() {
           <Slider label={t('round')} value={c.round} min={0} max={25} step={0.5} def={0} onInput={(v) => set({ round: v }, 'round')} />
           {lens.length > 1 && long - short > 0.2 && !p.photo && <Seg opts={[['short', t('until_short')], ['long', t('until_long')]]} value={Math.abs(dur - short) < 0.1 ? 'short' : Math.abs(dur - long) < 0.1 ? 'long' : undefined} onPick={(v) => setLen(v === 'short' ? short : long)} />}
           <ColorRow value={p.bg.t === 'color' ? p.bg.c : undefined} onPick={(v) => edit((q) => ({ ...q, bg: { t: 'color', c: v } }), 'bg')} />
-          <div class="row acts"><button type="button" class="pill" onClick={() => { panel.value = { id: 'canvas', tab: 'bg' }; }}><Icon n="bg" s={18} />{t('background')}</button><button type="button" class="pill" onClick={() => { panel.value = { id: 'canvas', tab: 'ratio' }; }}><Icon n="canvas" s={18} />{t('ratio')}</button></div>
+          <Strip class="row acts"><button type="button" class="pill" onClick={() => { panel.value = { id: 'canvas', tab: 'bg' }; }}><Icon n="bg" s={18} />{t('background')}</button><button type="button" class="pill" onClick={() => { panel.value = { id: 'canvas', tab: 'ratio' }; }}><Icon n="canvas" s={18} />{t('ratio')}</button></Strip>
         </>
       )}
     </Sheet>

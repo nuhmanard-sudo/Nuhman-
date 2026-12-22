@@ -4,7 +4,7 @@ import { patch } from '@/engine/ops';
 import { Icon } from '../icons';
 import { t } from '../i18n';
 import { edit, now, panel, project, selected, thePlayer } from '../state';
-import { Chips, ColorRow, Seg, Sheet, Slider, Toggle } from '../widgets';
+import { Chips, ColorRow, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 import { setMask } from './mask';
 
 const WAYS = ['pixelate', 'blur', 'cover'];
@@ -32,7 +32,7 @@ export function AreaPanel() {
           <Toggle label={t('around_it')} on={m.invert} onSet={(v) => setMask(i.id, { invert: v }, '')} />
         </div>
       )}
-      {m && !project.value!.photo && <div class="row acts"><button type="button" class="pill" onClick={() => { panel.value = { id: 'track' }; }}><Icon n="target" s={18} />{t('track')}</button></div>}
+      {m && !project.value!.photo && <Strip class="row acts"><button type="button" class="pill" onClick={() => { panel.value = { id: 'track' }; }}><Icon n="target" s={18} />{t('track')}</button></Strip>}
       {m && <p class="hint">{t('area_hint')}</p>}
     </Sheet>
   );

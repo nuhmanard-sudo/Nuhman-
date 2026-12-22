@@ -13,7 +13,7 @@ import { Icon } from '../icons';
 import { lang, t, type Str } from '../i18n';
 import { clipAtHead, edit, now, panel, pick, project, promptBox, say, seal, sel, selected, thePlayer, view } from '../state';
 import { Thumb } from '../thumbs';
-import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
+import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
 const setClip = (d: Partial<MediaItem>, tag = '') => { const id = sel.peek(); if (id) edit((p) => patch<MediaItem>(p, id, (x) => ({ ...x, ...d })), tag && tag + id); };
 const manyMain = (id: string | undefined) => { const p = project.value!; return p.main.length > 1 && p.main.some((m) => m.id === id); };
@@ -49,11 +49,11 @@ export function SpeedPanel() {
         </>
       ) : (
         <>
-          <div class="ramps">
+          <Strip class="ramps">
             <button type="button" class={curve ? '' : 'on'} onClick={() => put(1, undefined, '')}><Icon n="close" s={20} /><span>{t('none')}</span></button>
             {song && <button type="button" onClick={() => void rampToBeats().then(() => hear(6))}><Icon n="beat" s={24} /><span>{t('to_beat')}</span></button>}
             {RAMPS.map((r) => <button type="button" key={r.id} class={curve && JSON.stringify(curve) === JSON.stringify(r.c) ? 'on' : ''} onClick={() => { put(1, r.c, ''); hear(6); }}><svg viewBox="0 0 48 30"><path d={r.c.map(([x, s], k) => `${k ? 'L' : 'M'}${2 + x * 44} ${rampY(s) * 26 + 2}`).join('')} /></svg><span>{lang.value === 'ml' ? r.ml : r.en}</span></button>)}
-          </div>
+          </Strip>
           {curve && <Ramp pts={curve} onPts={(c) => put(1, c)} />}
         </>
       )}
@@ -115,7 +115,7 @@ export function VoicePanel() {
 export function DenoisePanel() {
   const i = selected.value as (MediaItem | AudioItem) | null;
   if (!i || !('vol' in i)) return null;
-  return <Sheet title={t('denoise')}><Slider label={t('noise_amount')} value={i.denoise ?? 0} min={0} max={100} unit="%" onInput={(v) => setClip({ denoise: v || undefined }, 'dn')} /><div class="row acts"><button type="button" class="pill" onClick={() => hear(5)}><Icon n="play" s={16} />{t('sound')}</button></div></Sheet>;
+  return <Sheet title={t('denoise')}><Slider label={t('noise_amount')} value={i.denoise ?? 0} min={0} max={100} unit="%" onInput={(v) => setClip({ denoise: v || undefined }, 'dn')} /><Strip class="row acts"><button type="button" class="pill" onClick={() => hear(5)}><Icon n="play" s={16} />{t('sound')}</button></Strip></Sheet>;
 }
 
 /* ------------------------------------------------------------------ crop */
@@ -147,11 +147,11 @@ export function CropPanel() {
       <Slider label={t('persp_v')} value={ky ?? 0} min={-100} max={100} onInput={(v) => set({ ...(i.crop ?? full), ky: v || undefined }, 'ky')} />
       <Slider label={t('persp_h')} value={kx ?? 0} min={-100} max={100} onInput={(v) => set({ ...(i.crop ?? full), kx: v || undefined }, 'kx')} />
       <Chips opts={[['free', t('free')], ['orig', t('original')], ...['9:16', '16:9', '1:1', '4:5', '3:4', '4:3', '2.35:1'].map((x) => [x, x] as [string, string])]} value={shape.value} onPick={asp} />
-      <div class="row acts">
+      <Strip class="row acts">
         <button type="button" class="pill" onClick={() => set({ ...(i.crop ?? full), turn: ((turn + 1) % 4) as Crop['turn'] })}><Icon n="rotate" s={18} />90°</button>
         <button type="button" class="pill" onClick={() => setClip({ tf: { ...i.tf, flipX: !i.tf.flipX || undefined } })}><Icon n="flipx" s={18} />{t('flip')}</button>
         <button type="button" class="pill" onClick={() => setClip({ tf: { ...i.tf, flipY: !i.tf.flipY || undefined } })}><Icon n="flipy" s={18} />{t('flip')}</button>
-      </div>
+      </Strip>
     </Sheet>
   );
 }
@@ -248,7 +248,7 @@ export function ChromaPanel() {
   const set = (d: Partial<NonNullable<typeof c>>, tag: string) => setClip({ chroma: { ...c!, ...d } }, tag);
   return (
     <Sheet title={t('chroma')} onReset={c ? () => { setClip({ chroma: undefined }); start(); } : undefined}>
-      <div class="row acts"><button type="button" class={`pill ${pick.value ? 'on' : ''}`} onClick={() => { if (pick.value) pick.value = null; else start(); }}><Icon n="chroma" s={18} />{c && <i class="dot" style={{ background: c.color }} />}{t('color')}</button>{['#00b140', '#0047bb', '#000000', '#ffffff'].map((x) => <button type="button" key={x} class="sw" style={{ background: x }} aria-label={x} onClick={() => setClip({ chroma: { sim: 0.32, smooth: 0.12, spill: 0.5, ...c, color: x } })} />)}</div>
+      <Strip class="row acts"><button type="button" class={`pill ${pick.value ? 'on' : ''}`} onClick={() => { if (pick.value) pick.value = null; else start(); }}><Icon n="chroma" s={18} />{c && <i class="dot" style={{ background: c.color }} />}{t('color')}</button>{['#00b140', '#0047bb', '#000000', '#ffffff'].map((x) => <button type="button" key={x} class="sw" style={{ background: x }} aria-label={x} onClick={() => setClip({ chroma: { sim: 0.32, smooth: 0.12, spill: 0.5, ...c, color: x } })} />)}</Strip>
       {c ? <div class="ctl"><Slider label={t('similarity')} value={Math.round(c.sim * 100)} min={0} max={100} def={32} onInput={(v) => set({ sim: v / 100 }, 'cs')} /><Slider label={t('smooth')} value={Math.round(c.smooth * 100)} min={0} max={100} def={12} onInput={(v) => set({ smooth: v / 100 }, 'cm')} /><Slider label={t('spill')} value={Math.round(c.spill * 100)} min={0} max={100} def={50} onInput={(v) => set({ spill: v / 100 }, 'cp')} /></div> : <p class="hint">{t('pick_color')}</p>}
     </Sheet>
   );
@@ -279,12 +279,12 @@ export function PlacePanel() {
   const f = tfAt(i, clamp(now() - i.start, 0, i.dur)), P = (v: number) => Math.round(v * 100);
   return (
     <Sheet title={t('position')} onReset={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...dropKeys(x, 'place'), tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: tfAt(x, clamp(now() - x.start, 0, x.dur)).opacity } })))}>
-      <div class="row acts">
+      <Strip class="row acts">
         {i.kind === 'media' && <Seg small opts={[['fit', t('fit')], ['fill', t('fill')]]} value={i.fit} onPick={(v) => { setClip({ fit: v }); setTf(i, { x: 0, y: 0, scale: 1 }); }} />}
         <button type="button" class="pill" aria-label={t('flip')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX || undefined } })))}><Icon n="flipx" s={18} /></button>
         <button type="button" class="pill" aria-label={t('flip')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipY: !x.tf.flipY || undefined } })))}><Icon n="flipy" s={18} /></button>
         <button type="button" class="pill" onClick={() => setTf(i, { rot: ((f.rot + 90 + 180) % 360) - 180 })}><Icon n="rotate" s={18} />90°</button>
-      </div>
+      </Strip>
       <Slider label={t('x')} value={P(f.x)} min={-100} max={100} onInput={(v) => setTf(i, { x: v / 100 }, 'px')} />
       <Slider label={t('y')} value={P(f.y)} min={-100} max={100} onInput={(v) => setTf(i, { y: v / 100 }, 'py')} />
       <Slider label={t('scale')} value={P(f.scale)} min={5} max={400} def={100} unit="%" onInput={(v) => setTf(i, { scale: v / 100 }, 'ps')} />
@@ -325,10 +325,10 @@ export function EaseRow({ v, onV }: { v: Ease | undefined; onV(e: Ease, tag?: st
   const own = typeof v === 'object' ? v : null, is = (e: Ease) => JSON.stringify(e) === JSON.stringify(v), off = v === undefined;
   return (
     <>
-      <div class="ramps">
+      <Strip class="ramps">
         <button type="button" disabled={off} class={own && !EASES.some(([e]) => is(e)) ? 'on' : ''} onClick={() => onV(own ?? SHAPE[(v as NamedEase) ?? 'inout'] ?? SHAPE.inout!)}><Icon n="edit" s={22} /><span>{t('own_curve')}</span></button>
         {EASES.map(([e, k, d]) => <button type="button" key={String(e)} disabled={off} class={is(e) ? 'on' : ''} onClick={() => onV(e)}><svg viewBox="0 -4 48 36"><path d={d} /></svg>{k && <span>{t(k)}</span>}</button>)}
-      </div>
+      </Strip>
       {own && <OwnCurve v={own} onV={(c) => onV(c, 'ease')} />}
     </>
   );
@@ -377,17 +377,17 @@ export function CanvasPanel() {
   return (
     <Sheet title={t('canvas')} tabs={<Seg opts={[['ratio', t('ratio')], ['bg', t('background')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'ratio' ? (
-        <div class="ratios">
+        <Strip class="ratios">
           {shape && <button type="button" class={!RATIOS.some((r) => r.id === ratioOf(p)) && Math.abs(shape.w / shape.h - p.w / p.h) < 0.01 ? 'on' : ''} onClick={() => edit((q) => setCanvas(q, shape.w, shape.h))}><span class="rb"><Icon n="video" s={26} /></span><b>{t('original')}</b><small>{shape.w}×{shape.h}</small></button>}
           {RATIOS.map((r) => { const k = 40 / Math.max(r.w, r.h); return <button type="button" key={r.id} class={ratioOf(p) === r.id ? 'on' : ''} onClick={() => edit((q) => setCanvas(q, r.w, r.h))}><span class="rb"><i style={{ width: r.w * k, height: r.h * k }} /></span><b>{r.id}</b><small>{r.hint}</small></button>; })}
           <button type="button" onClick={() => void own()}><span class="rb"><Icon n="edit" s={24} /></span><b>{t('cv_custom')}</b><small>{p.w}×{p.h}</small></button>
-        </div>
+        </Strip>
       ) : (
         <>
           {clip && p.main.length > 1 && <Seg small opts={[['all', t('all_clips')], ['one', t('this_clip')]]} value={bgOwn.value ? 'one' : 'all'} onPick={(v) => { bgOwn.value = v === 'one'; if (v === 'all' && clip.bg) edit((q) => ({ ...q, main: q.main.map((m) => (m.id === clip.id ? { ...m, bg: undefined } : m)) })); }} />}
           <Chips opts={[['blur', t('bg_blur')], ['color', t('bg_color')], ['pattern', t('bg_pattern')], ['image', t('bg_image')]]} value={kind.value as 'blur'} onPick={(v) => { kind.value = v; if (v === 'blur' && bg.t !== 'blur') set({ t: 'blur', amt: 0.5 }); if (v === 'image') { panel.value = { id: 'media', tab: 'bg' }; } }} />
           {kind.value === 'blur' && <Slider label={t('blur')} value={Math.round((bg.t === 'blur' ? bg.amt : 0.5) * 100)} min={5} max={100} def={50} onInput={(v) => set({ t: 'blur', amt: v / 100 }, 'bg')} />}
-          {kind.value === 'color' && <><ColorRow value={bg.t === 'color' ? bg.c : undefined} onPick={(c) => set({ t: 'color', c }, 'bg')} /><div class="cr-r">{GRADS.map(([a, b, d]) => <button type="button" key={a + b} class={`sw big ${bg.t === 'grad' && bg.c[0] === a && bg.c[1] === b ? 'on' : ''}`} aria-label={`${a} ${b}`} style={{ background: `linear-gradient(${d}deg,${a},${b})` }} onClick={() => set({ t: 'grad', c: [a, b], a: d })} />)}</div></>}
+          {kind.value === 'color' && <><ColorRow value={bg.t === 'color' ? bg.c : undefined} onPick={(c) => set({ t: 'color', c }, 'bg')} /><Strip class="cr-r">{GRADS.map(([a, b, d]) => <button type="button" key={a + b} class={`sw big ${bg.t === 'grad' && bg.c[0] === a && bg.c[1] === b ? 'on' : ''}`} aria-label={`${a} ${b}`} style={{ background: `linear-gradient(${d}deg,${a},${b})` }} onClick={() => set({ t: 'grad', c: [a, b], a: d })} />)}</Strip></>}
           {kind.value === 'pattern' && <><div class="grid">{PATTERNS.filter(Boolean).map((id) => <Cell key={id} on={bg.t === 'pattern' && bg.id === id} onClick={() => set({ t: 'pattern', id, c: [c0, c1] })}><Thumb p={patternDemo(id, c0, c1)} w={68} h={68} /></Cell>)}</div>{bg.t === 'pattern' && <><ColorRow value={bg.c[0]} onPick={(c) => set({ ...bg, c: [c, bg.c[1]] }, 'bg')} /><ColorRow value={bg.c[1]} onPick={(c) => set({ ...bg, c: [bg.c[0], c] }, 'bg2')} /></>}</>}
         </>
       )}

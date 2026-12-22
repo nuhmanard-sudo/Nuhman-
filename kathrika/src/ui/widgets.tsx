@@ -1,6 +1,6 @@
 /** Shared controls, sized for thumbs. */
 import { useSignal, type Signal } from '@preact/signals';
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, HTMLAttributes } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { clamp } from '@/engine/model';
 import { hex, toHex } from '@/engine/color/lut';
@@ -45,15 +45,37 @@ export function Slider({ label, value, min, max, step = 1, def = 0, onInput, uni
   );
 }
 
-export function Seg<T extends string>({ opts, value, onPick, small }: { opts: readonly (readonly [T, ComponentChildren])[]; value: T | undefined; onPick(v: T): void; small?: boolean }) {
-  return <div class={`seg ${small ? 'sm' : ''}`} role="tablist">{opts.map(([v, l]) => <button type="button" role="tab" key={v} aria-selected={v === value} class={v === value ? 'on' : ''} onClick={() => onPick(v)}>{l}</button>)}</div>;
+/** A row that scrolls sideways. Its edge fades where there is more to see.
+ *  `show`: when this changes, what is chosen comes into view. `home`: when this changes, the row is back at its beginning. */
+export function Strip({ show, home, children, ...rest }: { show?: unknown; home?: unknown } & Kids & HTMLAttributes<HTMLDivElement>) {
+  const ref = useRef<HTMLDivElement>(null), been = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current!, look = () => {
+      const most = el.scrollWidth - el.clientWidth, more = most < 2 ? '' : (el.scrollLeft > 2 ? 'l' : '') + (el.scrollLeft < most - 2 ? 'r' : '');
+      if (more === (el.dataset.more ?? '')) return;
+      if (more) el.dataset.more = more; else delete el.dataset.more;
+    };
+    const size = new ResizeObserver(look), kids = new MutationObserver(look);
+    size.observe(el);
+    kids.observe(el, { childList: true, subtree: true, characterData: true });
+    el.addEventListener('scroll', look, { passive: true });
+    return () => { size.disconnect(); kids.disconnect(); };
+  }, []);
+  useLayoutEffect(() => {
+    const el = ref.current!, on = show === undefined ? null : el.querySelector('.on');
+    if (on) { const a = on.getBoundingClientRect(), b = el.getBoundingClientRect(); el.scrollTo({ left: el.scrollLeft + a.left - b.left - (b.width - a.width) / 2, behavior: been.current ? 'smooth' : 'instant' }); }
+  }, [show]);
+  useLayoutEffect(() => { if (been.current) ref.current!.scrollTo({ left: 0, behavior: 'instant' }); been.current = true; }, [home]);
+  return <div {...rest} ref={ref}>{children}</div>;
 }
 
 /** Each choice has its value, what it shows, and a spoken name when that is only a picture. */
-export function Chips<T extends string>({ opts, value, onPick }: { opts: readonly (readonly [T, ComponentChildren, string?])[]; value: T; onPick(v: T): void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [value]);
-  return <div class="chips" ref={ref}>{opts.map(([v, l, name]) => <button type="button" key={v} class={v === value ? 'on' : ''} aria-label={name} aria-pressed={v === value} onClick={() => onPick(v)}>{l}</button>)}</div>;
+type Choice<T> = readonly [T, ComponentChildren, string?];
+export function Seg<T extends string>({ opts, value, onPick, small }: { opts: readonly Choice<T>[]; value: T | undefined; onPick(v: T): void; small?: boolean }) {
+  return <Strip class={`seg ${small ? 'sm' : ''}`} role="tablist" show={value ?? ''}>{opts.map(([v, l, name]) => <button type="button" role="tab" key={v} aria-label={name} aria-selected={v === value} class={v === value ? 'on' : ''} onClick={() => onPick(v)}>{l}</button>)}</Strip>;
+}
+export function Chips<T extends string>({ opts, value, onPick }: { opts: readonly Choice<T>[]; value: T; onPick(v: T): void }) {
+  return <Strip class="chips" show={value}>{opts.map(([v, l, name]) => <button type="button" key={v} class={v === value ? 'on' : ''} aria-label={name} aria-pressed={v === value} onClick={() => onPick(v)}>{l}</button>)}</Strip>;
 }
 export const cats = (list: readonly (readonly [string, string, string])[]): [string, string][] => list.map((c) => [c[0], catOf(c)]);
 
@@ -87,21 +109,22 @@ export function Cell({ on, name, onClick, children, cls = '', hold, star }: { on
 }
 export const NoneCell = ({ on, onClick }: { on: boolean; onClick(): void }) => <Cell on={on} name={t('none')} onClick={onClick} cls="none"><Icon n="close" s={20} /></Cell>;
 
-/** Panel frame over the timeline. */
-export function Sheet({ title, children, onReset, onAll, tall, tabs, extra }: { title: string; onReset?: () => void; onAll?: () => void; tall?: boolean; tabs?: ComponentChildren; extra?: ComponentChildren } & Kids) {
-  const own = !!tabs && !!onAll; // both do not fit on one line of a phone, least of all in Malayalam
+/** A small action at the head of a panel: picture and word, so that the ✓ always has its place beside it. */
+export const Act = ({ n, label, off, onClick }: { n: IconName; label: string; off?: boolean; onClick(): void }) => <button type="button" class="sa" disabled={off} onClick={onClick}><Icon n={n} s={19} /><span>{label}</span></button>;
+
+/** Panel frame over the timeline. Tabs stand where the title would be. With `own` they get a line of their own below it: for many tabs next to many actions. */
+export function Sheet({ title, children, onReset, onAll, tall, tabs, extra, own }: { title: string; onReset?: () => void; onAll?: () => void; tall?: boolean; tabs?: ComponentChildren; extra?: ComponentChildren; own?: boolean } & Kids) {
   return (
     <section class={`sheet ${tall ? 'tall' : ''}`} aria-label={title}>
-      <header>
-        <h2>{title}</h2>
-        {tabs && !own && <div class="sheet-t">{tabs}</div>}
+      <header class={own ? 'own' : ''}>
+        {(!tabs || own) && <h2>{title}</h2>}
+        {tabs && <div class="sheet-t">{tabs}</div>}
         <span class="sp" />
         {extra}
-        {onReset && <button type="button" class="tx" onClick={onReset}>{t('reset')}</button>}
-        {onAll && <button type="button" class="tx" onClick={onAll}>{t('apply_all')}</button>}
+        {onReset && <Act n="reset" label={t('reset')} onClick={onReset} />}
+        {onAll && <Act n="toall" label={t('apply_all')} onClick={onAll} />}
         <button type="button" class="ib ok" aria-label={t('done')} onClick={() => { seal(); panel.value = null; }}><Icon n="check" s={22} w={2.2} /></button>
       </header>
-      {own && <div class="sheet-t own">{tabs}</div>}
       <div class="sheet-b">{children}</div>
     </section>
   );
@@ -127,12 +150,12 @@ export function ColorRow({ value, onPick, alpha, none }: { value: string | undef
   const give = (c: string) => onPick(c + (alpha ? a : ''));
   return (
     <div class="cr">
-      <div class="cr-r">
+      <Strip class="cr-r">
         {none && <button type="button" class={`sw no ${value ? '' : 'on'}`} aria-label={t('none')} onClick={none}><Icon n="close" s={16} /></button>}
         <button type="button" class={`sw any ${open.value ? 'on' : ''}`} aria-label={t('custom')} onClick={() => { open.value = !open.value; }}><i style={{ background: base }} /></button>
         <button type="button" class="sw no" aria-label={t('pick_color')} onClick={() => { pick.value = { give: (c) => give(c) }; }}><Icon n="chroma" s={17} /></button>
         {SWATCHES.map((c) => <button type="button" key={c} class={`sw ${value && base.toLowerCase() === c ? 'on' : ''}`} style={{ background: c }} aria-label={c} onClick={() => { give(c); seal(); }} />)}
-      </div>
+      </Strip>
       {open.value && <Picker value={base} onPick={give} />}
     </div>
   );

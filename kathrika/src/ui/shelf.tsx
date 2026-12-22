@@ -44,14 +44,19 @@ export function useShelf<T extends Thing>(lib: Lib, list: readonly T[], groups: 
   const isIn = (x: T, c: string) => x.cat === c || !!x.cats?.includes(c), named = q ? groups.filter((c) => c.some((s) => s.toLowerCase().includes(q))) : [];
   const hit = (x: T) => [x.id, x.name, x.ml, x.words].some((s) => s?.toLowerCase().includes(q)) || named.some((c) => isIn(x, c[0]));
   const items = at === '?' ? (q ? list.filter(hit) : of(recent)) : at === '*' ? of(fav) : at === '~' ? of(recent) : at === 'all' ? [...list] : list.filter((x) => isIn(x, at));
-  const opts: (readonly [string, ComponentChildren, string?])[] = [['?', <Icon n="search" s={18} />, t('search')]];
+  const opts: (readonly [string, ComponentChildren, string?])[] = [];
   if (fav.length) opts.push(['*', <Icon n="star" s={18} />, t('favs')]);
   if (recent.length) opts.push(['~', t('recent')]);
   return {
     /** Category shown now; '?' while searching. */
     at, items, q,
     go: (c: string) => { words.value = null; cat.value = c; },
-    tabs: <Chips opts={[...opts, ...more, ...groups.map((c) => [c[0], catOf(c)] as const)]} value={at} onPick={(v) => { if (v === '?') words.value = words.peek() === null ? '' : null; else { words.value = null; cat.value = v; } }} />,
+    tabs: (
+      <div class="shf">
+        <button type="button" class={`ib ${at === '?' ? 'on' : ''}`} aria-label={t('search')} aria-pressed={at === '?'} onClick={() => { words.value = words.peek() === null ? '' : null; }}><Icon n="search" s={20} /></button>
+        <Chips opts={[...opts, ...more, ...groups.map((c) => [c[0], catOf(c)] as const)]} value={at} onPick={(v) => { words.value = null; cat.value = v; }} />
+      </div>
+    ),
     field: at === '?' && (
       <>
         <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={(el) => el?.focus({ preventScroll: true })} placeholder={t('search')} aria-label={t('search')} value={words.value ?? ''} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>

@@ -17,7 +17,7 @@ import { starred } from './shelf';
 import { confirmBox, say, thePlayer } from './state';
 import { keepSnap, Thumb } from './thumbs';
 import { clock } from './timeline';
-import { Seg, Slider } from './widgets';
+import { Seg, Slider, Strip } from './widgets';
 
 /** What the phone's back button does while the camera is open. */
 export const leaveCamera = signal<(() => void) | null>(null);
@@ -123,8 +123,8 @@ export function CameraScreen() {
       {!!count.value && <div class="cam-n" key={count.value}>{count.value}</div>}
       {bad.value && (
         <div class="cam-e"><Icon n="swapcam" s={40} /><p>{t(bad.value)}</p>
-          <div class="row acts"><button type="button" class="btn pri" onClick={() => void open()}>{t('try_again')}</button></div>
-          {!(native() && bad.value === 'cam_denied') && <div class="row acts"><button type="button" class="pill" onClick={() => void other('video/*')}><Icon n="video" s={18} />{t('cam_app_v')}</button><button type="button" class="pill" onClick={() => void other('image/*')}><Icon n="image" s={18} />{t('cam_app_p')}</button></div>}
+          <Strip class="row acts"><button type="button" class="btn pri" onClick={() => void open()}>{t('try_again')}</button></Strip>
+          {!(native() && bad.value === 'cam_denied') && <Strip class="row acts"><button type="button" class="pill" onClick={() => void other('video/*')}><Icon n="video" s={18} />{t('cam_app_v')}</button><button type="button" class="pill" onClick={() => void other('image/*')}><Icon n="image" s={18} />{t('cam_app_p')}</button></Strip>}
         </div>
       )}
       <header>
@@ -200,10 +200,10 @@ function LookStrip({ video, kind, look, set, turn }: { video: HTMLVideoElement |
     <div class="cam-l">
       <Seg small opts={[['filter', t('filters')], ['fx', t('effects')]]} value={kind} onPick={turn} />
       {at && <input type="range" aria-label={t('intensity')} min={0} max={100} value={(amt ?? 0) * 100} onInput={(e) => put(at, +e.currentTarget.value / 100)} />}
-      <div class="cam-ls">
+      <Strip class="cam-ls">
         <button type="button" class={at ? '' : 'on'} onClick={() => put(undefined)}><span><Icon n="close" s={20} /></span>{t('none')}</button>
         {list.map((d) => <button type="button" key={d.id} class={at === d.id ? 'on' : ''} onClick={() => put(d.id)}><span><Thumb p={demos.get(d.id)!} w={56} h={56} at={0.6} /></span>{nameOf(d)}</button>)}
-      </div>
+      </Strip>
     </div>
   );
 }

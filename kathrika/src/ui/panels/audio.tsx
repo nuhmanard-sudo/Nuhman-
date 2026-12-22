@@ -18,7 +18,7 @@ import { have, loadSongs, songs, stuck, take } from '../online';
 import { Long, star, starred, used, useShelf } from '../shelf';
 import { confirmBox, now, panel, project, say, thePlayer, whole } from '../state';
 import { clock } from '../timeline';
-import { chooseFiles, Chips, Sheet } from '../widgets';
+import { Chips, chooseFiles, Sheet, Strip } from '../widgets';
 
 type Tab = 'music' | 'sfx' | 'net' | 'mine' | 'rec';
 type Song = SoundInfo | Work;
@@ -100,7 +100,7 @@ function Mine({ open, use }: { open(accept: string): void; use(a: Asset): void }
   };
   return (
     <>
-      <div class="row acts"><button type="button" class="pill" onClick={() => open(SOUNDS)}><Icon n="music" s={18} />{t('from_phone')}</button><button type="button" class="pill" onClick={() => open('video/*')}><Icon n="extract" s={18} />{t('from_video')}</button></div>
+      <Strip class="row acts"><button type="button" class="pill" onClick={() => open(SOUNDS)}><Icon n="music" s={18} />{t('from_phone')}</button><button type="button" class="pill" onClick={() => open('video/*')}><Icon n="extract" s={18} />{t('from_video')}</button></Strip>
       <div class="snds"><Long items={mine} row={(a) => <SoundRow key={a.id} id={a.id} name={a.name} note={[clock(a.dur), a.credit?.by].filter(Boolean).join(' · ')} hear={() => listen(a.id, undefined, a.dur)} use={() => use(a)} drop={() => void drop(a)} />} /></div>
     </>
   );
@@ -149,7 +149,7 @@ function Online({ words, use, saved }: { words: string; use(w: Work): void; save
         <button type="submit" class="btn pri" disabled={!text.value.trim()}>{t('search')}</button>
       </form>
       <p class="hint">{t('net_words')}</p>
-      {!f && <div class="row acts ideas">{IDEAS.map(([q, en, ml]) => <button type="button" key={q} class="pill" onClick={() => ask(q)}>{lang.value === 'ml' ? ml : en}</button>)}</div>}
+      {!f && <Strip class="row acts ideas">{IDEAS.map(([q, en, ml]) => <button type="button" key={q} class="pill" onClick={() => ask(q)}>{lang.value === 'ml' ? ml : en}</button>)}</Strip>}
       {f && (
         <>
           <div class="snds"><Long key={f.q} items={f.works} row={(w) => <WorkRow key={w.id} w={w} use={() => use(w)} />} /></div>
@@ -157,10 +157,10 @@ function Online({ words, use, saved }: { words: string; use(w: Work): void; save
           {f.err && <p class="hint bad">{t(f.err as Str)}</p>}
           {!f.busy && !f.err && !f.works.length && <p class="hint">{t('none_found')}</p>}
           {!f.busy && (
-            <div class="row acts">
+            <Strip class="row acts">
               {(f.commons !== undefined || f.ov !== undefined) && <button type="button" class="pill" onClick={() => void search(f.q, f.ov !== undefined ? 'ov' : 'commons', true)}>{t('more')}</button>}
               {!f.asked && <button type="button" class="pill" onClick={() => void search(f.q, 'ov', true)}><Icon n="globe" s={17} />{t('net_ov')}</button>}
-            </div>
+            </Strip>
           )}
           {!f.busy && !f.asked && <p class="hint">{t('net_ov_hint')}</p>}
         </>
@@ -168,7 +168,7 @@ function Online({ words, use, saved }: { words: string; use(w: Work): void; save
       <h3>{t('sites')}</h3>
       <p class="hint">{t('sites_hint')}</p>
       <div class="sites">{SITES.map(([name, url, what]) => <a key={name} href={url} target="_blank" rel="noopener noreferrer"><span><b>{name}</b><small>{t(what)}</small></span><Icon n="out" s={18} /></a>)}</div>
-      <div class="row acts"><button type="button" class="pill" onClick={saved}><Icon n="plus" s={18} />{t('add_saved')}</button></div>
+      <Strip class="row acts"><button type="button" class="pill" onClick={saved}><Icon n="plus" s={18} />{t('add_saved')}</button></Strip>
       <p class="hint net-e">{t('net_not')}</p>
     </>
   );

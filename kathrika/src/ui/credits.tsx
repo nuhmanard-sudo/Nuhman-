@@ -7,6 +7,7 @@ import { Icon } from './icons';
 import { t } from './i18n';
 import { creditsOf, creditsText } from './online';
 import { edit, say, seal } from './state';
+import { Strip } from './widgets';
 
 export function Credits({ p }: { p: Project }) {
   const l = creditsOf(p);
@@ -23,10 +24,10 @@ export function Credits({ p }: { p: Project }) {
       <b>{t('name_them')}</b>
       <p>{creditsText(l)}</p>
       <small>{t('name_them_hint')}</small>
-      <div class="row acts">
+      <Strip class="row acts">
         <button type="button" class="pill" onClick={async () => { say((await copyText(creditsText(l))) ? 'copied_text' : 'save_failed'); }}><Icon n="copy" s={17} />{t('copy')}</button>
         <button type="button" class="pill" disabled={there} onClick={put}><Icon n={there ? 'check' : 'text'} s={17} />{t(there ? 'credit_in' : 'credit_end')}</button>
-      </div>
+      </Strip>
     </section>
   );
 }

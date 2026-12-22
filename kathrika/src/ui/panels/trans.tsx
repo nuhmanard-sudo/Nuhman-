@@ -11,7 +11,7 @@ import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, useShelf } from '../shelf';
 import { chooseNone, edit, panel, project, say, seal, sel, thePlayer } from '../state';
 import { endOf, Thumb } from '../thumbs';
-import { Cell, Chips, ColorRow, NoneCell, Sheet, Slider } from '../widgets';
+import { Cell, Chips, ColorRow, NoneCell, Sheet, Slider, Strip } from '../widgets';
 import { EaseRow } from './clip';
 
 const S = 68;
@@ -82,11 +82,11 @@ function Maker({ id, tr, own, demo, show }: { id: string; tr: TransRef; own: Own
   const tap = (f: Partial<OwnTrans>) => { clearTimeout(wait.current); write(f, ''); seal(); rest(); };
   return (
     <div class="maker">
-      <div class="row acts">
+      <Strip class="row acts">
         <button type="button" class="btn" onClick={() => tap(ownRandom())}><Icon n="shuffle" s={18} />{t('surprise')}</button>
         <button type="button" class="btn" onClick={() => void keepLook('trans', { dur: tr.dur, own })}><Icon n="save" s={18} />{t('save')}</button>
-      </div>
-      <div class="hows">{HOWS.map((how, n) => <Cell key={how} on={own.how === how} name={t(`h_${how}` as Str)} onClick={() => tap({ how })}><Thumb p={small[n]} w={S} h={S} from={0.3} loop={1.5} /></Cell>)}</div>
+      </Strip>
+      <Strip class="hows">{HOWS.map((how, n) => <Cell key={how} on={own.how === how} name={t(`h_${how}` as Str)} onClick={() => tap({ how })}><Thumb p={small[n]} w={S} h={S} from={0.3} loop={1.5} /></Cell>)}</Strip>
       <div class="row"><span class="sl-l">{t('direction')}</span><Chips value={String(own.dir)} onPick={(v) => tap({ dir: +v })} opts={DIRS.map((d) => [String(d), <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style={{ transform: `rotate(${d}deg)` }}><path d="M4 12h15M13 6l6 6-6 6" /></svg>, `${t('direction')} ${d}°`] as const)} /></div>
       {PARTS.map(([k, name, min, max, one, unit]) => <Slider key={k} label={t(name)} value={Math.round(own[k] * one)} min={min} max={max} step={one === 1 ? 5 : 1} def={0} unit={unit} onInput={(v) => slide({ [k]: v / one }, 'own-' + k)} />)}
       {own.flash > 0 && <ColorRow value={own.color} onPick={(color) => slide({ color }, 'own-color')} />}

@@ -9,7 +9,7 @@ import { nameOf, t } from '../i18n';
 import { panel, project, sel, selected } from '../state';
 import { Item, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
-import { Sheet } from '../widgets';
+import { Act, Sheet } from '../widgets';
 import { useSnap } from './library';
 import { WordField } from './text';
 
@@ -25,7 +25,7 @@ export function TitlePanel() {
   if (panel.value?.tab === 'edit' && texts.length) {
     const d = cur ? titleById(cur) : undefined;
     return (
-      <Sheet title={d ? nameOf(d) : t('titles')} tall extra={<button type="button" class="tx ic" onClick={() => { panel.value = { id: 'titles' }; }}><Icon n="replace" s={17} />{t('titles')}</button>}>
+      <Sheet title={d ? nameOf(d) : t('titles')} tall extra={<Act n="replace" label={t('titles')} onClick={() => { panel.value = { id: 'titles' }; }} />}>
         {texts.map((l) => <div class="wf" key={l.id}><WordField i={l} /><button type="button" class="ib" aria-label={`${t('edit')}: ${l.text}`} onClick={() => { sel.value = l.id; panel.value = { id: 'text' }; }}><Icon n="edit" s={20} /></button></div>)}
         <p class="hint">{t('titles_hint')}</p>
       </Sheet>

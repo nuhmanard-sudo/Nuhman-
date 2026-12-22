@@ -5,6 +5,7 @@ import { isConsonant, VIRAMA } from '@/ml/script';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { complete, loadWords, words } from './malayalam';
+import { Strip } from './widgets';
 
 const VOWELS: [string, string][] = [['അ', ''], ['ആ', 'ാ'], ['ഇ', 'ി'], ['ഈ', 'ീ'], ['ഉ', 'ു'], ['ഊ', 'ൂ'], ['എ', 'െ'], ['ഏ', 'േ'], ['ഐ', 'ൈ'], ['ഒ', 'ൊ'], ['ഓ', 'ോ']];
 const VOWELS2: [string, string][] = [['ഔ', 'ൗ'], ['ഋ', 'ൃ']];
@@ -34,10 +35,10 @@ export function MalayalamKeys({ before, type, enter }: { before: string; type(s:
   const joins = after ? (JOIN[last] ?? '').split(' ').filter(Boolean) : [], list = complete(word, 6), rows = page.value === 'num' ? NUM : page.value === 'more' ? MORE : MAIN;
   return (
     <div class="kbd" onContextMenu={(e) => e.preventDefault()}>
-      <div class="kb-s">
+      <Strip class="kb-s">
         {joins.map((j) => <button type="button" key={'j' + j} class="j" onPointerDown={(e) => e.preventDefault()} onClick={() => { haptic(5); type(j, 1); }}>{j}</button>)}
         {list.map((w) => <button type="button" key={w} onPointerDown={(e) => e.preventDefault()} onClick={() => { haptic(5); type(w + ' ', word.length); }}>{w}</button>)}
-      </div>
+      </Strip>
       {page.value !== 'num' && <div class="kr">{page.value === 'more' ? <>{VOWELS2.map(v)}{VOWELS.slice(0, 8).map(v)}</> : VOWELS.map(v)}</div>}
       {rows.map((r, n) => (
         <div class="kr" key={n}>

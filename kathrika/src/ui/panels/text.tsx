@@ -24,7 +24,7 @@ import { busy, edit, panel, prefs, project, say, seal, sel, selected } from '../
 import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, star, starred, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
-import { cats, Cell, chooseFiles, Chips, ColorRow, IconBtn, Seg, Sheet, Slider, Toggle, useHold } from '../widgets';
+import { cats, Cell, Chips, chooseFiles, ColorRow, IconBtn, Seg, Sheet, Slider, Strip, Toggle, useHold } from '../widgets';
 
 type Mode = 'phone' | 'ml' | 'manglish';
 const keep = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.' + k, v); return localStorage.getItem('kathrika.' + k); } catch { return null; } };
@@ -105,7 +105,7 @@ export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: str
         <Seg small opts={[['ml', t('kb_ml')], ['manglish', t('kb_manglish')], ['phone', t('kb_phone')]]} value={m} onPick={setMode} />
         <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(text)} onClick={async () => say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
       </div>
-      {m === 'manglish' && <div class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</div>}
+      {m === 'manglish' && <Strip class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</Strip>}
       {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} enter={() => insert('\n')} />}
     </div>
   );
@@ -221,7 +221,7 @@ function StyleTab({ i }: { i: TextItem }) {
       {part.value === 'fill' && (
         <div class="ctl">
           <ColorRow value={solid} onPick={(c) => set({ fill: { t: 'solid', c } }, 'fill')} />
-          <div class="cr-r">{GRAD.map((c) => <button type="button" key={c.join()} class={`sw big ${g && g.c.join() === c.join() ? 'on' : ''}`} aria-label={t('gradient')} style={{ background: `linear-gradient(${c.join()})` }} onClick={() => set({ fill: { t: 'grad', c, a: g?.a ?? 90 } })} />)}</div>
+          <Strip class="cr-r">{GRAD.map((c) => <button type="button" key={c.join()} class={`sw big ${g && g.c.join() === c.join() ? 'on' : ''}`} aria-label={t('gradient')} style={{ background: `linear-gradient(${c.join()})` }} onClick={() => set({ fill: { t: 'grad', c, a: g?.a ?? 90 } })} />)}</Strip>
           {g && <><ColorRow value={g.c[0]} onPick={(c) => set({ fill: { ...g, c: [c, ...g.c.slice(1)] } as Paint }, 'g0')} /><ColorRow value={g.c[g.c.length - 1]} onPick={(c) => set({ fill: { ...g, c: [...g.c.slice(0, -1), c] } as Paint }, 'g1')} /><Slider label={t('angle')} value={g.a} min={0} max={360} step={5} def={90} unit="°" onInput={(a) => set({ fill: { ...g, a } }, 'ga')} /></>}
           <Slider label={t('opacity')} value={P(i.tf.opacity)} min={0} max={100} def={100} unit="%" onInput={(v) => setText(i.id, (x) => ({ ...x, tf: { ...x.tf, opacity: v / 100 } }), 'to')} />
           <Toggle label={t('hollow')} on={!!s.hollow} onSet={(v) => set({ hollow: v || undefined, strokes: v && !st.length ? [{ c: solid ?? '#ffffff', w: 0.035 }] : s.strokes })} />
@@ -239,7 +239,7 @@ function StyleTab({ i }: { i: TextItem }) {
       )}
       {part.value === 'layout' && (
         <div class="ctl">
-          <div class="row acts"><Seg small opts={[['l', <Icon n="left" s={18} />], ['c', <Icon n="center" s={18} />], ['r', <Icon n="right" s={18} />]]} value={s.align} onPick={(v) => set({ align: v })} /><button type="button" class={`pill ${s.italic ? 'on' : ''}`} onClick={() => set({ italic: !s.italic || undefined })}><i>I</i></button><button type="button" class={`pill ${s.under ? 'on' : ''}`} onClick={() => set({ under: !s.under || undefined })}><u>U</u></button><button type="button" class={`pill ${s.upper ? 'on' : ''}`} onClick={() => set({ upper: !s.upper || undefined })}>AA</button></div>
+          <Strip class="row acts"><Seg small opts={[['l', <Icon n="left" s={18} />], ['c', <Icon n="center" s={18} />], ['r', <Icon n="right" s={18} />]]} value={s.align} onPick={(v) => set({ align: v })} /><button type="button" class={`pill ${s.italic ? 'on' : ''}`} onClick={() => set({ italic: !s.italic || undefined })}><i>I</i></button><button type="button" class={`pill ${s.under ? 'on' : ''}`} onClick={() => set({ under: !s.under || undefined })}><u>U</u></button><button type="button" class={`pill ${s.upper ? 'on' : ''}`} onClick={() => set({ upper: !s.upper || undefined })}>AA</button></Strip>
           <Toggle label={t('vertical')} on={!!s.vert} onSet={(v) => set({ vert: v || undefined })} />
           {(hasRtl(i.text) || s.dir) && <><h3>{t('direction')}</h3><Chips opts={[['', t('auto')], ['rtl', t('way_rl')], ['ltr', t('way_lr')]]} value={s.dir ?? ''} onPick={(v) => set({ dir: (v || undefined) as TextStyle['dir'] })} /></>}
           {f && weightsOf(f).length > 1 && <Chips opts={weightsOf(f).map((w) => [String(w), String(w)] as [string, string])} value={String(s.weight)} onPick={(w) => set({ weight: +w })} />}
@@ -268,7 +268,7 @@ function WordsTab({ i }: { i: TextItem }) {
           <h3>{t('color')}</h3><ColorRow value={m.c} none={() => set({ c: undefined })} onPick={(c) => set({ c }, 'wc')} />
           <h3>{t('w_ground')}</h3><ColorRow value={m.bg} none={() => set({ bg: undefined })} onPick={(bg) => set({ bg }, 'wb')} />
           <Slider label={t('size')} value={Math.round((m.k ?? 1) * 100)} min={40} max={300} def={100} unit="%" onInput={(v) => set({ k: v === 100 ? undefined : v / 100 }, 'wk')} />
-          <div class="row acts"><button type="button" class={`pill ${m.font ? 'on' : ''}`} onClick={() => { face.value = !face.value; }}><Icon n="font" s={17} />{t('font')}</button><button type="button" class="pill" disabled={!Object.keys(m).length} onClick={() => set(null)}><Icon n="trash" s={17} />{t('reset')}</button></div>
+          <Strip class="row acts"><button type="button" class={`pill ${m.font ? 'on' : ''}`} onClick={() => { face.value = !face.value; }}><Icon n="font" s={17} />{t('font')}</button><button type="button" class="pill" disabled={!Object.keys(m).length} onClick={() => set(null)}><Icon n="trash" s={17} />{t('reset')}</button></Strip>
           {face.value && <FontList value={m.font ?? i.style.font} sample={l[at!]} onPick={(f) => set(f.id === i.style.font ? { font: undefined, weight: undefined } : { font: f.id, weight: nearest(f, i.style.weight) })} />}
         </>
       )}

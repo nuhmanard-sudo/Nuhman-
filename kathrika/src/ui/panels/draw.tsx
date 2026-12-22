@@ -9,7 +9,7 @@ import { room } from '../actions';
 import { Icon } from '../icons';
 import { nameOf, t } from '../i18n';
 import { edit, now, project, sel, selected, thePlayer } from '../state';
-import { ColorRow, Sheet, Slider, Toggle } from '../widgets';
+import { ColorRow, Sheet, Slider, Strip, Toggle } from '../widgets';
 
 const pen = signal({ id: 'pen', w: 1.6, c: '#ffd23f', c2: undefined as string | undefined, rub: false });
 /** Pens with a second colour: the rim of an outlined line, the core of a neon one. */
@@ -51,11 +51,11 @@ export function DrawPanel() {
   const i = drawing(), o = pen.value, art = i?.art, set = (d: Partial<typeof o>) => { pen.value = { ...o, ...d }; };
   useEffect(() => { const pl = thePlayer(), c = drawing(); pl?.pause(); if (c && pl && !covers(c, now())) pl.seek(c.start + 0.001); }, []);
   return (
-    <Sheet title={t('draw')} onReset={art ? () => write(i!, []) : undefined} extra={<button type="button" class="ib" aria-label={t('undo_last')} disabled={!art} onClick={() => write(i!, art!.strokes.slice(0, -1))}><Icon n="undo" /></button>}>
-      <div class="pens">
+    <Sheet title={t('draw')} onReset={art ? () => write(i!, []) : undefined} extra={<button type="button" class="ib" aria-label={t('undo_last')} disabled={!art} onClick={() => write(i!, art!.strokes.slice(0, -1))}><Icon n="undo" s={21} /></button>}>
+      <Strip class="pens">
         <button type="button" class={o.rub ? 'on' : ''} disabled={!art} onClick={() => set({ rub: true })}><Icon n="eraser" s={26} /><span>{t('m_rub')}</span></button>
         {PENS.map((x) => <button type="button" key={x.id} class={!o.rub && o.id === x.id ? 'on' : ''} onClick={() => { haptic(6); set({ id: x.id, rub: false, c2: TWO[x.id] }); }}><Sample id={x.id} c={o.c} c2={TWO[x.id]} /><span>{nameOf(x)}</span></button>)}
-      </div>
+      </Strip>
       <Slider label={t('thick')} value={Math.round(o.w * 10)} min={3} max={120} def={16} onInput={(v) => set({ w: v / 10 })} />
       {!o.rub && o.id !== 'rainbow' && <ColorRow value={o.c} onPick={(c) => set({ c })} />}
       {!o.rub && TWO[o.id] && <ColorRow value={o.c2} onPick={(c2) => set({ c2 })} />}

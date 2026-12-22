@@ -1,6 +1,5 @@
 /** The row of tools at the bottom. It changes with what is selected. */
 import { computed } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
 import { stickerById } from '@/data';
 import { assetOf, isLoop } from '@/engine/media/assets';
 import type { AdjustItem, AnyItem, FxItem, Id, Project } from '@/engine/model';
@@ -16,6 +15,7 @@ import { swapping } from './preview';
 import { signsOf } from './signs';
 import { adding, chooseNone, clipAtHead, clipboard, edit, lookFrom, multi, onMain, panel, project, say, sel, selected, thePlayer } from './state';
 
+import { Strip } from './widgets';
 export type Group = 'add' | 'cut' | 'look' | 'shape' | 'sound' | 'order';
 export interface Tool { g: Group; icon: IconName; label: Str; run(): void; off?: boolean; on?: boolean; warn?: boolean; /** Something was already done with it to the chosen layer. */ used?: boolean }
 const tool = (g: Group, icon: IconName, label: Str, run: () => void, more?: Partial<Tool>): Tool => ({ g, icon, label, run, ...more });
@@ -115,15 +115,14 @@ export function allTools(): Tool[] {
 export const ToolButton = ({ x, run }: { x: Tool; run(): void }) => <button type="button" class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={run}><Icon n={x.icon} s={23} />{x.used && <i role="img" aria-label={t('in_use')} />}<span>{t(x.label)}</span></button>;
 
 export function Toolbar() {
-  const i = selected.value, m = multi.value, ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.scrollTo({ left: 0 }); }, [i?.id, i?.kind, !m]);
+  const i = selected.value, m = multi.value;
   return (
     <nav class={`bar ${i || m ? 'sub' : ''}`}>
       {(i || m) && <button type="button" class="bar-x" aria-label={t('back')} onClick={chooseNone}><Icon n="down" s={22} /></button>}
       {m && <span class="bar-n">{m.size ? <><b>{m.size}</b>{t('n_chosen')}</> : t('choose_more')}</span>}
-      <div class="bar-s" ref={ref}>
+      <Strip class="bar-s" home={m ? '*' : i?.id}>
         {current().map((x, n) => <ToolButton key={x.label + x.icon + n} x={x} run={x.run} />)}
-      </div>
+      </Strip>
       <button type="button" class="bar-all" aria-label={t('all_tools')} title={t('all_tools')} onClick={() => { panel.value = { id: 'tools' }; }}><Icon n="grid" s={21} /></button>
     </nav>
   );

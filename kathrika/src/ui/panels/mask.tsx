@@ -10,7 +10,7 @@ import { maskBox, type Box } from '../geometry';
 import { Icon } from '../icons';
 import { nameOf, t } from '../i18n';
 import { edit, now, project, say, seal, selected, thePlayer } from '../state';
-import { Cell, NoneCell, Seg, Sheet, Slider, Toggle } from '../widgets';
+import { Cell, NoneCell, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
 const KEYED = { x: 'mx', y: 'my', w: 'mw', h: 'mh', rot: 'mr', feather: 'mf' } as const;
 /** What a mask can be on. */
@@ -62,14 +62,14 @@ export function MaskPanel() {
   const n = kind.value;
   return (
     <Sheet title={t('mask')} onReset={m ? () => { clear(); if (n !== 'shape') kind.value = 'shape'; } : undefined}
-      tabs={<Seg small opts={[['shape', <Icon n="shapes" s={19} />], ['text', <Icon n="text" s={19} />], ['pen', <Icon n="nib" s={19} />], ['brush', <Icon n="brush" s={19} />]]} value={n} onPick={go} />}>
+      tabs={<Seg opts={[['shape', t('m_shapes')], ['text', t('text')], ['pen', t('m_pen')], ['brush', t('m_brush')]]} value={n} onPick={go} />}>
       {n === 'text' && m && <label class="fl"><input class="in" dir="auto" value={m.text ?? ''} aria-label={t('text')} placeholder={t('type_here')} onInput={(e) => { const text = e.currentTarget.value; setMask(i.id, { text, ...boxFor(i, maskTextShape({ ...m, text }), m.w) }, 'mask-t'); }} onBlur={seal} /></label>}
-      {n === 'pen' && m && <><p class="hint">{t('m_pen_hint')}</p><div class="row acts"><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => setMask(i.id, { pts: m.pts!.slice(0, -1) }, '')}><Icon n="undo" s={17} />{t('undo_last')}</button><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => { setMask(i.id, { pts: [], ...HOME }, ''); open.value = true; }}><Icon n="trash" s={17} />{t('clear')}</button>{open.value && (m.pts?.length ?? 0) > 2 && <button type="button" class="pill pri" onClick={() => closeOutline(i.id)}><Icon n="check" s={17} />{t('done')}</button>}</div></>}
+      {n === 'pen' && m && <><p class="hint">{t('m_pen_hint')}</p><Strip class="row acts"><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => setMask(i.id, { pts: m.pts!.slice(0, -1) }, '')}><Icon n="undo" s={17} />{t('undo_last')}</button><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => { setMask(i.id, { pts: [], ...HOME }, ''); open.value = true; }}><Icon n="trash" s={17} />{t('clear')}</button>{open.value && (m.pts?.length ?? 0) > 2 && <button type="button" class="pill pri" onClick={() => closeOutline(i.id)}><Icon n="check" s={17} />{t('done')}</button>}</Strip></>}
       {n === 'brush' && m && (
         <>
           <Seg opts={[['b', t('m_brush')], ['r', t('m_rub')]]} value={tip.value.rub ? 'r' : 'b'} onPick={(v) => { tip.value = { ...tip.value, rub: v === 'r' }; }} />
           <Slider label={t('brush_size')} value={Math.round(tip.value.w * 200)} min={2} max={100} def={24} onInput={(v) => { tip.value = { ...tip.value, w: v / 200 }; }} />
-          <div class="row acts"><button type="button" class="pill" disabled={!m.strokes?.length} onClick={() => setMask(i.id, { strokes: m.strokes!.slice(0, -1) }, '')}><Icon n="undo" s={17} />{t('undo_last')}</button><button type="button" class="pill" disabled={!m.strokes?.length} onClick={() => setMask(i.id, { strokes: [] }, '')}><Icon n="trash" s={17} />{t('clear')}</button></div>
+          <Strip class="row acts"><button type="button" class="pill" disabled={!m.strokes?.length} onClick={() => setMask(i.id, { strokes: m.strokes!.slice(0, -1) }, '')}><Icon n="undo" s={17} />{t('undo_last')}</button><button type="button" class="pill" disabled={!m.strokes?.length} onClick={() => setMask(i.id, { strokes: [] }, '')}><Icon n="trash" s={17} />{t('clear')}</button></Strip>
           {!m.strokes?.length && <p class="hint">{t('m_brush_hint')}</p>}
         </>
       )}

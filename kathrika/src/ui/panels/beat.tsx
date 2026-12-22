@@ -9,7 +9,7 @@ import { beatVideo, importAll, PICTURES, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, t } from '../i18n';
 import { project } from '../state';
-import { chooseFiles, Chips, Seg, Sheet } from '../widgets';
+import { Chips, chooseFiles, Seg, Sheet, Strip } from '../widgets';
 
 export function BeatPanel() {
   const songs = useSignal<SoundInfo[]>([]), plan = project.value!.beat;
@@ -24,11 +24,11 @@ export function BeatPanel() {
       <Seg opts={[['0', t('varied')], ['1', t('every_beat')], ['2', t('every_2')], ['4', t('every_4')]]} value={String(plan.pace)} onPick={(v) => set({ pace: +v })} />
       <h3>{t('transition')}</h3>
       <div class="row"><Chips opts={JOINS.map((j) => [j.id, ml ? j.ml : j.name] as const)} value={plan.join} onPick={(join) => set({ join })} /></div>
-      <div class="row acts">
+      <Strip class="row acts">
         <button type="button" class="pill" onClick={() => set({ seed: plan.seed + 1 })}><Icon n="shuffle" s={18} />{t('shuffle')}</button>
         <button type="button" class="pill" onClick={async () => { const got = (await importAll(await chooseFiles(PICTURES))).filter((a) => a.kind !== 'audio'); if (got.length) set({ clips: [...plan.clips, ...got.map((a) => a.id)] }); }}><Icon n="plus" s={18} />{t('add_clip')}</button>
         <button type="button" class="pill" onClick={async () => { const a = (await importAll(await chooseFiles(SOUNDS, false)))[0]; if (a && (a.kind === 'audio' || a.audio)) set({ music: a.id }); }}><Icon n="music" s={18} />{t('my_music')}</button>
-      </div>
+      </Strip>
     </Sheet>
   );
 }

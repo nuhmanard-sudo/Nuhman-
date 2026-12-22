@@ -9,7 +9,7 @@ import { addColorLayer, importAll } from '../actions';
 import { Icon } from '../icons';
 import { t, type Str } from '../i18n';
 import { edit, project, say, seal, selected, thePlayer } from '../state';
-import { chooseFiles, Chips, Seg, Sheet, Slider } from '../widgets';
+import { Chips, chooseFiles, Seg, Sheet, Slider, Strip } from '../widgets';
 
 const BASIC: [keyof Adjust & Str, number][] = [['exp', -100], ['con', -100], ['bri', -100], ['sat', -100], ['vib', -100], ['temp', -100], ['tint', -100], ['hi', -100], ['sh', -100], ['wh', -100], ['bl', -100], ['hue', -100], ['fade', 0], ['sharp', 0], ['nr', 0], ['clar', -100], ['dehaze', -100], ['vig', -100], ['grain', 0], ['glow', 0]];
 type Host = MediaItem | AdjustItem;
@@ -34,17 +34,15 @@ export function AdjustPanel() {
   const auto = () => { const r = shot(); if (r) write((x) => ({ ...x, ...autoAdjust(r.px) }), ''); };
   const main = host?.kind === 'media' && project.value!.main.length > 1 && project.value!.main.some((m) => m.id === host.id);
   return (
-    <Sheet title={t('adjust')} tall
+    <Sheet title={t('adjust')} tall own
+      tabs={<Seg opts={[['basic', t('basic')], ['hsl', t('hsl')], ['curves', t('curves')], ['wheels', t('wheels')], ['lut', t('lut')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}
       onReset={host?.adj || host?.lut ? () => edit((p) => patch<Host>(p, host.id, (x) => ({ ...x, adj: undefined, lut: undefined }))) : undefined}
       onAll={main ? () => { edit((p) => applyAll(p, host!.id, ['adj', 'lut'])); say('applied_all'); } : undefined}>
-      <div class="row">
-        <Seg small opts={[['basic', t('basic')], ['hsl', t('hsl')], ['curves', t('curves')], ['wheels', t('wheels')], ['lut', t('lut')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />
-      </div>
-      <div class="row acts">
+      <Strip class="row acts">
         <button type="button" class="pill" onClick={auto}><Icon n="wand" s={17} />{t('auto')}</button>
         <button type="button" class={`pill ${scopesOn.value ? 'on' : ''}`} aria-pressed={scopesOn.value} onClick={() => { scopesOn.value = !scopesOn.value; thePlayer()?.redraw(); }}><Icon n="wave" s={17} />{t('scopes')}</button>
         <button type="button" class="pill" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); compare(true); }} onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onContextMenu={(e) => e.preventDefault()}><Icon n="eye" s={17} />{t('compare')}</button>
-      </div>
+      </Strip>
       {scopesOn.value && <Scopes />}
       {tab.value === 'basic' && <div class="ctl two">{BASIC.map(([k, lo]) => <Slider key={k} label={t(k)} value={(a[k] as number) ?? 0} min={lo} max={100} onInput={(v) => write((x) => ({ ...x, [k]: v }), 'adj' + k)} />)}</div>}
       {tab.value === 'hsl' && <Hsl a={a} write={write} />}
@@ -61,7 +59,7 @@ function Hsl({ a, write }: { a: Adjust; write: Write }) {
   const set = (k: number) => (x: number) => write((q) => { const n: [number, number, number] = [...(q.hsl?.[band.value] ?? [0, 0, 0])] as [number, number, number]; n[k] = x; const hsl = { ...q.hsl, [band.value]: n }; if (!n[0] && !n[1] && !n[2]) delete hsl[band.value]; return { ...q, hsl: Object.keys(hsl).length ? hsl : undefined }; }, 'hsl' + band.value + k);
   return (
     <>
-      <div class="bands">{HSL_BANDS.map((b) => <button type="button" key={b.id} class={`sw big ${band.value === b.id ? 'on' : ''} ${a.hsl?.[b.id] ? 'has' : ''}`} aria-label={b.id} style={{ background: b.color }} onClick={() => { band.value = b.id; }} />)}</div>
+      <Strip class="bands">{HSL_BANDS.map((b) => <button type="button" key={b.id} class={`sw big ${band.value === b.id ? 'on' : ''} ${a.hsl?.[b.id] ? 'has' : ''}`} aria-label={b.id} style={{ background: b.color }} onClick={() => { band.value = b.id; }} />)}</Strip>
       <div class="ctl"><Slider label={t('hue')} value={v[0]} min={-100} max={100} onInput={set(0)} /><Slider label={t('sat')} value={v[1]} min={-100} max={100} onInput={set(1)} /><Slider label={t('lum')} value={v[2]} min={-100} max={100} onInput={set(2)} /></div>
     </>
   );
@@ -139,7 +137,7 @@ function Luts({ host, shot }: { host: Host | null; shot(): { px: Uint8Array; w: 
   };
   return (
     <>
-      <div class="row acts"><button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('import_lut')}</button><button type="button" class="pill" onClick={match}><Icon n="image" s={17} />{t('match')}</button></div>
+      <Strip class="row acts"><button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('import_lut')}</button><button type="button" class="pill" onClick={match}><Icon n="image" s={17} />{t('match')}</button></Strip>
       <p class="hint">{t('match_hint')}</p>
       {cur && <Slider label={t('intensity')} value={Math.round(cur.amt * 100)} min={0} max={100} def={100} onInput={(v) => edit((p) => patch<Host>(p, host!.id, (x) => ({ ...x, lut: x.lut && { ...x.lut, amt: v / 100 } })), 'lut')} />}
       {!!list.length && <Chips opts={[['', t('none')], ...list.map((l) => [l.id, l.name] as [string, string])]} value={cur && assetOf(cur.asset) ? cur.asset : ''} onPick={(v) => set(v || null)} />}
