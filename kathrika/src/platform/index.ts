@@ -87,17 +87,20 @@ async function readGiven(at: string, { name, type }: Given): Promise<File> {
   }
   return new File(parts, name || 'video', { type: type || parts[0].type });
 }
-/** Files that another app hands over ("Share" in the gallery). `use` gets one lot after the other. */
-export function onGiven(use: (files: File[]) => Promise<void>) {
+/** Files that another app hands over ("Share" in the gallery). `use` gets one lot after the other, and reads it when it is ready for it. */
+export function onGiven(use: (read: () => Promise<File[]>) => Promise<void>) {
   const c = cap(), k = c?.Plugins.Kathrika;
   if (!c || !k?.given) return;
   const take = async () => {
     // Every call gives what has come since the last one. What that one gave is read by now, and the phone may throw its copies away.
     for (;;) {
-      const { files } = (await k.given()) as { files: Given[] }, got: File[] = [];
+      const { files } = (await k.given()) as { files: Given[] };
       if (!files.length) return;
-      for (const f of files) got.push(await readGiven(c.convertFileSrc(f.url), f).catch((e) => { console.error(e); return new File([], f.name || 'video'); })); // empty: the import says which one it was
-      await use(got);
+      await use(async () => {
+        const got: File[] = [];
+        for (const f of files) got.push(await readGiven(c.convertFileSrc(f.url), f).catch((e) => { console.error(e); return new File([], f.name || 'video'); })); // empty: the import says which one it was
+        return got;
+      });
     }
   };
   let line = Promise.resolve();
