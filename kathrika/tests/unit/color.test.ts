@@ -44,7 +44,9 @@ describe('colour grading', () => {
     expect(near(out, [180 / 255, 130 / 255, 90 / 255], 0.05)).toBe(true);
   });
   test('a full bake is quick enough for live sliders', () => {
-    const t = performance.now(); bake({ adj: { exp: 10, con: 10, sat: 10, temp: 10, sh: 10, hsl: { red: [5, 5, 5] }, curves: { m: [[0, 0.02], [0.5, 0.55], [1, 1]] } } });
-    const ms = performance.now() - t; console.error('bake ms', ms.toFixed(1)); expect(ms).toBeLessThan(120); expect(resample(() => {}).size).toBe(33);
+    const adj = { exp: 10, con: 10, sat: 10, temp: 10, sh: 10, hsl: { red: [5, 5, 5] as [number, number, number] }, curves: { m: [[0, 0.02], [0.5, 0.55], [1, 1]] as [number, number][] } };
+    // best of several runs, so other work on the machine does not decide the result
+    const ms = Math.min(...Array.from({ length: 6 }, () => { const t = performance.now(); bake({ adj }); return performance.now() - t; }));
+    expect(ms).toBeLessThan(90); expect(resample(() => {}).size).toBe(33);
   });
 });

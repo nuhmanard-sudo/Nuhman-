@@ -1,0 +1,50 @@
+/** Heavy audio work off the main thread: synthesising built-in sounds, speed changes, voices, clean-up, beats. */
+import { applyVoice, denoise, findBeats, stretch, varispeed, type Chans } from './dsp';
+import { srcTime } from '../model';
+
+export interface ProcessJob { ch: Int16Array[]; sr: number; offset: number; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; outSr: number }
+export type Req =
+  | { id: number; op: 'list' }
+  | { id: number; op: 'gen'; kind: 'sfx' | 'music'; name: string; sr: number }
+  | { id: number; op: 'process'; job: ProcessJob }
+  | { id: number; op: 'beats'; ch: Int16Array[]; sr: number };
+
+const toF = (s: Int16Array) => { const y = new Float32Array(s.length); for (let i = 0; i < s.length; i++) y[i] = s[i] / 32768; return y; };
+const toI = (s: Float32Array) => { const y = new Int16Array(s.length); for (let i = 0; i < s.length; i++) { const v = s[i]; y[i] = v > 0.99997 ? 32767 : v < -1 ? -32768 : Math.round(v * 32767); } return y; };
+
+self.onmessage = async (e: MessageEvent<Req>) => {
+  const m = e.data;
+  try {
+    let out: unknown;
+    const move: Transferable[] = [];
+    if (m.op === 'list') {
+      const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }] = await Promise.all([import('@/data/audio/sfx'), import('@/data/audio/music')]);
+      const slim = (x: { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }) => ({ id: x.id, name: x.name, ml: x.ml, cat: x.cat, dur: x.dur, bpm: x.bpm });
+      out = { sfx: SFX.map(slim), sfxCats: SFX_CATS, music: MUSIC.map(slim), musicCats: MUSIC_CATS };
+    } else if (m.op === 'gen') {
+      const def = m.kind === 'sfx' ? (await import('@/data/audio/sfx')).SFX.find((x) => x.id === m.name) : (await import('@/data/audio/music')).MUSIC.find((x) => x.id === m.name);
+      if (!def) throw new Error('no such sound');
+      const r = def.gen(m.sr);
+      const ch = (Array.isArray(r) ? r : [r]).map((c) => toI(c as Float32Array));
+      out = { ch, sr: m.sr };
+      move.push(...ch.map((c) => c.buffer));
+    } else if (m.op === 'process') {
+      const j = m.job;
+      const timed = { in: j.in - j.offset, dur: j.dur, speed: j.speed, curve: j.curve };
+      const pos = (t: number) => srcTime(timed, t), n = Math.round(j.dur * j.outSr);
+      let s = j.ch.map(toF);
+      if (j.denoise) s = denoise(s, j.sr, j.denoise / 100);
+      const plain = j.speed === 1 && !j.curve?.length;
+      if (plain || !j.keepPitch) s = varispeedAt(s, j.sr, j.outSr, n, pos);
+      else s = resample(stretch(s, j.sr, Math.round(j.dur * j.sr), pos), j.sr, j.outSr, n);
+      if (j.voice) s = applyVoice(j.voice, s, j.outSr);
+      const ch = s.map(toI);
+      out = { ch, sr: j.outSr };
+      move.push(...ch.map((c) => c.buffer));
+    } else out = findBeats(m.ch.map(toF), m.sr);
+    self.postMessage({ id: m.id, out }, { transfer: move });
+  } catch (err) { self.postMessage({ id: m.id, err: String((err as Error)?.message ?? err) }); }
+};
+
+const varispeedAt = (s: Chans, sr: number, outSr: number, n: number, pos: (t: number) => number) => varispeed(s, outSr, n, (t) => (pos(t) * sr) / outSr);
+const resample = (s: Chans, sr: number, outSr: number, n: number) => (sr === outSr ? s : varispeed(s, outSr, n, (t) => (t * sr) / outSr));

@@ -1,0 +1,97 @@
+import { beforeAll, describe, expect, test } from 'vitest';
+import { assets } from '../../src/engine/media/assets';
+import { duration, newAudio, newMedia, newProject, newText, srcSpan, srcTime, tfAt, type MediaItem, type Project } from '../../src/engine/model';
+import * as O from '../../src/engine/ops';
+
+beforeAll(() => {
+  const a = (id: string, kind: 'video' | 'image' | 'audio', dur: number) => [id, { id, kind, name: id, mime: '', size: 0, w: 1920, h: 1080, dur, audio: kind === 'video', created: 0 }] as const;
+  assets.value = new Map([a('v1', 'video', 10), a('v2', 'video', 6), a('img', 'image', 0), a('snd', 'audio', 30)]);
+});
+const base = (): Project => O.insertMain(newProject(), [newMedia('v1', 10, { id: 'a' }), newMedia('v2', 6, { id: 'b' }), newMedia('img', 3, { id: 'c' })], 0);
+const get = <T = MediaItem>(p: Project, id: string) => O.find(p, id)!.item as T;
+
+describe('editing', () => {
+  test('main clips sit end to end and transitions overlap them', () => {
+    const p = base();
+    expect(p.main.map((c) => c.start)).toEqual([0, 10, 16]);
+    const q = O.patch<MediaItem>(p, 'a', (i) => ({ ...i, trans: { id: 'dissolve', dur: 1 } }));
+    expect(q.main.map((c) => c.start)).toEqual([0, 9, 15]); expect(duration(q)).toBe(18);
+    expect(p.main[1].start).toBe(10); // the old version is untouched, so undo works
+  });
+  test('splitting keeps every frame in order and hands out the ends correctly', () => {
+    const p = O.patch<MediaItem>(base(), 'a', (i) => ({ ...i, in: 1, dur: 8, anim: { in: { id: 'x', dur: 1 }, out: { id: 'y', dur: 1 } }, fadeIn: 1, fadeOut: 2, trans: { id: 'dissolve', dur: 1 } }));
+    const s = O.split(p, 'a', 3)!;
+    const l = get(s.p, 'a'), r = get(s.p, s.right);
+    expect([l.dur, r.dur, r.in, r.start]).toEqual([3, 5, 4, 3]);
+    expect(l.anim?.out).toBeUndefined(); expect(r.anim?.in).toBeUndefined(); expect(l.trans).toBeUndefined(); expect(r.trans?.id).toBe('dissolve');
+    expect(l.fadeOut).toBeUndefined(); expect(r.fadeOut).toBe(2);
+    expect(O.split(p, 'a', 0.02)).toBeNull();
+  });
+  test('splitting a speed ramp changes nothing on screen', () => {
+    let p = O.setSpeed(base(), 'a', 1, [[0, 1], [0.3, 0.4], [0.6, 3], [1, 1]]);
+    p = O.patch<MediaItem>(p, 'a', (i) => ({ ...i, kf: { x: [{ t: 1, v: -0.2 }, { t: 6, v: 0.4, e: 'linear' }] } }));
+    const a = get(p, 'a'), cut = 4.2, s = O.split(p, 'a', cut)!;
+    const l = get(s.p, 'a'), r = get(s.p, s.right);
+    for (const t of [0.5, 2, 4]) { expect(Math.abs(srcTime(l, t) - srcTime(a, t))).toBeLessThan(0.02); expect(tfAt(l, t).x).toBeCloseTo(tfAt(a, t).x, 1); }
+    for (const t of [4.5, 6, 8]) expect(Math.abs(srcTime(r, t - r.start) - srcTime(a, t))).toBeLessThan(0.02);
+    expect(srcTime(l, l.dur)).toBeCloseTo(srcTime(a, cut), 5); expect(srcTime(r, 0)).toBeCloseTo(srcTime(a, cut), 5);
+    expect(srcSpan(l) + srcSpan(r)).toBeCloseTo(srcSpan(a), 5);
+  });
+  test('trimming stops at the ends of the footage', () => {
+    const p = base();
+    expect(get(O.trim(p, 'a', 'r', 50), 'a').dur).toBe(10);
+    const q = O.trim(p, 'a', 'l', 4);
+    expect([get(q, 'a').in, get(q, 'a').dur, get(q, 'a').start, get(q, 'b').start]).toEqual([4, 6, 0, 6]);
+    expect(get(O.trim(q, 'a', 'l', -20), 'a').in).toBe(0);
+    expect(get(O.trim(p, 'c', 'r', 30), 'c').dur).toBe(14); // stills can be any length
+  });
+  test('titles stay with their clip when earlier clips change, music does not', () => {
+    let p = O.addLayer(base(), newText('hi', 12, 2, { id: 't' }));
+    p = O.addAudio(p, newAudio('music:x', 'song', 11, 60, { id: 'm' }));
+    p = O.addAudio(p, newAudio('sfx:pop', 'pop', 12, 1, { id: 's' }));
+    const q = O.trim(p, 'a', 'r', 6);
+    expect([get(q, 't').start, get(q, 'm').start, get(q, 's').start]).toEqual([8, 11, 8]);
+    expect(get(O.reorder(p, 'b', 0), 't').start).toBe(2);
+    expect(get(O.trim({ ...p, link: false }, 'a', 'r', 6), 't').start).toBe(12);
+    expect(get(O.trim(p, 'b', 'l', 11), 't').start).toBe(11); // same moment of the picture
+    expect(get(O.remove(p, ['b']), 't').start).toBe(12);
+  });
+  test('items on a lane never overlap', () => {
+    let p = base();
+    for (const [id, s] of [['t1', 0], ['t2', 1], ['t3', 5]] as const) p = O.addLayer(p, newText(id, s, 3, { id }));
+    expect(['t1', 't2', 't3'].map((i) => get(p, i).lane)).toEqual([0, 1, 0]);
+    const q = O.move(p, 't3', 1, 0);
+    expect(get(q, 't3').lane).toBe(2);
+    expect(get(O.trim(p, 't1', 'r', 7), 't3').lane).not.toBe(get(O.trim(p, 't1', 'r', 7), 't1').lane);
+    expect(get(O.remove(p, ['t1', 't3']), 't2').lane).toBe(0);
+  });
+  test('speed keeps the footage and changes the length', () => {
+    const p = O.setSpeed(base(), 'a', 2);
+    expect([get(p, 'a').dur, srcSpan(get(p, 'a')), get(p, 'b').start]).toEqual([5, 10, 5]);
+    const q = O.setSpeed(p, 'a', 1, [[0, 3], [0.5, 0.5], [1, 3]]);
+    expect(srcSpan(get(q, 'a'))).toBeCloseTo(10, 5); expect(srcTime(get(q, 'a'), get(q, 'a').dur)).toBeCloseTo(10, 2);
+  });
+  test('freeze frame, replace, detach sound, overlay and back', () => {
+    const p = base();
+    const f = O.freeze(p, 'a', 4, 'img', 2);
+    expect(f.p.main.map((c) => c.asset)).toEqual(['v1', 'img', 'v1', 'v2', 'img']); expect(duration(f.p)).toBe(21);
+    const r = get(O.replaceAsset(p, 'a', 'v2'), 'a');
+    expect(r.dur * r.speed).toBeCloseTo(6, 5); expect(r.speed).toBeGreaterThanOrEqual(0.5);
+    const d = O.detachAudio(p, 'a')!;
+    expect(d.p.audio[0]).toMatchObject({ asset: 'v1', start: 0, dur: 10 }); expect(get(d.p, 'a').muted).toBe(true);
+    const o = O.toOverlay(p, 'b');
+    expect(o.main.length).toBe(2); expect(o.layers[0]).toMatchObject({ id: 'b', kind: 'media' });
+    expect(O.toMain(o, 'b').main.length).toBe(3);
+  });
+  test('keyframes record moves, toggle off, and keep the picture still', () => {
+    let i = newMedia('v1', 10);
+    i = O.toggleKey(i, 1);
+    i = O.place(i, 4, { x: 0.3 });
+    expect(tfAt(i, 1).x).toBe(0); expect(tfAt(i, 4).x).toBeCloseTo(0.3); expect(O.keyTimes(i)).toEqual([1, 4]);
+    i = O.toggleKey(i, 4);
+    expect(O.keyTimes(i)).toEqual([1]);
+    i = O.toggleKey(i, 1);
+    expect(i.kf).toBeUndefined();
+    expect(O.place(newMedia('v1', 5), 2, { scale: 2 }).tf.scale).toBe(2);
+  });
+});

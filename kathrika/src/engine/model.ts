@@ -256,8 +256,8 @@ function speedAt(pts: [number, number][], x: number): number {
   for (let i = 1; i < pts.length; i++) {
     if (x <= pts[i][0]) {
       const [x0, v0] = pts[i - 1], [x1, v1] = pts[i];
-      const u = (x - x0) / Math.max(1e-6, x1 - x0);
-      return Math.exp(lerp(Math.log(v0), Math.log(v1), u * u * (3 - 2 * u)));
+      // straight lines in log speed: cutting a ramp anywhere leaves both halves exactly as they were
+      return Math.exp(lerp(Math.log(v0), Math.log(v1), (x - x0) / Math.max(1e-6, x1 - x0)));
     }
   }
   return pts[pts.length - 1][1];

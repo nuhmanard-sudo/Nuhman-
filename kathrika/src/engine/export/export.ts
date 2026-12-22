@@ -1,0 +1,218 @@
+/** Renders the finished video on the phone itself. Nothing is uploaded. */
+import {
+  AudioBufferSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, type AudioCodec, type VideoCodec,
+} from 'mediabunny';
+import { duration, type Project } from '../model';
+import { Compositor } from '../gl/compositor';
+import { ExportFrames } from '../media/decode';
+import { lutOf } from '../media/assets';
+import { loadFonts } from '../text/fonts';
+import { mix, prepareSounds, sounds } from '../audio/mix';
+import { SR } from '../audio/pcm';
+import { Player } from '../player';
+import { STICKER_FONTS } from '@/data/stickers';
+import { blobTarget } from './blobTarget';
+import { GifWriter } from './gif';
+
+export type Quality = 'small' | 'normal' | 'high';
+export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number }
+export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[] }
+export type Progress = (p: { stage: 'sound' | 'render' | 'finish'; done: number; left?: number }) => void;
+export class Cancelled extends Error {}
+
+const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
+export function sizeFor(p: { w: number; h: number }, short: number): [number, number] {
+  const k = short / Math.min(p.w, p.h);
+  return [even(p.w * k), even(p.h * k)];
+}
+const BPP: Record<Quality, number> = { small: 0.065, normal: 0.115, high: 0.19 };
+/** Bits per second. Higher frame rates need less per frame because neighbouring frames are alike. */
+export const bitrateFor = (w: number, h: number, fps: number, q: Quality) => Math.round(w * h * 30 * BPP[q] * (fps / 30) ** 0.7);
+export const estimate = (p: Project, o: ExportOpts): number => {
+  const [w, h] = sizeFor(p, o.short), d = (o.to ?? duration(p)) - (o.from ?? 0);
+  return o.kind === 'audio' ? (d * 192000) / 8 : o.kind === 'gif' ? w * h * o.fps * d * 0.32 : (d * (bitrateFor(w, h, o.fps, o.quality) + 192000)) / 8;
+};
+
+const yieldNow = () => new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+
+export function fontsIn(p: Project): { id: string; weight: number }[] {
+  const out = [...p.layers.filter((l) => l.kind === 'text').map((l) => ({ id: l.style.font, weight: l.style.weight }))];
+  if (p.layers.some((l) => l.kind === 'sticker')) out.push(...STICKER_FONTS);
+  return out;
+}
+
+async function videoCodec(w: number, h: number, fps: number, bitrate: number): Promise<VideoCodec | null> {
+  if (typeof VideoEncoder === 'undefined') return null;
+  for (const c of ['avc', 'vp9', 'vp8'] as const) if (await canEncodeVideo(c, { width: w, height: h, frameRate: fps, bitrate }).catch(() => false)) return c;
+  return null;
+}
+/** Largest short side this phone can encode as H.264, for the resolution menu. */
+export async function maxShort(p: { w: number; h: number }): Promise<number> {
+  for (const s of [2160, 1440, 1080, 720]) { const [w, h] = sizeFor(p, s); if (typeof VideoEncoder !== 'undefined' && (await canEncodeVideo('avc', { width: w, height: h, bitrate: bitrateFor(w, h, 30, 'normal'), frameRate: 30 }).catch(() => false))) return s; }
+  return 1080;
+}
+
+async function audioCodec(mp4: boolean): Promise<AudioCodec | null> {
+  if (!mp4) return (await canEncodeAudio('opus').catch(() => false)) ? 'opus' : null;
+  if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SR, bitrate: 192000 }).catch(() => false)) return 'aac';
+  // most browsers cannot write AAC themselves, and phones expect it inside MP4
+  const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+  registerAacEncoder();
+  return (await canEncodeAudio('aac').catch(() => false)) ? 'aac' : null;
+}
+
+export async function exportProject(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
+  const check = () => { if (stop.aborted) throw new Cancelled(); };
+  const from = o.from ?? 0, to = Math.min(o.to ?? Infinity, duration(p));
+  const len = to - from;
+  if (len <= 0) throw new Error('empty');
+  on({ stage: 'sound', done: 0 });
+  if (o.kind !== 'gif') await prepareSounds(p, (d, n) => on({ stage: 'sound', done: d / n }));
+  check();
+  if (o.kind === 'audio') return audioOnly(p, from, len, on, check);
+
+  const [w, h] = sizeFor(p, o.short);
+  const bitrate = bitrateFor(w, h, o.fps, o.quality);
+  const codec = o.kind === 'gif' ? null : await videoCodec(w, h, o.fps, bitrate);
+  if (o.kind === 'video' && !codec) return record(p, o, w, h, bitrate, from, to, on, stop);
+
+  await loadFonts(fontsIn(p));
+  const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
+  comp.resize(w, h);
+  const frames = new ExportFrames(p, o.fps, from, to);
+  const n = Math.max(1, Math.round(len * o.fps));
+  const began = performance.now();
+  let paused = performance.now();
+  /** Draws frame i at full quality. */
+  const draw = async (i: number) => {
+    check();
+    const t = from + i / o.fps;
+    await frames.prepare(t);
+    for (let k = 0; !comp.render(p, t, frames.provider, { lut: lutOf }) && k < 4 && !frames.missing.size; k++) await new Promise((r) => setTimeout(r, 30));
+    if (comp.g.lost) throw new Error('gpu');
+  };
+  const report = async (i: number) => {
+    if (performance.now() - paused < 60) return;
+    const spent = (performance.now() - began) / 1000;
+    on({ stage: 'render', done: i / n, left: i > 8 ? (spent / i) * (n - i) : undefined });
+    await yieldNow();
+    paused = performance.now();
+  };
+  try {
+    await frames.stills();
+    if (o.kind === 'gif') {
+      const gif = new GifWriter(w, h), delay = Math.max(2, Math.round(100 / o.fps));
+      const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
+      const x = c2.getContext('2d', { willReadFrequently: true })!;
+      for (let i = 0; i < n; i++) { await draw(i); x.drawImage(comp.canvas as HTMLCanvasElement, 0, 0); gif.add(x.getImageData(0, 0, w, h).data, delay); await report(i + 1); }
+      return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing] };
+    }
+
+    const mp4 = codec === 'avc';
+    const ac = await audioCodec(mp4);
+    const big = (len * bitrate) / 8 > 110e6;
+    const sink = big ? blobTarget() : null;
+    const buffer = big ? null : new BufferTarget();
+    const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: big ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
+    const video = new CanvasSource(comp.canvas, { codec: codec!, bitrate, keyFrameInterval: 1, latencyMode: 'quality' });
+    output.addVideoTrack(video, { frameRate: o.fps, maximumPacketCount: n + 4 });
+    const audio = ac ? new AudioBufferSource({ codec: ac, bitrate: 192000 }) : null;
+    if (audio) output.addAudioTrack(audio, { maximumPacketCount: Math.ceil((len * SR) / 960) + 16 });
+    output.setMetadataTags({ title: p.name || undefined, comment: 'Made with Kathrika' });
+    await output.start();
+    const list = sounds(p), total = Math.round(len * SR), WIN = SR * 2;
+    let sent = 0;
+    const feed = async (upto: number) => {
+      while (audio && sent < Math.min(total, upto)) {
+        const k = Math.min(WIN, total - sent);
+        const [l, r] = mix(list, Math.round(from * SR) + sent, k);
+        const b = new AudioBuffer({ length: k, numberOfChannels: 2, sampleRate: SR });
+        b.copyToChannel(l as Float32Array<ArrayBuffer>, 0); b.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
+        await audio.add(b);
+        sent += k;
+      }
+    };
+    try {
+      for (let i = 0; i < n; i++) {
+        await draw(i);
+        await video.add(i / o.fps, 1 / o.fps);
+        await feed((i / o.fps + 1) * SR);
+        await report(i + 1);
+      }
+      await feed(total);
+      on({ stage: 'finish', done: 1 });
+      await output.finalize();
+    } catch (e) { await output.cancel().catch(() => {}); throw e; }
+    const mime = mp4 ? 'video/mp4' : 'video/webm';
+    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...frames.missing] };
+  } finally { frames.close(); comp.dispose(); }
+}
+
+async function audioOnly(p: Project, from: number, len: number, on: Progress, check: () => void): Promise<Result> {
+  const list = sounds(p), total = Math.round(len * SR), WIN = SR * 4;
+  const ac = await audioCodec(true);
+  if (!ac) throw new Error('no-audio-encoder');
+  const target = new BufferTarget(), out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const src = new AudioBufferSource({ codec: ac, bitrate: 192000 });
+  out.addAudioTrack(src);
+  await out.start();
+  for (let at = 0; at < total; at += WIN) {
+    check();
+    const k = Math.min(WIN, total - at), [l, r] = mix(list, Math.round(from * SR) + at, k);
+    const b = new AudioBuffer({ length: k, numberOfChannels: 2, sampleRate: SR });
+    b.copyToChannel(l as Float32Array<ArrayBuffer>, 0); b.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
+    await src.add(b);
+    on({ stage: 'render', done: (at + k) / total });
+    await yieldNow();
+  }
+  await out.finalize();
+  return { blob: new Blob([target.buffer!], { type: 'audio/mp4' }), ext: 'm4a', mime: 'audio/mp4', w: 0, h: 0, missing: [] };
+}
+
+/** For browsers without a video encoder: plays the project once and records it. Takes as long as the video. */
+async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: number, from: number, to: number, on: Progress, stop: AbortSignal): Promise<Result> {
+  const type = ['video/mp4;codecs=avc1.42E028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t));
+  if (!type) throw new Error('no-encoder');
+  await loadFonts(fontsIn(p));
+  const canvas = document.createElement('canvas');
+  const player = new Player(canvas, { size: [w, h] });
+  try {
+    player.setProject(p);
+    const stream = (canvas as HTMLCanvasElement & { captureStream(f?: number): MediaStream }).captureStream(o.fps);
+    const sound = player.tap();
+    if (sound) stream.addTrack(sound);
+    const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bitrate, audioBitsPerSecond: 192000 });
+    const parts: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+    const ended = new Promise<void>((r) => { rec.onstop = () => r(); });
+    player.until = to;
+    await player.play(from);
+    rec.start(1000);
+    await new Promise<void>((ok, no) => {
+      const u = player.time.subscribe((t) => on({ stage: 'render', done: (t - from) / (to - from), left: to - t }));
+      const v = player.playing.subscribe((x) => { if (!x) { u(); setTimeout(() => v()); ok(); } });
+      stop.addEventListener('abort', () => { u(); v(); no(new Cancelled()); }, { once: true });
+    });
+    rec.stop();
+    await ended;
+    const mime = type.split(';')[0];
+    return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [] };
+  } finally { player.dispose(); }
+}
+
+/** One frame as a picture. `textOnly` keeps text and stickers on a see-through background. */
+export async function exportFrame(p: Project, t: number, short: number, textOnly = false, type = 'image/png'): Promise<Blob> {
+  const q: Project = textOnly ? { ...p, main: [], layers: p.layers.filter((l) => l.kind === 'text' || l.kind === 'sticker') } : p;
+  await loadFonts(fontsIn(q));
+  const [w, h] = sizeFor(p, short);
+  const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
+  comp.resize(w, h);
+  const end = duration(p), at = Math.min(t, Math.max(0, end - 0.5 / p.fps));
+  const frames = new ExportFrames(q, p.fps, at, at + 1 / p.fps);
+  try {
+    await frames.stills();
+    await frames.prepare(at);
+    for (let k = 0; !comp.render(q, at, frames.provider, { lut: lutOf, transparent: textOnly }) && k < 5; k++) await new Promise((r) => setTimeout(r, 40));
+    return await new Promise<Blob>((ok, no) => (comp.canvas as HTMLCanvasElement).toBlob((b) => (b ? ok(b) : no(new Error('image'))), type, 0.94));
+  } finally { frames.close(); comp.dispose(); }
+}
