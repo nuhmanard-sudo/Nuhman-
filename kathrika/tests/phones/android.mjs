@@ -108,7 +108,7 @@ const u = {
   async allow(next, ms = 6000) {
     for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(800)) {
       if (front().includes(APP + '/')) { if (next && await Promise.race([run((sel) => !!document.querySelector(sel), next).catch(() => false), sleep(3000)])) return; continue; }
-      const l = screen(), yes = l.find((n) => /^(while using the app|allow|only this time)/i.test(n.says));
+      const l = screen(), yes = l.find((n) => /^(while using the app|allow|only this time)$/i.test(n.says)); // the question itself begins with "Allow" too
       console.log('     the phone asks:', l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200));
       if (yes) touch(yes.x, yes.y);
     }
