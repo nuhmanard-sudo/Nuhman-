@@ -10,6 +10,25 @@ beforeAll(() => {
 const base = (): Project => O.insertMain(newProject(), [newMedia('v1', 10, { id: 'a' }), newMedia('v2', 6, { id: 'b' }), newMedia('img', 3, { id: 'c' })], 0);
 const get = <T = MediaItem>(p: Project, id: string) => O.find(p, id)!.item as T;
 
+describe('a cut-out', () => {
+  const cut = { what: 'tap' as const, at: [[0.5, 0.4, 3]] as [number, number, number][], soft: 20, brush: [{ w: 0.05, p: [0, 0, 1, 1] }], back: { how: 'blur' as const, amt: 0.4 } };
+  const p = O.patch<MediaItem>(O.insertMain(base(), [newMedia('v1', 4, { id: 'd' })], 3), 'a', (i) => ({ ...i, cut }));
+  // for another file only the way of cutting out counts, not the points on the old one
+  const anew = { what: 'auto', soft: 20, back: { how: 'blur', amt: 0.4 } }, plain = (c: MediaItem['cut']) => JSON.parse(JSON.stringify(c ?? null));
+  test('goes along with a look, as it is for the same file and anew for others', () => {
+    const q = O.pasteLook(p, get(p, 'a'), ['b', 'd'], ['blend']);
+    expect(plain(get(q, 'b').cut)).toEqual(anew); expect(get(q, 'd').cut).toEqual(cut);
+    const r = O.applyAll(p, 'a', ['cut']);
+    expect(['b', 'c', 'd'].map((x) => plain(get(r, x).cut))).toEqual([anew, anew, cut]);
+  });
+  test('starts anew when the file is replaced, and belongs to a still as it was then', () => {
+    expect(plain(get(O.replaceAsset(p, 'a', 'v2'), 'a').cut)).toEqual(anew);
+    const now = { what: 'tap' as const, at: [[0.2, 0.3, 0]] as [number, number, number][] }, f = O.freeze(p, 'a', 3, 'img', 2, now);
+    expect(get(f.p, f.id).cut).toEqual(now); expect(get(f.p, 'a').cut).toEqual(cut);
+    const g = O.freeze(p, 'a', 3, 'img', 2); expect(get(g.p, g.id).cut).toBeUndefined();
+  });
+});
+
 describe('editing', () => {
   test('main clips sit end to end and transitions overlap them', () => {
     const p = base();

@@ -1,7 +1,7 @@
 /** Every edit, as a pure function from one project to the next. Undo is simply keeping the old one. */
 import {
-  clamp, compId, covers, duration, every, FASTEST, freeLane, kfValue, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, SLOWEST, srcSpan, srcTime, strengthAt, tfAt, transDur, uid,
-  type AnyItem, type AudioItem, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
+  clamp, compId, covers, cutAnew, duration, every, FASTEST, freeLane, kfValue, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, SLOWEST, srcSpan, srcTime, strengthAt, tfAt, transDur, uid,
+  type AnyItem, type AudioItem, type Cut, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
 } from './model';
 import { tidy } from './collage';
 import { assetOf, isLoop, isStill } from './media/assets';
@@ -300,11 +300,13 @@ export function duplicateAll(p: Project, ids: Id[]): { p: Project; ids: Id[] } {
 
 /** Parts of an item's look that can be carried over to others. */
 export const LOOKS = {
-  color: ['filter', 'adj', 'lut', 'str'], fx: ['fx'], anim: ['anim'], shape: ['mask', 'edge', 'frame'], blend: ['blend', 'chroma'],
+  color: ['filter', 'adj', 'lut', 'str'], fx: ['fx'], anim: ['anim'], shape: ['mask', 'edge', 'frame'], blend: ['blend', 'chroma', 'cut'],
   place: ['tf', 'fit', 'crop'], style: ['style', 'karaoke'], speed: ['speed', 'curve', 'keepPitch', 'smooth'],
   sound: ['vol', 'fadeIn', 'fadeOut', 'voice', 'denoise', 'duck', 'pitch', 'eq', 'even'],
 } as const;
 export type LookPart = keyof typeof LOOKS;
+/** The cut-out of one clip for another. */
+const cutFor = (a: MediaItem, b: MediaItem): Cut | undefined => (a.asset === b.asset ? structuredClone(a.cut) : cutAnew(a.cut));
 const HAS: Record<AnyItem['kind'], LookPart[]> = {
   media: ['color', 'fx', 'anim', 'shape', 'blend', 'place', 'speed', 'sound'], text: ['style', 'anim', 'blend', 'place'], sticker: ['anim', 'blend', 'place'],
   fx: ['fx'], adjust: ['color'], audio: ['speed', 'sound'],
@@ -318,7 +320,7 @@ export function pasteLook(p: Project, src: AnyItem, ids: Id[], parts: LookPart[]
     const to = find(q, id)?.item;
     if (!to || to.id === src.id) continue;
     const use = sharedLooks(src, to).filter((k) => parts.includes(k)), from = src as unknown as Record<string, unknown>, n = { ...to } as unknown as Record<string, unknown>;
-    for (const k of use) if (k !== 'speed') for (const f of LOOKS[k]) n[f] = structuredClone(from[f]);
+    for (const k of use) if (k !== 'speed') for (const f of LOOKS[k]) n[f] = f === 'cut' ? cutFor(src as MediaItem, to as MediaItem) : structuredClone(from[f]);
     const kf = kfOf(src), own: Keyframes = { ...kfOf(to) };
     for (const u of use) for (const k of (KEYS_OF[u] ? KEYSETS[KEYS_OF[u]] : []) as readonly KfProp[]) if (kf?.[k]) own[k] = structuredClone(kf[k]); else delete own[k];
     n.kf = Object.keys(own).length ? own : undefined;
@@ -442,7 +444,7 @@ export function setSpeed(p: Project, id: Id, speed: number, curve?: [number, num
 export function replaceAsset(p: Project, id: Id, asset: Id, start = 0): Project {
   const a = assetOf(asset);
   return patch<MediaItem>(p, id, (i) => {
-    const n: MediaItem = { ...i, asset, in: 0, crop: undefined, slot: undefined, curve: undefined, speed: 1 };
+    const n: MediaItem = { ...i, asset, in: 0, crop: undefined, slot: undefined, curve: undefined, speed: 1, cut: cutAnew(i.cut) };
     if (a && !isStill(a)) {
       n.in = clamp(start, 0, Math.max(0, a.dur - MIN_DUR));
       n.curve = i.curve; n.speed = i.curve ? 1 : i.speed;
@@ -454,12 +456,12 @@ export function replaceAsset(p: Project, id: Id, asset: Id, start = 0): Project 
   });
 }
 
-/** Holds one frame: cuts at `t` and puts a still of that moment in between. */
-export function freeze(p: Project, id: Id, t: number, still: Id, dur = 2): { p: Project; id: Id } {
+/** Holds one frame: cuts at `t` and puts a still of that moment in between. `cut` is the clip's cut-out as it looked then. */
+export function freeze(p: Project, id: Id, t: number, still: Id, dur = 2, cut?: Cut): { p: Project; id: Id } {
   const c = find(p, id)?.item as MediaItem | undefined;
   if (!c) return { p, id };
   const lt = t - c.start; // everything that moves stops where it is
-  const img: MediaItem = { ...c, id: uid('m'), asset: still, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, lt), mask: maskAt(c, lt), str: hasKeys(c, 'str') ? strengthAt(c, lt) : c.str, slot: undefined };
+  const img: MediaItem = { ...c, id: uid('m'), asset: still, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, lt), mask: maskAt(c, lt), str: hasKeys(c, 'str') ? strengthAt(c, lt) : c.str, slot: undefined, cut };
   const s = split(p, id, t), q = s?.p ?? p;
   if (isMain(p, id)) { const at = q.main.findIndex((x) => x.id === id); return { p: insertMain(q, [img], s ? at + 1 : t - c.start < c.dur / 2 ? at : at + 1), id: img.id }; }
   const later = s && find(q, s.right);
@@ -618,7 +620,7 @@ export function applyAll(p: Project, id: Id, keys: (keyof MediaItem)[], now: Par
   const src = find(p, id)?.item as MediaItem | undefined;
   if (!src) return p;
   const part = { ...Object.fromEntries(keys.map((k) => [k, src[k]])), ...now };
-  return settle(p, { ...p, main: p.main.map((c) => (c.id === id ? c : { ...(keys.includes('vol') ? dropKeys(c, 'vol') : c), ...structuredClone(part) })) });
+  return settle(p, { ...p, main: p.main.map((c) => (c.id === id ? c : { ...(keys.includes('vol') ? dropKeys(c, 'vol') : c), ...structuredClone(part), ...(keys.includes('cut') ? { cut: cutFor(src, c) } : {}) })) });
 }
 
 /** Changes the canvas. Text and stickers keep their size relative to the short side, so nothing jumps. */

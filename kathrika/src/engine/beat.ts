@@ -80,7 +80,7 @@ export function beatClips(plan: BeatPlan, src: Source[], beats: number[]): Media
 /** Puts a plan into effect. Colours and crops the person gave a clip stay with it, and so does everything on the other tracks. */
 export function makeBeat(p: Project, plan: BeatPlan, src: Source[], beats: number[], name: string): Project {
   const look = new Map<Id, Partial<MediaItem>>();
-  for (const m of p.main) if (!look.has(m.asset)) look.set(m.asset, { filter: m.filter, adj: m.adj, lut: m.lut, crop: m.crop, fx: m.fx, flicker: m.flicker, steady: m.steady });
+  for (const m of p.main) if (!look.has(m.asset)) look.set(m.asset, { filter: m.filter, adj: m.adj, lut: m.lut, crop: m.crop, fx: m.fx, flicker: m.flicker, steady: m.steady, cut: m.cut });
   const main = beatClips(plan, src, beats).map((m) => ({ ...m, ...look.get(m.asset) })), n = settle(p, { ...p, main }), end = n.main.length ? n.main.at(-1)!.start + n.main.at(-1)!.dur : 0;
   return { ...n, beat: plan, audio: [{ ...newAudio(plan.music, name, 0, end, { fadeOut: 0.8, beats }), id: BEAT_SOUND }, ...p.audio.filter((a) => a.id !== BEAT_SOUND)] };
 }
