@@ -5,11 +5,13 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.system.ErrnoException;
 import android.system.OsConstants;
 import android.util.Base64;
@@ -18,6 +20,8 @@ import android.view.WindowManager;
 import android.webkit.MimeTypeMap;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
+import androidx.core.content.IntentCompat;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -33,6 +37,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -41,7 +47,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The phone's side of src/platform/index.ts: a light tick under the finger, and finished files on their way to the gallery or to another app.
+ * The phone's side of src/platform/index.ts: a light tick under the finger, finished files on their way to the gallery or to another app, and files
+ * that another app hands over.
  *
  * A file arrives in pieces (begin, append, append, …) and is put together in the app's cache. Only files that begin itself has made are ever
  * written, saved, shared or deleted. Every other path is turned down, whatever the page asks for.
@@ -54,6 +61,8 @@ public class KathrikaPlugin extends Plugin {
     private static final int HOUR = 3_600_000;
 
     private final Map<String, File> made = new ConcurrentHashMap<>();
+    /** What another app has handed over and the page has not asked for yet. */
+    private final List<Uri> handed = new ArrayList<>();
 
     private interface Job {
         void run() throws Exception;
@@ -224,6 +233,56 @@ public class KathrikaPlugin extends Plugin {
                     call.reject("The share sheet did not open", "FAILED", e);
                 }
             });
+        });
+    }
+
+    /** "Share" in the gallery or another app, with Kathrika chosen. This comes at the start of the app and while it runs. */
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        List<Uri> files = new ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(intent.getAction())) {
+                files.add(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri.class));
+            } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+                List<Uri> several = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri.class);
+                if (several != null) files.addAll(several);
+            }
+        } catch (RuntimeException e) {
+            return; // whatever that app has put in there, it is no file
+        }
+        // Only what the other app itself lends: a "file:" address could point into this app's own folders.
+        files.removeIf((uri) -> uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()));
+        if (files.isEmpty()) return;
+        synchronized (handed) {
+            handed.addAll(files);
+        }
+        notifyListeners("given", new JSObject());
+    }
+
+    /** The addresses of those files. Each is given out once. */
+    @PluginMethod
+    public void given(PluginCall call) {
+        work(call, () -> {
+            List<Uri> list;
+            synchronized (handed) {
+                list = new ArrayList<>(handed);
+                handed.clear();
+            }
+            ContentResolver phone = getContext().getContentResolver();
+            JSArray files = new JSArray();
+            for (Uri uri : list) {
+                String name = null, type = null;
+                try {
+                    type = phone.getType(uri);
+                    try (Cursor c = phone.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+                        if (c != null && c.moveToFirst()) name = c.getString(0);
+                    }
+                } catch (RuntimeException e) {
+                    // Some apps tell neither. The page finds out from the file itself what it is.
+                }
+                files.put(new JSObject().put("url", uri.toString()).put("name", name == null ? "" : name).put("type", type == null ? "" : type));
+            }
+            call.resolve(new JSObject().put("files", files));
         });
     }
 

@@ -108,6 +108,12 @@ const u = {
     return row?.replace(/^Row: \d+ /, '');
   },
   async shared() { const f = front(), ok = /chooser|resolver|intentresolver/i.test(f); await u.back(); await sleep(900); return ok; },
+  /** Does what the gallery does for "Share": lends the app one of its files. */
+  async give(name) {
+    const id = sh('content query --uri content://media/external/video/media --projection _id:_display_name').split('\n').find((x) => x.includes(name))?.match(/_id=(\d+)/)?.[1], uri = `content://media/external/video/media/${id}`;
+    // adb lends only what is in the address of the message itself, so the file is named there too
+    console.log('     ' + sh(`am start -a android.intent.action.SEND -d ${uri} -t video/mp4 --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity 2>&1`).split('\n').slice(0, 3).join(' ').slice(0, 300));
+  },
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
   async home() { for (let i = 0; i < 4 && !await run(() => !!document.querySelector('.hero') && !document.querySelector('.ed')); i++) { await u.back(); await sleep(900); } },
   films: true,

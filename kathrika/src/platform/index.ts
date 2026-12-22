@@ -3,6 +3,8 @@
 interface NativeBridge {
   isNativePlatform(): boolean;
   getPlatform(): string;
+  /** An address the page can read for a file of the phone. */
+  convertFileSrc(url: string): string;
   Plugins: Record<string, Record<string, (o?: unknown) => Promise<unknown>> | undefined>;
 }
 interface ClaudeHost { use(name: string): Promise<{ save(o: { filename: string; data: Blob }): Promise<unknown> } | null> }
@@ -66,6 +68,42 @@ export async function shareFile(b: Blob, name: string): Promise<SaveResult> {
     await navigator.share({ files: [asFile(b, name)] });
     return 'shared';
   } catch (e) { return (e as Error).name === 'AbortError' ? 'cancelled' : 'failed'; }
+}
+
+interface Given { url: string; name: string; type: string }
+async function readGiven(at: string, { name, type }: Given): Promise<File> {
+  const parts: Blob[] = [], STEP = 8 << 20;
+  if (native() !== 'ios') {
+    const r = await fetch(at);
+    if (!r.ok) throw new Error(`${r.status}`);
+    parts.push(await r.blob());
+  } else { // an iPhone would read the whole file into memory first
+    for (let from = 0, all = 1; from < all; from += STEP) {
+      const r = await fetch(at, { headers: { range: `bytes=${from}-${from + STEP - 1}` } });
+      if (!r.ok) throw new Error(`${r.status}`);
+      all = +(r.headers.get('content-range')?.split('/')[1] ?? 0); // none: it came in one piece
+      parts.push(await r.blob());
+    }
+  }
+  return new File(parts, name || 'video', { type: type || parts[0].type });
+}
+/** Files that another app hands over ("Share" in the gallery). `use` gets one lot after the other. */
+export function onGiven(use: (files: File[]) => Promise<void>) {
+  const c = cap(), k = c?.Plugins.Kathrika;
+  if (!c || !k?.given) return;
+  const take = async () => {
+    // Every call gives what has come since the last one. What that one gave is read by now, and the phone may throw its copies away.
+    for (;;) {
+      const { files } = (await k.given()) as { files: Given[] }, got: File[] = [];
+      if (!files.length) return;
+      for (const f of files) got.push(await readGiven(c.convertFileSrc(f.url), f).catch((e) => { console.error(e); return new File([], f.name || 'video'); })); // empty: the import says which one it was
+      await use(got);
+    }
+  };
+  let line = Promise.resolve();
+  const look = () => { line = line.then(take).catch((e) => console.error(e)); };
+  (k.addListener as unknown as (event: string, f: () => void) => unknown)('given', look);
+  look();
 }
 
 export async function copyText(s: string): Promise<boolean> {

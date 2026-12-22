@@ -114,3 +114,10 @@ export async function use(u) {
     }
   }
 }
+  // "Share" in the gallery, with this app chosen
+  if (u.give) {
+    await u.give('clip.mp4');
+    check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a video shared from the gallery opens in the app'); await sleep(1500); await u.shot('shared-in');
+    await u.tap('.top .ib'); await u.until(there, '.hero');
+  }
+

@@ -96,6 +96,7 @@ export async function importFile(file: Blob, name = (file as File).name ?? 'file
   const kind = kindOf(file, name);
   if (!kind) throw new ImportError('unknown', name);
   const id = uid('x');
+  if (!file.size) throw new ImportError('unreadable', name);
   const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now(), ...(typeof extra === 'object' ? extra : {}) };
   blobs.set(id, file);
   let a: Asset;

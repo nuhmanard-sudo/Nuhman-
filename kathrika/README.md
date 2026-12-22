@@ -20,7 +20,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Text** | 131 looks, 115 animations, 54 titles, karaoke, vertical and curved text, a look per word, stickers, speech bubbles, drawing by hand, your own stickers |
 | **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); split, join and move lines, find and replace words; saved as SRT |
 | **Sound** | 46 pieces of music and 302 sound effects made by the app itself, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction, fades, ducking, beat finding |
-| **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter |
+| **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter. In the phone's gallery, *Share* opens videos and photos straight in the app |
 | **Saving** | MP4 up to 4K and 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG |
 | **Keeping** | Drafts save themselves, recently deleted, own templates and looks, a backup of everything in one file |
 

@@ -61,9 +61,9 @@ export async function newFromFiles(files: File[]) {
   newFromAssets(got);
 }
 /** A project from what is in the app already, such as fresh recordings. */
-export function newFromAssets(got: Asset[]) {
+export function newFromAssets(got: Asset[], sound?: Asset) {
   const a = got[0], c = a?.look?.crop;
-  if (a) start(got.map(clipFor), shapeFor({ w: a.w * (c?.w ?? 1), h: a.h * (c?.h ?? 1) }));
+  if (a) start(got.map(clipFor), shapeFor({ w: a.w * (c?.w ?? 1), h: a.h * (c?.h ?? 1) }), sound && newAudio(sound.id, sound.name, 0, sound.dur));
 }
 
 /** Photos in order, gently moving, with soft joins and music under them. */
@@ -157,7 +157,9 @@ export function newTextVideo() {
 /** A song first, then its words. */
 export async function newLyrics() {
   const files = await chooseFiles(SOUNDS, false), a = files.length ? (await importAll(files)).find((x) => x.kind === 'audio') : undefined;
-  if (!a) return;
+  if (a) lyricsFor(a);
+}
+export function lyricsFor(a: Asset) {
   const s = SCENES.filter((x) => x.stock)[1] ?? SCENES[0];
   start([newMedia('scene:' + s.id, Math.max(2, a.dur))], { name: a.name }, newAudio(a.id, a.name, 0, a.dur));
   void ensurePcm(a.id).catch(() => {});

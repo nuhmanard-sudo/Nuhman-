@@ -1,8 +1,10 @@
 import Capacitor
 import Photos
 import UIKit
+import UniformTypeIdentifiers
 
-/// The phone's side of src/platform/index.ts: a light tick under the finger, and finished files on their way to Photos, to Files or to another app.
+/// The phone's side of src/platform/index.ts: a light tick under the finger, finished files on their way to Photos, to Files or to another app, and files
+/// that another app hands over.
 ///
 /// A file arrives in pieces (begin, append, append, …) and is put together in the app's cache. Only files that begin itself has made are ever
 /// written, saved, shared or deleted. Every other path is turned down, whatever the page asks for.
@@ -16,7 +18,8 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "append", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveToGallery", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "awake", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "awake", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "given", returnType: CAPPluginReturnPromise)
     ]
 
     private struct Problem: Error {
@@ -24,10 +27,12 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         let message: String
     }
 
-    /// Files are handled one after the other, away from the page and the screen. `made` is only touched there, `finger` and `inFilesDialog` only on the main queue.
+    /// Files are handled one after the other, away from the page and the screen. `made`, `handed` and `lent` are only touched there, `finger` and `inFilesDialog` only on the main queue.
     private let files = DispatchQueue(label: "app.kathrika.files", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Kathrika", isDirectory: true)
     private var made: [String: URL] = [:] // the files that the page is still filling
+    private var handed: [URL] = [] // what another app has handed over and the page has not asked for yet
+    private var lent: [URL] = [] // what the page is reading of it
     private var pageLoads: NSKeyValueObservation?
     private var finger: UIImpactFeedbackGenerator?
     private var inFilesDialog: (call: CAPPluginCall, file: URL)?
@@ -36,12 +41,56 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         files.async {
             try? FileManager.default.removeItem(at: self.folder) // from the last time, when the app was stopped halfway
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(opened(_:)), name: .capacitorOpenURL, object: nil)
+        files.asyncAfter(deadline: .now() + 60) { [weak self] in
+            self?.tidyInbox()
+        }
         // iOS stops a page that needs too much memory, and Capacitor loads it again. Nobody will finish the old page's files then.
         pageLoads = webView?.observe(\.isLoading, options: [.new]) { [weak self] _, change in
             guard let self = self, change.newValue == true else { return }
             self.files.async {
                 for file in self.made.values { self.drop(file) }
             }
+        }
+    }
+
+    /// "Copy to Kathrika" in the share sheet of Photos or another app. iOS has put a copy into this app's folder Documents/Inbox by now.
+    @objc private func opened(_ note: Notification) {
+        guard let file = (note.object as? [String: Any])?["url"] as? URL, file.isFileURL else { return }
+        files.async {
+            self.handed.append(file)
+            DispatchQueue.main.async {
+                self.notifyListeners("given", data: [:])
+            }
+        }
+    }
+
+    /// The addresses of those files. Each is given out once. When the page asks again it has read them, and the copies can go.
+    @objc func given(_ call: CAPPluginCall) {
+        work(call) {
+            for file in self.lent where Self.inInbox(file) {
+                try? FileManager.default.removeItem(at: file)
+            }
+            self.lent = self.handed
+            self.handed = []
+            let list: [[String: String]] = self.lent.map { (file: URL) -> [String: String] in
+                let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType
+                return ["url": file.absoluteString, "name": file.lastPathComponent, "type": type ?? ""]
+            }
+            call.resolve(["files": list])
+        }
+    }
+
+    private static func inInbox(_ file: URL) -> Bool {
+        file.deletingLastPathComponent().lastPathComponent == "Inbox"
+    }
+
+    /// Copies from another time, when the app was stopped before the page had read them.
+    private func tidyInbox() {
+        let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox", isDirectory: true)
+        let needed = Set((handed + lent).map(\.lastPathComponent))
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: inbox.path)) ?? [] where !needed.contains(name) {
+            try? FileManager.default.removeItem(at: inbox.appendingPathComponent(name))
         }
     }
 

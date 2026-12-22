@@ -271,6 +271,45 @@ FLOWS.sound = async () => {
   return u;
 };
 
+/* ---- "Share" in the phone's gallery: the finished apps get addresses of files from the phone's side, which is played here */
+FLOWS.given = async () => {
+  const all = [];
+  let u;
+  for (const os of ['android', 'ios']) {
+    await u?.ctx.close();
+    u = await phone('given', os === 'ios' ? 'iPhone 14' : 'Pixel 7');
+    const { page, check } = u, free = Buffer.alloc(9 << 20), files = { 'my clip.mp4': Buffer.concat([readFileSync(c.at('count.mp4')), free]), 'photo.jpg': readFileSync(c.at('photo.jpg')), 'song.mp3': readFileSync(c.at('song.mp3')) };
+    free.writeUInt32BE(free.length); free.write('free', 4, 'latin1'); free.copy(files['my clip.mp4'], files['my clip.mp4'].length - free.length); // more than an iPhone reads at once
+    const asked = [];
+    await page.route(/\/_capacitor_(file|content)_\//, (r) => {
+      const name = decodeURIComponent(new URL(r.request().url()).pathname.split('/').pop()), body = files[name], range = r.request().headers().range?.match(/(\d+)-(\d+)/);
+      asked.push(range ? range[0] : 'all');
+      if (!body) return r.fulfill({ status: 404 });
+      return range ? r.fulfill({ status: 206, body: body.subarray(+range[1], +range[2] + 1), headers: { 'content-range': `bytes ${range[0]}/${body.length}` } }) : r.fulfill({ body });
+    });
+    await page.addInitScript((os) => {
+      const at = (n) => (os === 'ios' ? 'file:///private/var/Documents/Inbox/' : 'content://media/external/') + encodeURIComponent(n), waiting = [], heard = [], none = async () => ({});
+      window.give = (...l) => { waiting.push(...l.map(([name, type]) => ({ url: at(name), name, type }))); heard.forEach((f) => f()); };
+      window.Capacitor = {
+        isNativePlatform: () => true, getPlatform: () => os, convertFileSrc: (x) => location.origin + x.replace('content:/', '/_capacitor_content_').replace('file://', '/_capacitor_file_'),
+        Plugins: { Kathrika: { tick: none, awake: none, leave: none, given: async () => ({ files: waiting.splice(0) }), addListener: (e, f) => { if (e === 'given') heard.push(f); } } },
+      };
+      if (!sessionStorage.once) { sessionStorage.once = 1; window.give(['my clip.mp4', 'video/mp4'], ['photo.jpg', 'image/jpeg']); }
+    }, os);
+    await page.goto(s.url + '/'); await page.waitForSelector('.ed .it.m', { timeout: 30000 }); await u.wait(500); await u.shot(os);
+    let p = await u.project();
+    const size = await page.evaluate(async (id) => (await (await import('/src/engine/media/assets.ts')).blobOf(id)).size, p.main[0].asset);
+    check(p.main.length === 2 && near(p.main[0].dur, 6, 0.1) && size === files['my clip.mp4'].length, `${os}: what the gallery shares opens as a new video`, `${size} bytes, read as ${asked.join(' ')}`);
+    await page.evaluate(() => window.give(['song.mp3', 'audio/mpeg'], ['gone.mp4', 'video/mp4'])); await u.until((S, id) => S.project.value && S.project.value.id !== id, p.id); await u.wait(500); await u.shot(os + '-song');
+    p = await u.project();
+    check(p.audio.length === 1 && await u.S((S) => S.panel.value?.id) === 'captions', `${os}: a song shared while another video is open becomes a lyric video`);
+    check(await page.locator('.toast').textContent().then((x) => /gone\.mp4/.test(x), () => false), `${os}: a file that cannot be read is named`);
+    await u.none(); await u.back(); check(await page.locator('.draft').count() === 2, `${os}: both are in the drafts`);
+    all.push(...u.errors.filter((e) => !/404/.test(e)));
+  }
+  return { errors: all, name: 'given', ctx: u.ctx };
+};
+
 /* ---- photo editor, collage, beat video, slideshow */
 FLOWS.photo = async () => {
   const u = await phone('photo', 'iPhone 14'), { page, check } = u, size = (f) => { const { width, height } = JSON.parse(probe(f, '-show_streams')).streams[0]; return `${width}x${height}`; };
