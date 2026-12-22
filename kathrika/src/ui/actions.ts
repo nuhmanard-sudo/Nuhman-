@@ -2,11 +2,13 @@
 import { Cancelled } from '@/engine/export/export';
 import {
   clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, uid,
-  type AnyItem, type AudioItem, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
+  type AnyItem, type AudioItem, type BeatPlan, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
+import { BEAT_MUSIC, makeBeat, type Source } from '@/engine/beat';
+import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
 import { assetOf, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
 import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
 import { titleById } from '@/data/titles';
@@ -15,8 +17,8 @@ import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import { haptic } from '@/platform';
 import { chooseFiles } from './files';
 import { lang, nameOf, t } from './i18n';
-import { stillOf } from './jobs';
-import { busy, chooseMany, chooseNone, chosenIds, clipAtHead, edit, now, openProject, panel, prefs, project, say, sel, selected, thePlayer } from './state';
+import { openCombined, stillOf } from './jobs';
+import { busy, chooseMany, chooseNone, chosenIds, clipAtHead, edit, now, openProject, panel, prefs, project, say, seal, sel, selected, thePlayer } from './state';
 
 export const PICTURES = 'image/*,video/*';
 export const SOUNDS = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.amr';
@@ -40,7 +42,7 @@ export async function importAll(files: File[]): Promise<Asset[]> {
 export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? prefs.peek().photo : Math.max(MIN_DUR, a.dur));
 
 /** Closest common shape for the first clip, or exactly its own. */
-export function shapeFor(a: Asset, exact = false): { w: number; h: number } {
+export function shapeFor(a: { w: number; h: number }, exact = false): { w: number; h: number } {
   if (exact) { const k = 1080 / Math.min(a.w, a.h), m = Math.min(1, 1920 / (Math.max(a.w, a.h) * k)), even = (n: number) => Math.round((n * k * m) / 2) * 2; return { w: even(a.w), h: even(a.h) }; }
   const r = Math.log((a.w || 9) / (a.h || 16));
   const near = RATIOS.slice(0, 6).sort((x, y) => Math.abs(Math.log(x.w / x.h) - r) - Math.abs(Math.log(y.w / y.h) - r))[0];
@@ -70,6 +72,74 @@ export async function newSlideshow(files: File[]) {
   if (m) void ensurePcm('music:' + m.id).catch(() => {});
 }
 
+const sources = (ids: Id[]): Source[] => ids.flatMap((id) => { const a = assetOf(id); return a ? [{ id, dur: a.dur, still: isStill(a) }] : []; });
+/** Name and beats of a track. Built-in ones keep one tempo for as long as they are repeated. */
+async function beatsFor(plan: BeatPlan): Promise<{ name: string; beats: number[] }> {
+  if (!plan.music.startsWith('music:')) return { name: assetOf(plan.music)?.name ?? '', beats: (await beatsOf(plan.music)).beats };
+  const m = (await soundLibrary()).music.find((x) => 'music:' + x.id === plan.music);
+  return { name: m?.name ?? '', beats: Array.from({ length: 32 * plan.clips.length + 5 }, (_, k) => (k * 60) / (m?.bpm ?? 120)) };
+}
+/** Clips cut to the beat of a song, ready to watch. */
+export async function newBeat(files: File[]) {
+  const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
+  if (!got.length) return;
+  const plan: BeatPlan = { music: 'music:' + BEAT_MUSIC[0], pace: 0, join: 'mix', clips: got.map((a) => a.id), seed: 0 }, { name, beats } = await beatsFor(plan);
+  openProject(makeBeat(newProject({ name: stamp(), ...shapeFor(got[0]) }), plan, sources(plan.clips), beats, name));
+  panel.value = { id: 'beat' };
+  void thePlayer()?.play();
+}
+/** The same clips put together in another way. */
+export async function beatVideo(plan: BeatPlan) {
+  const pl = thePlayer(), own = !plan.music.startsWith('music:');
+  pl?.pause();
+  if (own) busy.value = { text: t('find_beats') };
+  try {
+    let { name, beats } = await beatsFor(plan);
+    // speech or a song without drums: change the picture at an even pace all the same
+    if (beats.length < 5) { say('no_beats'); beats = Array.from({ length: Math.floor((assetOf(plan.music)?.dur ?? 0) * 2) + 1 }, (_, k) => k / 2); }
+    seal(); edit((p) => makeBeat(p, plan, sources(plan.clips), beats, name)); seal();
+    sel.value = null; pl?.seek(0); void pl?.play();
+  } catch { say('err_unreadable'); } finally { if (own) busy.value = null; }
+}
+
+/** One picture to work on, in its own shape. */
+export async function newPhoto(files: File[]) {
+  const a = (await importAll(files)).find((x) => x.kind === 'image');
+  if (a) start([{ ...clipFor(a), dur: STILL }], { ...shapeFor(a, true), photo: true });
+}
+
+/** Pictures and videos side by side as one clip. All play together until the shortest ends, and one of them is heard. */
+function splitScreen(got: Asset[], p: { w: number; h: number; fps: number }): MediaItem {
+  const vids = got.filter((a) => a.kind === 'video' && a.dur > 0), len = vids.length ? Math.max(MIN_DUR, Math.min(...vids.map((v) => v.dur))) : prefs.peek().photo, loud = got.findIndex((a) => a.audio);
+  const sub = tidy(newProject({ w: p.w, h: p.h, fps: p.fps, ...collageOf(got.map((a, i) => ({ ...clipFor(a), dur: len, muted: (a.audio && i !== loud) || undefined }))) }));
+  return newMedia(compIdOf(sub), len, { sub, fit: 'fill' });
+}
+const pictures = (l: Asset[]) => l.filter((a) => a.kind === 'video' || a.kind === 'image').slice(0, MAX_CELLS);
+export async function newCollage(files: File[]) {
+  const got = pictures(await importAll(files)), still = got.every((a) => a.kind === 'image');
+  if (!got.length) return;
+  if (got.length === 1) return start([{ ...clipFor(got[0]), ...(still ? { dur: STILL } : {}) }], { ...shapeFor(got[0], still), photo: still || undefined });
+  if (still) openProject(tidy(newProject({ name: stamp(), w: 1080, h: 1350, photo: true, ...collageOf(got.map((a) => ({ ...clipFor(a), dur: STILL }))) })));
+  else { const m = splitScreen(got, { w: 1080, h: 1920, fps: 30 }); start([m]); sel.value = project.peek()!.main[0].id; openCombined(); }
+  panel.value = { id: 'collage' };
+}
+/** The same inside a video that is already being made. */
+export async function addSplitScreen(files: File[]) {
+  const got = pictures(await importAll(files)), p = project.peek();
+  if (!p || got.length < 2) return got.length ? addMain(got) : undefined;
+  const m = splitScreen(got, p);
+  edit((q) => insertMain(q, [m], insertIndex(q, now())));
+  sel.value = m.id; openCombined();
+  panel.value = { id: 'collage' };
+}
+/** More pictures for the open collage. */
+export async function addCells(files: File[]) {
+  const p = project.peek(), n = p?.layers.filter((l) => l.kind === 'media' && l.cell !== undefined).length ?? 0, got = pictures(files.length ? await importAll(files) : []).slice(0, MAX_CELLS - n);
+  if (!p?.collage || !got.length) return;
+  const dur = p.layers.find((l) => l.kind === 'media' && l.cell !== undefined)?.dur ?? STILL;
+  edit((q) => ({ ...q, collage: { ...q.collage!, id: layoutsFor(n + got.length)[0].id }, layers: [...q.layers, ...got.map((a, i) => ({ ...clipFor(a), start: 0, dur, lane: n + i, cell: n + i, muted: a.audio || undefined }))] }));
+}
+
 /** Words on a moving background. */
 export function newTextVideo() {
   const s = SCENES.find((x) => x.stock) ?? SCENES[0];
@@ -92,6 +162,7 @@ export async function newLyrics() {
 export function addMain(list: Asset[]) {
   const p = project.peek();
   if (!p || !list.length) return;
+  if (p.photo) return addOver(list);
   const clips = list.map(clipFor), at = insertIndex(p, now());
   edit((q) => insertMain(untouched(q) && list[0].kind !== 'scene' ? { ...q, ...shapeFor(list[0]) } : q, clips, at));
   const first = find(project.peek()!, clips[0].id)!.item;

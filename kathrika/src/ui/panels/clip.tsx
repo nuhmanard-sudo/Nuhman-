@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { VOICES } from '@/engine/audio/dsp';
 import { mediaBox, PATTERNS } from '@/engine/gl/compositor';
 import { assetOf } from '@/engine/media/assets';
-import { bezier, clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
+import { bezier, clamp, meanSpeed, newMedia, newProject, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { applyAll, find, hasKeys, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt } from '@/engine/ops';
 import { sourceSize } from '../geometry';
 import { keySet, shapeFor } from '../actions';
@@ -131,7 +131,7 @@ export function CropPanel() {
   }, [id, turn, tilt, i?.tf.flipX, i?.tf.flipY]);
   useEffect(() => () => { view.value = null; }, []);
   if (!i) return null;
-  const set = (c: Crop | undefined, tag = '') => setClip({ crop: c && (c.x > 0.001 || c.y > 0.001 || c.w < 0.999 || c.h < 0.999 || c.turn || c.tilt) ? c : undefined }, tag);
+  const set = (c: Crop | undefined, tag = '') => setCrop({ crop: c && (c.x > 0.001 || c.y > 0.001 || c.w < 0.999 || c.h < 0.999 || c.turn || c.tilt) ? c : undefined }, tag);
   const full = { x: 0, y: 0, w: 1, h: 1, turn, tilt } as Crop;
   const asp = (v: string) => {
     shape.value = v;
@@ -142,7 +142,7 @@ export function CropPanel() {
     set({ ...toSource({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }, turn), turn, tilt });
   };
   return (
-    <Sheet title={t('crop')} onReset={i.crop || i.tf.flipX || i.tf.flipY ? () => { shape.value = 'free'; setClip({ crop: undefined, tf: { ...i.tf, flipX: undefined, flipY: undefined } }); } : undefined}>
+    <Sheet title={t('crop')} onReset={i.crop || i.tf.flipX || i.tf.flipY ? () => { shape.value = 'free'; setCrop({ crop: undefined, tf: { ...i.tf, flipX: undefined, flipY: undefined } }); } : undefined}>
       <Slider label={t('straighten')} value={tilt ?? 0} min={-45} max={45} step={0.5} unit="°" onInput={(v) => set({ ...(i.crop ?? full), tilt: v || undefined }, 'tilt')} />
       <Chips opts={[['free', t('free')], ['orig', t('original')], ...['9:16', '16:9', '1:1', '4:5', '3:4', '4:3', '2.35:1'].map((x) => [x, x] as [string, string])]} value={shape.value} onPick={asp} />
       <div class="row acts">
@@ -154,6 +154,18 @@ export function CropPanel() {
   );
 }
 
+/** Size of what is left of a picture after cropping and turning. */
+const seen = (p: Project, i: MediaItem): { w: number; h: number } => { const [sw, sh] = sourceSize(p, { ...i, crop: undefined }), c = i.crop, w = sw * (c?.w ?? 1), h = sh * (c?.h ?? 1); return (c?.turn ?? 0) % 2 ? { w: h, h: w } : { w, h }; };
+/** Crops the chosen picture. A photo that fills its canvas takes the canvas along, so cropping it is all there is to do. */
+const setCrop = (d: Partial<MediaItem>, tag = '') => edit((p) => {
+  const id = sel.peek(), i = p.main.find((m) => m.id === id), q = id ? patch<MediaItem>(p, id, (x) => ({ ...x, ...d })) : p;
+  if (!p.photo || !i) return q;
+  const a = seen(p, i);
+  if (Math.abs(Math.log(a.w / a.h / (p.w / p.h))) > 0.02) return q;
+  const s = shapeFor(seen(q, q.main[0]), true);
+  return setCanvas(q, s.w, s.h);
+}, tag && tag + sel.peek());
+
 /** The crop frame drawn over the whole picture. */
 export function CropBox({ w, h }: { w: number; h: number }) {
   const i = selected.value as MediaItem | null, base = useRef<Rect | null>(null), from = useRef({ x: 0, y: 0 });
@@ -161,7 +173,7 @@ export function CropBox({ w, h }: { w: number; h: number }) {
   const turn = i.crop?.turn ?? 0;
   const fx = (r: Rect): Rect => ({ x: i.tf.flipX ? 1 - r.x - r.w : r.x, y: i.tf.flipY ? 1 - r.y - r.h : r.y, w: r.w, h: r.h });
   const r = fx(toView(i.crop ?? { x: 0, y: 0, w: 1, h: 1 }, turn));
-  const put = (q: Rect) => setClip({ crop: { ...toSource(fx(q), turn), turn, tilt: i.crop?.tilt } }, 'crop');
+  const put = (q: Rect) => setCrop({ crop: { ...toSource(fx(q), turn), turn, tilt: i.crop?.tilt } }, 'crop');
   const grab = (sx: number, sy: number) => ({
     onPointerDown: (e: PointerEvent) => { e.stopPropagation(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); base.current = r; from.current = { x: e.clientX, y: e.clientY }; },
     onPointerMove: (e: PointerEvent) => {

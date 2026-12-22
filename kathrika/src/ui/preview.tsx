@@ -3,9 +3,10 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { covers, maskAt, tfAt, type AnyItem, type Mask, type MediaItem, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { duplicate, patch, place, remove } from '@/engine/ops';
+import { swapCells } from '@/engine/collage';
 import { toHex } from '@/engine/color/lut';
 import { haptic } from '@/platform';
-import { boxOf, hit, inside, pictureOf, type Box } from './geometry';
+import { boxOf, hit, inside, PAN0, panBy, pictureOf, type Box, type Pan } from './geometry';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { target } from './jobs';
@@ -18,6 +19,9 @@ const guides = signal<{ x?: boolean; y?: boolean; r?: boolean }>({});
 const size = signal({ w: 0, h: 0 });
 
 type Placed = MediaItem | TextItem | StickerItem;
+/** The picture of a collage that waits for another one to change places with. */
+export const swapping = signal<string | null>(null);
+const isCell = (i: AnyItem): i is MediaItem => i.kind === 'media' && i.cell !== undefined && !!i.frame;
 const isPlaced = (i: AnyItem | null): i is Placed => !!i && 'tf' in i && !i.lock && !i.off;
 const setTf = (id: string, d: Partial<Transform>) => edit((p) => patch<Placed>(p, id, (i) => place(i, now() - i.start, d)), 'tf:' + id);
 
@@ -57,7 +61,7 @@ const pull = (v: number, to: number[], d: number) => { for (const x of to) if (M
 function Touch({ k }: { k: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const pts = useRef(new Map<number, { x: number; y: number; x0: number; y0: number }>());
-  const g = useRef<{ base: Transform; item: Placed; mask?: Mask; box: Box; moved: boolean; two?: { d: number; a: number; cx: number; cy: number; base: Transform; mask?: Mask } } | null>(null);
+  const g = useRef<{ base: Transform; item: Placed; mask?: Mask; box: Box; pan: Pan; moved: boolean; two?: { d: number; a: number; cx: number; cy: number; base: Transform; mask?: Mask; pan: Pan } } | null>(null);
   const p = project.value!, pl = thePlayer()!;
   const maskOn = panel.value?.id === 'mask';
 
@@ -78,8 +82,10 @@ function Touch({ k }: { k: number }) {
   const grab = (item: Placed) => {
     const lt = now() - item.start;
     const mask = maskOn && item.kind === 'media' ? maskAt(item, lt) : undefined;
-    g.current = { item, base: { ...tfAt(item, lt) }, mask, box: (mask ? pictureOf(p, item as MediaItem, now()) : boxOf(p, item, now()))!, moved: false };
+    g.current = { item, base: { ...tfAt(item, lt) }, mask, box: (mask ? pictureOf(p, item as MediaItem, now()) : boxOf(p, item, now()))!, pan: (item.kind === 'media' && item.pan) || PAN0, moved: false };
   };
+  /** Pictures of a collage stay in their place; the finger moves what shows of them. */
+  const slide = (m: MediaItem, from: Pan, f: number, dx: number, dy: number) => edit((q) => patch<MediaItem>(q, m.id, (x) => ({ ...x, pan: panBy(q, x, from, f, dx, dy) })), 'pan:' + m.id);
   const down = (e: PointerEvent) => {
     if (e.button > 0) return;
     pl.pause();
@@ -90,14 +96,14 @@ function Touch({ k }: { k: number }) {
     if (pts.current.size === 1) {
       const q = at(e), found = hit(p, now(), q.x, q.y, 14 / k);
       // a selected item keeps the finger even when something else lies under it
-      const own = isPlaced(cur) && covers(cur, now()) && inside(boxOf(p, cur, now())!, q.x, q.y, 14 / k) ? cur : null;
+      const own = isPlaced(cur) && covers(cur, now()) && !isCell(cur) && inside(boxOf(p, cur, now())!, q.x, q.y, 14 / k) ? cur : null;
       const target = own ?? (found && isPlaced(found) && (!cur || found.kind !== 'media' || !p.main.includes(found as MediaItem)) ? found : isPlaced(cur) ? cur : null);
       g.current = null;
       if (target && covers(target, now())) grab(target);
     } else if (pts.current.size === 2) {
       if (!g.current) { const c = isPlaced(cur) ? cur : p.main.find((m) => covers(m, now())); if (c) grab(c); }
       const s = g.current;
-      if (s) { const [a, b] = [...pts.current.values()]; const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed; s.two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, base: { ...tfAt(i, now() - i.start) }, mask: i.kind === 'media' ? maskAt(i, now() - i.start) : undefined }; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
+      if (s) { const [a, b] = [...pts.current.values()]; const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed; s.two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, base: { ...tfAt(i, now() - i.start) }, mask: i.kind === 'media' ? maskAt(i, now() - i.start) : undefined, pan: (i.kind === 'media' && i.pan) || PAN0 }; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
     }
   };
   const move = (e: PointerEvent) => {
@@ -111,6 +117,7 @@ function Touch({ k }: { k: number }) {
       const f = Math.hypot(a.x - b.x, a.y - b.y) / Math.max(20, w.d), turn = ((Math.atan2(b.y - a.y, b.x - a.x) - w.a) * 180) / Math.PI;
       const dx = ((a.x + b.x) / 2 - w.cx) / k, dy = ((a.y + b.y) / 2 - w.cy) / k;
       if (maskOn && w.mask && s.item.kind === 'media') return setMask(s.item.id, { w: w.mask.w * f, h: w.mask.h * f, rot: w.mask.rot + turn });
+      if (isCell(s.item)) return slide(s.item, w.pan, f, dx, dy);
       const r = pull(norm(w.base.rot + turn), [-180, -90, -45, 0, 45, 90, 180], 3.5);
       tell({ r: r % 90 === 0 && Math.abs(turn) > 1 });
       return setTf(s.item.id, { scale: Math.max(0.05, Math.min(20, w.base.scale * f)), rot: r, x: w.base.x + dx / p.w, y: w.base.y + dy / p.h });
@@ -118,6 +125,7 @@ function Touch({ k }: { k: number }) {
     const dx = (pt.x - pt.x0) / k, dy = (pt.y - pt.y0) / k;
     if (!s.moved) { if (Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 5) return; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
     if (maskOn && s.mask) { const a = (-s.box.rot * Math.PI) / 180; return setMask(s.item.id, { x: s.mask.x + (dx * Math.cos(a) - dy * Math.sin(a)) / s.box.w, y: s.mask.y + (dx * Math.sin(a) + dy * Math.cos(a)) / s.box.h }); }
+    if (isCell(s.item)) return slide(s.item, s.pan, 1, dx, dy);
     // centre lines, and edges of the frame for anything smaller than it
     const hw = s.box.w / p.w / 2, hh = s.box.h / p.h / 2, sq = p.w / p.h;
     const x = pull(s.base.x + dx / p.w, [0, 0.5 - hw, hw - 0.5], SNAP), y = pull(s.base.y + dy / p.h, [0, 0.5 - hh, hh - 0.5], SNAP * Math.min(1, sq));
@@ -135,19 +143,21 @@ function Touch({ k }: { k: number }) {
     guides.value = {};
     seal();
     if (pt && e.type === 'pointerup' && !s?.moved && Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 6) {
-      const q = at(e), found = hit(p, now(), q.x, q.y, 10 / k), cur = sel.peek();
+      const q = at(e), found = hit(p, now(), q.x, q.y, 10 / k), cur = sel.peek(), other = swapping.peek();
+      if (other) { swapping.value = null; if (found && isCell(found) && found.id !== other) { haptic(14); edit((x) => swapCells(x, other, found.id)); } g.current = null; return; }
       if (found && found.id === cur) { if (found.kind === 'text') panel.value = { id: 'text' }; else if (p.main.includes(found as MediaItem) && !panel.peek()) sel.value = null; }
       else if (found) { sel.value = found.id; if (panel.peek() && !['filter', 'adjust', 'fx', 'anim'].includes(panel.peek()!.id)) panel.value = null; }
     }
     g.current = null;
   };
-  const wheel = (e: WheelEvent) => { const i = selected.peek(); if (!isPlaced(i) || !covers(i, now())) return; e.preventDefault(); const f = tfAt(i, now() - i.start); setTf(i.id, { scale: Math.max(0.05, Math.min(20, f.scale * Math.exp(-e.deltaY * 0.0015))) }); };
+  const wheel = (e: WheelEvent) => { const i = selected.peek(); if (!isPlaced(i) || !covers(i, now())) return; e.preventDefault(); if (isCell(i)) return slide(i, i.pan ?? PAN0, Math.exp(-e.deltaY * 0.0015), 0, 0); const f = tfAt(i, now() - i.start); setTf(i.id, { scale: Math.max(0.05, Math.min(20, f.scale * Math.exp(-e.deltaY * 0.0015))) }); };
   return (
     <div ref={ref} class={`touch ${pick.value ? 'picking' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
       {panel.value?.id !== 'draw' && panel.value?.id !== 'track' && <Handles k={k} mask={maskOn} />}
       {guides.value.x && <i class="gd gx" />}{guides.value.y && <i class="gd gy" />}
       <b class="loupe" ref={loupe} />
       {pick.value && <span class="hintbar">{t('pick_color')}</span>}
+      {swapping.value && <span class="hintbar">{t('swap_hint')}</span>}
     </div>
   );
 }
@@ -194,16 +204,18 @@ function Handles({ k, mask }: { k: number; mask: boolean }) {
     el.onpointermove = (m) => { const d = (m.clientX - x0) * Math.cos(a) + (m.clientY - y0) * Math.sin(a); edit((q) => patch<TextItem>(q, i.id, (x) => ({ ...x, style: { ...x.style, width: Math.max(0.12, Math.min(1.6, from + (2 * d) / k / sc / p.w)) } })), 'tw:' + i.id); };
     el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; seal(); };
   };
+  const cell = isCell(i);
   const tap = (f: () => void) => ({ onPointerDown: (e: Event) => e.stopPropagation(), onPointerUp: (e: Event) => e.stopPropagation(), onClick: (e: Event) => { e.stopPropagation(); f(); } });
   return (
     <>
       <div class={`hd ${main ? 'main' : ''}`} style={{ left: b.cx * k, top: b.cy * k, width: w + pad * 2, height: h + pad * 2, transform: `translate(-50%,-50%) rotate(${b.rot}deg)` }} />
       {!main && <button type="button" class="hb" style={spot(-1, -1)} aria-label={t('delete')} {...tap(() => { edit((q) => remove(q, [i.id])); sel.value = null; panel.value = null; })}><Icon n="close" s={14} w={2.2} /></button>}
-      {!main && (i.kind === 'text'
+      {cell && <button type="button" class="hb" style={spot(1, -1)} aria-label={t('swap')} {...tap(() => { swapping.value = swapping.peek() ? null : i.id; })}><Icon n="replace" s={14} w={2} /></button>}
+      {!main && !cell && (i.kind === 'text'
         ? <button type="button" class="hb" style={spot(1, -1)} aria-label={t('edit')} {...tap(() => { panel.value = { id: 'text' }; })}><Icon n="edit" s={14} w={2} /></button>
         : <button type="button" class="hb" style={spot(1, -1)} aria-label={t('flip')} {...tap(() => edit((q) => patch<Placed>(q, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX } }))))}><Icon n="flipx" s={14} w={2} /></button>)}
-      {!main && <button type="button" class="hb" style={spot(-1, 1)} aria-label={t('duplicate')} {...tap(() => { const r = duplicate(project.peek()!, i.id); if (r) { edit(patch<Placed>({ ...r.p }, r.id, (x) => ({ ...x, start: i.start, tf: { ...x.tf, x: x.tf.x + 0.06, y: x.tf.y + 0.05 } }))); sel.value = r.id; } })}><Icon n="copy" s={14} w={2} /></button>}
-      <button type="button" class="hb" style={spot(1, 1)} aria-label={t('scale')} onPointerDown={corner}><Icon n="rotate" s={14} w={2.2} /></button>
+      {!main && !cell && <button type="button" class="hb" style={spot(-1, 1)} aria-label={t('duplicate')} {...tap(() => { const r = duplicate(project.peek()!, i.id); if (r) { edit(patch<Placed>({ ...r.p }, r.id, (x) => ({ ...x, start: i.start, tf: { ...x.tf, x: x.tf.x + 0.06, y: x.tf.y + 0.05 } }))); sel.value = r.id; } })}><Icon n="copy" s={14} w={2} /></button>}
+      {!cell && <button type="button" class="hb" style={spot(1, 1)} aria-label={t('scale')} onPointerDown={corner}><Icon n="rotate" s={14} w={2.2} /></button>}
       {i.kind === 'text' && h > 30 && <button type="button" class="hs tw" style={{ ...spot(1, 0), transform: `rotate(${b.rot}deg)` }} aria-label={t('text_width')} onPointerDown={side} />}
     </>
   );

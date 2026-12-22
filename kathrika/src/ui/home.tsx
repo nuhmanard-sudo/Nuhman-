@@ -6,7 +6,7 @@ import { deleteAsset } from '@/engine/media/assets';
 import type { Project } from '@/engine/model';
 import { assetIds } from '@/engine/ops';
 import { db, durable } from '@/lib/db';
-import { newFromFiles, newLyrics, newSlideshow, newTextVideo, PICTURES } from './actions';
+import { newBeat, newCollage, newFromFiles, newLyrics, newPhoto, newSlideshow, newTextVideo, PICTURES } from './actions';
 import { Icon, Logo, type IconName } from './icons';
 import { lang, setLang, t } from './i18n';
 import { confirmBox, drafts, loadDrafts, openProject, promptBox, screen, type Draft } from './state';
@@ -32,8 +32,10 @@ export function Home() {
     await loadDrafts();
   };
   const rename = async (d: Draft) => { menu.value = null; const v = await promptBox(t('name'), d.name, t('save')); if (v === null) return; const p = await db.get<Project>('projects', d.id); if (p) { await db.put('projects', p.id, { ...p, name: v.trim() }); await loadDrafts(); } };
+  const from = (f: (l: File[]) => unknown, accept = PICTURES, many = true) => async () => { const l = await chooseFiles(accept, many); if (l.length) void f(l); };
   const quick: [IconName, string, () => void][] = [
-    ['text', t('poster'), newTextVideo], ['caption', t('lyrics'), () => void newLyrics()], ['image', t('slideshow'), async () => { const f = await chooseFiles(PICTURES); if (f.length) void newSlideshow(f); }],
+    ['image', t('photo_edit'), from(newPhoto, 'image/*', false)], ['collage', t('collage'), from(newCollage)], ['beat', t('beat_video'), from(newBeat)],
+    ['text', t('poster'), newTextVideo], ['caption', t('lyrics'), () => void newLyrics()], ['stepr', t('slideshow'), from(newSlideshow)],
     ['font', t('fml_tool'), () => { screen.value = 'fml'; }], ['style', t('my_fonts'), () => { screen.value = 'fonts'; }],
   ];
   const show = [...FEATURED.map((id) => TEMPLATES.find((x) => x.id === id)).filter((x) => !!x), ...TEMPLATES].filter((x, i, a) => a.indexOf(x) === i).slice(0, 10);
@@ -51,7 +53,7 @@ export function Home() {
         {!list.length && <p class="hint">{t('no_drafts')}</p>}
         <div class="drafts">{list.map((d) => (
           <div class="draft" key={d.id}>
-            <button type="button" class="dr-o" onClick={() => void open(d)}><span class="dr-t">{d.thumb ? <img src={d.thumb} alt="" /> : <Icon n="video" s={26} />}<em>{clock(d.dur)}</em></span><b>{d.name || t('untitled')}</b><small>{new Date(d.updated).toLocaleDateString(lang.value === 'ml' ? 'ml' : undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small></button>
+            <button type="button" class="dr-o" onClick={() => void open(d)}><span class="dr-t">{d.thumb ? <img src={d.thumb} alt="" /> : <Icon n="video" s={26} />}<em>{d.photo ? <Icon n="image" s={13} /> : clock(d.dur)}</em></span><b>{d.name || t('untitled')}</b><small>{new Date(d.updated).toLocaleDateString(lang.value === 'ml' ? 'ml' : undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small></button>
             <button type="button" class="ib" aria-label={`${t('more')}: ${d.name}`} aria-expanded={menu.value === d.id} onClick={() => { menu.value = menu.value === d.id ? null : d.id; }}><Icon n="more" s={20} /></button>
             {menu.value === d.id && <div class="menu"><button type="button" onClick={() => void rename(d)}><Icon n="edit" s={18} />{t('rename')}</button><button type="button" class="bad" onClick={() => void drop(d)}><Icon n="trash" s={18} />{t('delete')}</button></div>}
           </div>

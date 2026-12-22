@@ -5,11 +5,14 @@ import { stickerById } from '@/data';
 import { assetOf } from '@/engine/media/assets';
 import type { AdjustItem, AnyItem, FxItem, Id, Project } from '@/engine/model';
 import { find, hasKeys, markerAt, patch } from '@/engine/ops';
-import { addText, copySel, deleteSel, detachSel, freezeSel, reverseSel, shiftClip, splitHere, stackLayer, toggleLayer } from './actions';
+import { chooseFiles } from './files';
+import { addSplitScreen, addText, copySel, deleteSel, detachSel, freezeSel, reverseSel, shiftClip, splitHere, stackLayer, toggleLayer } from './actions';
 import { apartSel, combineSel, copyItems, copyLook, flag, groupSel, markHere, pasteItems, splitEverything, startChoosing, trimTo } from './arrange';
 import { Icon, type IconName } from './icons';
 import { t, type Str } from './i18n';
 import { openCombined, syncSel } from './jobs';
+import { PICTURES } from './actions';
+import { swapping } from './preview';
 import { adding, chooseNone, clipAtHead, clipboard, edit, lookFrom, multi, onMain, panel, project, say, sel, selected, thePlayer } from './state';
 
 export type Group = 'add' | 'cut' | 'look' | 'shape' | 'sound' | 'order';
@@ -22,11 +25,13 @@ const onClip = (f: () => void) => () => { const id = clipAtHead(); if (!id) retu
 const marked = computed(() => { const p = project.value, pl = thePlayer(); return !!p && !!pl && !!markerAt(p, pl.time.value); });
 
 const root = (): Tool[] => [
+  ...when(project.value?.beat, open('cut', 'beat', 'beat_video', 'beat')),
   tool('cut', 'cut', 'edit', onClip(() => {})),
   open('add', 'music', 'sound', 'sound'),
   tool('add', 'text', 'text', () => { addText(); panel.value = { id: 'text' }; }), open('add', 'style', 'titles', 'titles'),
   open('add', 'caption', 'captions', 'captions'), open('add', 'overlay', 'overlay', 'media', 'over'), open('add', 'sticker', 'sticker', 'sticker'), open('add', 'brush', 'draw', 'draw'),
   open('add', 'fx', 'effects', 'fx'), open('add', 'filter', 'filters', 'filter'), open('add', 'adjust', 'adjust', 'adjust'),
+  ...(project.value?.collage ? [open('add', 'collage', 'collage', 'collage')] : when(!project.value?.photo, tool('add', 'collage', 'split_screen', async () => void addSplitScreen(await chooseFiles(PICTURES))))),
   open('add', 'canvas', 'canvas', 'canvas'), open('add', 'bg', 'background', 'canvas', 'bg'),
   tool('order', 'flag', 'marker', markHere, { on: marked.value }),
   tool('order', 'select', 'select_many', startChoosing),
@@ -53,6 +58,11 @@ function tools(i: AnyItem, main: boolean): Tool[] {
   switch (i.kind) {
     case 'media': {
       const a = assetOf(i.asset), video = a?.kind === 'video', file = video && !i.sub, sound = video && a.audio, k = project.value!.main.findIndex((m) => m.id === i.id), last = project.value!.main.length - 1;
+      if (i.cell !== undefined && project.value!.collage) return [
+        tool('order', 'replace', 'swap', () => { swapping.value = i.id; }, { on: swapping.value === i.id }), open('cut', 'image', 'replace', 'media', 'replace'), open('add', 'collage', 'layouts', 'collage'),
+        ...when(sound, open('sound', 'volume', 'volume', 'volume')), ...when(video, open('cut', 'speed', 'speed', 'speed')), open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), del,
+        open('shape', 'crop', 'crop', 'crop'), anim, open('look', 'chroma', 'chroma', 'chroma'), open('look', 'opacity', 'opacity', 'blend'), ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')), ...ends, ...common(i),
+      ];
       return [
         split, ...when(i.sub, tool('order', 'edit', 'open_in', openCombined), tool('order', 'apart', 'uncombine', apartSel)),
         ...when(video || a?.kind === 'scene', open('cut', 'speed', 'speed', 'speed')), ...when(sound, open('sound', 'volume', 'volume', 'volume')),
@@ -90,11 +100,14 @@ function many(p: Project, ids: Id[]): Tool[] {
     tool('order', hidden ? 'eye' : 'eyeoff', hidden ? 'show' : 'hide', () => flag('off'), { off, on: hidden }), tool('order', locked ? 'unlock' : 'lock', locked ? 'unlock' : 'lock', () => flag('lock'), { off, on: locked }),
   ];
 }
-const current = (): Tool[] => { const i = selected.value; return multi.value ? many(project.value!, [...multi.value]) : i ? tools(i, onMain.value) : root(); };
+/** Nothing moves or sounds in a photo. */
+const TIMED = new Set<Str>(['sound', 'captions', 'marker', 'split', 'split_all', 'trim_l', 'trim_r', 'speed', 'volume', 'animation', 'ease', 'steady', 'mblur', 'track', 'karaoke', 'freeze', 'reverse', 'scenes', 'to_overlay', 'to_main', 'move_l', 'move_r', 'combine', 'open_in', 'uncombine']);
+const fits = (l: Tool[]) => { const p = project.value; return p?.photo ? l.filter((x) => !TIMED.has(x.label) && (x.g !== 'sound') && (x.label !== 'edit' || x.g !== 'cut' || p.main.length > 0)).map((x) => (x.g === 'cut' ? { ...x, g: 'order' as Group } : x)) : l; };
+const current = (): Tool[] => { const i = selected.value; return fits(multi.value ? many(project.value!, [...multi.value]) : i ? tools(i, onMain.value) : root()); };
 /** Everything there is to do right now. With nothing chosen: what can be added, and what can be done to the clip under the line. */
 export function allTools(): Tool[] {
   const id = !multi.value && !selected.value && clipAtHead(), c = id && find(project.value!, id)?.item;
-  return c ? [...current().filter((x) => x.label !== 'edit'), ...tools(c, true).filter((x) => x.label !== 'select_many').map((x) => ({ ...x, run: onClip(x.run) }))] : current();
+  return c ? [...current().filter((x) => x.label !== 'edit'), ...fits(tools(c, true)).filter((x) => x.label !== 'select_many').map((x) => ({ ...x, run: onClip(x.run) }))] : current();
 }
 
 export function Toolbar() {

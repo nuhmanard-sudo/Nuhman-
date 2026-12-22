@@ -83,7 +83,7 @@ export async function trackSel(resize: boolean) {
 export function openCombined() {
   const i = selected.peek();
   if (i?.kind !== 'media' || !i.sub) return;
-  enter(i.sub, 'in_combined', (h, inner) => setInner(h, i.id, inner), clamp(srcTime(i, clamp(now() - i.start, 0, i.dur)), 0, Math.max(0, duration(i.sub) - 0.01)));
+  enter(i.sub, i.sub.collage ? 'split_screen' : 'in_combined', (h, inner) => setInner(h, i.id, inner), clamp(srcTime(i, clamp(now() - i.start, 0, i.dur)), 0, Math.max(0, duration(i.sub) - 0.01)));
 }
 /** Opens the cover as a small still picture of its own, for words and stickers. */
 export async function openCover() {

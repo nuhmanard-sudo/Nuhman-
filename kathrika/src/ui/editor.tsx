@@ -9,8 +9,9 @@ import { copyItems, goToTime, groupSel, jump, markHere, pasteItems, step, trimTo
 import { ExportScreen, exporting } from './export';
 import { Icon } from './icons';
 import { t } from './i18n';
-import { Preview } from './preview';
-import { canRedo, canUndo, chooseNone, closeProject, edit, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, selected, thePlayer, undo } from './state';
+import { Layers } from './layers';
+import { Preview, swapping } from './preview';
+import { canRedo, canUndo, chooseNone, closeProject, edit, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
@@ -20,6 +21,8 @@ import { BlendPanel, CanvasPanel, ChromaPanel, CropPanel, DenoisePanel, EasePane
 import { DrawPanel } from './panels/draw';
 import { AnimPanel, FilterPanel, FxPanel, StickerPanel, TransPanel } from './panels/library';
 import { MaskPanel } from './panels/mask';
+import { BeatPanel } from './panels/beat';
+import { CollagePanel } from './panels/collage';
 import { BeatsPanel, MediaPanel, SoundPanel } from './panels/media';
 import { BlurPanel, ScenesPanel, SteadyPanel, StrengthPanel, TrackPanel } from './panels/motion';
 import { EqPanel, SilencePanel } from './panels/sound';
@@ -31,7 +34,7 @@ const PANELS: Record<string, () => unknown> = {
   media: MediaPanel, sound: SoundPanel, text: TextPanel, sticker: StickerPanel, fx: FxPanel, filter: FilterPanel, adjust: AdjustPanel, anim: AnimPanel, trans: TransPanel,
   speed: SpeedPanel, volume: VolumePanel, voice: VoicePanel, denoise: DenoisePanel, beats: BeatsPanel, crop: CropPanel, mask: MaskPanel, edge: EdgePanel, chroma: ChromaPanel, blend: BlendPanel, place: PlacePanel, ease: EasePanel, canvas: CanvasPanel, captions: CaptionsPanel,
   tools: ToolsPanel, view: ViewPanel, markers: MarkersPanel, look: LookPanel, cover: CoverPanel,
-  steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel, titles: TitlePanel,
+  steady: SteadyPanel, mblur: BlurPanel, strength: StrengthPanel, track: TrackPanel, scenes: ScenesPanel, eq: EqPanel, silence: SilencePanel, draw: DrawPanel, titles: TitlePanel, collage: CollagePanel, beat: BeatPanel,
 };
 /** Panels that need room for a grid or a keyboard. */
 const TALL = new Set(['media', 'sound', 'text', 'titles', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
@@ -39,7 +42,7 @@ export const full = signal(false);
 
 export function Editor() {
   const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1);
-  useEffect(() => { pick.value = null; }, [pan?.id]);
+  useEffect(() => { pick.value = null; swapping.value = null; }, [pan?.id, sel.value]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek()) return;
@@ -69,7 +72,7 @@ export function Editor() {
   if (!p || !pl) return null;
   const Panel = pan ? PANELS[pan.id] as (() => preact.JSX.Element | null) : null;
   return (
-    <div class={`ed ${pan ? 'open' : ''} ${pan && TALL.has(pan.id) ? 'tall' : ''} ${full.value ? 'full' : ''}`}>
+    <div class={`ed ${pan ? 'open' : ''} ${pan && TALL.has(pan.id) ? 'tall' : ''} ${full.value ? 'full' : ''} ${p.photo ? 'photo' : ''}`}>
       <header class="top">
         <IconBtn n="back" label={t('back')} onClick={() => { if (inside) leave(); else void closeProject(); }} />
         <IconBtn n="undo" label={t('undo')} off={!canUndo.value} onClick={undo} />
@@ -78,10 +81,10 @@ export function Editor() {
         {inside ? <button type="button" class="btn acc" onClick={leave}>{t('done')}</button> : <button type="button" class="btn pri" onClick={() => { pl.pause(); if (!duration(p)) return say('nothing_export'); panel.value = null; exporting.value = true; }}>{t('export')}</button>}
       </header>
       <Preview />
-      <Transport />
+      {!p.photo && <Transport />}
       <section class="low">
-        <Timeline />
-        {!pan && <MainAdd />}
+        {p.photo ? <Layers /> : <Timeline />}
+        {!pan && !p.photo && <MainAdd />}
         <Toolbar />
         {Panel && <Panel key={pan!.id} />}
       </section>
