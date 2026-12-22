@@ -74,8 +74,10 @@ function TemplateView({ d }: { d: TemplateDef }) {
     const ro = new ResizeObserver(fit);
     ro.observe(box.current!);
     pl.seek(0);
-    void soundLibrary().then(() => pl.play(0));
-    return () => { ro.disconnect(); pl.loop = false; pl.pause(); view.value = null; };
+    // with sound from the first beat if that is quick, else the sound joins as soon as it is there
+    let on = true;
+    void Promise.race([soundLibrary().catch(() => {}), new Promise((r) => setTimeout(r, 300))]).then(() => { if (on) void pl.play(0); });
+    return () => { on = false; ro.disconnect(); pl.loop = false; pl.pause(); view.value = null; };
   }, [d]);
   const leave = () => { chosen.value = null; };
   const start = (files: Asset[]) => { const q = fillTemplate(d, files); view.value = null; openProject(q); chosen.value = null; };

@@ -1,0 +1,407 @@
+#!/usr/bin/env node
+/**
+ * Uses the app on a phone screen the way a person does: taps, types, films, exports, and looks at the files that come out.
+ * Run all: node tests/e2e/phone.mjs    Only some: node tests/e2e/phone.mjs camera backup
+ * SHOTS=<folder> also saves a picture of every step. URL=<address> uses a dev server that is already running.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { check as note, chromium, clips, devices, finish, footage, pcm, probe, rgb, serve } from './lib.mjs';
+
+const c = clips(), { SHOTS, URL: given } = process.env;
+footage(c.dir);
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const s = given ? { url: given, close() {} } : await serve();
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+const near = (a, b, d) => Math.abs(a - b) <= d;
+
+/** One phone with the app open. */
+async function phone(name, device = 'Pixel 7', lang = 'en') {
+  const ctx = await browser.newContext({ ...devices[device], deviceScaleFactor: 1, permissions: ['microphone', 'camera'], acceptDownloads: true }), page = await ctx.newPage(), errors = [];
+  let n = 0;
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', (e) => errors.push(String(e.stack || e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const u = {
+    page, ctx, errors, name,
+    wait: (ms) => page.waitForTimeout(ms),
+    shot: async (what) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${String(++n).padStart(2, '0')}-${what}.png`) }); },
+    check: (ok, what, extra) => note(ok, `${name}: ${what}`, extra),
+    /** The project as it is now, or something about the state: `u.S((S) => S.sel.value)`. */
+    S: (f, a) => page.evaluate(`(async () => { window.S ??= await import('/src/ui/state.ts'); return (${f})(window.S, ${JSON.stringify(a) ?? 'undefined'}); })()`),
+    project: () => u.S((S) => JSON.parse(JSON.stringify(S.project.value))),
+    seek: async (t) => { await u.S((S, t) => { S.thePlayer().pause(); S.thePlayer().seek(t); }, t); await u.wait(250); },
+    /** Waits until something about the state is true. */
+    until: async (f, a, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await u.S(f, a); if (v) return v; await u.wait(120); } throw new Error(`${name}: waited in vain for ${f}`); },
+    /** A tool at the bottom, by its words. */
+    tool: async (label) => { const b = page.locator('.tool', { has: page.locator(`span:text-is("${label}")`) }).first(); await b.scrollIntoViewIfNeeded(); await b.click(); await u.wait(350); },
+    tab: async (label) => { await page.locator('.sheet :is(.chips,.seg) button', { hasText: new RegExp(`^${label}`) }).first().click(); await u.wait(350); },
+    press: async (label, at = page) => { await at.getByRole('button', { name: label, exact: true }).first().click(); await u.wait(300); },
+    done: async () => { if (await page.locator('.sheet header .ok').count()) { await page.locator('.sheet header .ok').first().click(); await u.wait(250); } },
+    /** Chooses a clip on the timeline. */
+    clip: async (k = 0) => { await page.locator('.it.m').nth(k).dispatchEvent('click'); await u.wait(250); },
+    none: async () => { await u.S((S) => { S.panel.value = null; S.chooseNone(); }); await u.wait(150); },
+    /** Files for the next thing that asks for some. */
+    files: async (list, act) => { const [f] = await Promise.all([page.waitForEvent('filechooser'), act()]); await f.setFiles(list.map((x) => (typeof x === 'string' ? c.at(x) : x))); },
+    saved: async (act, as) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), act()]), to = c.at(`${name}-${as}`); await d.saveAs(to); return { file: to, name: d.suggestedFilename() }; },
+    hold: async (l) => { await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await u.wait(750); await page.mouse.up(); await u.wait(300); },
+    slide: async (label, share) => { const b = await page.locator(`.sheet .sl[aria-label="${label}"] .sl-t`).first().boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width * share, b.y + b.height / 2, { steps: 4 }); await page.mouse.up(); await u.wait(250); },
+    home: async () => { await page.goto(s.url + '/'); await page.waitForSelector('.hero', { timeout: 30000 }); if (lang) await page.click(`.brand .seg button[lang=${lang}]`); },
+    start: async (list) => { await u.home(); await u.files(list, () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); await u.wait(500); },
+    back: async () => { await page.locator('.top .ib').first().click(); await page.waitForSelector('.hero'); await u.wait(500); },
+    /** Exports with the settings on the screen and saves the file. */
+    export: async (as, setup = async () => {}) => {
+      await u.none();
+      await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp');
+      await setup();
+      await page.locator('.xp-b > .btn.pri').click();
+      await page.waitForSelector('.xp-a', { timeout: 150000 });
+      await u.shot('exported');
+      const f = await u.saved(() => page.locator('.xp-a .btn.pri').click(), as);
+      return f;
+    },
+    shut: async () => { await page.locator('.xp header .ib').click(); await u.wait(200); },
+  };
+  return u;
+}
+
+const FLOWS = {};
+
+/* ---- cut, write, colour, music, export */
+FLOWS.edit = async () => {
+  const u = await phone('edit'), { page, check } = u;
+  await u.start(['count.mp4', 'phone.mov']);
+  let p = await u.project();
+  check(p.main.length === 2 && near(p.main[0].dur, 6, 0.05) && near(p.main[1].dur, 4, 0.05), 'a new project starts with the chosen clips', p.main.map((m) => m.dur.toFixed(2)).join(' '));
+  await u.seek(2); await u.tool('Edit'); await u.tool('Split');
+  check((await u.project()).main.length === 3, 'split at the line');
+  await u.press('Undo'); const less = (await u.project()).main.length; await u.press('Redo');
+  check(less === 2 && (await u.project()).main.length === 3, 'undo and redo');
+  await u.none(); await u.clip(1); await u.tool('Delete');
+  p = await u.project();
+  check(p.main.length === 2 && near(p.main[0].dur, 2, 0.05), 'delete a part', p.main.map((m) => m.dur.toFixed(2)).join(' '));
+  await u.none();
+  await page.locator('.tr').first().click(); await u.wait(900); await u.shot('transitions');
+  await page.locator('.sheet .grid .cell').nth(2).click(); await u.wait(400); await u.done();
+  check(!!(await u.project()).main[0].trans?.id, 'a transition between the clips', (await u.project()).main[0].trans?.id);
+
+  // text three ways: built-in keyboard, English letters, the phone's own keyboard; then old FML code
+  await u.none(); await u.seek(0.5); await u.tool('Text');
+  await u.tab('മലയാളം');
+  const key = async (k) => { await page.locator('.kbd .k', { hasText: new RegExp(`^${k}$`) }).first().dispatchEvent('pointerdown'); await u.wait(60); };
+  for (const k of ['ക', '◌േ', 'ര', 'ള', 'ം']) await key(k);
+  const words = async () => (await u.project()).layers.find((l) => l.kind === 'text')?.text;
+  check(await words() === 'കേരളം', 'the built-in keyboard writes Malayalam', await words());
+  await u.shot('keyboard');
+  await page.locator('.kbd .k[aria-label="⌫"]').dispatchEvent('pointerdown'); await page.locator('.kbd .k[aria-label="⌫"]').dispatchEvent('pointerup');
+  check(await words() === 'കേരള', 'and deletes', await words());
+  const wipe = async () => { await page.locator('.sheet textarea').click(); await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await u.wait(120); };
+  await wipe(); await u.tab('Manglish'); await page.locator('.sheet textarea').click();
+  await page.keyboard.type('ente keralam ', { delay: 25 }); await u.wait(500);
+  check((await words())?.trim() === 'എന്റെ കേരളം', 'English letters become Malayalam', await words());
+  await wipe(); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').click();
+  await page.keyboard.insertText('നമസ്കാരം'); await u.wait(150);
+  check(await words() === 'നമസ്കാരം', 'the phone keyboard writes straight in', await words());
+  await wipe();
+  await page.locator('.sheet textarea').evaluate((el) => { const d = new DataTransfer(); d.setData('text/plain', 'tIcfw FsâtIcfw'); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
+  await u.wait(500);
+  const fml = await words();
+  check(/കേരളം/.test(fml ?? ''), 'pasted FML code is recognised', fml);
+  await wipe(); await page.keyboard.insertText('എന്റെ കേരളം'); await u.wait(200);
+  await u.tab('Looks'); await u.wait(700); await page.locator('.sheet .grid .cell').nth(6).click(); await u.wait(300); await u.shot('looks');
+  await u.tab('Font'); await u.wait(500); await page.locator('.sheet .fonts .font').nth(5).click(); await u.wait(400); await u.shot('font');
+  await u.done();
+  await u.tool('Animation'); await u.wait(700); await page.locator('.sheet .grid .cell').nth(3).click(); await u.wait(300); await u.done();
+  const text = (await u.project()).layers.find((l) => l.kind === 'text');
+  check(!!text.anim?.in?.id && text.text === 'എന്റെ കേരളം', 'a text animation', text.anim?.in?.id);
+
+  await u.none(); await u.clip(1); await u.tool('Filters'); await u.wait(900); await page.locator('.sheet .grid .cell').nth(4).click(); await u.wait(300); await u.shot('filters'); await u.done();
+  check(!!(await u.project()).main[1].filter?.id, 'a filter on one clip');
+  await u.none(); await u.seek(0); await u.tool('Sound'); await page.waitForSelector('.snds .snd'); await page.locator('.snds .snd .add').first().click(); await u.until((S) => S.project.value.audio.length === 1);
+  check((await u.project()).audio[0].asset.startsWith('music:'), 'music from the library', (await u.project()).audio[0].asset);
+  await u.none(); await u.shot('timeline');
+
+  const f = await u.export('video.mp4', async () => { await page.locator('.xp .seg button', { hasText: /^480p$/ }).click(); await page.locator('.xp .seg button', { hasText: /^24$/ }).click(); await u.shot('export'); }), info = JSON.parse(probe(f.file, '-show_streams', '-show_format')), v = info.streams.find((x) => x.codec_type === 'video'), a = info.streams.find((x) => x.codec_type === 'audio');
+  p = await u.project();
+  const end = await u.S(async (S) => { const m = await import('/src/engine/model.ts'); return m.duration(S.project.value); });
+  check(v.codec_name === 'h264' && a?.codec_name === 'aac' && Math.min(v.width, v.height) === 480 && near(+info.format.duration, end, 0.12), 'the exported video', `${v.width}x${v.height} ${v.codec_name}+${a?.codec_name} ${info.format.duration}s of ${end.toFixed(2)}s, ${f.name}`);
+  const loud = pcm(f.file), rms = Math.sqrt(loud.reduce((q, x) => q + x * x, 0) / loud.length), pic = rgb(f.file, end - 0.6, 48, 27);
+  check(rms > 0.01 && new Set(pic).size > 8, 'has sound and a picture', rms.toFixed(3));
+  await u.shut();
+  await u.back();
+  check(await page.locator('.draft').count() === 1, 'the project is kept as a draft');
+  await page.reload(); await page.waitForSelector('.draft'); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m');
+  const again = await u.project();
+  check(again.main.length === p.main.length && again.layers.length === p.layers.length && again.audio.length === 1, 'and opens again after a restart');
+  return u;
+};
+
+/* ---- film, take a photo, use the teleprompter */
+FLOWS.camera = async () => {
+  const u = await phone('camera'), { page, check } = u;
+  await u.home();
+  await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])');
+  await u.wait(500); await u.shot('open');
+  await u.press('Teleprompter'); await page.locator('.cam-p textarea').fill('നമസ്കാരം കൂട്ടുകാരേ, ഇന്ന് നമുക്ക് ഒരു യാത്ര പോകാം.'); await page.locator('.cam-p header .ok').click(); await u.wait(300);
+  await page.locator('.cam-go').click(); await u.wait(2300); await u.shot('filming'); await page.locator('.cam-go').click();
+  await page.waitForSelector('.cam-ok:not([disabled])', { timeout: 30000 });
+  await page.locator('.cam .seg button', { hasText: 'Photo' }).click(); await u.wait(300);
+  await page.locator('.cam-go').click(); await u.until(() => document.querySelector('.cam-s small')?.textContent && document.querySelector('.cam-ok:not([disabled])') && /^2/.test(document.querySelector('.cam-b .cam-s:nth-child(2) small').textContent)); await u.shot('two-takes');
+  // the way back asks before anything is thrown away
+  await page.locator('.cam header [aria-label="Close"]').click(); await page.waitForSelector('.box'); await u.press('Cancel', page.locator('.box'));
+  check(await page.locator('.cam').count() === 1, 'leaving asks before takes are thrown away');
+  await page.locator('.cam-ok').click(); await page.waitForSelector('.ed .it.m');
+  const p = await u.project(), [take, still] = p.main;
+  check(p.main.length === 2 && take.dur > 1.5 && take.dur < 4 && near(still.dur, 3, 0.01), 'a take and a photo become clips', p.main.map((m) => m.dur.toFixed(2)).join(' '));
+  const a = await u.S(async (S, id) => { const { assetOf } = await import('/src/engine/media/assets.ts'); const { w, h, dur, audio, kind } = assetOf(id); return { w, h, dur, audio, kind }; }, take.asset);
+  check(a.kind === 'video' && a.audio && a.dur > 1.5, 'the recording has a length and sound', JSON.stringify(a));
+  // a recording straight from the camera can be jumped in: the picture at two moments differs
+  const at = async (t) => { await u.seek(t); await u.wait(700); return u.S((S) => { const pl = S.thePlayer(); return [...pl.comp.pixels(S.project.value, pl.time.value, pl.frames.provider, {}, 64).px]; }); };
+  const x = await at(0.2), y = await at(take.dur - 0.3), d = x.reduce((n, v, i) => n + Math.abs(v - y[i]), 0) / x.length;
+  check(d > 0.3 && x.some((v, i) => i % 4 < 3 && v > 40), 'and can be jumped in', d.toFixed(2));
+  await u.shot('in-the-editor');
+  return u;
+};
+
+/* ---- everything a person made survives a move to another phone */
+FLOWS.backup = async () => {
+  const u = await phone('backup'), { page, check } = u, font = readFileSync(execFileSync('fc-match', ['-f', '%{file}', 'sans:fontformat=TrueType']).toString());
+  await u.start(['count.mp4']);
+  // an own sticker, an own font, an own look and an own template
+  await u.tool('Stickers'); await u.wait(500); await u.tab('My files'); await u.files(['photo.jpg'], () => page.locator('.sheet .pickbig').first().click()); await u.until((S) => S.project.value.layers.length === 1);
+  await u.none(); await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('കേരളം'); await u.tab('Font'); await u.wait(400);
+  await u.files([{ name: 'My font.ttf', mimeType: 'font/ttf', buffer: font }], () => page.locator('.sheet .fonts button').first().click());
+  await u.until((S) => S.toast.value !== null, undefined, 30000); await u.wait(500); await u.shot('own-font');
+  await u.tab('My fonts').catch(() => {}); await page.locator('.sheet .fonts .font').last().click(); await u.wait(300);
+  await u.tab('Looks'); await u.tab('My looks'); await page.locator('.sheet .pickbig').first().click(); await page.waitForSelector('.box'); await page.locator('.box input').fill('Mine'); await page.locator('.box .btn.pri').click(); await u.wait(300);
+  await u.done();
+  const before = await u.project();
+  await u.back();
+  const menu = async (label) => { await page.locator('.draft .ib').first().click(); await u.press(label, page.locator('.menu')); };
+  await menu('Save as template'); await page.waitForSelector('.box'); await page.locator('.box input').fill('My trip'); await page.locator('.box .btn.pri').click(); await u.wait(400);
+  await menu('Duplicate'); await u.wait(500);
+  check(await page.locator('.draft').count() === 2, 'duplicate a project');
+  await page.locator('.draft .ib').first().click(); await u.press('Delete', page.locator('.menu'));
+  check(await page.locator('.draft').count() === 1 && await page.locator('.bin').count() === 1, 'a deleted project goes to Recently deleted');
+  await page.locator('.bin > .tx').click(); await u.wait(200); await u.shot('bin'); await page.locator('.bin-i .pill').first().click(); await u.wait(500);
+  check(await page.locator('.draft').count() === 2, 'and comes back');
+  await u.press('Settings'); await u.wait(500); await u.shot('settings');
+  const f = await u.saved(() => page.locator('.li', { hasText: 'Back up everything' }).click(), 'all.zip');
+  check(readFileSync(f.file).subarray(0, 2).toString() === 'PK', 'back up everything into one file', `${f.name} ${(readFileSync(f.file).length / 1e6).toFixed(1)} MB`);
+
+  const v = await phone('restored'), q = v.page;
+  await v.home(); await v.press('Settings');
+  await v.files(['backup-all.zip'], () => q.locator('.li', { hasText: 'Open project file' }).click());
+  await v.until((S) => !S.busy.value && S.drafts.value.length === 2, undefined, 30000);
+  const got = await v.S(async (S) => { const [m, f, p, a] = await Promise.all(['/src/ui/mine.ts', '/src/ui/fontstore.ts', '/src/ui/projects.ts', '/src/engine/media/assets.ts'].map((x) => import(x))); return { stickers: m.myStickers.value.length, looks: m.myLooks.value.text.map((x) => x.name), fonts: f.myFonts.value.map((x) => x.name), tpl: p.ownTemplates.value.map((x) => x.name), files: [...a.assets.value.values()].filter((x) => /^(video|image)$/.test(x.kind) && !x.id.includes(':')).length }; });
+  check(got.stickers === 1 && got.looks[0] === 'Mine' && got.fonts.length === 1 && got.tpl[0] === 'My trip' && got.files >= 2, 'stickers, looks, fonts, templates and files arrive on another phone', JSON.stringify(got));
+  await v.press('Back'); await q.locator('.draft .dr-o').first().click(); await q.waitForSelector('.ed .it.m'); await v.wait(900); await v.shot('project');
+  const after = await v.project();
+  check(after.layers.length === before.layers.length && after.main[0].asset === before.main[0].asset && after.layers.find((l) => l.kind === 'text').style.font === before.layers.find((l) => l.kind === 'text').style.font, 'the project is the same');
+  await v.back(); await q.locator('section h2 .tx').first().click(); await v.wait(500); await q.locator('.chips button', { hasText: 'My templates' }).click(); await v.wait(600); await v.shot('own-template');
+  await v.hold(q.locator('.tcard').first()); await q.waitForSelector('.box'); await v.press('Delete', q.locator('.box')); await v.wait(400);
+  check(await v.S(async () => (await import('/src/ui/projects.ts')).ownTemplates.value.length) === 0, 'an own template can be deleted');
+  await v.press('Back'); await v.wait(300);
+  await q.locator('.draft .ib').first().click(); await v.press('Delete', q.locator('.menu')); await q.locator('.draft .ib').first().click(); await v.press('Delete', q.locator('.menu'));
+  await q.locator('.bin > .tx').click(); await v.wait(200);
+  for (let k = 0; k < 2; k++) { await q.locator('.bin-i .ib').first().click(); await q.waitForSelector('.box'); await v.press('Delete', q.locator('.box')); await v.wait(400); }
+  const left = await v.S(async () => { const a = await import('/src/engine/media/assets.ts'); return [...a.assets.value.values()].filter((x) => !x.id.includes(':')).length; });
+  check(left === 1, 'deleting for good frees the files, but keeps the own sticker', `${left} left`);
+  await u.ctx.close();
+  v.errors.push(...u.errors);
+  return v;
+};
+
+/* ---- voice recording, captions, silences, matching sound */
+FLOWS.sound = async () => {
+  const u = await phone('sound'), { page, check } = u;
+  await u.start(['count.mp4']);
+  await u.seek(1); await u.tool('Sound'); await u.tab('Record'); await page.locator('.rec button').click(); await u.wait(1700); await u.shot('recording'); await page.locator('.rec button').click();
+  await u.until((S) => S.project.value.audio.length === 1, undefined, 20000);
+  let p = await u.project();
+  check(near(p.audio[0].start, 1, 0.1) && p.audio[0].dur > 1 && p.audio[0].dur < 3.5, 'a voice recording lands at the line', `${p.audio[0].start.toFixed(2)} + ${p.audio[0].dur.toFixed(2)}s`);
+  await u.none(); await u.seek(0); await u.tool('Captions');
+  await page.locator('.sheet textarea').fill('ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി');
+  await u.press('Tap in time'); await page.waitForSelector('.tapbig'); await u.wait(500);
+  for (let k = 0; k < 3; k++) { await page.locator('.tapbig').dispatchEvent('pointerdown'); await u.wait(700); if (k === 1) await u.shot('tapping'); }
+  await page.waitForSelector('.cues'); p = await u.project();
+  const cues = p.layers.filter((l) => l.cap).sort((a, b) => a.start - b.start);
+  check(cues.length === 3 && cues[1].start - cues[0].start > 0.4 && cues[2].start > cues[1].start && cues[2].text === 'മൂന്നാം വരി', 'captions tapped in time', cues.map((x) => x.start.toFixed(2)).join(' '));
+  await u.shot('captions');
+  const srt = await u.saved(() => u.press('Save SRT'), 'out.srt'), txt = readFileSync(srt.file, 'utf8');
+  check((txt.match(/-->/g) ?? []).length === 3 && txt.includes('രണ്ടാം വരി'), 'are saved as SRT', srt.name);
+  writeFileSync(c.at('in.srt'), '1\n00:00:00,500 --> 00:00:01,500\nഹലോ\n\n2\n00:00:02,000 --> 00:00:03,000\nവീണ്ടും\nകാണാം\n');
+  await u.files(['in.srt'], () => u.press('Open caption file')); await u.wait(500);
+  const read = (await u.project()).layers.filter((l) => l.cap);
+  check(read.length === 2 && read.some((l) => l.text === 'വീണ്ടും\nകാണാം'), 'and read from a file', `${read.length}`);
+  // the clip beeps for 0.1 s every second: everything between is silence
+  await u.none(); await u.clip(0); await u.tool('Remove silences'); await u.until(() => !document.querySelector('.sheet .btn.pri').disabled); await u.wait(300); await u.shot('silence');
+  await page.locator('.sheet .btn.pri').click(); await u.wait(500);
+  p = await u.project();
+  const kept = p.main.reduce((n, m) => n + m.dur, 0);
+  check(p.main.length >= 5 && kept < 2.6, 'silences are cut out', `${p.main.length} parts, ${kept.toFixed(2)}s`);
+  // the same recording as separate sound finds its place
+  await u.start(['count.mp4']); await u.seek(1.3); await u.tool('Sound'); await u.tab('My files'); await u.files(['count.mp4'], () => u.press('From video')); await u.until((S) => S.project.value.audio.length === 1); await u.wait(300);
+  await u.tool('Match sound'); await u.until((S) => !S.busy.value, undefined, 30000); await u.wait(500);
+  p = await u.project();
+  check(near(p.audio[0].start - p.audio[0].in, 0, 0.03), 'separate sound is matched with the video', `${(p.audio[0].start - p.audio[0].in).toFixed(3)}s off`);
+  return u;
+};
+
+/* ---- photo editor, collage, beat video, slideshow */
+FLOWS.photo = async () => {
+  const u = await phone('photo', 'iPhone 14'), { page, check } = u, size = (f) => { const { width, height } = JSON.parse(probe(f, '-show_streams')).streams[0]; return `${width}x${height}`; };
+  await u.home(); await u.files(['photo.jpg'], () => u.press('Photo editor')); await page.waitForSelector('.ed.photo'); await u.wait(700);
+  await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('ഓണാശംസകൾ'); await u.done(); await u.none(); await u.shot('photo');
+  let f = await u.export('jpg.jpg', async () => { await u.shot('photo-export'); });
+  check(size(f.file) === '1500x1000' && f.name.endsWith('.jpg'), 'a photo comes out in its own size', size(f.file));
+  await page.locator('.xp-a .tx').click(); await u.wait(200); await page.locator('.xp .seg button', { hasText: /^PNG$/ }).click(); await page.locator('.xp-b > .btn.pri').click(); await page.waitForSelector('.xp-a');
+  f = await u.saved(() => page.locator('.xp-a .btn.pri').click(), 'png.png');
+  check(size(f.file) === '1500x1000' && readFileSync(f.file).subarray(1, 4).toString() === 'PNG', 'also as PNG', size(f.file));
+  await u.shut();
+  await u.home(); await u.files(['photo.jpg', 'count.mp4', 'phone.mov'], () => u.press('Collage')); await page.waitForSelector('.ed'); await u.wait(1200); await u.shot('collage');
+  let p = await u.project();
+  check(!!p.collage && p.layers.filter((l) => l.cell !== undefined).length + p.main.filter((l) => l.cell !== undefined).length === 3, 'a collage of a photo and two videos', p.collage?.id);
+  await u.home(); await u.files(['photo.jpg', 'count.mp4', 'phone.mov'], () => u.press('Beat video')); await page.waitForSelector('.ed .it.m', { timeout: 40000 }); await u.wait(900); await u.shot('beat');
+  p = await u.project();
+  check(!!p.beat && p.main.length >= 3 && p.audio.length === 1, 'a beat video', `${p.main.length} clips on ${p.audio[0]?.asset}`);
+  await u.home(); await u.files(['photo.jpg', 'count.mp4'], () => u.press('Slideshow')); await page.waitForSelector('.ed .it.m'); await u.wait(600);
+  p = await u.project();
+  check(p.main.length === 2 && !!p.main[0].trans, 'a slideshow with transitions', p.main[0].trans?.id);
+  // own canvas size, background for one clip and for all
+  await u.none(); await u.tool('Canvas'); await u.wait(300); await page.locator('.ratios button').first().click(); await u.wait(400); await u.shot('canvas');
+  await page.locator('.ratios button', { hasText: 'Own size' }).click(); await page.waitForSelector('.box'); await page.locator('.box input').fill('1000 x 700'); await page.locator('.box .btn.pri').click(); await u.wait(400);
+  p = await u.project();
+  check(p.w === 1000 && p.h === 700, 'an own canvas size', `${p.w}x${p.h}`);
+  await u.none(); await u.tool('Background'); await u.wait(300); await u.tab('Colour'); await page.locator('.sheet .sw').nth(4).click(); await u.wait(200); await u.shot('background');
+  check(!!(await u.project()).bg, 'a background', JSON.stringify((await u.project()).bg));
+  return u;
+};
+
+/* ---- templates, favourites, and Malayalam outside of videos */
+FLOWS.templates = async () => {
+  const u = await phone('templates', 'iPhone 14', 'ml'), { page, check } = u;
+  await u.home(); await u.wait(600); await u.shot('home');
+  await page.locator('section h2 .tx').first().click(); await page.waitForSelector('.tgrid .tcard'); const t0 = Date.now(); await u.wait(700); await u.shot('gallery');
+  await u.hold(page.locator('.tgrid .tcard').nth(1)); check(await page.locator('.tgrid .tcard').nth(1).locator('.cell-s').count() === 1, 'press and hold keeps a template as favourite');
+  await page.locator('.page > .chips button').nth(1).click(); await u.wait(400); check(await page.locator('.tgrid .tcard').count() === 1, 'favourites have their own list');
+  await page.locator('.tgrid .tcard').first().click(); await page.waitForSelector('.tview'); await u.wait(1500); await u.shot('preview');
+  const play = await u.S((S) => S.thePlayer().time.value);
+  check(play > 0.2, 'the preview plays', `${play.toFixed(1)}s after ${Date.now() - t0} ms`);
+  const slots = await page.locator('.tview footer .tx').count();
+  if (slots) await u.files(['count.mp4', 'photo.jpg'], () => page.locator('.tview .btn.pri').click()); else await page.locator('.tview .btn.pri').click();
+  await page.waitForSelector('.ed .tl'); await u.wait(900); await u.shot('filled');
+  const p = await u.project(), own = [...p.main, ...p.layers].filter((m) => m.kind === 'media' && !m.asset.includes(':'));
+  check(!slots || own.length > 0, 'own clips fill the places', `${p.name}: ${own.length}`);
+  await u.back();
+  await page.locator('.quick button').nth(7).click(); await u.wait(300);
+  await page.locator('textarea').first().fill('കേരളം'); await u.wait(150); const code = await page.locator('textarea').nth(1).inputValue(); await u.shot('fml');
+  check(code === 'tIcfw', 'Malayalam to FML code', code);
+  await page.locator('textarea').first().fill('tIcfw'); await u.wait(150); check(await page.locator('textarea').nth(1).inputValue() === 'കേരളം', 'and back');
+  await page.locator('.top .ib').first().click(); await page.locator('.quick button').nth(8).click(); await u.wait(300); await u.shot('fonts');
+  await page.locator('.top .ib').first().click(); await page.locator('.quick button').nth(9).click(); await u.wait(500); await u.shot('settings');
+  return u;
+};
+
+/* ---- fingers on the picture and the timeline */
+FLOWS.touch = async () => {
+  const u = await phone('touch'), { page, check } = u, box = (q) => page.locator(q).first().boundingBox();
+  await u.start(['count.mp4', 'phone.mov', 'photo.jpg']);
+  const cdp = await u.ctx.newCDPSession(page), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  const drag = async (a, b, steps = 8) => { await touch('touchStart', [a]); for (let k = 1; k <= steps; k++) { await touch('touchMove', [[a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]]); await u.wait(16); } await touch('touchEnd', []); await u.wait(300); };
+  // sliding the timeline moves the line
+  const tl = await box('.tl-s'), y = tl.y + 60, w = tl.width;
+  await drag([w * 0.8, y + 150], [w * 0.3, y + 150]); await u.wait(700);
+  const t = await u.S((S) => S.thePlayer().time.value);
+  check(t > 1, 'sliding the timeline moves the line', `${t.toFixed(2)}s`);
+  // two fingers make the timeline longer
+  const k0 = await u.S((S) => S.pps.value);
+  await touch('touchStart', [[w * 0.4, y + 120], [w * 0.6, y + 120]]); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[w * (0.4 - k * 0.03), y + 120], [w * (0.6 + k * 0.03), y + 120]]); await u.wait(20); } await touch('touchEnd', []); await u.wait(300);
+  const k1 = await u.S((S) => S.pps.value);
+  check(k1 > k0 * 1.5, 'two fingers zoom the timeline', `${k0} to ${k1.toFixed(0)}`);
+  await u.S((S) => { S.pps.value = 60; }); await u.seek(1);
+  // a finger moves text, two fingers turn and enlarge it
+  await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('കേരളം'); await u.done();
+  const hd = await box('.hd'), cx = hd.x + hd.width / 2, cy = hd.y + hd.height / 2;
+  await drag([cx, cy], [cx + 40, cy - 50]);
+  let l = (await u.project()).layers[0];
+  check(l.tf.x > 0.05 && l.tf.y < -0.05, 'a finger moves text', `${l.tf.x.toFixed(2)} ${l.tf.y.toFixed(2)}`);
+  const h2 = await box('.hd'), x2 = h2.x + h2.width / 2, y2 = h2.y + h2.height / 2;
+  await touch('touchStart', [[x2 - 30, y2], [x2 + 30, y2]]); for (let k = 1; k <= 10; k++) { const r = 30 + k * 4, a = (k * 3 * Math.PI) / 180; await touch('touchMove', [[x2 - r * Math.cos(a), y2 - r * Math.sin(a)], [x2 + r * Math.cos(a), y2 + r * Math.sin(a)]]); await u.wait(20); } await touch('touchEnd', []); await u.wait(300);
+  l = (await u.project()).layers[0];
+  check(l.tf.scale > 1.6 && near(l.tf.rot, 30, 6), 'two fingers enlarge and turn it', `${l.tf.scale.toFixed(2)}× ${l.tf.rot.toFixed(0)}°`); await u.shot('text');
+  // the ends of a clip
+  await u.none(); await u.clip(0); await u.wait(200);
+  const r = await box('.it.m.on .h.l'); await drag([r.x + r.width / 2, r.y + 20], [r.x + r.width / 2 + 60, r.y + 20]);
+  let p = await u.project();
+  check(near(p.main[0].in, 1, 0.2) && near(p.main[0].dur, 5, 0.2), 'the edge of a clip trims it', `in ${p.main[0].in.toFixed(2)}, ${p.main[0].dur.toFixed(2)}s long`);
+  // a locked layer stays, a hidden one is gone
+  await u.none(); await u.S((S) => { S.sel.value = S.project.value.layers[0].id; }); await u.wait(200); await u.tool('Lock'); await u.none();
+  const pv = await box('.pv-c'), px = pv.x + pv.width / 2, py = pv.y + pv.height / 2; await drag([px + 30, py - 40], [px - 60, py + 30]);
+  p = await u.project();
+  check(p.layers[0].lock && near(p.layers[0].tf.x, l.tf.x, 1e-6), 'a locked layer does not move');
+  await u.S((S) => { S.sel.value = S.project.value.layers[0].id; }); await u.wait(200); await u.tool('Hide'); check((await u.project()).layers[0].off === true, 'a layer can be hidden'); await u.none();
+  // reverse and freeze
+  await u.seek(1); await u.clip(0); await u.tool('Freeze'); await u.until((S) => !S.busy.value && S.project.value.main.length === 5, undefined, 20000); check(true, 'freeze puts a still between two parts');
+  await u.none(); await u.clip(0); await u.tool('Reverse'); await u.wait(300); await u.until((S) => !S.busy.value, undefined, 60000); await u.wait(300);
+  const rev = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return !!assetOf(S.project.value.main[0].asset)?.rev; }); check(rev, 'a clip plays backwards'); await u.shot('timeline');
+  // back closes the panel first, then the project
+  await u.none(); await u.tool('Sound'); await page.goBack(); await u.wait(300); check(await page.locator('.sheet').count() === 0 && await page.locator('.ed').count() === 1, 'the back button closes a panel first');
+  await page.goBack(); await page.waitForSelector('.hero'); check(true, 'then the project');
+  return u;
+};
+
+/* ---- every panel fits on small and large screens, in both languages */
+FLOWS.fits = async () => {
+  const all = [];
+  const run = async (device, lang) => {
+    const u = await phone(`${device} ${lang}`, device, lang), { page } = u;
+    await u.start(['count.mp4', 'photo.jpg']);
+    await u.S(async (S) => { const a = await import('/src/ui/actions.ts'); window.AC = a; a.addText(undefined, 'കേരളം സുന്ദരം'); a.addSticker('emoji', '😊'); a.addFxLayer('vhs', 0.5); a.addSound('music:house', 'House', 8); a.setCaptions([{ start: 0, end: 1, text: 'ഒന്ന്' }, { start: 1, end: 2, text: 'രണ്ട്' }], true); S.sel.value = null; S.panel.value = null; });
+    const PANELS = [['clip', 'speed volume filter adjust fx anim crop mask edge chroma blend place steady mblur voice eq denoise silence scenes'.split(' ')], ['text', ['text:kb', 'text:look', 'text:font', 'text:style', 'text:words', 'text:hi', 'track']], ['sticker', ['sticker']], ['fx', ['fx', 'area', 'strength']], ['sound', ['beats', 'volume']], ['none', ['canvas:ratio', 'canvas:bg', 'media:main', 'sound:music', 'sound:sfx', 'sound:mine', 'sound:rec', 'titles', 'captions', 'draw', 'cover', 'markers', 'view', 'tools']]];
+    const bad = [];
+    for (const [kind, list] of PANELS) for (const id of list) {
+      const wrong = await u.S(async (S, [kind, id]) => {
+        const p = S.project.value, i = { clip: p.main[0], text: p.layers.find((l) => l.kind === 'text' && !l.cap), sticker: p.layers.find((l) => l.kind === 'sticker'), fx: p.layers.find((l) => l.kind === 'fx'), sound: p.audio[0] }[kind], [a, tab] = id.split(':');
+        S.panel.value = null; S.sel.value = i?.id ?? null; await new Promise((r) => setTimeout(r, 30));
+        S.panel.value = { id: a, tab }; await new Promise((r) => setTimeout(r, 160)); await Promise.all((document.querySelector('.sheet')?.getAnimations() ?? []).map((x) => x.finished.catch(() => {})));
+        const out = [], W = innerWidth, H = innerHeight, slides = (e) => { for (let q = e.parentElement; q && q !== sheet; q = q.parentElement) if (/auto|scroll/.test(getComputedStyle(q).overflowX) && q.scrollWidth > q.clientWidth) return true; return false; }, sheet = document.querySelector('.sheet'), name = (e) => `${e.className || e.tagName}`.slice(0, 24) + ' ' + (e.textContent || e.getAttribute('aria-label') || '').slice(0, 18);
+        if (!sheet) return ['no panel'];
+        if (document.scrollingElement.scrollWidth > W || document.scrollingElement.scrollHeight > H + 1) out.push('the page scrolls');
+        const r = sheet.getBoundingClientRect(), ok = sheet.querySelector('header .ok')?.getBoundingClientRect();
+        if (r.bottom > H + 1 || r.right > W + 1 || r.left < -1) out.push(`panel ${Math.round(r.left)}..${Math.round(r.right)} x ${Math.round(r.top)}..${Math.round(r.bottom)} in ${W}x${H}`);
+        if (!ok || ok.right > W || ok.top < 0 || ok.width < 30) out.push('no way to finish');
+        const body = sheet.querySelector('.sheet-b'), b = body?.getBoundingClientRect();
+        if (body && body.scrollWidth > body.clientWidth + 1) out.push(`slides sideways by ${body.scrollWidth - body.clientWidth}`);
+        for (const k of sheet.querySelectorAll('.kbd .k')) { const q = k.getBoundingClientRect(); if (q.bottom > H || q.right > W + 1 || q.left < -1) { out.push('a key is cut off: ' + name(k)); break; } }
+        // words that are cut off inside a button or label
+        for (const e of sheet.querySelectorAll('.pill, .btn, .sl-l, .tg span, h2, .seg button, .tool span')) { if (e.closest('.chips') || getComputedStyle(e).overflow === 'visible' && !e.matches('.sl-l')) continue; if (e.scrollWidth > e.clientWidth + 2 && e.clientWidth) out.push('cut off: ' + name(e)); }
+        for (const e of sheet.querySelectorAll('button, .sl')) { const q = e.getBoundingClientRect(); if (!q.width) continue; if ((q.right > W + 1 || q.left < -1) && !slides(e)) { out.push('sticks out: ' + name(e)); break; } if (q.height < 24 && !e.closest('.cues')) { out.push('too small to hit: ' + name(e)); break; } }
+        return out;
+      }, [kind, id]);
+      if (SHOTS && wrong.length) await u.shot(id.replace(':', '-'));
+      for (const w of wrong) bad.push(`${id}: ${w}`);
+    }
+    await u.none(); await page.locator('.top .btn.pri').click(); await u.wait(300);
+    const flat = await page.evaluate(() => [...document.querySelectorAll('.xp .seg button')].filter((b) => b.getBoundingClientRect().height < 26).length); if (flat) bad.push(`export: ${flat} flat buttons`); await u.shot('export');
+    note(!bad.length, `fits: every panel on ${device} (${lang})`, bad.slice(0, 12).join(' | '));
+    all.push(...u.errors);
+    await u.ctx.close();
+  };
+  const list = [['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['Pixel 7 landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en']], next = async () => { for (let d = list.shift(); d; d = list.shift()) await run(...d); };
+  await Promise.all([next(), next()]);
+  return { errors: all, name: 'fits', ctx: { close() {} } };
+};
+
+const want = process.argv.slice(2), names = Object.keys(FLOWS).filter((n) => !want.length || want.includes(n));
+if (names.length < want.length) throw new Error(`There are: ${Object.keys(FLOWS).join(', ')}`);
+const queue = [...names], worker = async () => {
+  for (let n = queue.shift(); n; n = queue.shift()) {
+    const t0 = Date.now();
+    try { const u = await FLOWS[n](); note(!u.errors.length, `${n}: no errors on the way (${((Date.now() - t0) / 1000).toFixed(0)}s)`, [...new Set(u.errors)].slice(0, 4).join('\n')); await u.ctx.close(); } catch (e) { note(false, `${n}: ${e.message.split('\n').slice(0, 5).join(' ')}`, (e.stack ?? '').split('\n').filter((l) => l.includes('phone.mjs')).slice(0, 3).join(' ')); if (SHOTS) for (const x of browser.contexts()) for (const p of x.pages()) await p.screenshot({ path: join(SHOTS, `failed-${n}.png`) }).catch(() => {}); }
+  }
+};
+await Promise.all([worker(), worker(), worker()]);
+await browser.close(); await s.close();
+finish();

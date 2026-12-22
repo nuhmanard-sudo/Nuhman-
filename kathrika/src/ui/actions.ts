@@ -405,7 +405,7 @@ export function setCaptions(cues: Cue[], keep = false) {
     : { style: { ...structuredClone(TEXT0), size: 6.4 }, tf: { x: 0, y: 0.3, scale: 1, rot: 0, opacity: 1 } };
   const base = keep ? p : { ...p, layers: p.layers.filter((l) => !(l.kind === 'text' && l.cap)) };
   edit(cues.reduce((q, c) => addLayer(q, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { ...structuredClone(look), id: uid('t'), cap: true })), base));
-  say(`${cues.length} ${t('cap_added')}`);
+  say(`${t('cap_added')}: ${cues.length}`);
 }
 
 export const labelOf = (i: AnyItem): string => (i.kind === 'text' ? i.text : i.kind === 'audio' ? i.name : 'asset' in i ? nameOf(assetOf(i.asset) ?? { name: '' }) : '');

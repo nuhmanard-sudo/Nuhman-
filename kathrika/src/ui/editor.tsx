@@ -39,11 +39,21 @@ const PANELS: Record<string, () => unknown> = {
 };
 /** Panels that need room for a grid or a keyboard. */
 const TALL = new Set(['media', 'sound', 'text', 'titles', 'sticker', 'adjust', 'captions', 'tools', 'mask']);
+/** Tools for the chosen item, whose effect is seen in the picture. */
+const SHOWS = new Set(['text', 'sticker', 'fx', 'filter', 'adjust', 'speed', 'crop', 'mask', 'edge', 'chroma', 'blend', 'place', 'steady', 'mblur', 'strength', 'area', 'look']);
 export const full = signal(false);
 
 export function Editor() {
   const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1);
   useEffect(() => { pick.value = null; swapping.value = null; }, [pan?.id, sel.value]);
+  // the line can be anywhere when a clip is chosen: its tools bring it into view, past the start or before the end of its animation
+  useEffect(() => {
+    const i = selected.peek(), at = pl?.time.peek() ?? 0;
+    if (!pan || !pl || !i || i.kind === 'audio' || !SHOWS.has(pan.id) || covers(i, at)) return;
+    const a = 'anim' in i ? i.anim : undefined;
+    pl.pause();
+    pl.seek(at < i.start ? i.start + Math.min(a?.in?.dur ?? 0, i.dur / 2) + 0.001 : i.start + i.dur - Math.min(a?.out?.dur ?? 0, i.dur / 2) - 0.04);
+  }, [pan?.id, sel.value]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek()) return;

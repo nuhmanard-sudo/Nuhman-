@@ -178,7 +178,7 @@ export async function importFonts(): Promise<string | null> {
   busy.value = { text: t('import_font'), done: 0 };
   const { added, failed } = await addFontFiles(files, (d) => { busy.value = { text: t('import_font'), done: d }; });
   busy.value = null;
-  say([added.length ? `${added.length} ${t('fonts_added')}` : '', failed.length ? `${t('font_failed')}: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` +${failed.length - 3}` : ''}` : ''].filter(Boolean).join('. ') || t('done'), undefined, failed.length ? 6000 : 2600);
+  say([added.length ? `${t('fonts_added')}: ${added.length}` : '', failed.length ? `${t('font_failed')}: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` +${failed.length - 3}` : ''}` : ''].filter(Boolean).join('. ') || t('done'), undefined, failed.length ? 6000 : 2600);
   return added[0]?.id ?? null;
 }
 

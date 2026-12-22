@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+/** Runs all browser tests side by side, a few at a time, and says which failed. Run: npm run e2e   Only some: npm run e2e -- engine phone:camera */
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const here = new URL('.', import.meta.url).pathname;
+// long ones first, so that nothing waits alone at the end
+const ALL = [['phone:fits', 'phone.mjs', 'fits'], ['tools', 'tools.mjs'], ['engine', 'engine.mjs'], ['offline', 'offline.mjs'], ['phone:edit', 'phone.mjs', 'edit'], ['phone:make', 'phone.mjs', 'photo', 'templates'], ['phone:keep', 'phone.mjs', 'backup', 'camera'], ['phone:hands', 'phone.mjs', 'sound', 'touch']];
+const want = process.argv.slice(2).filter((a) => !a.startsWith('-')), list = want.length ? want.flatMap((w) => { const m = ALL.filter(([n]) => n === w || n.split(':')[0] === w); return m.length ? m : w.startsWith('phone:') ? [[w, 'phone.mjs', w.slice(6)]] : []; }) : ALL;
+if (!list.length) { console.log(`There are: ${ALL.map(([n]) => n).join(', ')}, and phone:<name>`); process.exit(2); }
+
+const one = ([name, file, ...args]) => new Promise((done) => {
+  // clips of its own: tests that run at once must not write into each other's files
+  const dir = mkdtempSync(join(tmpdir(), 'kathrika-e2e-')), t0 = Date.now(), p = spawn(process.execPath, [join(here, file), ...args], { env: { ...process.env, KATHRIKA_TMP: dir } });
+  let out = '';
+  for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
+  p.on('close', (code) => {
+    rmSync(dir, { recursive: true, force: true });
+    const good = (out.match(/^ok /gm) ?? []).length;
+    console.log(`${code ? 'FAIL' : 'ok  '} ${name}: ${good} checks, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+    if (code) console.log(out.split('\n').filter((l) => !/^ok |GL Driver/.test(l)).join('\n').slice(-3000));
+    done(!!code);
+  });
+});
+const queue = [...list], bad = [], next = async () => { for (let t = queue.shift(); t; t = queue.shift()) if (await one(t)) bad.push(t[0]); };
+await Promise.all(Array.from({ length: Math.min(3, list.length) }, next));
+console.log(bad.length ? `Failed: ${bad.join(', ')}` : 'All browser tests passed');
+process.exit(bad.length ? 1 : 0);

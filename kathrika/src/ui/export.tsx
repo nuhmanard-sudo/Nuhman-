@@ -19,9 +19,9 @@ type Kind = 'video' | 'gif' | 'audio' | 'photo' | 'text';
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(b > 2e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.x.' + k, v); return localStorage.getItem('kathrika.x.' + k); } catch { return null; } };
 
-/** Short side at which no pixel of the original pictures is lost, within what phones can draw. */
+/** Short side at which no pixel of the original pictures is lost, within what phones can draw. A single photo keeps its own size, small ones too. */
 function wholeSide(p: Project): number {
-  let best = 1080;
+  let best = p.main.length === 1 && !p.layers.some((l) => l.kind === 'media') ? 0 : 1080;
   for (const m of [...p.main, ...p.layers]) {
     if (m.kind !== 'media') continue;
     const a = assetOf(m.asset);
@@ -30,14 +30,14 @@ function wholeSide(p: Project): number {
     best = Math.max(best, (Math.min(p.w, p.h) * b.cw) / (b.w * m.tf.scale));
   }
   const most = 4096 * Math.min(1, Math.min(p.w, p.h) / Math.max(p.w, p.h));
-  return Math.round(Math.min(best, most) / 2) * 2;
+  return Math.round(Math.min(best || 1080, most) / 2) * 2;
 }
 
 export function ExportScreen() {
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(+(memo('short') ?? 1080)), fps = useSignal(+(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'), top = useSignal(2160), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
   const run = useSignal<{ done: number; left?: number } | null>(null), res = useSignal<Result | null>(null), err = useSignal(''), url = useSignal(''), saved = useSignal(''), stop = useRef<AbortController | null>(null), at = useRef(now());
   useEffect(() => { void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); void maxShort(p).then((m) => { top.value = m; if (short.peek() > m) short.value = m; }); return () => stop.current?.abort(); }, []);
-  useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => URL.revokeObjectURL(u); }, [res.value]);
+  useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
   const k = kind.value, end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
   const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
   const go = async () => {
@@ -70,7 +70,7 @@ export function ExportScreen() {
         {r ? (
           <>
             <div class="xp-v" style={{ aspectRatio: String(r.w ? ratio : 2.4) }}>
-              {r.mime.startsWith('video') ? <video src={url.value} controls controlsList={native() === 'android' ? 'nofullscreen' : undefined} playsInline loop /> : r.mime.startsWith('audio') ? <audio src={url.value} controls /> : <img src={url.value} alt="" class={k === 'text' ? 'see' : ''} />}
+              {!url.value ? null : r.mime.startsWith('video') ? <video src={url.value} controls controlsList={native() === 'android' ? 'nofullscreen' : undefined} playsInline loop /> : r.mime.startsWith('audio') ? <audio src={url.value} controls /> : <img src={url.value} alt="" class={k === 'text' ? 'see' : ''} />}
             </div>
             <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}</p>
             {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.join(', ')}</p>}
@@ -93,7 +93,7 @@ export function ExportScreen() {
             {still ? <Seg opts={[['photo', t('as_photo')], ['text', t('as_text')]]} value={k as 'photo'} onPick={(v) => { kind.value = v; err.value = ''; }} /> : <Seg opts={[['video', t('as_video')], ['gif', t('as_gif')], ['audio', t('as_audio')], ['photo', t('as_photo')], ['text', t('as_text')]]} value={k} onPick={(v) => { kind.value = v; err.value = ''; }} />}
             {still && k === 'photo' && (
               <>
-                <h3>{t('resolution')}</h3><Seg opts={[...[720, 1080, 1440, 2160].filter((s) => s < full * 0.95), full].map((s) => { const [w, h] = sizeFor(p, s); return [String(s), <span class="px2">{s === full ? t('own_px') : s === 2160 ? '4K' : s === 1440 ? '2K' : `${s}p`}<small>{w}×{h}</small></span>] as const; })} value={String(side.value)} onPick={(v) => { side.value = +v; }} />
+                <h3>{t('resolution')}</h3><Seg opts={[...[720, 1080, 1440, 2160].filter((s) => s < full * 0.95), full, ...(full < 1000 ? [1080] : [])].map((s) => { const [w, h] = sizeFor(p, s); return [String(s), <span class="px2">{s === full ? t('own_px') : s === 2160 ? '4K' : s === 1440 ? '2K' : `${s}p`}<small>{w}×{h}</small></span>] as const; })} value={String(side.value)} onPick={(v) => { side.value = +v; }} />
                 <h3>{t('file_type')}</h3><Seg opts={[['jpg', 'JPG'], ['png', 'PNG']]} value={png.value ? 'png' : 'jpg'} onPick={(v) => { png.value = v === 'png'; }} />
               </>
             )}

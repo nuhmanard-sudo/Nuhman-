@@ -123,6 +123,13 @@ function blankTest(f: Sfnt): (g: number) => boolean {
   return (g) => g >= count || (g + 1) * (long ? 4 : 2) + (long ? 4 : 2) > l.byteLength || at(g) === at(g + 1);
 }
 
+/** Letters with an accent and the plain letter under it. Alike in width in every ordinary Latin font; a legacy font has unrelated Malayalam letters there. */
+const ACCENTS = [[0xe9, 0x65], [0xe8, 0x65], [0xe1, 0x61], [0xe0, 0x61], [0xf1, 0x6e], [0xf3, 0x6f], [0xfc, 0x75], [0xe7, 0x63]];
+function widthOf(f: Sfnt): (g: number | undefined) => number {
+  const hhea = f.tables.get('hhea'), h = f.tables.get('hmtx')!, n = hhea && hhea.length > 35 ? view(hhea).getUint16(34) : 0, v = view(h);
+  return (g) => { if (g === undefined || !n) return -1; const at = Math.min(g, n - 1) * 4; return at + 2 > h.length ? -1 : v.getUint16(at); };
+}
+
 const macToUnicode = (() => {
   let t: string | undefined;
   return (c: number) => {
@@ -154,9 +161,10 @@ export function importFont(bytes: Uint8Array, fileName = '', force?: ImportedFon
   let unsure = false;
   if (force) enc = force;
   else if (!malayalam) {
-    const label = `${family} ${names[4] || ''} ${file}`;
+    const label = `${family} ${names[4] || ''} ${file}`, width = widthOf(f), latin = ACCENTS.filter(([a, b]) => drawn(a) && drawn(b) && width(byCode.get(a)) === width(byCode.get(b))).length >= 6;
     // MLB fonts are told by their characters: file names such as MLBH0NTT (ML + Bhavana) look the same
-    if (drawn(0x2260) && drawn(0x221e) && drawn(0x2202)) enc = 'mlb';
+    if (latin) enc = 'unicode';
+    else if (drawn(0x2260) && drawn(0x221e) && drawn(0x2202) && legacyCodesOf('mlb').filter(drawn).length > 150) enc = 'mlb';
     else if (/\b(FML|MLW?|MLT)[-_ ]?(TT|KV)?/i.test(label) || /^ML[A-Z]{2}\w{1,3}TT$/i.test(file)) enc = 'ml';
     else {
       // the ML layout keeps an empty glyph at "-" and fills nearly all of ¡ to å

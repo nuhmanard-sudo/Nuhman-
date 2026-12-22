@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { clusters, normalizeMalayalam, VIRAMA } from '../../src/ml/script';
-import { encodeCluster, fromLegacyText, looksLikeLegacyText, toLegacyText, codesToPua, puaOf } from '../../src/ml/legacy';
+import { encodeCluster, fromLegacyText, legacyCodesOf, looksLikeLegacyText, toLegacyText, codesToPua, puaOf } from '../../src/ml/legacy';
+import { importFont } from '../../src/ml/sfnt';
 
 const CONS = 'കഖഗഘങചഛജഝഞടഠഡഢണതഥദധനപഫബഭമയരറലളഴവശഷസഹ'.split('');
 const SIGNS = ['', 'ാ', 'ി', 'ീ', 'ു', 'ൂ', 'ൃ', 'െ', 'േ', 'ൈ', 'ൊ', 'ോ', 'ൌ', 'ൗ', 'ം', 'ഃ', VIRAMA, 'ു' + VIRAMA];
@@ -101,5 +102,39 @@ describe('detecting pasted FML code', () => {
   test('leaves English, Manglish and other languages alone', () => {
     for (const s of ['Hello world', 'ente keralam', 'Café crème à la carte', 'Größe', '100% [new]', 'മലയാളം', 'C# (2024)'])
       expect(looksLikeLegacyText(s, (w) => words.has(w)), s).toBe(false);
+  });
+});
+
+describe('which kind of font a file is', () => {
+  /** A bare font with these characters. `wide` gives the width of each; those in `empty` have nothing to draw. */
+  const font = (chars: number[], wide: (c: number) => number, name = 'Plain', empty: number[] = []) => {
+    const n = chars.length + 1, u16 = (l: number[]) => { const b = new Uint8Array(l.length * 2), v = new DataView(b.buffer); l.forEach((x, i) => v.setUint16(i * 2, x & 0xffff)); return b; };
+    const head = new Uint8Array(54); new DataView(head.buffer).setUint16(18, 1000);
+    const hhea = new Uint8Array(36); new DataView(hhea.buffer).setUint16(34, n);
+    const hmtx = u16([500, 0, ...chars.flatMap((c) => [wide(c), 0])]), maxp = new Uint8Array(32); new DataView(maxp.buffer).setUint16(4, n);
+    // one square for every character
+    const box = u16([1, 0, 0, 400, 400, 3, 0]), glyph = new Uint8Array(32); glyph.set(box); glyph.set([1, 1, 1, 1], 14); const pts = new DataView(glyph.buffer); [0, 400, 0, -400].forEach((d, i) => pts.setInt16(18 + i * 2, d));
+    const glyf = new Uint8Array(32 * n), ends = [0, 0]; for (const c of chars) { const a = ends.at(-1)!; if (!empty.includes(c)) glyf.set(glyph, a); ends.push(a + (empty.includes(c) ? 0 : 32)); }
+    const loca = u16(ends.map((x) => x / 2));
+    const s = [...chars].sort((a, b) => a - b), seg = s.length + 1, cmap = u16([0, 1, 3, 1, 0, 12, 4, 16 + seg * 8, 0, seg * 2, 0, 0, 0, ...s, 0xffff, 0, ...s, 0xffff, ...s.map((c) => chars.indexOf(c) + 1 - c), 1, ...Array(seg).fill(0)]);
+    const label = u16([...name].map((x) => x.charCodeAt(0))), names = new Uint8Array(18 + label.length); names.set(u16([0, 1, 18, 3, 1, 0x409, 1, label.length, 0])); names.set(label, 18);
+    const os2 = new Uint8Array(96); new DataView(os2.buffer).setUint16(4, 400);
+    const tables: [string, Uint8Array][] = [['OS/2', os2], ['cmap', cmap], ['glyf', glyf], ['head', head], ['hhea', hhea], ['hmtx', hmtx], ['loca', loca], ['maxp', maxp], ['name', names]];
+    let at = 12 + tables.length * 16; const out = new Uint8Array(at + tables.reduce((k, [, t]) => k + ((t.length + 3) & ~3), 0)), v = new DataView(out.buffer);
+    v.setUint32(0, 0x00010000); v.setUint16(4, tables.length);
+    tables.forEach(([tag, t], i) => { const o = 12 + i * 16; [...tag].forEach((x, k) => { out[o + k] = x.charCodeAt(0); }); v.setUint32(o + 8, at); v.setUint32(o + 12, t.length); out.set(t, at); at += (t.length + 3) & ~3; });
+    return out;
+  };
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i), base = new Map([[0xe9, 0x65], [0xe8, 0x65], [0xe1, 0x61], [0xe0, 0x61], [0xf1, 0x6e], [0xf3, 0x6f], [0xfc, 0x75], [0xe7, 0x63]]);
+  const any = (c: number) => 300 + ((c * 7919) % 500);
+
+  test('an ordinary English font stays one, also with mathematical signs in it', () => {
+    const f = importFont(font([...range(0x21, 0x7e), ...range(0xa1, 0xff), 0x2260, 0x221e, 0x2202, ...legacyCodesOf('mlb').filter((c) => c > 0xff)], (c) => any(base.get(c) ?? c)), 'Arial.ttf');
+    expect([f.enc, f.unsure, f.latin]).toEqual(['unicode', false, true]);
+  });
+  test('fonts with Malayalam in place of other letters are told apart', () => {
+    expect(importFont(font([...range(0x21, 0x7e), ...range(0xa1, 0xff)], any, 'Nila', [0x2d, 0xad]), 'nila.ttf').enc).toBe('ml');
+    expect(importFont(font(legacyCodesOf('ml'), any, 'FML-TTKarthika'), 'FMLKAR.TTF').enc).toBe('ml');
+    expect(importFont(font(legacyCodesOf('mlb'), any), 'MLBH0NTT.TTF').enc).toBe('mlb');
   });
 });
