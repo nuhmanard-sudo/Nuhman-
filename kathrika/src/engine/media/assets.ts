@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { db } from '@/lib/db';
 import { uid, type Id, type MediaItem } from '../model';
+import { within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import { readLoop, type Loop } from './loops';
@@ -95,8 +96,8 @@ export class ImportError extends Error { constructor(readonly code: 'unknown' | 
 export async function importFile(file: Blob, name = (file as File).name ?? 'file', extra: Partial<Asset> | ((a: Asset) => Partial<Asset>) = {}): Promise<Asset> {
   const kind = kindOf(file, name);
   if (!kind) throw new ImportError('unknown', name);
-  const id = uid('x');
   if (!file.size) throw new ImportError('unreadable', name);
+  const id = uid('x');
   const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now(), ...(typeof extra === 'object' ? extra : {}) };
   blobs.set(id, file);
   let a: Asset;
@@ -192,7 +193,8 @@ async function probeVideo(id: Id, file: Blob): Promise<Partial<Asset>> {
       if (ok) {
         fps = await v.computeFrameRateMetrics({ limit: 120 } as never).then((m) => (m as { averageFrameRate?: number }).averageFrameRate).catch(() => undefined);
         const k = 200 / Math.min(w, h);
-        const c = await new CanvasSink(v, { width: Math.round(w * k), height: Math.round(h * k), fit: 'fill' }).getCanvas(Math.max(await v.getFirstTimestamp(), Math.min(0.6, dur * 0.2)));
+        // Some phones have a decoder that never answers. Then the phone's own player is asked below.
+        const c = await within(8000, new CanvasSink(v, { width: Math.round(w * k), height: Math.round(h * k), fit: 'fill' }).getCanvas(Math.max(await v.getFirstTimestamp(), Math.min(0.6, dur * 0.2)))).catch(() => null);
         if (c) { const cv = document.createElement('canvas'); cv.width = c.canvas.width; cv.height = c.canvas.height; cv.getContext('2d')!.drawImage(c.canvas, 0, 0); thumb = cv.toDataURL('image/jpeg', 0.72); }
       }
       if (thumb && dur > 0) return { w, h, dur, fps, audio: !!a, thumb };

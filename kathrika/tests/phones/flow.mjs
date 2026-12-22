@@ -34,6 +34,32 @@ const PLAYING = async (ms) => {
   await new Promise((r) => { const f = () => { n++; if (performance.now() - t0 < ms) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
   return { from, to: clock(), pictures: Math.round((n * 1000) / (performance.now() - t0)) };
 };
+/** In the page: how long the phone's decoder needs for one picture, asked in each way that an app can ask it. `frame` is that picture, in H.264. */
+const DECODES = async (frame) => {
+  const data = Uint8Array.from(atob(frame), (c) => c.charCodeAt(0)), out = {};
+  for (const hardwareAcceleration of ['no-preference', 'prefer-hardware', 'prefer-software']) {
+    const config = { codec: 'avc1.42c01f', codedWidth: 480, codedHeight: 854, hardwareAcceleration };
+    const can = await VideoDecoder.isConfigSupported(config).then((r) => r.supported, String), t = performance.now();
+    out[hardwareAcceleration] = can !== true ? `not possible (${can})` : await new Promise((say) => {
+      const d = new VideoDecoder({ output: (f) => { f.close(); say(`${Math.round(performance.now() - t)} ms`); }, error: (e) => say(String(e)) });
+      setTimeout(() => say('no answer'), 8000);
+      d.configure(config); d.decode(new EncodedVideoChunk({ type: 'key', timestamp: 0, data })); d.flush().catch(() => {});
+    });
+  }
+  return out;
+};
+/** In the page: remembers the file that the phone hands over. */
+const WATCH = () => { document.addEventListener('change', (e) => { window.picked = e.target.files?.[0] ?? window.picked; }, true); };
+/** In the page: what it was, how long reading and showing it takes, and what the app says about it. */
+const PICKED = async () => {
+  const f = window.picked, says = [...document.querySelectorAll('.toast, .busy')].map((e) => e.textContent).join(' | ');
+  if (!f) return { says, file: 'none came' };
+  const timed = (job) => { const t = performance.now(); return Promise.race([job.then((x) => `${x} after ${Math.round(performance.now() - t)} ms`, String), new Promise((r) => setTimeout(() => r('no answer'), 10000))]); };
+  const read = await timed(f.arrayBuffer().then((b) => `${b.byteLength} bytes`)), v = document.createElement('video');
+  v.muted = v.playsInline = true; v.preload = 'auto';
+  const shown = await timed(new Promise((ok, no) => { v.onloadeddata = () => ok('a picture'); v.onerror = () => no(new Error(v.error?.message)); v.src = URL.createObjectURL(f); }));
+  return { says, name: f.name, type: f.type, size: f.size, read, shown };
+};
 const count = (sel) => document.querySelectorAll(sel).length;
 const there = (sel) => !!document.querySelector(sel);
 
@@ -45,9 +71,18 @@ export async function use(u) {
   await u.tap('.brand .seg button', 'മലയാളം'); await u.shot('home-malayalam');
   await u.tap('.brand .seg button', 'English'); await u.shot('home');
 
+  if (u.frame) console.log('     the decoder answers:', JSON.stringify(await u.run(DECODES, u.frame)));
+
   // a new video
+  await u.run(WATCH);
   await u.pick('.hero', 'clip.mp4');
-  check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a clip from the phone opens in the editor');
+  const came = Date.now();
+  if (!check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) {
+    await u.shot('not-opened');
+    console.log('     the phone gave:', JSON.stringify(await u.run(PICKED)));
+    await u.home(); await u.tap('.quick button', 'Text video'); await u.until(there, '.ed'); await sleep(800); // the other steps can be tried without it
+    for (let i = 0; i < 3 && !await u.run(FIND, '.tool', 'Text'); i++) { await u.run(() => { history.back(); }); await sleep(700); } // closes the tool, then lets go of the words
+  }
   await sleep(1500); await u.shot('editor');
 
   // words, with the phone's keyboard and the one that turns English letters into Malayalam
@@ -102,6 +137,13 @@ export async function use(u) {
   await u.tap('.tstrip .tcard'); await sleep(4000); await u.shot('template');
   await u.home();
 
+  // "Share" in the gallery, with this app chosen
+  if (u.give) {
+    await u.give('clip.mp4');
+    check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a video shared from the gallery opens in the app'); await sleep(1500); await u.shot('shared-in');
+    await u.tap('.top .ib'); await u.until(there, '.hero');
+  }
+
   if (u.films) {
     await u.tap('.quick button', 'Camera'); await u.allow?.();
     const ready = await u.until(there, '.cam-go:not([disabled])', 25000).catch(() => false);
@@ -114,10 +156,3 @@ export async function use(u) {
     }
   }
 }
-  // "Share" in the gallery, with this app chosen
-  if (u.give) {
-    await u.give('clip.mp4');
-    check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a video shared from the gallery opens in the app'); await sleep(1500); await u.shot('shared-in');
-    await u.tap('.top .ib'); await u.until(there, '.hero');
-  }
-

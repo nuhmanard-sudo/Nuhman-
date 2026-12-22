@@ -5,6 +5,7 @@ import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, blobOf, ensureBitmap, ensureLut, openInput, seekTo, videoElement } from './assets';
 import { stillFrame } from './live';
 import { needsWatching, readings, watchClip } from './watch';
+import { within } from '../stop';
 
 /** Asked for a moment later than the frame begins, so rounding never picks the one before. */
 const SLIP = 2e-4;
@@ -136,9 +137,9 @@ export class ExportFrames {
           r = (m.smooth ? await pairReader(m, at).catch(() => null) : null) ?? (await sampleReader(m, times.length ? times : [at]).catch(() => null)) ?? (await elementReader(m));
           this.readers.set(m.id, r);
         }
-        await r.next(at);
+        await within(20000, r.next(at));
       } catch {
-        // one broken frame must not end the whole export: try the slower reader once
+        // one broken frame, or a decoder that never answers, must not end the whole export: try the slower reader once
         r?.close();
         try { r = await elementReader(m); this.readers.set(m.id, r); await r.next(at); }
         catch { this.failed.add(m.id); this.missing.add(assetOf(m.asset)?.name ?? m.asset); }

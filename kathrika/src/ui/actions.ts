@@ -31,11 +31,13 @@ export const SOUNDS = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.amr';
 export async function importAll(files: File[]): Promise<Asset[]> {
   const out: Asset[] = [];
   let bad: string | null = null;
+  const slow = setTimeout(() => { busy.value ??= { text: t('importing') }; }, 700);
   for (let i = 0; i < files.length; i++) {
     if (files.length > 1 || files[i].size > 30e6) busy.value = { text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length };
     try { out.push(await importFile(files[i])); }
     catch (e) { const c = e instanceof ImportError ? e.code : 'unreadable'; bad = `${files[i].name}: ${t(`err_${c}`)}`; }
   }
+  clearTimeout(slow);
   busy.value = null;
   if (bad) say(bad, undefined, 6000);
   return out;
