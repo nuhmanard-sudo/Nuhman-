@@ -41,14 +41,19 @@ async function load(name: string): Promise<ArrayBuffer> {
   return b.buffer;
 }
 
+/** The point in the middle of a thing, and those around it that lie well inside. `box` goes a little further than the thing. */
+const spread = (m: Float32Array, [x, y]: Pt, [x0, y0, x1, y1]: readonly number[]): Pt[] => [[x, y] as Pt, ...([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => [x + i * 0.16 * (x1 - x0), y + j * 0.16 * (y1 - y0)]) as Pt[]).filter(([u, v]) => m[clamp(Math.floor(v * TAP), 0, TAP - 1) * TAP + clamp(Math.floor(u * TAP), 0, TAP - 1)] > 0.8)];
 /** Without the specks beside it. */
 const tidy = (m: Float32Array, sure: Float32Array, at?: Pt[], least = 0.015) => mains(m, sure, TAP, TAP, least, at);
 export class Finder {
   private nets = new Map<string, Promise<Net>>();
   /** Points of a side the tap network works with. */
   private side = TAP;
-  /** `way`: the faster engine for the tap network, when that is known. */
-  constructor(private at: string, public way: Way | null = null, private gpu = true) {}
+  /** `way`: the faster engine for the tap network, when that is known. `gpu`: whether the graphics chip may be tried. */
+  constructor(private at: string, public way: Way | null = null, private gpu = true, private step: (what: string, took: Record<string, number>) => void = () => {}) {}
+  /** How long each step took the last time, in milliseconds. */
+  readonly took: Record<string, number> = {};
+  private async timed<T>(what: string, f: () => Promise<T>): Promise<T> { this.step(what, this.took); const t = performance.now(); try { return await f(); } finally { this.took[what] = Math.round(performance.now() - t); } }
 
   private net(name: NetName, way: Way): Promise<Net> {
     const key = name + way;
@@ -63,11 +68,11 @@ export class Finder {
   free() { for (const n of this.nets.values()) void n.then((x) => x.free(), () => {}); this.nets.clear(); }
 
   /** The three networks. All answers are squares: the picture is squeezed for them and the mask stretched again. */
-  private async people({ px, w, h }: Shot) { return (await this.net('people', 'cpu')).run(resize(px, w, h, PEOPLE, PEOPLE, 3, 4, undefined, 1 / 255)); }
+  private people({ px, w, h }: Shot) { return this.timed('people', async () => (await this.net('people', 'cpu')).run(resize(px, w, h, PEOPLE, PEOPLE, 3, 4, undefined, 1 / 255))); }
   private async thing({ px, w, h }: Shot) {
     const x = resize(px, w, h, THING, THING, 3, 4, undefined, 1 / 255), top = Math.max(1e-3, x.reduce((a, b) => Math.max(a, b), 0));
     for (let i = 0; i < x.length; i += 3) { x[i] = (x[i] / top - 0.485) / 0.229; x[i + 1] = (x[i + 1] / top - 0.456) / 0.224; x[i + 2] = (x[i + 2] / top - 0.406) / 0.225; }
-    return one(await (await this.net('thing', 'cpu')).run(x, THING, THING));
+    return one(await this.timed('things', async () => (await this.net('thing', 'cpu')).run(x, THING, THING)));
   }
   /** `part`: looks only at this box, which shows more of a small thing. The answer is 512 x 512, whatever the side it worked with. */
   private async tap({ px, w, h }: Shot, pts: Pt[], part: readonly number[] = [0, 0, 1, 1]) {
@@ -82,28 +87,39 @@ export class Finder {
     return o;
   }
 
-  /** The tap network on the faster engine. The first time both are tried on the same picture; one that gives another answer than the processor is not used. */
+  /** The tap network on the faster engine. */
   private async fast(x: Float32Array, n: number): Promise<Float32Array> {
-    if (this.way !== 'gpu') {
-      const net = await this.net('tap', 'cpu'), t = performance.now(), m = await net.run(x, n, n);
-      if (this.way || !this.gpu || !this.many) return m;
-      this.way = 'cpu';
-      const slow = performance.now() - t;
-      try {
-        if ((await import('./gpu')).chip()) {
-          const chip = await this.net('tap', 'gpu');
-          await within(20000, chip.run(x, n, n)); // builds its programs
-          const u = performance.now(), g = await within(5000, chip.run(x, n, n));
-          if (performance.now() - u < slow * 0.8 && alike(g, m) > 0.97) this.way = 'gpu';
-        }
-      } catch { /* no graphics chip that can do this */ }
-      if (this.way === 'cpu') { void this.nets.get('tapgpu')?.then((k) => k.free(), () => {}); this.nets.delete('tapgpu'); }
-      return m;
+    if (this.way === 'gpu') {
+      try { return await this.timed('chip', async () => within(20000, (await this.net('tap', 'gpu')).run(x, n, n))); } catch { this.way = 'cpu'; this.nets.delete('tapgpu'); }
     }
-    try { return await within(20000, (await this.net('tap', 'gpu')).run(x, n, n)); } catch { this.way = 'cpu'; this.nets.delete('tapgpu'); return this.fast(x, n); }
+    const net = await this.net('tap', 'cpu'), m = await this.timed('processor', () => net.run(x, n, n));
+    this.sample = this.many && this.gpu && !this.way ? { x, n, m, slow: this.took.processor } : null;
+    return m;
   }
   /** Many pictures are coming, so it is worth finding out which engine is faster. */
   private many = false;
+  /** What the processor has just worked out, for comparing the graphics chip with it. */
+  private sample: { x: Float32Array; n: number; m: Float32Array; slow: number } | null = null;
+  /** The engines can be compared now. */
+  get open() { return !!this.sample; }
+  /** Tries the graphics chip on the same picture. It is used when it is faster and its answer agrees. One that hangs can only be stopped from outside, so this is a step of its own. */
+  async trial(): Promise<Way | null> {
+    const s = this.sample;
+    this.sample = null;
+    if (this.way || !s) return this.way;
+    this.way = 'cpu';
+    try {
+      this.step('looking for a graphics chip', this.took);
+      if ((await import('./gpu')).chip()) {
+        const chip = await this.net('tap', 'gpu'), run = () => within(20000, chip.run(s.x, s.n, s.n));
+        await this.timed('chip, first time', run); // builds its programs
+        const g = await this.timed('chip', run);
+        if (this.took.chip < s.slow * 0.8 && alike(g, s.m) > 0.97) this.way = 'gpu';
+      }
+    } catch { /* no graphics chip that can do this */ }
+    if (this.way === 'cpu') { void this.nets.get('tapgpu')?.then((k) => k.free(), () => {}); this.nets.delete('tapgpu'); }
+    return this.way;
+  }
 
   /**
    * What a picture is about; null when nothing stands out. The network for people takes half a cat for one now and then, so what stands out has to agree.
@@ -173,10 +189,11 @@ export class Finder {
     const pts = deepest(last, TAP, TAP, 4, 0.4), near = boxOf(last, TAP, TAP, 0.18), wide = boxOf(last, TAP, TAP, 0.6);
     if (!pts.length || !near || !wide) return null;
     let best: Float32Array | null = null, most = 0;
-    // a close look first. When the answer looks different, others are asked for: with more around it, and from the very middle alone. The one most like before counts
-    for (const [n, box] of [[4, near], [4, wide], [1, near]] as const) {
-      if (n === 1 && pts.length === 1) continue;
-      const m = stays(await this.tap(s, pts.slice(0, n), box), last, TAP, TAP, 0.08), k = Math.max(alike(m, last), alikeMoved(m, last, TAP, TAP));
+    // a close look first. When the answer looks different, others are asked for: with more around it, and from the very middle alone. The one most like before counts.
+    // Now and then a single point gets no answer at all. Then points spread over the thing are asked about as well
+    for (const [n, box] of [[4, near], [4, wide], [1, near], [5, near], [5, wide]] as const) {
+      if ((n === 1 && pts.length === 1) || (n === 5 && most > 0.6)) continue;
+      const m = stays(await this.tap(s, n === 5 ? spread(last, pts[0], near) : pts.slice(0, n), box), last, TAP, TAP, 0.08), k = Math.max(alike(m, last), alikeMoved(m, last, TAP, TAP));
       if (k > most) { most = k; best = m; }
       if (most > 0.85) break;
     }

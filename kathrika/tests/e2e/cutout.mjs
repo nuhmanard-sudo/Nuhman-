@@ -8,8 +8,9 @@ import { join } from 'node:path';
 const c = clips();
 footage(c.dir);
 const s = await serve(NETS), browser = await chromium.launch(), errors = [];
-const open = async () => {
+const open = async (before, about) => {
   const page = await browser.newPage();
+  if (before) await page.addInitScript(before, about);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${s.url}/tests/e2e/engine.html`);
   await page.waitForFunction(() => window.K, null, { timeout: 60000 });
@@ -90,6 +91,28 @@ if (film.b) writeFileSync(file, Buffer.from(film.b, 'base64'));
 const frame = film.b ? rgb(file, 0.3, 640, 360) : null, px = (x, y) => [...frame.subarray((Math.round(y) * 640 + Math.round(x)) * 3, (Math.round(y) * 640 + Math.round(x)) * 3 + 3)], n = 1.1;
 check(film.b && film.stages.includes('cut') && !film.uncut.length && !film.left && near(px(40, 330), GREEN, 40) && near(px(500, 60), GREEN, 40) && !near(px(145 + 100 * n, 195 + 60 * Math.sin(2 * n)), GREEN, 90), 'a film is cut out before it is made', film.err ?? JSON.stringify({ stages: film.stages, uncut: film.uncut, far: frame && px(40, 330), thing: frame && px(145 + 100 * n, 195 + 60 * Math.sin(2 * n)) }));
 await page.close();
+
+/* ---- a graphics chip that hangs takes its helper with it: at the first trial, or on a phone where it used to work. The processor goes on */
+const hangs = async (knows) => {
+  const page = await open((knows) => {
+    if (knows) localStorage.setItem('kathrika.cut.way', 'gpu');
+    const W = Worker, later = setTimeout.bind(window);
+    window.asked = [];
+    window.setTimeout = (f, ms, ...a) => later(f, ms === 90000 ? 9000 : ms === 30000 ? 2000 : ms, ...a);
+    window.Worker = class extends W {
+      postMessage(m, ...a) { if (m.op === 'start') this.chip = m.way === 'gpu'; asked.push(m.op + (this.chip ? ' with the chip' : '')); if (m.op !== 'trial' && !(m.op === 'find' && this.chip)) super.postMessage(m, ...a); }
+    };
+  }, knows);
+  const r = await page.evaluate(async () => {
+    const i = film({ what: 'thing' }, { dur: 0.5 }).main[0], c = await C.cutClip(i, quiet);
+    return { what: c.what, masks: [0.05, 0.25, 0.45].map((t) => right(C.cutAt(i, i.in + t), i.in + t)), way: localStorage.getItem('kathrika.cut.way'), facts: C.cutFacts(), asked: [...new Set(asked)], starts: asked.filter((x) => x.startsWith('start')).length };
+  }).catch((e) => ({ err: String(e) }));
+  await page.close();
+  return r;
+};
+const [fresh, known] = await Promise.all([hangs(false), hangs(true)]);
+check(fresh.masks?.every((v) => v > 0.8) && fresh.way === 'cpu' && fresh.asked.includes('trial') && fresh.starts > 1 && /^processor \(.*processor \d+ ms/.test(fresh.facts), 'a graphics chip that hangs when it is tried does not stop it', JSON.stringify(fresh));
+check(known.masks?.every((v) => v > 0.8) && known.way === 'cpu' && known.asked.includes('find with the chip') && known.asked.includes('find') && !known.asked.includes('trial'), 'nor one that hangs later on', JSON.stringify(known));
 
 /* ---- where the networks cannot be had, the clip stays whole and is named */
 const poor = await open();

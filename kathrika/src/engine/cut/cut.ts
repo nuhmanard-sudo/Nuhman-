@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { deflateSync, inflateSync } from 'fflate';
 import { db } from '@/lib/db';
 import { clamp, cutAnew, every, srcSpan, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '../model';
-import { breathe, Cancelled, timesAway, within } from '../stop';
+import { breathe, Cancelled, NoAnswer, timesAway, within } from '../stop';
 import { assetOf, bitmapOf, ensureBitmap, loopOf } from '../media/assets';
 import { picAt } from '../media/loops';
 import { look, type Job } from '../media/watch';
@@ -11,7 +11,7 @@ import { trace } from '../gl/field';
 import { calm, deepest, lights, resize, shape } from './mask';
 import type { About, Found, Shot, What, Wish } from './find';
 import type { Way } from './net';
-import type { Ask } from './worker';
+import type { Ask, Step } from './worker';
 
 /** Masks of one stretch of a file. Time is in seconds of the file; in pictures that go round, it is the number of the picture. */
 interface Stretch {
@@ -92,41 +92,83 @@ export function cutInfo(m: MediaItem): { what: What; share: number } | undefined
 
 /* ------------------------------------------------------------------ helpers that do the work */
 
-const WAY = 'kathrika.cut.way';
-let way: Way | null = null;
-try { way = localStorage.getItem(WAY) as Way | null; } catch { /* no storage here */ }
-type Answer = Found & { way: Way | null };
+const WAY = 'kathrika.cut.way', TOOK = 'kathrika.cut.took', WHO = 'the background removal';
+let way: Way | null = null, took: Record<string, number> = {};
+try { way = localStorage.getItem(WAY) as Way | null; took = JSON.parse(localStorage.getItem(TOOK) ?? '{}'); } catch { /* no storage here */ }
+const settle = (w: Way | null) => { if (w && w !== way) { way = w; try { localStorage.setItem(WAY, w); } catch { /* no storage here */ } } };
+/** For the report of a problem: how this phone does it, and how long the steps took the last time. Empty when it was never used. */
+export function cutFacts(): string {
+  const l = Object.entries(took).map(([k, ms]) => `${k} ${ms} ms`);
+  return l.length ? `${way === 'gpu' ? 'graphics chip' : way ? 'processor' : 'not settled'} (${l.join(', ')})` : '';
+}
+type Answer = Found & { way: Way | null; /** The graphics chip can be tried now. */ open?: boolean };
 
 /** One worker, or the page itself where workers are not allowed. */
 class Hand {
   private n = 0;
   private waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>();
-  private constructor(private w: Worker | null, private here: { find(s: Shot, o: Wish): Promise<Found>; about(s: Shot): Promise<About>; way: Way | null; free(): void } | null) {
-    if (!w) return;
-    w.onmessage = (e: MessageEvent<{ id: number; out?: unknown; err?: string }>) => { const x = this.waiting.get(e.data.id); this.waiting.delete(e.data.id); if (e.data.err) x?.no(new Error(e.data.err)); else x?.ok(e.data.out); };
-    w.onerror = (e) => { for (const x of this.waiting.values()) x.no(new Error(e.message || 'worker')); this.waiting.clear(); };
-  }
+  private w: Worker | null = null;
+  /** What it is busy with, and how many steps it has gone. */
+  private step = '';
+  private steps = 0;
+  private constructor(private here: { find(s: Shot, o: Wish): Promise<Found>; about(s: Shot): Promise<About>; way: Way | null; free(): void } | null) {}
   static async make(): Promise<Hand> {
-    const at = new URL('./', document.baseURI).href;
-    try {
-      const h = new Hand(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), null);
-      await within(20000, h.ask({ op: 'start', at, way, gpu: true }));
-      return h;
-    } catch { const { Finder } = await import('./find'); return new Hand(null, new Finder(at, way, false)); }
+    const h = new Hand(null);
+    try { await h.start(true); return h; } catch { h.w?.terminate(); const { Finder } = await import('./find'); return new Hand(new Finder(new URL('./', document.baseURI).href, way, false, (_, t) => { took = t; })); }
   }
+  private start(gpu: boolean): Promise<unknown> {
+    const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    w.onmessage = ({ data }: MessageEvent<Step | { id: number; out?: unknown; err?: string; took: Step['took'] }>) => {
+      this.steps++;
+      if (Object.keys(data.took).length) ({ took } = data);
+      if ('step' in data) { this.step = data.step; return; }
+      const x = this.waiting.get(data.id);
+      this.waiting.delete(data.id);
+      if (data.err) x?.no(new Error(data.err)); else x?.ok(data.out);
+    };
+    w.onerror = (e) => this.fail(new Error(e.message || 'worker'));
+    this.w = w;
+    return within(20000, this.ask({ op: 'start', at: new URL('./', document.baseURI).href, way, gpu }));
+  }
+  private fail(e: Error) { for (const x of this.waiting.values()) x.no(e); this.waiting.clear(); }
   private ask<T>(r: Ask, give: Transferable[] = []): Promise<T> {
     const id = ++this.n;
     return new Promise<T>((ok, no) => { this.waiting.set(id, { ok: ok as (v: unknown) => void, no }); this.w!.postMessage({ ...r, id }, give); });
   }
+  /** Waits as long as it gets on: a slow phone is not a broken one. */
+  private async patient<T>(ms: number, job: Promise<T>): Promise<T> {
+    for (;;) {
+      const n = this.steps;
+      try { return await within(ms, job); } catch (e) {
+        if (!(e instanceof NoAnswer)) throw e;
+        if (n === this.steps) throw new NoAnswer(`${WHO}${this.step && ` (${this.step})`}`);
+      }
+    }
+  }
+  /** The graphics chip hangs, and the helper with it. Another one goes on with the processor. */
+  private async anew() {
+    this.w?.terminate();
+    this.fail(new NoAnswer(WHO));
+    settle('cpu');
+    await this.start(false);
+  }
   async find(shot: Shot, wish: Wish): Promise<Answer> {
     if (this.here) { await breathe(); return { ...(await this.here.find(shot, wish)), way: this.here.way }; }
-    const r = await within(90000, this.ask<Answer>({ op: 'find', shot, wish }, [shot.px.buffer as ArrayBuffer]), 'the background removal');
-    if (r.way && r.way !== way) { way = r.way; try { localStorage.setItem(WAY, r.way); } catch { /* no storage here */ } }
+    const ask = (s: Shot) => this.patient(90000, this.ask<Answer>({ op: 'find', shot: s, wish }, [s.px.buffer as ArrayBuffer])), spare = way === 'gpu' ? { ...shot, px: shot.px.slice() } : null;
+    let r: Answer;
+    try { r = await ask(shot); } catch (e) { if (!spare || !(e instanceof NoAnswer)) throw e; await this.anew(); r = await ask(spare); }
+    settle(r.way);
     return r;
   }
-  about(shot: Shot): Promise<About> { return this.here ? this.here.about(shot) : within(90000, this.ask<About>({ op: 'about', shot }, [shot.px.buffer as ArrayBuffer]), 'the background removal'); }
+  about(shot: Shot): Promise<About> { return this.here ? this.here.about(shot) : this.patient(90000, this.ask<About>({ op: 'about', shot }, [shot.px.buffer as ArrayBuffer])); }
+  /** Finds out whether the graphics chip is faster, once on each phone. */
+  async trial() {
+    if (this.here || way) return;
+    try { settle(await this.patient(30000, this.ask<Way | null>({ op: 'trial' }))); } catch (e) { if (!(e instanceof NoAnswer)) throw e; await this.anew(); }
+    try { localStorage.setItem(TOOK, JSON.stringify(took)); } catch { /* no storage here */ }
+  }
   get alone() { return !this.w; }
-  close() { this.w?.terminate(); this.here?.free(); for (const x of this.waiting.values()) x.no(new Cancelled()); this.waiting.clear(); }
+  close() { this.w?.terminate(); this.here?.free(); this.fail(new Cancelled()); try { localStorage.setItem(TOOK, JSON.stringify(took)); } catch { /* no storage here */ } }
 }
 let hands: Hand[] = [], resting: ReturnType<typeof setTimeout> | undefined, using = 0, broken = false;
 /** `n` helpers. */
@@ -302,15 +344,16 @@ async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob,
       n++;
       const r = (async () => {
         const like = as === 'people' ? null : await before, h = alone ? first : await take();
-        try { if (stop.aborted) throw new Cancelled(); return { f: await h.find(shot(d), { what: as, film: true, fine: c.fine, like: like ?? undefined, taps: here, search }), like }; } finally { if (!alone) give(h); }
+        try { if (stop.aborted) throw new Cancelled(); return { f: await h.find(shot(d), { what: as, film: true, fine: c.fine, like: like ?? undefined, taps: here, search }), like, h }; } finally { if (!alone) give(h); }
       })();
       r.catch(() => {});
       if (link) { near = r.then(({ f, like }) => (f.share > 5e-4 ? { mask: f.mask, w: d.width, h: d.height, age: 0 } : like && like.age < 6 ? { ...like, age: like.age + 1 } : null)); near.catch(() => {}); if (!p.back && !p.near && n === 1) start = near; }
       chain = chain.then(async () => { const { f } = await r; most = Math.max(most, f.share); if (f.share > 0.002) Object.assign(gone, { n: 0, last: tiny }); else gone.n++; pack.add(t, f.mask, lk, f.share); say(t); });
       chain.catch(() => {});
       open.push(chain);
-      if (team.length === 1 && n === 1) { // the first one finds out how fast this device is at what, and then the others come
-        if (!way && heavy) await aborted(stop, r);
+      // on a phone where nobody knows yet which engine is faster, they are compared on the first picture that is good for it
+      if (!way && (as !== 'people' || c.fine)) { const { f, h } = await aborted(stop, r); if (f.open) await aborted(stop, h.trial()); }
+      if (team.length === 1 && n === 1) { // then the others come
         team = await crew(heavy && way === 'gpu' ? 1 : clamp(Math.floor((navigator.hardwareConcurrency || 4) / 2), 1, 3));
         team.slice(1).forEach(give);
       }
