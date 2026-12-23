@@ -2,6 +2,8 @@
 /**
  * Uses the finished Android app on a phone or a simulated one that adb can see: real touches, Android's own keyboard, picker, camera and gallery.
  * Run: node tests/phones/android.mjs <app.apk> <folder for pictures and films>     Needs adb and ffmpeg. The phone's screen must be on and unlocked.
+ * At the end a simulated phone is filled to the brim, to see that the projects stay. On a real phone that is left out, because it takes the room from every other app
+ * for minutes: FULL=1 does it there too.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
@@ -123,7 +125,13 @@ const u = {
     for (const t0 = Date.now(); Date.now() - t0 < 20000 && front().includes(APP + '/');) await sleep(700);
     await sleep(2000); await u.shot('elsewhere');
     const where = / u\d+ (\S+)/.exec(front())?.[1] ?? front().slice(0, 120);
-    for (let i = 0; i < 5 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); await u.back(); await sleep(1500); }
+    for (let i = 0; i < 5 && !front().includes(APP + '/'); i++) {
+      if (asks()) await patience();
+      const was = front(); await u.back();
+      // a slow phone takes its time over that. Pressed again before something else is in front, the second one would reach the app and close what is open there
+      for (const t0 = Date.now(); Date.now() - t0 < 6000 && front() === was;) await sleep(500);
+      await sleep(1000);
+    }
     return where;
   },
   /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. True when the app is back with it. */
@@ -314,6 +322,11 @@ async function brim(drafts) {
   const saved = await until(() => !document.querySelector('.top .unk'), undefined, 30000).then(() => true, () => false), n = await drafts(), l = await run(() => [...document.querySelectorAll('.draft')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | '));
   check(saved && l.includes('Without any room'), 'and saves them by itself as soon as there is room', `${n} projects: ${l}`);
 }
+/** Gives the phone its room back, whatever became of the steps that took it. The loop that takes what becomes free has to end first. */
+async function tidy() {
+  try { sh('rm -f /data/local/tmp/taking; sleep 1; rm -f /data/local/tmp/full /data/local/tmp/full-*'); } catch (e) { console.log('     the files that fill the phone could not be removed:', String(e.message).slice(0, 200)); }
+  await run(() => void indexedDB.deleteDatabase('ballast')).catch(() => {});
+}
 async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); await aim(); }
 
 const clip = join(out, 'clip.mp4');
@@ -334,7 +347,12 @@ sh('logcat -c');
 await calm();
 await start();
 await calm(60000);
-try { await use(u); await full(); } catch (e) {
+try {
+  await use(u);
+  // Android itself knows a simulated phone by that mark, and adb calls them all emulator
+  if (process.env.FULL || sh('getprop ro.boot.qemu') === '1' || /^emulator-/.test(adb('get-serialno').trim())) await full().finally(tidy);
+  else console.log('     (a real phone is not filled to the brim, so whether the projects stay then was not tried. FULL=1 does it all the same)');
+} catch (e) {
   if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
   check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());
 }

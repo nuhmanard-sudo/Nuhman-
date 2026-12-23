@@ -8,20 +8,22 @@ import { join } from 'node:path';
 const here = new URL('.', import.meta.url).pathname;
 // long ones first, so that nothing waits alone at the end
 const ALL = [['phone:fits', 'phone.mjs', 'fits'], ['phone:light', 'phone.mjs', 'light'], ['tools', 'tools.mjs'], ['engine', 'engine.mjs'], ['smooth', 'smooth.mjs'], ['offline', 'offline.mjs'], ['phone:edit', 'phone.mjs', 'edit'], ['phone:make', 'phone.mjs', 'photo', 'templates', 'given', 'fresh'], ['phone:keep', 'phone.mjs', 'backup', 'camera', 'behind', 'closed', 'full'], ['phone:hands', 'phone.mjs', 'sound', 'touch'], ['phone:langs', 'phone.mjs', 'langs', 'online', 'fetched', 'send'], ['phone:ads', 'phone.mjs', 'ads'], ['cutout', 'cutout.mjs'], ['looks', 'looks.mjs'], ['phone:trial', 'phone.mjs', 'trial'], ['phone:speech', 'phone.mjs', 'speech'], ['phone:cutout', 'phone.mjs', 'cutout']];
-const want = process.argv.slice(2).filter((a) => !a.startsWith('-')), list = want.length ? want.flatMap((w) => { const m = ALL.filter(([n]) => n === w || n.split(':')[0] === w); return m.length ? m : w.startsWith('phone:') ? [[w, 'phone.mjs', w.slice(6)]] : []; }) : ALL;
-if (!list.length) { console.log(`There are: ${ALL.map(([n]) => n).join(', ')}, and phone:<name>`); process.exit(2); }
+const want = process.argv.slice(2).filter((a) => !a.startsWith('-')), none = [], list = want.length ? want.flatMap((w) => { const m = ALL.filter(([n]) => n === w || n.split(':')[0] === w); if (!m.length && !w.startsWith('phone:')) none.push(w); return m.length ? m : w.startsWith('phone:') ? [[w, 'phone.mjs', w.slice(6)]] : []; }) : ALL;
+// one name that is not there stops it all: the others would run alone, and the last line would say that everything passed
+if (none.length) { console.log(`There is no ${none.join(' and no ')}. There are: ${ALL.map(([n]) => n).join(', ')}, and phone:<name>`); process.exit(2); }
 
 const one = ([name, file, ...args]) => new Promise((done) => {
   // clips of its own: tests that run at once must not write into each other's files
   const dir = mkdtempSync(join(tmpdir(), 'kathrika-e2e-')), t0 = Date.now(), p = spawn(process.execPath, [join(here, file), ...args], { env: { ...process.env, KATHRIKA_TMP: dir } });
   let out = '';
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
-  p.on('close', (code) => {
+  p.on('close', (code, signal) => {
     rmSync(dir, { recursive: true, force: true });
-    const good = (out.match(/^ok /gm) ?? []).length;
-    console.log(`${code ? 'FAIL' : 'ok  '} ${name}: ${good} checks, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
-    if (code) console.log(out.split('\n').filter((l) => !/^ok |GL Driver/.test(l)).join('\n').slice(-3000));
-    done(!!code);
+    // a test that was ended from outside, or by Node itself when the memory ran out, has no code at all: it never got to its last check
+    const good = (out.match(/^ok /gm) ?? []).length, broke = code !== 0;
+    console.log(`${broke ? 'FAIL' : 'ok  '} ${name}: ${good} checks, ${((Date.now() - t0) / 1000).toFixed(0)}s${signal ? `, ended by ${signal}` : ''}`);
+    if (broke) console.log(out.split('\n').filter((l) => !/^ok |GL Driver/.test(l)).join('\n').slice(-3000));
+    done(broke);
   });
 });
 const queue = [...list], bad = [], next = async () => { for (let t = queue.shift(); t; t = queue.shift()) if (await one(t)) bad.push(t[0]); };

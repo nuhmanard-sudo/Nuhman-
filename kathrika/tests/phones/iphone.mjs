@@ -33,15 +33,18 @@ const photos = join(homedir(), 'Library/Developer/CoreSimulator/Devices', phone.
 const films = () => (existsSync(photos) ? readdirSync(photos, { recursive: true }).filter((f) => /\.(mp4|mov)$/i.test(f)).map((f) => join(photos, f)) : []);
 
 /* ---- the messages to Appium */
-let session = '', view = '', shots = 0;
+let session = '', view = '', shots = 0, lost = false, answers = false, opened = true, anew = 0;
+/** What went wrong in the page. Kept here and not in the page: the app is closed and opened on the way, and a page that is loaded anew knows nothing of the one before. */
+const errors = [];
 /** `fetch` gives up when there is no answer within five minutes. A slow Mac needs longer to get the helper on the phone ready. */
 const post = (method, url, body) => new Promise((ok, no) => {
   const q = request(url, { method, agent: false, timeout: 1500000, headers: { 'content-type': 'application/json', ...(body && { 'content-length': Buffer.byteLength(body) }) } }, (r) => { let s = ''; r.setEncoding('utf8').on('data', (d) => { s += d; }).on('end', () => ok([r.statusCode, s])).on('error', no); });
   q.on('timeout', () => q.destroy(new Error('Appium gave no answer for 25 minutes'))).on('error', no).end(body);
 });
 async function ask(method, path, body) {
-  const [code, said] = await post(method, SERVER + (session ? `/session/${session}` : '') + path, body && JSON.stringify(body)), { value } = JSON.parse(said);
-  if (code >= 400) throw new Error(`${value?.error ?? code}: ${String(value?.message ?? '').slice(0, 300)}`);
+  // once Appium has ended its session, or is gone itself, nothing more can be asked of the phone
+  const [code, said] = await post(method, SERVER + (session ? `/session/${session}` : '') + path, body && JSON.stringify(body)).catch((e) => { lost ||= e.code === 'ECONNREFUSED'; throw e; }), { value } = JSON.parse(said);
+  if (code >= 400) { lost ||= value?.error === 'invalid session id'; throw new Error(`${value?.error ?? code}: ${String(value?.message ?? '').slice(0, 300)}`); }
   return value;
 }
 const mobile = (what, o = {}) => ask('POST', '/execute/sync', { script: `mobile: ${what}`, args: [o] });
@@ -58,10 +61,28 @@ async function attach() {
   }
   await context(view);
 }
+/**
+ * In the page: writes down from now on what goes wrong there, as the Android test hears it from the web view: errors that nobody caught, and those that the app reports itself.
+ * An iPhone leaves the message out of an error's stack, so both are kept. True in a page that did not do so yet.
+ */
+const HEED = () => {
+  if (window.wrong) return false;
+  const l = (window.wrong = []), told = console.error.bind(console), words = (x) => String(x?.stack && !String(x.stack).includes(x.message) ? `${x}\n${x.stack}` : x?.stack ?? x).slice(0, 600);
+  addEventListener('error', (e) => l.push(words(e.error ?? e.message)));
+  addEventListener('unhandledrejection', (e) => l.push(words(e.reason)));
+  console.error = (...a) => { l.push(a.map(words).join(' ')); told(...a); };
+  return true;
+};
 async function run(f, ...a) {
+  answers = false;
   if (!view) await attach(); // it could not be reached a moment ago
-  const s = await ask('POST', '/execute/async', { args: [JSON.stringify(a)], script: `const done = arguments[arguments.length - 1], a = JSON.parse(arguments[0]); Promise.resolve().then(() => (${f})(...a)).then((v) => done(JSON.stringify({ v })), (e) => done(JSON.stringify({ e: String(e && e.stack || e) })));` });
+  // every call sees to it that the page keeps what goes wrong, and brings along what came since the last one: so no way of getting a new page is missed
+  const s = await ask('POST', '/execute/async', { args: [JSON.stringify(a)], script: `const done = arguments[arguments.length - 1], a = JSON.parse(arguments[0]), fresh = (${HEED})(), end = (o) => done(JSON.stringify({ ...o, fresh, wrong: window.wrong.splice(0) })); Promise.resolve().then(() => (${f})(...a)).then((v) => end({ v }), (e) => end({ e: String(e && e.stack || e) }));` });
   const r = JSON.parse(s);
+  answers = true; errors.push(...r.wrong);
+  // A page that did not keep its list yet is a new one. Unless the test has just opened the app, the phone has loaded the page anew by itself, which it does when the page's own process has ended
+  if (r.fresh && !opened) anew++;
+  opened = false;
   if (r.e) throw new Error(r.e);
   return r.v;
 }
@@ -81,7 +102,10 @@ const question = () => mobile('alert', { action: 'getButtons' }).catch(() => [])
 
 const u = {
   run, until,
-  async shot(name) { simctl('io', phone.udid, 'screenshot', join(out, `${String(++shots).padStart(2, '0')}-${name}.png`)); },
+  /** A picture of the screen. On a busy Mac it does not always come. That is no fault of the step, and waiting long for it leaves Appium without a word until it gives up. */
+  async shot(name) {
+    try { execFileSync('xcrun', ['simctl', 'io', phone.udid, 'screenshot', join(out, `${String(++shots).padStart(2, '0')}-${name}.png`)], { timeout: 60000, killSignal: 'SIGKILL' }); } catch (e) { log(`no picture of the screen this time (${name}):`, String(e.message).split('\n')[0].slice(0, 200)); }
+  },
   async tap(sel, text) {
     let at = null;
     for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? ''); if (!at) await sleep(250); }
@@ -142,6 +166,7 @@ const u = {
   async gallery() {
     const file = films().filter((f) => !had.has(f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
     if (!file) return '';
+    had.add(file); // no film is handed out twice: when the next one is not saved, the one before must not stand in for it
     copyFileSync(file, join(out, 'Kathrika.mp4'));
     const input = new Input({ source: new FilePathSource(file), formats: ALL_FORMATS }), v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
     return `${v?.codec} ${v?.displayWidth}x${v?.displayHeight}, sound ${a?.codec}, ${(await input.computeDuration()).toFixed(2)} s, ${(statSync(file).size / 1e6).toFixed(1)} MB`;
@@ -179,7 +204,14 @@ const u = {
     if (way) log(`${way} handed over the file`);
     return !!way;
   },
-  async restart() { await context('NATIVE_APP'); await mobile('terminateApp', { bundleId: APP }); await sleep(1000); await mobile('launchApp', { bundleId: APP }); await sleep(2000); await attach(); },
+  async restart() {
+    // what went wrong in the page that goes now is fetched first, if that page still answers: one that does not would keep Appium waiting
+    if (answers) await Promise.race([run(() => 0), sleep(15000)]).catch(() => {});
+    answers = false;
+    await context('NATIVE_APP'); await mobile('terminateApp', { bundleId: APP }); await sleep(1000); await mobile('launchApp', { bundleId: APP }); opened = true; await sleep(2000); await attach();
+  },
+  /** Whether Appium has let go of the phone. No step can be taken then, so the test ends instead of failing each one. */
+  gone: () => lost,
 };
 
 const had = new Set(films());
@@ -200,13 +232,15 @@ await ask('POST', '/timeouts', { script: 600000 });
 log(`iOS ${c?.platformVersion ?? c?.['appium:platformVersion'] ?? ''}, the app is open`);
 try {
   await attach();
-  await run(() => { window.wrong = []; addEventListener('error', (e) => window.wrong.push(String(e.error?.stack ?? e.message))); addEventListener('unhandledrejection', (e) => window.wrong.push(String(e.reason?.stack ?? e.reason))); });
   await use(u);
-} catch (e) { check(false, 'every step can be taken', e.message.slice(0, 300)); await Promise.resolve().then(() => u.shot('stuck')).catch(() => {}); }
-const wrong = await run(() => window.wrong ?? []).catch(() => []);
-check(!wrong.length, 'the page reported no errors', wrong.slice(0, 6).join(' || ').slice(0, 1500));
-const reports = join(homedir(), 'Library/Logs/DiagnosticReports'), crash = existsSync(reports) ? readdirSync(reports).filter((f) => /^App-.*\.ips$/.test(f) && statSync(join(reports, f)).mtimeMs > began) : [];
-check(!crash.length, 'the app never crashed', crash.length ? readFileSync(join(reports, crash[0]), 'utf8').slice(0, 1500) : '');
+} catch (e) { check(false, lost ? 'Appium stays with the phone to the end' : 'every step can be taken', `${lost ? 'the steps after this one could not be tried: ' : ''}${e.message.slice(0, 300)}`); await Promise.resolve().then(() => u.shot('stuck')).catch(() => {}); }
+// the last of what went wrong. A page that cannot be asked any more may have had more of it, so that is no clean end either
+await run(() => 0).catch((e) => errors.push(`the page could not be asked at the end: ${e.message.slice(0, 200)}`));
+check(!errors.length, 'the page reported no errors', errors.slice(0, 6).join(' || ').slice(0, 1500));
+// The page runs in processes of its own beside the app's, and when one of those ends badly the app lives on and loads the page anew. The Mac names each report after its process
+const reports = join(homedir(), 'Library/Logs/DiagnosticReports'), ended = existsSync(reports) ? readdirSync(reports).filter((f) => f.endsWith('.ips') && statSync(join(reports, f)).mtimeMs > began) : [], crash = ended.filter((f) => /^(App|com\.apple\.WebKit\.)/.test(f));
+if (ended.length) log('programs on this Mac that ended badly meanwhile:', ended.join(', ').slice(0, 1500));
+check(!crash.length && !anew, 'the app never crashed', [anew && `its page was loaded anew ${anew} time(s) without the app having been closed`, crash.join(', '), crash.length && readFileSync(join(reports, crash[0]), 'utf8').slice(0, 1500)].filter(Boolean).join('; '));
 await ask('DELETE', '').catch(() => {});
 console.log(failures() ? `${failures()} step(s) went wrong` : 'All good on the iPhone');
 process.exit(failures() ? 1 : 0);

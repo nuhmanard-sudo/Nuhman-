@@ -179,6 +179,8 @@ const GOOGLE = () => {
   a.addListener('banner', (e) => window.asked.push({ what: e.here ? 'there is a small one' : 'no small one', why: e.why, at: now() }));
   return true;
 };
+/** In the page: the ad over the whole screen that the app has asked for and neither shown nor let go of since. Only such a one can come when a finished film is left. */
+const WAITS = () => { const l = window.asked ?? [], i = l.findLastIndex((e) => e.what === 'fetchFull'); return i < 0 || l.slice(i).some((e) => e.what === 'showFull' || e.what === 'dropFull') ? null : l[i]; };
 /** In the page: what was written down since the last time. */
 const ASKED = () => { const from = window.told ?? 0; window.told = window.asked?.length ?? 0; return (window.asked ?? []).slice(from).map(({ at, took, ...e }) => `${(at / 1000).toFixed(1)} s ${JSON.stringify(e)}${took > 500 ? ` after ${(took / 1000).toFixed(1)} s` : ''}`).join('\n       '); };
 /** In the page: the room for the small ad, once it is there. */
@@ -190,6 +192,22 @@ const SEEN = async () => {
   const words = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().height).map((e) => (e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300), v = visualViewport, t = performance.now();
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
   return { drawn: `${Math.round(performance.now() - t)} ms`, page: document.querySelector('.hero') ? 'home' : document.querySelector('.ed') ? 'editor' : document.body.innerText.slice(0, 80), clips: document.querySelectorAll('.it').length, tools: words('.tool'), sheet: words('.sheet'), over: words('.veil, .xp, .cam, .toast'), touched: window.touched?.slice(-6).map(([what, on, at]) => `${what} on ${on}, ${((performance.now() - at) / 1000).toFixed(1)} s ago`), field: document.activeElement?.tagName, room: [innerHeight, Math.round(v.height), Math.round(v.offsetTop)] };
+};
+
+/** In the page: how many seconds the app found in a work from the internet, once it has stored it. */
+const LENGTH = async (src) => { const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }), db = await ask(indexedDB.open('kathrika', 1)), l = await ask(db.transaction('assets').objectStore('assets').getAll()); db.close(); return l.find((a) => a.credit?.src === src)?.dur ?? 0; };
+/** Where the song and the small speech model lie that the steps below fetch, as src/data/audio/online.ts and src/engine/recognise/models.ts name them. */
+const SONG = 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3';
+const MODEL = ['shruti.json', 'frontend.onnx', 'encoder.onnx', 'decoder.onnx'].map((f) => `https://huggingface.co/udgamlabs/Shruti-ONNX/resolve/a15d53d46583a36213432797e4f5318d9f552437/ml/onnx-int8/${f}`);
+/**
+ * Whether the network is to blame when the app says that something could not be fetched. A site that lets only a few requests through says so itself. Other words that blame the
+ * network are only believed when this machine, whose network the simulated phones use, does not get the first byte of those files either: no answer, or one that turns it away.
+ * When the site hands them out, or says that they are not there, it was the app: its downloader, its own checks of what came, or the place where it asks.
+ */
+const network = async (said, files) => {
+  if (!/needs the internet|could not be loaded/.test(said)) return { down: /few requests/.test(said), got: '' };
+  const l = await Promise.all(files.map((url) => fetch(url, { headers: { range: 'bytes=0-0' }, signal: AbortSignal.timeout(30000) }).then((r) => { void r.body?.cancel(); return r.status; }, (e) => `no answer (${e.cause?.code ?? e.name})`)));
+  return { down: l.some((x) => typeof x !== 'number' || x === 403 || x === 429 || x >= 500), got: ` This machine gets from that site: ${[...new Set(l)].join(', ')}` };
 };
 
 export async function use(u) {
@@ -243,21 +261,32 @@ export async function use(u) {
   if (u.frame) console.log('     the decoder answers:', JSON.stringify(await u.run(DECODES, u.frame)));
 
   /** Google's side of the ads. Its views are no part of the page, so the phone itself is asked where they are. Test builds get Google's test ads. */
-  const google = { asked: () => u.run((what) => window.asked?.findLast((e) => e.what === what) ?? null, 'fetchFull'), note: async () => { const l = await u.run(ASKED).catch((e) => e.message); if (l) console.log(`       ${l}`); } };
+  const google = { asked: () => u.run(WAITS), note: async () => { const l = await u.run(ASKED).catch((e) => e.message); if (l) console.log(`       ${l}`); } };
   const small = async () => {
-    const said = (what) => u.run((w) => window.asked.findLast((e) => e.what === w) ?? null, what), t0 = Date.now();
-    for (let i = 0; Date.now() - t0 < 90000 && !await said('there is a small one') && !await said('no small one'); i++) { if (i % 8 === 7 || (await said('ask'))?.took === undefined && await said('ask')) await u.agree?.(); await sleep(1500); }
+    const said = (what) => u.run((w) => window.asked.findLast((e) => e.what === w) ?? null, what), word = () => u.run(() => window.asked.findLast((e) => e.what.endsWith('small one')) ?? null);
+    /** The room for the small ad, and what of Google's lies on the phone: in that room, if all is well. */
+    const look = async () => { const room = await u.run(STRIP); return [room, room ? await u.ads() : []]; };
+    const within = ([room, l]) => { const [x, y, w, h] = room ?? []; return !!room && l.some(({ at: [a, b, c, d] }) => a >= x - 3 && b >= y - 3 && a + c <= x + w + 3 && b + d <= y + h + 3 && c > w / 2); };
+    // The app asks for its first ad a moment after its start, and Google's word about that one has mostly come before this test listens. So an ad that is seen to lie there ends the wait as well
+    const wait = async (ms) => { for (let i = 0, t0 = Date.now(); Date.now() - t0 < ms && !await word() && !within(await look()); i++) { if (i % 8 === 7 || (await said('ask'))?.took === undefined && await said('ask')) await u.agree?.(); await sleep(1500); } };
+    await wait(90000);
+    // Neither a word nor a room: Google may have said no before the test listened. The app asks once more when somebody comes back to the first page, a minute after that no at the earliest
+    if (!await word() && !await u.run(STRIP)) { await open('.page.set', '.quick button', 'Settings'); await home(); await wait(40000); }
     await sleep(1500); await u.shot('small-ad');
-    const room = await u.run(STRIP), l = room ? await u.ads() : [], none = await said('no small one');
+    const [room, l] = await look(), last = await word();
     await google.note();
-    if (none) return console.log('     Google has no ad right now, so this was not tried:', none.why);
-    const [x, y, w, h] = room ?? [0, 0, 0, 0], page = await u.run(() => { const r = document.querySelector('.page').getBoundingClientRect(); return [Math.round(r.bottom), innerWidth, innerHeight]; });
-    check(room && l.some(({ at: [a, b, c, d] }) => a >= x - 3 && b >= y - 3 && a + c <= x + w + 3 && b + d <= y + h + 3 && c > w / 2), 'a small ad lies in the room that the first page keeps for it', `room ${room}, on the phone ${JSON.stringify(l).slice(0, 400)}`);
+    if (last?.what === 'no small one') return console.log('     Google has no ad right now, so this was not tried:', last.why);
+    const [, y, , h] = room ?? [0, 0, 0, 0], page = await u.run(() => { const r = document.querySelector('.page').getBoundingClientRect(); return [Math.round(r.bottom), innerWidth, innerHeight]; });
+    check(within([room, l]), 'a small ad lies in the room that the first page keeps for it', `room ${room}, on the phone ${JSON.stringify(l).slice(0, 400)}`);
     check(room && page[0] <= y - 8 && y + h <= page[2] + 1, 'and covers nothing of the page', `the page ends at ${page[0]}, the ad begins at ${y}, the screen ends at ${page[2]}`);
   };
-  /** Leaves the page of a finished film. That is the only moment for an ad over the whole screen. */
-  const leave = async () => {
+  /** Leaves the page of a finished film. That is the only moment for an ad over the whole screen. `made`: the film has just been made there, so the app has asked for that ad if it has any. */
+  const leave = async (made) => {
     const gone = () => !document.querySelector('.xp'), size = () => u.run(() => [innerWidth, innerHeight].join('×')), was = await size(), ad = await google.asked();
+    // an app that has asked for small ads has Google's part awake, and nothing but a fault keeps it from asking for this one. Without small ones the test cannot know whether there are ads at all
+    const strips = made && !ad ? await u.run(() => window.asked?.some((e) => e.what === 'banner')) : undefined;
+    if (strips) check(false, 'the app asks for an ad over the whole screen when a film is finished', 'it has asked for small ones, but not for this one');
+    else if (strips === false) console.log('     the app has asked Google for no ad since the test listens, so none was looked for after the film');
     await u.tap('.xp header .ib');
     if (!ad?.says?.ready) { if (ad) console.log('     Google has no ad for after the film:', JSON.stringify(ad.says)); return void await u.until(gone, undefined, 6000); }
     const seen = await u.closeAd();
@@ -306,10 +335,12 @@ export async function use(u) {
   });
 
   await part("words, with the phone's keyboard and the one that turns English letters into Malayalam", editor, async () => {
-    await open('.sheet textarea', '.ed .tool', 'Text'); await u.tap('.sheet .seg button', 'Phone keyboard'); await u.tap('.sheet textarea'); await sleep(2500);
+    await open('.sheet textarea', '.ed .tool', 'Text'); await u.tap('.sheet .seg button', 'Phone keyboard'); await u.tap('.sheet textarea');
+    // the page marks itself when it knows of a keyboard, which can take a while on a slow machine. Without one nothing is tried here: any field is above a keyboard that is not there
+    await u.until(() => document.body.classList.contains('kb'), undefined, 8000).catch(() => {}); await sleep(1500);
     const room = await u.run(() => { const r = document.querySelector('.sheet textarea').getBoundingClientRect(), v = visualViewport; return { bottom: Math.round(r.bottom), seen: Math.round(v.offsetTop + v.height), page: innerHeight, open: document.body.classList.contains('kb') }; });
     await u.shot('keyboard');
-    check(room.bottom <= room.seen + 1, 'the words stay above the keyboard', JSON.stringify(room));
+    check(room.open && room.bottom <= room.seen + 1, 'the words stay above the keyboard', `${room.open ? '' : 'the page knows of no keyboard: '}${JSON.stringify(room)}`);
     await u.tap('.sheet .seg button', 'Manglish'); await u.tap('.sheet textarea');
     await u.type('ente keralam '); await sleep(1500);
     const words = await u.run(() => document.querySelector('.sheet textarea').value.trim());
@@ -359,7 +390,7 @@ export async function use(u) {
     check(!!file, 'and the phone has it', file);
     await right('it');
     if (u.shared) { await u.tap('.xp-a .btn', 'Share'); await sleep(2500); await u.shot('share'); check(await u.shared(), 'the list of apps to share with opens'); }
-    await leave(); await sleep(500);
+    await leave(true); await sleep(500);
   });
 
   /** A film with so many bytes that the app writes it into a file of its own while it is made. */
@@ -398,9 +429,10 @@ export async function use(u) {
     for (let i = 0; i < 10 && !await u.until(there, '.xp-a, .xp-e', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
     const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : document.querySelector('.xp-e')?.textContent ?? ''));
     if (!check(await u.run(there, '.xp-a'), 'an export goes on when the app is back', `${was} when it was left, ${then} after 8 s in another app, ${made}, ${Math.round((Date.now() - t0) / 1000)} s`)) return;
-    await u.tap('.xp-a .btn.pri'); await u.allow?.(); await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => {}); await sleep(800);
+    await u.tap('.xp-a .btn.pri'); await u.allow?.();
+    check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved'); await sleep(800);
     const file = await u.gallery();
-    check(long > 0 && Math.abs(lasts(file) - long) < 0.2, 'and nothing is missing in the film', file);
+    check(long > 0 && Math.abs(lasts(file) - long) < 0.2, 'and nothing is missing in the film', file || 'the phone has no new film');
     await right('the film that waited for the app'); await lies(); await goOn(); await goes();
   });
 
@@ -447,17 +479,18 @@ export async function use(u) {
   if (await u.run(() => !!window.Capacitor?.isNativePlatform?.())) await part('a song from the internet', editor, async () => {
     await open('.sheet .snd', '.ed .tool', 'Sound'); await u.tap('.sheet .chips button', 'Music'); await u.tap('.sheet .chips button', 'Happy'); await u.until(there, '.sheet .snd .add[aria-label="Add: Carefree"]', 20000);
     const before = await u.run(count, '.it.k-audio'), t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
-    await u.tap('.sheet .snd .add', 'Add: Carefree');
+    await u.run(LISTEN); await u.tap('.sheet .snd .add', 'Add: Carefree');
     let said = '', added = false;
-    for (; Date.now() - t0 < 180000 && !added; await sleep(1000)) {
+    for (; Date.now() - t0 < 180000 && !added && !said; await sleep(1000)) {
       added = await u.run(count, '.it.k-audio') > before;
-      const now = await u.run(() => document.querySelector('.toast')?.textContent ?? '');
-      if (/needs the internet|could not be loaded|few requests|may not load|not enough/.test(now)) { said = now; break; }
+      said = await u.run(() => window.said.find((x) => /needs the internet|could not be loaded|few requests|may not load|not enough/.test(x)) ?? ''); // also when it has gone again by now
     }
     await sleep(1500); await u.shot('song');
-    const kept = added ? await u.run(() => { const e = [...document.querySelectorAll('.it.k-audio')].at(-1); return `${e.textContent.trim().slice(0, 40)}, ${Math.round(e.getBoundingClientRect().width)} points wide`; }) : '';
-    if (!added && /needs the internet|could not be loaded|few requests/.test(said)) console.log(`     the song could not be fetched from here (${since()}): ${said}`);
-    else check(added, 'a song from the internet goes into the video', `${kept || said || 'nothing happened'} (${since()})`);
+    const kept = added ? await u.run(() => { const e = [...document.querySelectorAll('.it.k-audio')].at(-1); return `${e.textContent.trim().slice(0, 40)}, ${Math.round(e.getBoundingClientRect().width)} points wide`; }) : '', net = await network(added ? '' : said, [SONG]);
+    // the list of the music gives 205 seconds for this song. One that came only in part is shorter, and goes into the video all the same
+    const secs = added ? await u.until(LENGTH, SONG, 20000).catch(() => 0) : 0;
+    if (net.down) console.log(`     the song could not be fetched from here (${since()}): ${said}${net.got}`);
+    else check(added && Math.abs(secs - 205) < 3, 'a song from the internet goes into the video', `${kept ? `${kept}, ${secs ? `${secs.toFixed(1)} s of it are on the phone` : 'and the app has stored nothing of it'}` : said || 'nothing happened'}${net.got} (${since()})`);
   });
 
   // The small speech model is fetched from where it lives, and listens to the clip. Nobody talks in it: what counts here is that a phone gets that far.
@@ -466,16 +499,18 @@ export async function use(u) {
     await open('.sheet', '.ed .tool', 'Captions'); await open('.hear', '.sheet .pill', 'From the speech'); await u.shot('speech');
     await u.tap('.hear .li', 'Malayalam, small');
     const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
-    await u.tap('.hear .btn.pri');
+    await u.run(LISTEN); await u.tap('.hear .btn.pri');
     let said = '';
     for (let told = Date.now(), was = ''; Date.now() - t0 < 600000 && !said; await sleep(1200)) {
-      const now = await u.run(() => ({ going: (document.querySelector('.hear-n')?.innerText ?? '').replace(/\s+/g, ' ').replace(/ Stop$/, ''), toast: document.querySelector('.toast')?.textContent ?? '' })).catch(() => ({ going: was, toast: '' }));
-      if (/Lines added|No speech|could not|needs the internet|few requests|may not load|not enough/.test(now.toast)) said = now.toast;
+      // the good end stays on the screen for two seconds only, so it is taken from what was said meanwhile
+      const now = await u.run(() => ({ going: (document.querySelector('.hear-n')?.innerText ?? '').replace(/\s+/g, ' ').replace(/ Stop$/, ''), toast: window.said.find((x) => /Lines added|No speech|could not|needs the internet|few requests|may not load|not enough/.test(x)) ?? '' })).catch(() => ({ going: was, toast: '' }));
+      if (now.toast) said = now.toast;
       else if (now.going.replace(/ \d+%/, '') !== was.replace(/ \d+%/, '') || Date.now() - told > 30000) { console.log(`     after ${since()}: ${now.going || 'nothing on the screen'}`); told = Date.now(); was = now.going; }
     }
     await u.shot('heard');
-    if (/needs the internet|could not be loaded|few requests/.test(said)) console.log(`     the model could not be fetched from here (${since()}): ${said}`);
-    else check(/^Lines added: \d+$|^No speech was found/.test(said), 'the phone fetches a speech model and lets it listen', `${said || 'it said nothing'} (${since()})`);
+    const net = await network(said, MODEL);
+    if (net.down) console.log(`     the model could not be fetched from here (${since()}): ${said}${net.got}`);
+    else check(/^Lines added: \d+$|^No speech was found/.test(said), 'the phone fetches a speech model and lets it listen', `${said || 'it said nothing'}${net.got} (${since()})`);
   });
 
   // with a project open, as when a phone needs the memory for something else
@@ -501,13 +536,19 @@ export async function use(u) {
     if (await u.run(() => !!window.Capacitor?.isNativePlatform?.())) check(/\b(?!0\.0 GB)\d+\.\d GB of \d+\.\d GB free on the phone/.test(room), 'and how much room there is', room);
     // Chrome once took it for 4 GB when a film's file had gone, and stored nothing any more
     check(/^Storage 0\.\d GB/.test(room) && !/no room/.test(room), 'the browser does not believe that more is stored than there is', room);
-    // on a slow network Google has not answered yet at times: the report says that then, and not nothing
-    if (ads) check(/^Ads: on; small ones: (shown|none|asked for, no answer yet)/m.test(text), 'and how it went with the ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
+    // on a slow network Google has not answered yet at times, or its part has not even started: the report says that then with the reason, and not nothing
+    if (ads) check(/^Ads: (on; small ones: (shown|none|asked for, no answer yet)|not started(;| \().+)/m.test(text), 'and how it went with the ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
     if (u.elsewhere) check(u.ownGallery ? new RegExp(`^Photos and videos: ${u.ownGallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
   });
 
   // everything that moves in it has to be drawn
-  await part('a ready template', home, async () => { await u.tap('.tstrip .tcard'); await sleep(4000); await u.shot('template'); await seen('the template'); });
+  await part('a ready template', home, async () => {
+    await u.tap('.tstrip .tcard');
+    const opened = check(await u.until(there, '.tview', 10000).catch(() => false), 'a ready template opens');
+    await sleep(4000); await u.shot('template'); await seen('the template');
+    // the line under its picture shows how far it has played
+    if (opened) check(await u.until(() => parseFloat(document.querySelector('.tview .tbar i')?.style.width) > 0, undefined, 15000).catch(() => false), 'and plays');
+  });
 
   if (u.give && !u.late) await part('"Share" in the gallery, with this app chosen', home, handed);
 
