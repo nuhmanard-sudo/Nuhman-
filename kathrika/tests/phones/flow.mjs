@@ -164,7 +164,9 @@ const UNSHADED = () => [...document.querySelectorAll('[data-more]')].flatMap((e)
 /** In the page: remembers all that the app says for a moment. */
 const LISTEN = () => {
   window.said = [];
-  window.ears ??= new MutationObserver(() => { for (const e of document.querySelectorAll('.toast')) if (window.said.at(-1) !== e.textContent) window.said.push(e.textContent); });
+  // what is on the screen already belongs to the step before: it counts only once it says something else
+  window.stale = new Map([...document.querySelectorAll('.toast')].map((e) => [e, e.textContent]));
+  window.ears ??= new MutationObserver(() => { for (const e of document.querySelectorAll('.toast')) if (window.stale.get(e) !== e.textContent && window.said.at(-1) !== e.textContent) { window.stale.delete(e); window.said.push(e.textContent); } });
   window.ears.observe(document.body, { childList: true, subtree: true, characterData: true });
 };
 /** In the page: from now on writes down what the app asks Google's side about ads, and what that answers. False in an app that can have none. */
@@ -179,6 +181,11 @@ const GOOGLE = () => {
   a.addListener('banner', (e) => window.asked.push({ what: e.here ? 'there is a small one' : 'no small one', why: e.why, at: now() }));
   return true;
 };
+/**
+ * In the page: what this build has of ads, as its own side says. One without ad numbers, as the Play Store build until its owner enters them, has none;
+ * one with only the number of the ad over the whole screen has no small ones.
+ */
+const HAS = async () => { const s = await window.Capacitor?.Plugins?.KathrikaAds?.look().catch(() => null); return { any: !!s?.has, small: !!s?.has && s.small !== false }; };
 /** In the page: the ad over the whole screen that the app has asked for and neither shown nor let go of since. Only such a one can come when a finished film is left. */
 const WAITS = () => { const l = window.asked ?? [], i = l.findLastIndex((e) => e.what === 'fetchFull'); return i < 0 || l.slice(i).some((e) => e.what === 'showFull' || e.what === 'dropFull') ? null : l[i]; };
 /** In the page: what was written down since the last time. */
@@ -303,7 +310,15 @@ export async function use(u) {
     check(await u.until(() => !document.querySelector('.xp'), undefined, 6000).catch(() => false), 'whoever goes on working on it gets no ad');
   };
 
-  if (await u.run(GOOGLE)) await part('a small ad on the first page', home, small); // also because Google may have to ask something before all else
+  // What a build has of ads is asked of the build itself. One without them must show none and keep no room for one, and that is looked at as well
+  const has = await u.run(GOOGLE) ? await u.run(HAS).catch(() => ({ any: false, small: false })) : null;
+  if (has) console.log(`     ads in this build: ${has.small ? 'small ones, and one after a film' : has.any ? 'only the one after a film' : 'none'}`);
+  if (has?.small) await part('a small ad on the first page', home, small); // also because Google may have to ask something before all else
+  else if (has) await part('no ad on the first page', home, async () => {
+    await sleep(4000); await u.shot('no-ad');
+    const l = u.ads ? await u.ads() : [], room = await u.run(STRIP);
+    check(!room && !l.length, 'a build without small ads shows none on the first page and keeps no room for one', `room ${room}, on the phone ${JSON.stringify(l).slice(0, 300)}`);
+  });
 
   /** "New project" with a clip from the phone's own picker. */
   const picked = async () => {
@@ -493,12 +508,13 @@ export async function use(u) {
     else check(added && Math.abs(secs - 205) < 3, 'a song from the internet goes into the video', `${kept ? `${kept}, ${secs ? `${secs.toFixed(1)} s of it are on the phone` : 'and the app has stored nothing of it'}` : said || 'nothing happened'}${net.got} (${since()})`);
   });
 
-  // The small speech model is fetched from where it lives, and listens to the clip. Nobody talks in it: what counts here is that a phone gets that far.
+  // The small speech model is fetched from where it lives, and listens to the clip. Where the test's machine has a voice, somebody talks in the clip
+  // (tests/phones/clip.mjs), and words of that must be written down. Without a voice the clip has a tone, and what counts is that a phone gets that far.
   // Whether the site can be reached from this machine has nothing to do with the app, so that alone is only noted
   await part('captions from speech', editor, async () => {
     await open('.sheet', '.ed .tool', 'Captions'); await open('.hear', '.sheet .pill', 'From the speech'); await u.shot('speech');
     await u.tap('.hear .li', 'Malayalam, small');
-    const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
+    const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`, words = () => u.run(() => [...document.querySelectorAll('.it')].map((e) => e.textContent.replace(/\s+/g, ' ').trim())), before = await words();
     await u.run(LISTEN); await u.tap('.hear .btn.pri');
     let said = '';
     for (let told = Date.now(), was = ''; Date.now() - t0 < 600000 && !said; await sleep(1200)) {
@@ -511,6 +527,11 @@ export async function use(u) {
     const net = await network(said, MODEL);
     if (net.down) console.log(`     the model could not be fetched from here (${since()}): ${said}${net.got}`);
     else check(/^Lines added: \d+$|^No speech was found/.test(said), 'the phone fetches a speech model and lets it listen', `${said || 'it said nothing'}${net.got} (${since()})`);
+    if (!net.down && u.spoken && /^(Lines added|No speech)/.test(said)) {
+      await sleep(1500);
+      const lines = (await words()).filter((x) => !before.includes(x));
+      check(u.spoken.test(lines.join(' ')), 'and writes down words that are said in the clip', lines.join(' | ') || said);
+    }
   });
 
   // with a project open, as when a phone needs the memory for something else
@@ -527,7 +548,8 @@ export async function use(u) {
 
   await part('the report of a problem', home, async () => {
     const ads = await u.run(GOOGLE);
-    if (ads) { await u.until(STRIP, undefined, 40000).catch(() => {}); await google.note(); } // they come again after a start
+    if (ads && has?.small) await u.until(STRIP, undefined, 40000).catch(() => {}); // they come again after a start
+    if (ads) await google.note();
     await open('.page.set', '.quick button', 'Settings'); await open('.rep .btn.pri:not([disabled])', '.li', 'Report a problem'); await u.shot('report');
     const text = await u.run(() => document.querySelector('.rep pre').textContent);
     console.log(text.replace(/^/gm, '     | '));
@@ -537,7 +559,9 @@ export async function use(u) {
     // Chrome once took it for 4 GB when a film's file had gone, and stored nothing any more
     check(/^Storage 0\.\d GB/.test(room) && !/no room/.test(room), 'the browser does not believe that more is stored than there is', room);
     // on a slow network Google has not answered yet at times, or its part has not even started: the report says that then with the reason, and not nothing
-    if (ads) check(/^Ads: (on; small ones: (shown|none|asked for, no answer yet)|not started(;| \().+)/m.test(text), 'and how it went with the ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
+    if (ads && has?.small) check(/^Ads: (on; small ones: (shown|none|asked for, no answer yet)|not started(;| \().+)/m.test(text), 'and how it went with the ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
+    else if (ads && has?.any) check(/^Ads: .*small ones: no number in this build/m.test(text), 'and that this build has no small ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
+    else if (ads) check(!/^Ads:/m.test(text), 'and nothing about ads, of which this build has none', /^Ads.*/m.exec(text)?.[0]);
     if (u.elsewhere) check(u.ownGallery ? new RegExp(`^Photos and videos: ${u.ownGallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
   });
 

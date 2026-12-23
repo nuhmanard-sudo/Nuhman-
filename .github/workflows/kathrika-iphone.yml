@@ -29,8 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg > /dev/null
-      - run: ffmpeg -v error -f lavfi -i testsrc2=s=720x1280:r=30:d=6 -f lavfi -i sine=f=440:d=6:r=48000 -c:v libx264 -pix_fmt yuv420p -g 60 -c:a aac -shortest clip.mp4
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg espeak-ng > /dev/null
+      # a voice says a sentence in it, so that the captions from speech have something to write down
+      - run: node kathrika/tests/phones/clip.mjs clip.mp4 voice
       - uses: actions/upload-artifact@v7
         with:
           path: clip.mp4
@@ -111,7 +113,7 @@ jobs:
           mkdir -p phone
           nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --keep-alive-timeout 3600 --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &
           until curl -sf http://127.0.0.1:4723/status > /dev/null; do [ $SECONDS -lt 120 ] || { tail -n 60 phone/appium.txt; exit 1; }; sleep 2; done
-          node tests/phones/iphone.mjs "$PWD/ios/App/build/Build/Products/Debug-iphonesimulator/App.app" film/clip.mp4 phone || {
+          CLIP_TALKS=1 node tests/phones/iphone.mjs "$PWD/ios/App/build/Build/Products/Debug-iphonesimulator/App.app" film/clip.mp4 phone || {
             echo '--- apps and pages that its inspector saw'; grep -oE '(name|bundleId|title|url): .*' phone/appium.txt | sort | uniq -c | sort -rn | head -n 40
             echo '--- the last words of Appium'; tail -n 80 phone/appium.txt | cut -c1-400; exit 1; }
       - uses: actions/upload-artifact@v7

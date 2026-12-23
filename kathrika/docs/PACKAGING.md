@@ -282,7 +282,10 @@ without internet, and it updates itself the next time it is opened with a connec
 | A gallery for a simulated phone, which has none of a phone maker's: the app is to find it and ask it for photos and videos | `sh tests/phones/gallery/build.sh <gallery.apk>` (needs `ANDROID_HOME` and a JDK, no Gradle) |
 | The app's search for the phone's gallery, on played phones of many makers (Samsung, Xiaomi, Oppo, a phone with Google Photos alone …), and what it makes of galleries that answer oddly or cannot be opened | `sh tests/android/run.sh <android-all.jar>` (needs a JDK; the jar is `org.robolectric:android-all` from Maven) |
 | The same on a simulated iPhone, on a Mac | `node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures>` |
+| The video that both edit: a test picture in which a voice says a sentence, for the captions from speech | `node tests/phones/clip.mjs <clip.mp4>` (needs `ffmpeg`; `espeak-ng` for the voice, else the clip has a tone) |
 
 `icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. `android.mjs` needs `adb` and `ffmpeg`,
-`iphone.mjs` needs Xcode and a running [Appium](https://appium.io) with its driver for iPhones. On GitHub both run on simulated phones after every
+`iphone.mjs` needs Xcode and a running [Appium](https://appium.io) with its driver for iPhones. The last part of `android.mjs`, which fills the phone
+to the brim to see that the projects stay, runs on a simulated phone only: on a real one it would take the room from every other app for minutes
+(`FULL=1` asks for it there too). Both ask the app what ads the build has: one without ad numbers must show none and keep no room for one. On GitHub both run on simulated phones after every
 change. Their pictures are kept under **Artifacts** as `kathrika-android-phone` and `kathrika-iphone-phone`.

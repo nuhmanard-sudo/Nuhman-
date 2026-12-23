@@ -2,6 +2,7 @@
 /**
  * Uses the finished Android app on a phone or a simulated one that adb can see: real touches, Android's own keyboard, picker, camera and gallery.
  * Run: node tests/phones/android.mjs <app.apk> <folder for pictures and films>     Needs adb and ffmpeg. The phone's screen must be on and unlocked.
+ * With espeak-ng on the machine a voice talks in the video that is edited, and the captions from speech must hold words of it (clip.mjs).
  * At the end a simulated phone is filled to the brim, to see that the projects stay. On a real phone that is left out, because it takes the room from every other app
  * for minutes: FULL=1 does it there too.
  */
@@ -9,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, failures, FIND, sleep, use } from './flow.mjs';
+import { HEARD, makeClip } from './clip.mjs';
 
 const [apk, out, gallery] = process.argv.slice(2), APP = 'app.kathrika.editor', GALLERY = 'app.kathrika.test.gallery', PORT = 9333;
 if (!apk || !out) { console.error('node tests/phones/android.mjs <app.apk> <folder> [gallery.apk, made by tests/phones/gallery/build.sh]'); process.exit(2); }
@@ -157,7 +159,8 @@ const u = {
     if (chosen && front().includes(APP + '/')) return true;
     await u.shot('picker-stuck'); console.log('     the picker is stuck:', front().slice(0, 160));
     for (const n of screen().slice(0, 60)) console.log('       ', [n.class?.split('.').pop(), n.says, n['resource-id'], n.clickable === 'true' ? 'can be tapped' : '', n.bounds].filter(Boolean).join(' '));
-    for (let i = 0; i < 4 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); await u.back(); await sleep(1500); }
+    // as in elsewhere(): pressed again before something else is in front, the second one would reach the app and close what is open there
+    for (let i = 0; i < 4 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); const was = front(); await u.back(); for (const t0 = Date.now(); Date.now() - t0 < 6000 && front() === was;) await sleep(500); await sleep(1000); }
     return false;
   },
   /** Says yes to whatever the phone asks, until `next` is on the page. A slow phone takes its time to ask, and it asks about the camera and the microphone one after the other. */
@@ -330,7 +333,8 @@ async function tidy() {
 async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); await aim(); }
 
 const clip = join(out, 'clip.mp4');
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=720x1280:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=6:r=48000', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-shortest', clip]);
+// a voice says a sentence in it where this machine has one, and the step with captions from speech then wants words of it
+if (makeClip(clip)) u.spoken = HEARD; else console.log('     this machine has no voice (espeak-ng), so nobody talks in the clip and no words are looked for in its captions');
 u.frame = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=480x854', '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-f', 'h264', '-']).toString('base64');
 sh('mkdir -p /sdcard/DCIM/Camera'); adb('push', clip, '/sdcard/DCIM/Camera/clip.mp4');
 sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');

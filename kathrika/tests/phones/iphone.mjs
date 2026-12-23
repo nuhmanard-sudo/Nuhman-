@@ -2,6 +2,7 @@
 /**
  * Uses the finished iPhone app on a simulated iPhone: real touches, the phone's own picker, keyboard, questions, share list and Photos.
  * Run on a Mac: node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures and films>
+ * The clip is made by tests/phones/clip.mjs on a machine that has ffmpeg. CLIP_TALKS=1 says that a voice talks in it: the captions from speech must then hold words of it.
  * Needs Xcode and a running Appium with its driver for iPhones, which carries the touches over (see .github/workflows/kathrika-iphone.yml).
  */
 import { execFileSync } from 'node:child_process';
@@ -12,6 +13,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
 import { check, failures, FIND, sleep, use } from './flow.mjs';
+import { HEARD } from './clip.mjs';
 
 const [app, clip, out] = process.argv.slice(2), APP = 'app.kathrika.editor', SERVER = process.env.APPIUM ?? 'http://127.0.0.1:4723', began = Date.now();
 if (!app || !clip || !out) { console.error('node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder>'); process.exit(2); }
@@ -232,6 +234,7 @@ await ask('POST', '/timeouts', { script: 600000 });
 log(`iOS ${c?.platformVersion ?? c?.['appium:platformVersion'] ?? ''}, the app is open`);
 try {
   await attach();
+  if (process.env.CLIP_TALKS) u.spoken = HEARD;
   await use(u);
 } catch (e) { check(false, lost ? 'Appium stays with the phone to the end' : 'every step can be taken', `${lost ? 'the steps after this one could not be tried: ' : ''}${e.message.slice(0, 300)}`); await Promise.resolve().then(() => u.shot('stuck')).catch(() => {}); }
 // the last of what went wrong. A page that cannot be asked any more may have had more of it, so that is no clean end either

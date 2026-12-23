@@ -919,7 +919,7 @@ FLOWS.trial = async () => {
   check(read.length > 20 && read.every(([, n, apart]) => n === 105 && apart > 60), 'under every filter of the test film the number of a picture is read with room to spare', read.filter(([, n, apart]) => n !== 105 || apart <= 60).map((r) => r.join(' ')).join(' | ') || `at least ${Math.min(...read.map((r) => r[2]))} of 255 between white and black`);
   // a phone that closes the app in the middle of it
   await page.evaluate(() => localStorage.setItem('kathrika.trial', JSON.stringify({ at: Date.now(), secs: 600, step: 'film', done: 0.42, parts: [JSON.parse(localStorage.getItem('kathrika.trial')).parts[0]] })));
-  await u.home(); await u.press('Settings'); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); await u.shot('closed');
+  await u.home(); await u.press('Settings'); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled', { timeout: REPORT }); await u.shot('closed');
   check(await page.locator('.trl-r.bad').innerText() === 'The app was closed during the last test. The report says where.' && await u.count('.trl li', 1) && /WRONG {2}the app was closed at 42 % of the film of 600 s/.test(await page.locator('.rep pre').innerText()), 'when the app was closed during a test, it says where', await page.locator('.rep pre').innerText().then((t) => t.slice(t.indexOf('Test of this phone')).slice(0, 400)));
   return u;
 };
@@ -1040,7 +1040,7 @@ FLOWS.speech = async () => {
     // in the settings a model can be deleted
     await page.locator('.top .ib').first().click(); await page.waitForSelector('.hero'); await u.press('Settings'); await page.waitForSelector('.page.set');
     check(await page.locator('.li', { hasText: 'Speech models' }).count() === 2, 'the settings list the models that are kept');
-    await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled');
+    await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled', { timeout: REPORT });
     const report = /^Captions from speech: .*$/m.exec(await page.locator('.rep pre').innerText())?.[0] ?? '';
     check(/^Captions from speech: 20\d\d-\d\d-\d\d \d\d:\d\d koyal: ready in [\d.]+ s, 2[0-9] s of speech heard in [\d.]+ s, \d+ lines; on the phone: koyal \(201 MB\), shruti \(53 MB\)$/.test(report), 'a report of a problem says how fast the phone listened, and what is kept', report);
     await page.locator('.rep header .ib').click(); await u.wait(300);
@@ -1171,6 +1171,10 @@ FLOWS.photo = async () => {
   await u.home(); await u.files(['photo.jpg', 'count.mp4', 'phone.mov'], () => u.press('Collage')); await page.waitForSelector('.ed'); await u.wait(1200); await u.shot('collage');
   let p = await u.project();
   check(!!p.collage && p.layers.filter((l) => l.cell !== undefined).length + p.main.filter((l) => l.cell !== undefined).length === 3, 'a collage of a photo and two videos', p.collage?.id);
+  await u.S(async (S) => { const q = S.project.value; S.panel.value = null; S.sel.value = [...q.main, ...q.layers].find((l) => l.cell !== undefined).id; await new Promise((r) => setTimeout(r, 250)); });
+  const cell = await page.evaluate(DELETE_AT);
+  check(!cell, 'Delete is there without a swipe for a cell of a collage', cell);
+  await u.S((S) => { S.sel.value = null; });
   await u.home(); await u.files(['photo.jpg', 'count.mp4', 'phone.mov'], () => u.press('Beat video')); await page.waitForSelector('.ed .it.m', { timeout: 40000 }); await u.wait(900); await u.shot('beat');
   p = await u.project();
   check(!!p.beat && p.main.length >= 3 && p.audio.length === 1, 'a beat video', `${p.main.length} clips on ${p.audio[0]?.asset}`);
@@ -1339,6 +1343,12 @@ FLOWS.cutout = async () => {
 };
 
 /* ---- every panel fits on small and large screens, in both languages */
+/** In the page: where Delete is in the row of tools of what is chosen, in words when it is not on the screen without a swipe. */
+const DELETE_AT = () => {
+  const row = document.querySelector('.bar-s'), all = [...(row?.querySelectorAll('.tool') ?? [])], del = all.find((e) => e.classList.contains('warn')), q = del?.getBoundingClientRect(), r = row?.getBoundingClientRect();
+  if (!q) return 'no Delete at all';
+  return row.scrollLeft === 0 && q.left >= r.left - 1 && q.right <= r.right + 1 ? '' : `number ${all.indexOf(del) + 1} in the row, from ${Math.round(q.left)} to ${Math.round(q.right)} in a row that ends at ${Math.round(r.right)}`;
+};
 FLOWS.fits = async () => {
   const all = [];
   const run = async (device, lang) => {
@@ -1389,12 +1399,15 @@ FLOWS.fits = async () => {
         const p = S.project.value, i = { clip: p.main[0], text: p.layers.find((l) => l.kind === 'text' && !l.cap), caption: p.layers.find((l) => l.kind === 'text' && l.cap), sticker: p.layers.find((l) => l.kind === 'sticker'), fx: p.layers.find((l) => l.kind === 'fx'), adjust: p.layers.find((l) => l.kind === 'adjust'), sound: p.audio[0] }[kind];
         if (!i) return 'nothing of this kind in the project';
         S.panel.value = null; S.sel.value = null; await new Promise((r) => setTimeout(r, 60)); S.sel.value = i.id; await new Promise((r) => setTimeout(r, 250));
-        const row = document.querySelector('.bar-s'), all = [...row.querySelectorAll('.tool')], del = all.find((e) => e.classList.contains('warn')), q = del?.getBoundingClientRect(), r = row.getBoundingClientRect();
-        if (!q) return 'no Delete at all';
-        return row.scrollLeft === 0 && q.left >= r.left - 1 && q.right <= r.right + 1 ? '' : `number ${all.indexOf(del) + 1} in the row, from ${Math.round(q.left)} to ${Math.round(q.right)} in a row that ends at ${Math.round(r.right)}`;
-      }, kind);
+        return '';
+      }, kind) || await page.evaluate(DELETE_AT);
       if (at) far.push(`${kind}: ${at}`);
     }
+    // several things chosen at once have a row of their own (a cell of a collage has one too: the flow `photo` looks at that)
+    await u.S(async (S) => { const p = S.project.value; S.panel.value = null; S.sel.value = null; S.multi.value = new Set([p.main[0].id, p.layers[0].id]); await new Promise((r) => setTimeout(r, 250)); });
+    const several = await page.evaluate(DELETE_AT);
+    if (several) far.push(`several things: ${several}`);
+    await u.S((S) => { S.multi.value = null; });
     note(!far.length, `fits: Delete is there without a swipe on ${device} (${lang})`, far.join(' | '));
     await u.none(); await page.locator('.top .btn.pri').click(); await u.wait(300);
     bad.push(...await page.evaluate(() => {
