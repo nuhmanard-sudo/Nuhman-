@@ -44,7 +44,7 @@ jobs:
     # GitHub gives up when it has no free Mac of a kind within a quarter of an hour. With macos-26, which has Apple's chip, that happened twenty times in a row.
     # This one has Intel's. It is slower, but was free at once.
     runs-on: macos-26-intel
-    timeout-minutes: 100
+    timeout-minutes: 130
     defaults:
       run:
         working-directory: kathrika
@@ -98,7 +98,7 @@ jobs:
             ARCHS="$(uname -m)" GCC_TREAT_WARNINGS_AS_ERRORS=0 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
           echo "HELPER=$RUNNER_TEMP/helper" >> "$GITHUB_ENV"
       - name: Edit, export, save, share
-        timeout-minutes: 80
+        timeout-minutes: 110
         run: |
           mkdir -p phone
           nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --keep-alive-timeout 3600 --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &

@@ -2,6 +2,8 @@
  * What a person does with the finished app, step by step. The same for both kinds of phones: `u` is one of the drivers beside this file.
  * Unlike the tests in ../e2e this uses the real app: its own web view, the phone's keyboard, picker, camera and gallery.
  */
+import { zipSync } from 'fflate';
+
 let failed = 0;
 export const check = (ok, what, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${extra !== '' ? `  (${extra})` : ''}`); return ok; };
 export const failures = () => failed;
@@ -16,15 +18,24 @@ export const FIND = (sel, text, dots) => { // `text` is all that stands there, o
   const r = e.getBoundingClientRect(), k = dots ? devicePixelRatio : 1, v = visualViewport;
   return [(r.left + r.width / 2 - v.offsetLeft) * k, (r.top + r.height / 2 - v.offsetTop) * k];
 };
+/** A small template, as the app on another phone would send it. */
+const sent = () => {
+  const clip = (slot, asset) => ({ kind: 'media', id: `m${slot}`, asset, start: slot * 2, dur: 2, lane: 0, in: 0, speed: 1, keepPitch: true, vol: 1, fit: 'fill', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }, slot });
+  const p = { v: 1, id: 'p1', name: 'Sunset', created: 1, updated: 1, w: 1080, h: 1920, fps: 30, main: [clip(0, 'scene:sunset'), clip(1, 'scene:backwater')], layers: [], audio: [] };
+  return zipSync({ 'kathrika.json': new TextEncoder().encode(JSON.stringify({ app: 'kathrika', v: 1, shared: true, projects: [], thumbs: {}, assets: [], fonts: [], templates: [{ id: 't-sunset', name: 'Sunset', by: 'Anu', p }] })) });
+};
 /** In the page: what this phone can do. */
 const FACTS = async () => {
   const g = document.createElement('canvas').getContext('webgl2'), d = g?.getExtension('WEBGL_debug_renderer_info');
   const video = async (codec, width, height) => { try { return !!(await VideoEncoder.isConfigSupported({ codec, width, height, framerate: 30, bitrate: 8e6 })).supported; } catch (e) { return String(e).slice(0, 80); } };
   const sound = async () => { try { return !!(await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 })).supported; } catch (e) { return String(e).slice(0, 80); } };
+  // the app's own files come from a small server inside the app, which does not treat all kinds alike
+  const own = async (file, ask) => fetch(new URL(file, document.baseURI), ask).then(async (r) => `${r.status} ${r.type}, ${(await r.arrayBuffer()).byteLength} bytes`, String);
   const inset = (side) => { const e = document.createElement('div'); e.style.cssText = `position:fixed;height:env(safe-area-inset-${side})`; document.body.append(e); const h = e.getBoundingClientRect().height; e.remove(); return h; };
   return {
     browser: navigator.userAgent, screen: [innerWidth, innerHeight, devicePixelRatio], edges: [inset('top'), inset('bottom')], drawing: g ? g.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : g.RENDERER) : 'no WebGL2', points: g?.getParameter(g.MAX_TEXTURE_SIZE),
     h264: [await video('avc1.42001f', 480, 854), await video('avc1.640028', 1080, 1920), await video('avc1.640033', 2160, 3840)], hevc: await video('hvc1.1.6.L120.B0', 1080, 1920), aac: await sound(), cores: navigator.hardwareConcurrency,
+    files: { text: await own('data/ml-words.txt'), sound: await own('sounds/pop-1.mp3'), 'sound, as a piece': await own('sounds/pop-1.mp3', { headers: { range: 'bytes=0-' } }) },
   };
 };
 /** In the page: keeps what the app notes about things that went wrong and were made good, and hands out what came since the last time. */
@@ -116,7 +127,7 @@ export async function use(u) {
       if (u.gone?.()) throw e;
       await Promise.resolve(u.shot('stuck')).catch(() => {});
       if (u.why) console.log(u.why());
-      if (/page is gone/.test(e.message)) await u.restart(); else await seen('on the screen'); // the rest can be tried all the same
+      if (/page is gone|cannot be reached/.test(e.message)) await u.restart().catch((x) => console.log('     and it does not start again:', x.message)); else await seen('on the screen'); // the rest can be tried all the same
     }
     const l = await warned();
     if (l.length) console.log(`     ${failed > was ? 'the app noted' : 'made good by the app'}:`, l.slice(-8).join(' | '));
@@ -152,17 +163,29 @@ export async function use(u) {
   await u.tap('.brand .seg button', 'English'); await u.shot('home');
   if (u.frame) console.log('     the decoder answers:', JSON.stringify(await u.run(DECODES, u.frame)));
 
-  await part('a new video', home, async () => {
+  /** "New project" with a clip from the phone's own picker. */
+  const picked = async () => {
     await u.run(WATCH);
     let chosen = await u.pick('.hero', 'clip.mp4');
-    if (!chosen) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
+    if (!chosen && !u.late) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
     check(chosen, "a clip can be chosen in the phone's own picker");
-    const came = Date.now();
-    if (!check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) {
-      await u.shot('not-opened');
-      console.log('     the phone gave:', JSON.stringify(await u.run(PICKED))); if (u.why) console.log(u.why());
-      await home(); await open('.ed', '.quick button', 'Text video'); // the other things can be tried without it
-    } else console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message)));
+    const came = Date.now(), here = await u.until(there, '.ed .it.m', 60000).catch(() => false);
+    if (check(here, 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) { console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message))); return true; }
+    await u.shot('not-opened');
+    console.log('     the phone gave:', JSON.stringify(await u.run(PICKED))); if (u.why) console.log(u.why());
+    return false;
+  };
+  /** A clip that another app hands over. */
+  const handed = async () => {
+    if (await u.give('clip.mp4') === false) return void console.log('     (nothing here can hand over a file, so this was not tried)');
+    const here = check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a video shared from the gallery opens in the app');
+    if (!here) await seen('after it was handed over');
+    await sleep(1500); await u.shot('shared-in');
+    return here;
+  };
+
+  await part('a new video', home, async () => {
+    if (!(u.late && await handed()) && !await picked()) { await home(); await open('.ed', '.quick button', 'Text video'); } // the other things can be tried without it
     await sleep(1500); await u.shot('editor'); await seen('the editor');
   });
 
@@ -276,7 +299,9 @@ export async function use(u) {
   await part('a recorded sound', editor, async () => {
     await open('.sheet .snd', '.ed .tool', 'Sound'); await u.tap('.sheet .chips button', 'Sound effects'); await u.tap('.sheet .chips button', 'Nature'); await u.run(LISTEN); await sleep(800);
     await u.tap('.sheet .snd .add', 'Add: Campfire');
-    check(await u.until(there, '.it.k-audio', 20000).catch(() => false), 'a recorded sound goes into the video', await u.run(() => window.said.join(' | ')));
+    const added = await u.until(there, '.it.k-audio', 20000).catch(() => false); await sleep(2500);
+    const said = await u.run(() => window.said.join(' | '));
+    check(added && !said, 'a recorded sound goes into the video', said);
     await u.shot('sound');
   });
 
@@ -302,10 +327,16 @@ export async function use(u) {
   // everything that moves in it has to be drawn
   await part('a ready template', home, async () => { await u.tap('.tstrip .tcard'); await sleep(4000); await u.shot('template'); await seen('the template'); });
 
-  if (u.give) await part('"Share" in the gallery, with this app chosen', home, async () => {
-    if (await u.give('clip.mp4') === false) return console.log('     (nothing here can hand over a file, so this was not tried)');
-    check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a video shared from the gallery opens in the app'); await sleep(1500); await u.shot('shared-in');
+  if (u.give && !u.late) await part('"Share" in the gallery, with this app chosen', home, handed);
+
+  if (u.give) await part('a template that somebody sent', home, async () => {
+    if (await u.give('Sunset by Anu.zip', sent()) === false) return console.log('     (nothing here can hand over a file, so this was not tried)');
+    const opened = await u.until(there, '.tview', 60000).catch(() => false);
+    if (!opened) console.log('     the page says:', JSON.stringify(await u.run(() => document.querySelector('.toast, .box')?.textContent ?? '')));
+    check(opened, 'a template that somebody sent opens in the app', opened ? await u.run(() => document.querySelector('.tview .top b').innerText.replaceAll('\n', ' / ')) : ''); await sleep(1500); await u.shot('sent-template');
   });
+
+  if (u.late) await part("the phone's own picker", home, async () => { if (await picked()) { await sleep(1500); await u.shot('from-the-picker'); } });
 
   if (u.films) await part('the camera', home, async () => {
     await u.tap('.quick button', 'Camera'); await u.allow?.('.cam-go:not([disabled]), .cam-e', 40000);

@@ -168,8 +168,16 @@ const u = {
     },
   },
   async shared() { const f = front(), ok = /chooser|resolver|intentresolver/i.test(f); await u.back(); await sleep(900); return ok; },
-  /** Does what the gallery does for "Share": lends the app one of its files. */
-  async give(name) {
+  /** Does what the gallery does for "Share": lends the app one of its files. With `data`, what a messenger does for "Open with", and Android has to find the app by the kind of file. */
+  async give(name, data) {
+    if (data) {
+      const here = join(out, name), there = `/sdcard/Download/${name}`; writeFileSync(here, data); adb('push', here, there);
+      sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');
+      const list = () => sh('content query --uri content://media/external/downloads --projection _id:_display_name 2>&1 || true'), find = (l) => l.split('\n').find((x) => x.includes(name))?.match(/_id=(\d+)/)?.[1];
+      let id; for (let i = 0; i < 20 && !(id = find(list())); i++) await sleep(1500);
+      if (!id) { console.log('     the phone does not list the file:', list().slice(0, 300)); return false; }
+      return void console.log('     ' + sh(`am start -a android.intent.action.VIEW -d content://media/external/downloads/${id} -t application/zip --grant-read-uri-permission -p ${APP} 2>&1`).split('\n').slice(0, 3).join(' ').slice(0, 300));
+    }
     const id = sh('content query --uri content://media/external/video/media --projection _id:_display_name').split('\n').find((x) => x.includes(name))?.match(/_id=(\d+)/)?.[1], uri = `content://media/external/video/media/${id}`;
     // adb lends only what is in the address of the message itself, so the file is named there too
     console.log('     ' + sh(`am start -a android.intent.action.SEND -d ${uri} -t video/mp4 --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity 2>&1`).split('\n').slice(0, 3).join(' ').slice(0, 300));

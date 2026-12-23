@@ -5,10 +5,11 @@
  * Needs Xcode and a running Appium with its driver for iPhones, which carries the touches over (see .github/workflows/kathrika-iphone.yml).
  */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { cpus, homedir, loadavg } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
 import { check, failures, FIND, sleep, use } from './flow.mjs';
 
@@ -25,7 +26,7 @@ const phone = all.filter((d) => /^iPhone \d+$/.test(d.name)).pop() ?? all.filter
 if (phone.state !== 'Booted') simctl('bootstatus', phone.udid, '-b');
 log(phone.name, 'is on');
 // right after its first start it is so busy that nothing else on this Mac gets on
-for (const t0 = Date.now(); loadavg()[0] > cpus().length * 1.5 && Date.now() - t0 < 300000;) await sleep(5000);
+for (const t0 = Date.now(); loadavg()[0] > cpus().length * 1.5 && Date.now() - t0 < 420000;) await sleep(5000);
 log(`work waiting on this Mac: ${loadavg()[0].toFixed(1)} on ${cpus().length} cores`);
 simctl('addmedia', phone.udid, clip);
 const photos = join(homedir(), 'Library/Developer/CoreSimulator/Devices', phone.udid, 'data/Media/DCIM');
@@ -45,15 +46,20 @@ async function ask(method, path, body) {
 }
 const mobile = (what, o = {}) => ask('POST', '/execute/sync', { script: `mobile: ${what}`, args: [o] });
 const context = (name) => ask('POST', '/context', { name });
-/** Finds the page inside the app, also after the app was closed. */
+/** Finds the page inside the app, also after the app was closed. Right after its start it has no address yet. */
 async function attach() {
-  const l = await mobile('getContexts', { waitForWebviewMs: 120000 });
-  view = l.find((c) => /^capacitor:/.test(c.url ?? ''))?.id;
-  if (!view) log('pages that can be reached:', JSON.stringify(l).slice(0, 600));
-  if (!view) throw new Error('the page inside the app cannot be reached');
+  view = '';
+  for (const t0 = Date.now(); !view; await sleep(2000)) {
+    const l = await mobile('getContexts', { waitForWebviewMs: 60000 });
+    view = l.find((c) => /^capacitor:/.test(c.url ?? ''))?.id ?? '';
+    if (view || Date.now() - t0 < 240000) continue;
+    log('pages that can be reached:', JSON.stringify(l).slice(0, 600));
+    throw new Error('the page inside the app cannot be reached');
+  }
   await context(view);
 }
 async function run(f, ...a) {
+  if (!view) await attach(); // it could not be reached a moment ago
   const s = await ask('POST', '/execute/async', { args: [JSON.stringify(a)], script: `const done = arguments[arguments.length - 1], a = JSON.parse(arguments[0]); Promise.resolve().then(() => (${f})(...a)).then((v) => done(JSON.stringify({ v })), (e) => done(JSON.stringify({ e: String(e && e.stack || e) })));` });
   const r = JSON.parse(s);
   if (r.e) throw new Error(r.e);
@@ -65,15 +71,11 @@ async function until(f, a, ms = 20000) {
 }
 /** Does something with the phone itself instead of the page. */
 async function outside(f) { await context('NATIVE_APP'); try { return await f(); } finally { await context(view).catch(() => {}); } }
-/** Buttons, pictures and words of the phone itself. */
-const native = (where) => outside(async () => {
-  const made = [];
-  for (const e of (await ask('POST', '/elements', { using: '-ios predicate string', value: where })).slice(0, 40)) {
-    const at = `/element/${Object.values(e)[0]}`;
-    made.push({ says: await ask('GET', `${at}/attribute/label`).catch(() => ''), tap: () => outside(() => ask('POST', `${at}/click`, {})), type: (text) => outside(() => ask('POST', `${at}/value`, { text })) });
-  }
-  return made;
-});
+/** Buttons, pictures and words of the phone itself. One look takes a slow Mac half a minute, so the words and the places of all of them come with the same answer (see the settings below). */
+const native = (where) => outside(async () => (await ask('POST', '/elements', { using: '-ios predicate string', value: where })).slice(0, 60).map((e) => {
+  const at = `/element/${e['element-6066-11e4-a52e-4f735466cecf'] ?? e.ELEMENT}`, r = e.rect;
+  return { says: e.label ?? '', kind: String(e.type ?? '').replace('XCUIElementType', ''), tap: () => (r?.width ? mobile('tap', { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }) : outside(() => ask('POST', `${at}/click`, {}))), type: (text) => outside(() => ask('POST', `${at}/value`, { text })) };
+}));
 /** The buttons of a question from the phone, if there is one. */
 const question = () => mobile('alert', { action: 'getButtons' }).catch(() => []);
 
@@ -96,24 +98,29 @@ const u = {
   /** The menu of a file field, then Photos: the clip, and the button that says yes. True when the editor opens. */
   async pick(sel) {
     await u.tap(sel); await sleep(2500); await u.shot('menu');
-    const there = () => run(() => !!document.querySelector('.ed')), button = (...names) => native(`type == 'XCUIElementTypeButton' AND label IN {${names.map((n) => `'${n}'`).join(', ')}} AND visible == 1`);
-    // every look at the phone's own screen takes a slow Mac half a minute, so each one looks for one thing only
-    let step = 0;
-    for (let i = 0; i < 14 && !await there(); i++) {
-      if (step === 0) { const menu = await button('Photo Library'); if (menu.length) { await menu[0].tap(); step = 1; await sleep(4000); await u.shot('picker'); } }
-      else if (step === 1) {
-        const l = await native("type IN {'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND label BEGINSWITH[c] 'video'");
-        if (l.length) { log('in the picker:', l.map((x) => x.says).join(' | ').slice(0, 300)); await l[l.length - 1].tap(); step = 2; await sleep(1500); await u.shot('picked'); }
-      } else { const yes = await button('Add', 'Done', 'Choose', 'Select'); if (yes.length) await yes[0].tap(); }
-      await sleep(2000);
+    const there = () => run(() => !!document.querySelector('.ed')), t0 = Date.now(), done = [];
+    // A phone that was only just switched on can take minutes to open its picker. So each look takes in all that can be there by then, and the furthest is tapped.
+    const YES = ['Add', 'Done', 'Choose', 'Select'], ITEM = "(type IN {'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND (label CONTAINS[c] 'video' OR name == 'PXGGridLayout-Info'))";
+    let all = '', clip = false, idle = 0;
+    for (; Date.now() - t0 < 720000 && !await there(); await sleep(2000)) {
+      const l = await native(`visible == 1 AND ((type == 'XCUIElementTypeButton' AND enabled == 1 AND label IN {'Photo Library', ${YES.map((n) => `'${n}'`).join(', ')}}) OR ${ITEM})`), items = l.filter((x) => x.kind !== 'Button');
+      const now = l.map((x) => `${x.kind} ${x.says}`).join(' | ');
+      if (now !== all) log('the phone shows:', (all = now).slice(0, 600) || 'nothing of its own');
+      const yes = clip && l.find((x) => x.kind === 'Button' && YES.includes(x.says)), film = !clip && (items.find((x) => /video/i.test(x.says)) ?? items[0]), menu = !items.length && l.find((x) => x.says === 'Photo Library');
+      const next = yes || film || menu;
+      if (!next) { if (clip && items.length && ++idle > 2) { clip = false; idle = 0; } continue; } // the tap on the clip had no effect
+      log('taps', next.says || next.kind); await next.tap(); done.push(next.says);
+      if (film) { clip = true; await sleep(1500); await u.shot('picked'); } else if (menu) { await sleep(4000); await u.shot('picker'); }
     }
     if (await there()) return true;
     await u.shot('picker-stuck');
-    log(`got as far as step ${step}. On the screen:`, (await native("type IN {'XCUIElementTypeButton', 'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND visible == 1")).map((x) => x.says).filter(Boolean).join(' | ').slice(0, 900));
-    for (const no of (await button('Cancel', 'Close')).slice(0, 1)) await no.tap();
+    log(`tapped: ${done.join(', ') || 'nothing'}. On the screen:`, (await native("type IN {'XCUIElementTypeButton', 'XCUIElementTypeImage', 'XCUIElementTypeCell', 'XCUIElementTypeStaticText'} AND visible == 1")).map((x) => `${x.kind} ${x.says}`).filter((x) => !x.endsWith(' ')).reverse().join(' | ').slice(0, 1500));
+    for (const no of (await native("type == 'XCUIElementTypeButton' AND label IN {'Cancel', 'Close'} AND visible == 1")).slice(0, 1)) await no.tap();
     await sleep(2000);
     return false;
   },
+  /** Its picker has to wait until the end: the first time it can take minutes to open. Until then the clip comes in as from another app. */
+  late: true,
   /** Some seconds in another app. */
   away: (seconds) => mobile('backgroundApp', { seconds }),
   /** Says yes if the phone asks for something. */
@@ -133,9 +140,9 @@ const u = {
     await sleep(1500); return open;
   },
   /** Does what iOS does for "Copy to Kathrika" in another app: puts a copy into the app's own folder and asks the app to open it. */
-  async give(name) {
-    const inbox = join(simctl('get_app_container', phone.udid, APP, 'data'), 'Documents/Inbox'), file = join(inbox, name), url = `file://${file}`;
-    mkdirSync(inbox, { recursive: true }); copyFileSync(clip, file);
+  async give(name, data) {
+    const inbox = join(simctl('get_app_container', phone.udid, APP, 'data'), 'Documents/Inbox'), file = join(inbox, name), url = pathToFileURL(file).href;
+    mkdirSync(inbox, { recursive: true }); if (data) writeFileSync(file, data); else copyFileSync(clip, file);
     const way = await outside(async () => {
       for (const [how, f] of [['the helper', () => mobile('deepLink', { url, bundleId: APP })], ['the simulator', async () => simctl('openurl', phone.udid, url)]]) try { await f(); return how; } catch (e) { log(`${how} cannot open a file:`, String(e.stderr || e.message).trim().slice(0, 300)); }
     });
@@ -152,6 +159,7 @@ const start = (more) => ask('POST', '/session', { capabilities: { alwaysMatch: {
   'appium:wdaLaunchTimeout': 1200000, 'appium:wdaConnectionTimeout': 1200000, 'appium:simulatorStartupTimeout': 900000, 'appium:webviewConnectTimeout': 120000, 'appium:webviewAtomWaitTimeout': 600000,
   'appium:waitForIdleTimeout': 0, 'appium:connectHardwareKeyboard': false, 'appium:forceSimulatorSoftwareKeyboardPresence': true, 'appium:skipLogCapture': true, 'appium:showSafariConsoleLog': false,
   'appium:additionalWebviewBundleIds': ['*'], // while the phone is busy, its inspector does not always know yet which app a page belongs to
+  'appium:shouldUseCompactResponses': false, 'appium:elementResponseAttributes': 'type,label,rect', 'appium:elementResponseFields': 'type,label,rect',
   ...more,
 } } });
 // the helper on the phone that does the touching. It may have been compiled already: next to a running phone that takes this Mac more than ten minutes
