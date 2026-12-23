@@ -42,13 +42,18 @@ jobs:
     name: iPhone app (for the simulator)
     needs: clip
     # GitHub gives up when it has no free Mac of a kind within a quarter of an hour. With macos-26, which has Apple's chip, that happened twenty times in a row.
-    # This one has Intel's. It is slower, but was free at once.
+    # This one has Intel's. It is slower, but is mostly free at once. When it does not come either, the jobs below ask for other kinds.
     runs-on: macos-26-intel
     timeout-minutes: 130
-    defaults:
+    outputs: &began
+      began: ${{ steps.began.outputs.yes }}
+    defaults: &inside
       run:
         working-directory: kathrika
-    steps:
+    steps: &steps
+      - id: began
+        working-directory: .
+        run: echo yes=yes >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -113,3 +118,22 @@ jobs:
           path: kathrika/phone
           if-no-files-found: ignore
           retention-days: 14
+
+  ios-second:
+    name: iPhone app, on the second kind of Mac
+    needs: [clip, ios]
+    if: ${{ !cancelled() && needs.clip.result == 'success' && needs.ios.outputs.began != 'yes' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 130
+    outputs: *began
+    defaults: *inside
+    steps: *steps
+
+  ios-third:
+    name: iPhone app, on the third kind of Mac
+    needs: [clip, ios, ios-second]
+    if: ${{ !cancelled() && needs.clip.result == 'success' && needs.ios.outputs.began != 'yes' && needs.ios-second.outputs.began != 'yes' }}
+    runs-on: macos-26
+    timeout-minutes: 130
+    defaults: *inside
+    steps: *steps
