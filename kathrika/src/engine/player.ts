@@ -9,7 +9,7 @@ import { lightened } from './media/light';
 import { fontVersion } from './text/fonts';
 import { watched } from './media/watch';
 import { cutVersion } from './cut/cut';
-import { pcmVersion, SR } from './audio/pcm';
+import { hold, pcmVersion, release, SR } from './audio/pcm';
 import { mix, prepareSounds, sameSounds, sounds, soundsReady } from './audio/mix';
 import { moments, Pace, type Moment } from './ahead';
 
@@ -77,6 +77,7 @@ export class Player {
     // most edits do not touch sound, and restarting it for them would be heard
     if (!sameSounds(list, this.list)) {
       this.list = list;
+      hold(this, list);
       this.check();
       if (this.playing.peek()) this.reschedule();
     }
@@ -324,6 +325,7 @@ export class Player {
 
   dispose() {
     this.pause();
+    release(this);
     this.off.forEach((f) => f());
     document.removeEventListener('visibilitychange', this.hidden);
     clearTimeout(this.retry);

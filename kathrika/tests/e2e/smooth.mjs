@@ -114,6 +114,26 @@ check(!slides.bad.length, 'every photo of a long slideshow is in the film, in it
 check(slides.most < 300e6, 'and they are never all in memory', MB(slides.most));
 check(slides.full && slides.again === 0, 'a wall of 25 photos stands still and is read once', `${slides.reads} read, ${slides.again} again`);
 
+/* ---- long sounds: what the open project needs stays, although a phone with this little memory should keep 40 MB */
+const loud = await page.evaluate(async () => {
+  const { model: m, assets, player, pcm, mixer } = K, SR = 48000, N = SR * 240, ids = [];
+  for (let k = 0; k < 2; k++) {
+    const b = new DataView(new ArrayBuffer(44 + N * 4)), put = (at, s) => { for (let i = 0; i < s.length; i++) b.setUint8(at + i, s.charCodeAt(i)); }, x = new Int16Array(b.buffer, 44);
+    put(0, 'RIFF'); b.setUint32(4, 36 + N * 4, true); put(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 2, true); b.setUint32(24, SR, true); b.setUint32(28, SR * 4, true); b.setUint16(32, 4, true); b.setUint16(34, 16, true); put(36, 'data'); b.setUint32(40, N * 4, true);
+    for (let i = 0; i < x.length; i++) x[i] = ((i * (k + 3)) % 200) * 60 - 6000;
+    ids.push((await assets.importFile(new File([b.buffer], `long${k}.wav`, { type: 'audio/wav' }))).id);
+  }
+  const whole = m.newProject({ audio: ids.map((id, i) => m.newAudio(id, 'long', i * 240, 240, { eq: [6, 0, 0, 0, 0], lane: 0 })) }), other = m.newProject({ audio: [m.newAudio('sfx:pop', 'pop', 0, 0.3)] });
+  player.setProject(whole);
+  const t = performance.now(); while (!mixer.soundsReady(whole) && performance.now() - t < 60000) await wait(100);
+  const took = performance.now() - t, ver = pcm.pcmVersion.value; await wait(1500);
+  const calm = mixer.soundsReady(whole) && pcm.pcmVersion.value === ver && !player.loading.value;
+  player.setProject(other); while (!mixer.soundsReady(other) && performance.now() - t < 70000) await wait(50);
+  return { took: Math.round(took), calm, left: ids.filter((id) => pcm.pcmNow(id)).length, pieces: mixer.sounds(whole).filter((s) => pcm.workNow(s)).length };
+});
+check(loud.calm, 'long sounds that a project needs are made once and stay', `ready after ${loud.took} ms`);
+check(loud.left + loud.pieces === 0, 'and go when another project is open', `${loud.left} files and ${loud.pieces} pieces left`);
+
 check(!errors.filter((e) => !/GL Driver/.test(e)).length, 'no errors on the way', errors.slice(0, 3).join('\n'));
 await browser.close(); await s.close();
 finish();

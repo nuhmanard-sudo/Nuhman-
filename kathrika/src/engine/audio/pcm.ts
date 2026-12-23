@@ -71,7 +71,7 @@ export function ensurePcm(id: Id): Promise<Pcm> {
   let j = jobs.get(id);
   if (!j) {
     j = load(id).then(
-      (p) => { ready.set(id, p); jobs.delete(id); if (id.startsWith('sfx:')) builtinSounds.set(id, { name: assetOf(id)?.name ?? '', ml: builtinSounds.get(id)?.ml, dur: p.len / p.sr }); pcmVersion.value++; return p; },
+      (p) => { ready.set(id, p); makeRoom(id); jobs.delete(id); if (id.startsWith('sfx:')) builtinSounds.set(id, { name: assetOf(id)?.name ?? '', ml: builtinSounds.get(id)?.ml, dur: p.len / p.sr }); pcmVersion.value++; return p; },
       (e) => { failed.add(id); jobs.delete(id); pcmVersion.value++; throw e; },
     );
     jobs.set(id, j);
@@ -182,7 +182,32 @@ export async function extractAudio(blob: Blob): Promise<ArrayBuffer | null> {
 
 const done = new Map<string, Pcm>();
 const doing = new Map<string, Promise<Pcm>>();
-let bytes = 0;
+
+/* ------------------------------------------------------------------ memory */
+
+/** Bytes of sound that may stay although nobody needs them now, for decoded files and for prepared pieces each. */
+const ROOM = Math.min(8, (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 4) * 20e6;
+/** What is in use: by the open project, the player, a film in the making, a combined clip. That stays, however much it is. */
+const users = new Map<unknown, { files: ReadonlySet<Id>; pieces: ReadonlySet<string> }>();
+/** Keeps these sounds in memory for `who`, in place of what they held before. */
+export function hold(who: unknown, list: Shape[], more: Iterable<Id> = []) {
+  users.set(who, { files: new Set([...list.map((s) => s.asset), ...more]), pieces: new Set(list.filter(needsWork).map(keyOf)) });
+  makeRoom();
+}
+export function release(who: unknown) { users.delete(who); }
+/** Lets the oldest sounds go that nobody holds. The one that has just come stays, because somebody waits for it. */
+function makeRoom(fresh = '') {
+  for (const [all, what] of [[ready, 'files'], [done, 'pieces']] as const) {
+    let sum = 0;
+    for (const p of all.values()) sum += p.len * p.ch.length * 2;
+    for (const [k, p] of all) {
+      if (sum <= ROOM) break;
+      if (k === fresh || [...users.values()].some((u) => u[what].has(k))) continue;
+      all.delete(k);
+      sum -= p.len * p.ch.length * 2;
+    }
+  }
+}
 
 /** Built-in music starts again when it ends, so it can lie under a video of any length. */
 export const repeats = (id: Id) => id.startsWith('music:');
@@ -207,8 +232,7 @@ export function ensureWork(s: Shape, span: number): Promise<Pcm> {
       const r = await call<{ ch: Int16Array[]; sr: number; gain: number }>({ op: 'process', job });
       const p = { ...finish(r.ch, r.sr), gain: r.gain };
       done.set(k, p);
-      bytes += p.len * p.ch.length * 2;
-      for (const [old, q] of done) { if (bytes < 160e6 || old === k) break; done.delete(old); bytes -= q.len * q.ch.length * 2; }
+      makeRoom(k);
       doing.delete(k);
       pcmVersion.value++;
       return p;

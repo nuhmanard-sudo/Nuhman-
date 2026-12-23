@@ -4,7 +4,7 @@
  */
 import { clamp, duration, kfValue, QUIET, srcSpan, srcTime, transDur, type Id, type Keyframe, type Project, type SoundProps } from '../model';
 import { assetOf } from '../media/assets';
-import { ensurePcm, ensureWork, finish, makers, needsWork, pcmFailed, pcmNow, repeats, SR, workNow, type Pcm, type Shape } from './pcm';
+import { ensurePcm, ensureWork, finish, hold, makers, needsWork, pcmFailed, pcmNow, release, repeats, SR, workNow, type Pcm, type Shape } from './pcm';
 import { tap } from './dsp';
 
 export interface Sound extends Shape {
@@ -24,13 +24,16 @@ const subs = new Map<Id, Project>();
 makers.comp = async (id) => {
   const p = subs.get(id);
   if (!p) throw new Error('missing-file');
-  await prepareSounds(p);
-  const list = sounds(p), n = mixLength(p), L = new Int16Array(n), R = new Int16Array(n);
-  for (let at = 0; at < n; at += SR * 2) {
-    const k = Math.min(SR * 2, n - at), [l, r] = mix(list, at, k);
-    for (let i = 0; i < k; i++) { L[at + i] = l[i] * 32767; R[at + i] = r[i] * 32767; }
-    await new Promise((f) => setTimeout(f));
-  }
+  const list = sounds(p), n = mixLength(p), L = new Int16Array(n), R = new Int16Array(n), me = {};
+  hold(me, list);
+  try {
+    await prepareSounds(p);
+    for (let at = 0; at < n; at += SR * 2) {
+      const k = Math.min(SR * 2, n - at), [l, r] = mix(list, at, k);
+      for (let i = 0; i < k; i++) { L[at + i] = l[i] * 32767; R[at + i] = r[i] * 32767; }
+      await new Promise((f) => setTimeout(f));
+    }
+  } finally { release(me); }
   return finish([L, R], SR);
 };
 
@@ -59,14 +62,17 @@ const find = (s: Sound): { pcm: Pcm; worked: boolean } | null => {
   return r ? { pcm: r, worked: false } : null;
 };
 
-/** Starts whatever decoding the project still needs. Resolves when all of it is ready. */
+/** Starts whatever decoding the project still needs, a few at a time. Resolves when all of it is ready. Whoever calls it holds the sounds. */
 export async function prepareSounds(p: Project, onStep?: (done: number, all: number) => void): Promise<void> {
-  const list = sounds(p);
+  const list = sounds(p), todo = [...list];
   let n = 0;
-  await Promise.all(list.map(async (s) => {
-    try { if (needsWork(s)) await ensureWork(s, srcSpan(s)); else await ensurePcm(s.asset); } catch { /* silent rather than stuck: the clip simply has no usable sound */ }
-    onStep?.(++n, list.length);
-  }));
+  const one = async () => {
+    for (let s = todo.shift(); s; s = todo.shift()) {
+      try { if (needsWork(s)) await ensureWork(s, srcSpan(s)); else await ensurePcm(s.asset); } catch { /* silent rather than stuck: the clip simply has no usable sound */ }
+      onStep?.(++n, list.length);
+    }
+  };
+  await Promise.all([one(), one(), one()]);
 }
 export const soundsReady = (p: Project): boolean => sounds(p).every((s) => find(s) || pcmFailed(s.asset));
 

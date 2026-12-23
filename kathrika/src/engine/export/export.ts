@@ -9,7 +9,7 @@ import { assetOf, lutOf } from '../media/assets';
 import { cutAll, cutClips } from '../cut/cut';
 import { loadFonts } from '../text/fonts';
 import { mix, prepareSounds, sounds } from '../audio/mix';
-import { SR } from '../audio/pcm';
+import { hold, release, SR } from '../audio/pcm';
 import { Player } from '../player';
 import { STICKER_FONTS } from '@/data/stickers';
 import { blobTarget } from './blobTarget';
@@ -66,6 +66,11 @@ export async function audioCodec(mp4: boolean): Promise<AudioCodec | null> {
 }
 
 export async function exportProject(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
+  const me = {};
+  hold(me, sounds(p));
+  try { return await make(p, o, on, stop); } finally { release(me); }
+}
+async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
   const check = () => { if (stop.aborted) throw new Cancelled(); };
   const from = o.from ?? 0, to = Math.min(o.to ?? Infinity, duration(p));
   const len = to - from;

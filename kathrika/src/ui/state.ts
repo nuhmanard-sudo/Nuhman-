@@ -5,6 +5,7 @@ import { covers, duration, every, type AnyItem, type Id, type Project } from '@/
 import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
 import { Player, type Quality } from '@/engine/player';
+import { hold } from '@/engine/audio/pcm';
 import { keepStrips } from '@/engine/media/assets';
 import type { SaveResult } from '@/platform';
 import { t, type Str } from './i18n';
@@ -161,6 +162,8 @@ export function leave() {
 }
 
 const filesOf = (p: Project) => { const ids = new Set<Id>(); every(p, (i) => { if ('asset' in i) ids.add(i.asset); }); return ids; };
+// sounds of the open project stay in memory, also those that are muted now. Those of others make room when it is needed
+effect(() => { if (project.value) hold('project', [], filesOf(project.value)); });
 export function openProject(p: Project, at = 0) {
   keepStrips(filesOf(p));
   levels.value = [];
