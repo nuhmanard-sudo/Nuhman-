@@ -5,9 +5,10 @@
 import { signal } from '@preact/signals';
 import { EncodedPacketSink } from 'mediabunny';
 import { db, freeBytes, renewed } from '@/lib/db';
+import { letGo } from '../export/filmFile';
 import { clamp, every, type Id, type Project } from '../model';
 import { Cancelled, onDuty } from '../stop';
-import { assets, blobOf, openInput, urlOf, type Asset } from './assets';
+import { assets, blobOf, openInput, settled, urlOf, type Asset } from './assets';
 import { remake } from './remake';
 
 /** Points on the short side of a copy, and seconds between pictures that can be jumped to. */
@@ -61,6 +62,7 @@ const sizeOf = (a: Asset) => { const k = Math.min(1, SHORT / Math.min(a.w, a.h))
 
 async function make(a: Asset): Promise<Blob> {
   const stop = new AbortController(), size = sizeOf(a);
+  await settled(a.id); // until then its file can go away
   let since = performance.now(), share = 0;
   const rest = async () => {
     for (let d = onDuty(); d || performance.now() - touched < 500; d = onDuty()) {
@@ -95,17 +97,18 @@ async function work() {
     while (onDuty() || performance.now() - touched < 500) await sleep(200);
     const a = assets.peek().get(id);
     if (!a || without.has(id) || (await copyOf(id))) continue;
+    let b: Blob | null = null;
     try {
       const { bitrate } = sizeOf(a), need = (a.dur * bitrate) / 8, e = await navigator.storage?.estimate?.().catch(() => undefined);
       if (!(await heavy(a)) || a.dur > 3600 || (e?.quota && e.quota - (e.usage ?? 0) < need * 3 + 200e6) || ((await freeBytes()) ?? Infinity) < need + SPARE) { without.add(id); continue; }
-      const b = await make(a);
+      b = await make(a);
       if (!on || full || !assets.peek().has(id)) continue;
       await db.spare('blobs', keyOf(id), b);
-      copies.set(id, Promise.resolve(URL.createObjectURL(b)));
+      copies.delete(id); // it is played from where it is stored
       lightened.value = { id };
     } catch (e) {
       if (e instanceof Cancelled) { if (on && assets.peek().has(id)) todo.push(id); await sleep(500); } else { console.warn('no small copy of a', a.mime, a.w, a.h, e); without.add(id); }
-    }
+    } finally { void letGo(b); }
   }
   busy = false;
 }

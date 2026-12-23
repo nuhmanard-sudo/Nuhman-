@@ -3,6 +3,7 @@ import { computed, effect } from '@preact/signals';
 import { render } from 'preact';
 import { App } from './ui/app';
 import { loadAssets } from '@/engine/media/assets';
+import { clearFilms } from '@/engine/export/filmFile';
 import { dropCopies, lighten, useFiles, useLight } from '@/engine/media/light';
 import { newMedia, newProject } from '@/engine/model';
 import { keepStorage, roomRules } from '@/lib/db';
@@ -77,6 +78,7 @@ setTimeout(() => void reserve().catch(() => {}), 8000);
 void loadAssets().then(() => { onGiven(receive); return emptyOldBin(); });
 void loadMyFonts();
 void keepStorage();
+void clearFilms(native() ? 0 : 864e5); // in a browser another window may be showing one
 render(<App />, document.getElementById('app')!);
 
 const light = computed(() => prefs.value.light), sharp = computed(() => prefs.value.preview === 'high');

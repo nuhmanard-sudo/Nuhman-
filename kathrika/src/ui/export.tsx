@@ -6,6 +6,7 @@ import { mediaBox } from '@/engine/gl/compositor';
 import { assetOf } from '@/engine/media/assets';
 import { coverShot } from '@/engine/cover';
 import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, sizeFor, wayOf, type ExportOpts, type Result } from '@/engine/export/export';
+import { letGo } from '@/engine/export/filmFile';
 import { inMp4 } from '@/engine/export/ways';
 import { NoRoom, timesAway } from '@/engine/stop';
 import { freeBytes, waiting } from '@/lib/db';
@@ -105,9 +106,18 @@ const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 
 export function ExportScreen() {
   const was = useRef(cutShort.peek()).current; // the app was closed over this one
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(was?.short ?? +(memo('short') ?? 1080)), fps = useSignal(was?.fps ?? +(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now());
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), going = useRef<Promise<unknown> | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now());
   useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => { stop.current?.abort(); here.current = false; dropAd(); }; }, []);
-  useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
+  useEffect(() => {
+    if (!res.value) return;
+    const r = res.value, u = URL.createObjectURL(r.blob);
+    url.value = u;
+    return () => {
+      URL.revokeObjectURL(u); url.value = '';
+      // its file goes with it, but not while it is on its way, and a browser may still be copying it when it has said yes
+      void Promise.resolve(going.current).then(() => setTimeout(() => void letGo(r.blob), native() ? 0 : 300e3));
+    };
+  }, [res.value]);
   const k = kind.value, shot = usePicture(p, k, at.current), end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
   const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
   const free = useSignal<number | undefined>(undefined), copies = useSignal(COPIES);
@@ -150,6 +160,7 @@ export function ExportScreen() {
           behind?.tell(run.value.done);
           if (Math.abs(run.value.done - marked) >= 0.02) mark(marked = run.value.done);
         }, stop.current.signal);
+        if (!here.current || (made.missing.length && waiting.peek())) void letGo(made.blob);
         if (made.missing.length && waiting.peek()) throw new NoRoom(); // on a full phone even what is there cannot be read
         took.value = (performance.now() - from) / 1000;
         const r = (res.value = made), less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
@@ -175,7 +186,9 @@ export function ExportScreen() {
     if (moving.peek()) return null;
     const since = performance.now(), tell = (done: number) => { if (performance.now() - since > 300) moving.value = { to, done }; };
     moving.value = { to };
-    try { return await (to === 'save' ? saveFile : shareFile)(res.value!.blob, name(), tell); } finally { moving.value = null; }
+    const way = (to === 'save' ? saveFile : shareFile)(res.value!.blob, name(), tell);
+    going.current = way.catch(() => {});
+    try { return await way; } finally { moving.value = null; }
   };
   const save = async () => { const r = await move('save'); if (r && sayKept(r)) saved.value = r; };
   const share = async () => { const r = await move('share'); if (r && r !== 'shared') sayKept(r); };

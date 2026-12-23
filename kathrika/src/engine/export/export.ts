@@ -12,7 +12,8 @@ import { lostSounds, mix, prepareSounds, sounds } from '../audio/mix';
 import { hold, release, SR } from '../audio/pcm';
 import { Player } from '../player';
 import { STICKER_FONTS } from '@/data/stickers';
-import { blobTarget, sure } from './blobTarget';
+import { sure } from './blobTarget';
+import { FileLost, sinkFor } from './filmFile';
 import { GifWriter } from './gif';
 import { soundIn, writeSound, type Song } from './sound';
 import { Reel, Unlike } from './reel';
@@ -142,13 +143,13 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     for (const way of ways) {
       // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance
       if ((silent.get(way.codec) ?? 0) > (way.codec === ways[0].codec ? 1 : 0)) continue;
-      for (let k = 0; k < 2; k++) try { return await write(way); } catch (e) {
+      for (let k = 0; k < 3; k++) try { return await write(way); } catch (e) {
         if (e instanceof Cancelled || e instanceof Dead || e instanceof NoRoom || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
         console.warn('this encoder did not finish the film', JSON.stringify(way), String(e));
         why = e;
         frames.rewind(); front?.rewind();
         if (e instanceof NoAnswer) silent.set(way.codec, (silent.get(way.codec) ?? 0) + 1);
-        if (!(e instanceof Unlike)) break;
+        if (!(e instanceof Unlike || e instanceof FileLost)) break;
       }
     }
     throw why;
@@ -158,10 +159,8 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
   async function write(way: Way): Promise<Result> {
     const mp4 = inMp4(way);
     heard = await sing(mp4, (done) => on({ stage: 'sound', done: 0.5 + done / 2 }), heard);
-    const big = (len * bitrate) / 8 > 110e6;
-    const sink = big ? blobTarget() : null;
-    const buffer = big ? null : new BufferTarget();
-    const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: big ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
+    const sink = await sinkFor((len * bitrate) / 8), buffer = sink ? null : new BufferTarget();
+    const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: sink ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
     const reel = new Reel(way, bitrate, o.fps, () => (mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat()));
     output.addVideoTrack(reel.film, { ...track(way, o.fps), maximumPacketCount: n + 4 });
     const feed = soundIn(output, heard);
@@ -186,7 +185,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
         break;
       } catch (e) {
         // A new encoder takes over behind the last finished second. One that fails right at the start is no use, unless the app was away just then or the graphics chip was the reason.
-        if (stop.aborted || e instanceof Cancelled || e instanceof NoRoom || e instanceof Unlike || ((i <= 12 || e instanceof Dead) && was === timesAway() && !gone())) throw e;
+        if (stop.aborted || e instanceof Cancelled || e instanceof NoRoom || e instanceof FileLost || e instanceof Unlike || ((i <= 12 || e instanceof Dead) && was === timesAway() && !gone())) throw e;
         if (reel.next > got || was !== timesAway()) { got = reel.next; tries = 0; }
         if (++tries > 3) throw e;
         anew++;
@@ -207,6 +206,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     } catch (e) {
       await reel.drop();
       await within(3000, output.cancel()).catch(() => {});
+      await sink?.drop();
       throw e;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm';

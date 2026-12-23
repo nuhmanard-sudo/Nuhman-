@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /** Imports real files, plays them, exports a video and inspects the result with ffprobe/ffmpeg. Run: node tests/e2e/engine.mjs */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { check, chromium, clips, finish, pcm, probe, rgb, serve } from './lib.mjs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { check, chromium, clips, finish, heavy, pcm, probe, rgb, serve } from './lib.mjs';
 
 const c = clips(), s = await serve();
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -210,6 +210,85 @@ check([clip, askClip].every((r) => good(r) && !r.silent.length), "when the video
 check(film.error === 'no answer from the video encoder', 'when no video encoder answers, the export ends and says so', JSON.stringify(film));
 check(dead.error === 'no answer from the video decoder', 'when nothing on the phone reads videos any more, it ends as well, and makes no black film', JSON.stringify(dead));
 check(good(mute) && mute.silent.join() === 'count', 'a clip whose sound cannot be read is named', JSON.stringify(mute));
+
+/* ---- in a private window a file of its own would be no use, as everything there is only memory */
+const secret = await page.evaluate(async () => { const F = await import('/src/engine/export/filmFile.ts'), f = await F.filmFile(); return [!!f, await F.clearFilms()].join(); });
+check(secret === 'false,0', 'a private window gets no files for films', secret);
+
+/* ---- a long film is written into a file of its own while it is made. `hit` is what that file says from the third piece on */
+const room = c.at(`browser-${Date.now()}`), disk = await chromium.launchPersistentContext(room, { args: ['--autoplay-policy=no-user-gesture-required'] }), own = await disk.newPage();
+await own.addInitScript(() => {
+  const Real = window.Worker, T = window.setTimeout.bind(window);
+  window.setTimeout = (f, ms, ...a) => T(f, ms > 60000 && ms < 90000 ? 200 : ms, ...a); // so long a file that was stored elsewhere stays, for those who still read it
+  window.Worker = class extends Real {
+    constructor(u, o) { super(u, o); this.film = /filmFile/.test(String(u)); }
+    postMessage(m, t) { if (this.film && m.op === 'write' && ++window.pieces > 2 && window.hit) setTimeout(() => this.onmessage({ data: { ...window.hit, n: m.n } })); else super.postMessage(m, t); }
+  };
+  window.films = async () => { const l = []; try { for await (const [k, f] of (await (await navigator.storage.getDirectory()).getDirectoryHandle('films')).entries()) l.push([k, (await f.getFile()).size]); } catch { /* none yet */ } return l; };
+});
+await own.goto(`${s.url}/tests/e2e/engine.html`);
+await own.waitForFunction(() => window.K, null, { timeout: 60000 });
+await own.evaluate(async (f) => {
+  const a = await K.assets.importFile(K.file(f, 'count.mp4', 'video/mp4')), { model: m } = K;
+  window.LONG = m.newProject({ w: 1280, h: 720, main: [m.newMedia(a.id, 3)], layers: [m.newFx('static', 0, 3, { fx: { id: 'static', amt: 0.25, speed: 1 } })] });
+}, c.b64('count.mp4'));
+const long = async (name, hit = null, free, mbps = 80) => {
+  const r = await own.evaluate(async ([hit, free, mbps]) => {
+    Object.assign(window, { hit, pieces: 0 }); (await import('/src/lib/db.ts')).roomRules({ left: async () => free ?? undefined });
+    const { inFile, letGo } = await import('/src/engine/export/filmFile.ts');
+    let seen, r;
+    try { r = await K.exp.exportProject(LONG, { kind: 'video', short: 720, fps: 30, quality: 'normal', mbps }, (x) => { if (x.stage === 'render' && x.done > 0.7) seen ??= films(); }, new AbortController().signal); } catch (e) { return { error: e.message, pieces, left: (await films()).length }; }
+    const b = await K.b64(r.blob), was = pieces, before = (await films()).length, own = inFile(r.blob); await letGo(r.blob);
+    return { b, own, size: r.blob.size, type: r.blob.type, pieces: was, during: await seen, before, left: (await films()).length, gone: await r.blob.slice(0, 9).arrayBuffer().then(() => false, () => true) };
+  }, [hit, free, mbps]);
+  if (r.error) return r;
+  const f = await save(r.b, `${name}.mp4`), l = JSON.parse(probe(f, '-show_streams', '-count_frames')).streams, v = l.find((x) => x.codec_type === 'video'), a = l.find((x) => x.codec_type === 'audio'); delete r.b;
+  return { ...r, whole: +v.nb_read_frames === 90 && [0, 1, 2.5].every((t) => readBits(rgb(f, t + 0.001, 1280, 720), 1280, 720, 3) === Math.round(t * 30)) && Math.abs(a.duration - 3) < 0.03 };
+};
+const file = await long('own'), noFile = await long('own-short', null, 70e6), brim = await long('own-brim', null, 50e6, 400), fills = await long('own-full', { full: true, err: 'QuotaExceededError' }), breaks = await long('own-broken', { err: 'NotReadableError' }), later = await long('own-later');
+check(file.whole && file.pieces > 3 && file.during.length === 1 && file.during[0][1] > 4e6 && file.type === 'video/mp4', 'a long film is written into a file while it is made, and comes out whole', JSON.stringify(file));
+check(file.own && file.before === 1 && file.left === 0 && file.gone, 'that file goes when nobody needs the film any more', JSON.stringify(file));
+check(noFile.whole && !noFile.pieces && !noFile.own, 'one that memory can hold does not take the last room of a phone', JSON.stringify(noFile));
+check([brim, fills].every((r) => r.error === 'no room' && r.left === 0) && brim.pieces === 0, 'when the room runs out it stops, and gives back what it had', JSON.stringify([brim, fills]));
+check(breaks.whole && breaks.pieces === 3 && breaks.left === 0 && later.whole && !later.pieces, 'when that file breaks, the film begins again without one', JSON.stringify([breaks, later]));
+const old = await own.evaluate(async () => {
+  const F = await import('/src/engine/export/filmFile.ts'), d = await (await navigator.storage.getDirectory()).getDirectoryHandle('films', { create: true });
+  for (const n of ['1000-1', `${Date.now()}-7`]) await d.getFileHandle(n, { create: true });
+  return [await F.clearFilms(864e5), (await films()).length, await F.clearFilms(), (await films()).length].join();
+});
+check(old === '1,1,1,0', 'what was left behind when the app was closed goes at the next start', old);
+
+/* the same for small copies, clips that play backwards, and recordings of the camera */
+await own.reload(); await own.waitForFunction(() => window.K, null, { timeout: 60000 });
+heavy(c.dir);
+const made = await own.evaluate(async (f) => {
+  const [F, T, R, A] = await Promise.all(['export/filmFile', 'media/tools', 'media/remake', 'media/assets'].map((x) => import(`/src/engine/${x}.ts`))), src = K.file(f, 'heavy.mov', 'video/quicktime'), stop = new AbortController().signal;
+  window.hit = null; F.rules.from = 1e5;
+  const copy = await R.remake(src, { w: 640, h: 360, fps: 30, bitrate: 2e6, every: 0.4, asIs: true }, () => {}, stop), one = { own: F.inFile(copy), b: await K.b64(copy) };
+  await F.letGo(copy); one.left = (await films()).length;
+  const a = await A.importFile(src), r = await T.reverseClip(a.id, 1, 4, () => {}, stop), first = F.inFile(await A.blobOf(r.id)); await A.settled(r.id);
+  const b = await A.blobOf(r.id), two = { first, own: F.inFile(b), type: b.type };
+  for (let i = 0; i < 20 && (await films()).length; i++) await new Promise((ok) => setTimeout(ok, 100));
+  return { copy: one, back: { ...two, left: (await films()).length, b: await K.b64(b) } };
+}, c.b64('heavy.mov'));
+const small = await save(made.copy.b, 'own-copy.mp4'), back = await save(made.back.b, 'own-back.mp4'), shows = (f, l) => l.map(([t, n]) => Math.abs(readBits(rgb(f, t + 0.001, 1280, 720), 1280, 720, 3) - n)); delete made.copy.b; delete made.back.b;
+check(made.copy.own && made.copy.left === 0 && Math.max(...shows(small, [[0, 0], [2, 60], [5, 150]])) <= 1, 'a small copy of a heavy video is made in such a file', JSON.stringify([made.copy, shows(small, [[0, 0], [2, 60], [5, 150]])]));
+check(made.back.first && !made.back.own && made.back.left === 0 && Math.max(...shows(back, [[0.1, 116], [1.5, 74], [2.8, 35]])) <= 1, 'a clip that plays backwards as well, and it stays when it is stored', JSON.stringify([made.back, shows(back, [[0.1, 116], [1.5, 74], [2.8, 35]])]));
+const filmed = (hit) => own.evaluate(async ([f, hit]) => {
+  const [F, C, A] = await Promise.all(['export/filmFile', 'media/camera', 'media/assets'].map((x) => import(`/src/engine/${x}.ts`))), all = await K.file(f, 'x.mp4', 'video/mp4').arrayBuffer(); let full = 0;
+  Object.assign(window, { hit, pieces: 0 }); F.rules.from = 8e6;
+  const r = new C.Roll(() => { full++; });
+  for (let i = 0; i < all.byteLength; i += 1.7e6) { r.add(new Blob([all.slice(i, i + 1.7e6)])); await new Promise((ok) => setTimeout(ok, 40)); }
+  const b = await r.end('video/mp4'), was = pieces, got = new Uint8Array(await b.arrayBuffer()), want = new Uint8Array(all), same = got.length === want.length && got.every((x, i) => x === want[i]), own = F.inFile(b), during = (await films()).length;
+  window.hit = null;
+  const whole = await C.mend(b), then = (await films()).length, a = await A.importFile(whole, 'take.mp4'); await A.settled(a.id);
+  for (let i = 0; i < 20 && (await films()).length; i++) await new Promise((ok) => setTimeout(ok, 100));
+  return { size: all.byteLength, pieces: was, same, own, during, new: whole !== b, then, dur: a.dur, full, kept: (await A.blobOf(a.id)).size === whole.size, left: (await films()).length };
+}, [c.b64('own.mp4'), hit]);
+const takes = [await filmed(null), await filmed({ full: true }), await filmed({ err: 'NotReadableError' })], [fine, noRoom, torn2] = takes;
+check(takes.every((r) => r.same && r.own && r.during === 1 && r.new && Math.abs(r.dur - 3) < 0.05 && r.kept && r.left === 0), 'a long recording of the camera goes into such a file, and nothing of it is lost', JSON.stringify(takes));
+check(fine.pieces > 5 && !fine.full && fine.then === 1 && noRoom.full === 1 && noRoom.pieces === 3 && !torn2.full && torn2.pieces === 3, 'the camera hears when the room runs out', JSON.stringify(takes.map((r) => [r.pieces, r.full])));
+await disk.close(); rmSync(room, { recursive: true, force: true });
 
 /* ---- other formats */
 const gif = await save((await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'gif', short: 240, fps: 10, quality: 'normal', from: 0.5, to: 2 }, () => {}, new AbortController().signal); return K.b64(r.blob); })), 'out.gif');

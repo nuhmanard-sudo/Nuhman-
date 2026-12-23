@@ -1,8 +1,9 @@
 /** The phone's camera: opening it, asking what it can do, and getting proper files out of it. */
 import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { blobTarget } from '../export/blobTarget';
+import { filmFile, letGo, liesIn, rules, sinkFor, twice, type FilmFile } from '../export/filmFile';
 import { levelOf } from '../export/ways';
-import { within } from '../stop';
+import { NoRoom, within } from '../stop';
 
 export interface Camera {
   stream: MediaStream;
@@ -86,20 +87,44 @@ async function prove(c: Camera) {
   }
 }
 
-/** Starts filming. `stop` gives the finished file. When nothing at all comes from the recorder, the next kind of film takes over. */
-export function film(c: Camera): { stop(): Promise<Blob>; drop(): void } {
-  let rec: MediaRecorder | undefined, parts: Blob[] = [], watch = 0, ended: (() => void) | undefined;
+/** What a recorder gives, second by second. A short recording stays in memory. A longer one goes into a file, so that its length is only a question of the room on the phone. */
+export class Roll {
+  private parts: Blob[] = []; private size = 0; private at = 0; private shut = false; private file?: FilmFile | null; private line = Promise.resolve();
+  /** `full` is called when the room runs out. What is there by then stays. */
+  constructor(private full: () => void = () => {}) {}
+  get empty() { return !this.size; }
+  add(b: Blob) { this.parts.push(b); this.size += b.size; if (this.size > rules.from) this.line = this.line.then(() => this.pour()); }
+  private async pour() {
+    if (this.file === undefined) this.file = await filmFile({ again: true });
+    while (this.file && !this.shut && this.parts.length) try {
+      const b = this.parts[0];
+      await this.file.write(new Uint8Array(await b.arrayBuffer()), this.at);
+      this.at += b.size; this.parts.shift();
+    } catch (e) { this.shut = true; if (e instanceof NoRoom) this.full(); } // what comes from now on stays in memory
+  }
+  /** All of it, in one piece. */
+  async end(type: string): Promise<Blob> {
+    await this.line;
+    if (!this.at) { this.drop(); return new Blob(this.parts, { type }); }
+    return liesIn(new Blob([(await this.file!.blob(type)).slice(0, this.at), ...this.parts], { type }), this.file!.drop);
+  }
+  drop() { void this.line.then(() => this.file?.drop()); }
+}
+
+/** Starts filming. `stop` gives the finished file. When nothing at all comes from the recorder, the next kind of film takes over. `full` is called when there is no room for more. */
+export function film(c: Camera, full?: () => void): { stop(): Promise<Blob>; drop(): void } {
+  let rec: MediaRecorder | undefined, roll = new Roll(), watch = 0, ended: (() => void) | undefined;
   const start = () => {
     clearTimeout(watch);
     for (;;) {
-      const type = c.kinds[0], mine: Blob[] = [];
+      const type = c.kinds[0], mine = new Roll(full);
       try {
-        const r = recorder(c.stream, type), next = () => { if (r !== rec || mine.length || ended || c.kinds.length < 2) return; console.warn('nothing was filmed as', type); c.kinds = c.kinds.slice(1); r.onstop = null; try { r.stop(); } catch { /* it has stopped by itself */ } start(); };
-        r.ondataavailable = (e) => { if (e.data.size) mine.push(e.data); };
+        const r = recorder(c.stream, type), next = () => { if (r !== rec || !mine.empty || ended || c.kinds.length < 2) return; console.warn('nothing was filmed as', type); c.kinds = c.kinds.slice(1); r.onstop = null; try { r.stop(); } catch { /* it has stopped by itself */ } start(); };
+        r.ondataavailable = (e) => { if (e.data.size) mine.add(e.data); };
         r.onerror = next;
         r.onstop = () => { if (r === rec) ended?.(); };
         r.start(1000);
-        rec = r; parts = mine; watch = window.setTimeout(next, 3500);
+        rec = r; roll = mine; watch = window.setTimeout(next, 3500);
         return;
       } catch (e) { if (c.kinds.length < 2) throw e; c.kinds = c.kinds.slice(1); }
     }
@@ -112,28 +137,31 @@ export function film(c: Camera): { stop(): Promise<Blob>; drop(): void } {
       ended = () => {
         c.filming = false;
         const type = rec!.mimeType || c.kinds[0];
-        if (parts.length) { proven = c.kinds[0]; void mend(new Blob(parts, { type: type.split(';')[0] })).then(ok, no); return; }
+        if (!roll.empty) { proven = c.kinds[0]; void roll.end(type.split(';')[0]).then(mend).then(ok, no); return; }
         if (c.kinds.length > 1) c.kinds = c.kinds.slice(1); // the next recording is not lost as well
         no(new Error(`nothing was filmed as ${type}`));
       };
       clearTimeout(watch);
       if (rec!.state === 'inactive') ended(); else rec!.stop();
     }),
-    drop: () => { c.filming = false; clearTimeout(watch); rec!.onstop = null; try { rec!.stop(); } catch { /* already stopped */ } },
+    drop: () => { c.filming = false; clearTimeout(watch); rec!.onstop = null; try { rec!.stop(); } catch { /* already stopped */ } roll.drop(); },
   };
 }
 
 /** Recorders leave out the length and the index, so players cannot jump around. The same pictures and sound go into a complete file here. */
 export async function mend(b: Blob): Promise<Blob> {
-  const input = new Input({ source: new BlobSource(b), formats: ALL_FORMATS });
+  try { const whole = await twice(() => repack(b)); if (whole !== b) void letGo(b); return whole; } catch (e) { console.warn('recording kept as it is', e); return b; }
+}
+async function repack(b: Blob): Promise<Blob> {
+  const input = new Input({ source: new BlobSource(b), formats: ALL_FORMATS }), to = (await sinkFor(b.size)) ?? blobTarget();
   try {
-    const v = await input.getPrimaryVideoTrack(), mp4 = v?.codec === 'avc' || v?.codec === 'hevc', to = blobTarget();
+    const v = await input.getPrimaryVideoTrack(), mp4 = v?.codec === 'avc' || v?.codec === 'hevc';
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat(), target: to.target });
     const c = await Conversion.init({ input, output, tracks: 'primary', copy: { mode: 'forced', shiftTolerance: Infinity } });
-    if (!v || !c.isValid || !c.utilizedTracks.some((t) => t.type === 'video')) return b;
+    if (!v || !c.isValid || !c.utilizedTracks.some((t) => t.type === 'video')) { await to.drop(); return b; }
     await c.execute();
     return await to.blob(mp4 ? 'video/mp4' : 'video/webm');
-  } catch (e) { console.warn('recording kept as it is', e); return b; } finally { input.dispose(); }
+  } catch (e) { await to.drop(); throw e; } finally { input.dispose(); }
 }
 
 /** One photo, as large as the camera can. */

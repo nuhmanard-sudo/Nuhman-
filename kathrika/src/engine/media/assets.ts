@@ -2,6 +2,7 @@
 import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { db, renewed } from '@/lib/db';
+import { inFile, letGo } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
 import { onDuty, steadily, within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
@@ -93,6 +94,8 @@ renewed.subscribe((n) => {
   })();
 });
 
+/** When this file is stored here. */
+export const settled = async (id: Id): Promise<void> => { await lent.get(id); };
 export async function blobOf(id: Id): Promise<Blob> {
   let b = blobs.get(id);
   if (b && lent.has(id) && !(await opens(b))) { if (!db.waits('blobs', id)) await lent.get(id); b = blobs.get(id); }
@@ -144,20 +147,21 @@ export async function importFile(file: Blob, name = (file as File).name ?? 'file
     blobs.delete(id);
     const other = await lost(file);
     if (other) return importFile(other, name, extra);
+    void letGo(file);
     if (e instanceof ImportError) throw e;
     throw new ImportError(/\.hei[cf]$/i.test(name) ? 'heic' : 'unreadable', name);
   }
   if (typeof extra === 'function') a = { ...a, ...extra(a) };
   setAsset(a);
   const kept = store(a, file);
-  if (file instanceof File) lent.set(id, kept.finally(() => lent.delete(id)));
+  if (file instanceof File || inFile(file)) lent.set(id, kept.finally(() => lent.delete(id)));
   return a;
 }
 
 async function store(a: Asset, file: Blob): Promise<void> {
   try {
     await db.put('blobs', a.id, file);
-    if (!assets.peek().has(a.id)) return void db.del('blobs', a.id).catch(() => {}); // deleted in the meantime
+    if (!assets.peek().has(a.id)) { void letGo(file); return void db.del('blobs', a.id).catch(() => {}); } // deleted in the meantime
     await db.put('assets', a.id, a);
     await db.stored('blobs', a.id);
   } catch {
@@ -166,9 +170,9 @@ async function store(a: Asset, file: Blob): Promise<void> {
     exchange(a.id, other);
     return store(a, other);
   }
-  if (!(file instanceof File)) return;
+  if (!(file instanceof File || inFile(file))) return;
   const mine = await db.get<Blob>('blobs', a.id).catch(() => undefined);
-  if (mine && blobs.has(a.id) && (await opens(mine))) exchange(a.id, mine);
+  if (mine && blobs.has(a.id) && (await opens(mine))) { exchange(a.id, mine); setTimeout(() => void letGo(file), (60 + a.dur) * 1000); } // somebody may still be reading it, for its sound or its pictures
 }
 
 /** Takes in a file that is described already, from a backup. */

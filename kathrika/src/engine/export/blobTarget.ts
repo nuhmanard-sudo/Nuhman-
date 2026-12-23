@@ -1,6 +1,7 @@
 /** Collects an output file as a Blob. Browsers keep large Blobs on disk, so long videos do not have to fit in memory. */
 import { StreamTarget, type StreamTargetChunk } from 'mediabunny';
 import { NoRoom } from '../stop';
+import type { Sink } from './filmFile';
 
 /** A browser takes a Blob of any size and says nothing. One that does not fit on the phone cannot be read back, though. */
 export async function sure(b: Blob): Promise<Blob> {
@@ -8,7 +9,7 @@ export async function sure(b: Blob): Promise<Blob> {
   return b;
 }
 
-export function blobTarget(flushAt = 8e6): { target: StreamTarget; blob(type: string): Promise<Blob> } {
+export function blobTarget(flushAt = 8e6): Sink {
   let base = new Blob([]);
   let tail: Uint8Array<ArrayBuffer>[] = [], tailSize = 0, size = 0;
   const patches: { at: number; data: Uint8Array<ArrayBuffer> }[] = [];
@@ -31,5 +32,6 @@ export function blobTarget(flushAt = 8e6): { target: StreamTarget; blob(type: st
       for (const { at, data } of patches) b = new Blob([b.slice(0, at), data, b.slice(at + data.length)]);
       return sure(new Blob([b], { type }));
     },
+    async drop() { base = new Blob([]); tail = []; },
   };
 }
