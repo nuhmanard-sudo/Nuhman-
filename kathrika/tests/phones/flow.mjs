@@ -431,6 +431,24 @@ export async function use(u) {
     await u.shot('sound');
   });
 
+  // The small speech model is fetched from where it lives, and listens to the clip. Nobody talks in it: what counts here is that a phone gets that far.
+  // Whether the site can be reached from this machine has nothing to do with the app, so that alone is only noted
+  await part('captions from speech', editor, async () => {
+    await open('.sheet', '.ed .tool', 'Captions'); await open('.hear', '.sheet .pill', 'From the speech'); await u.shot('speech');
+    await u.tap('.hear .li', 'Malayalam, small');
+    const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
+    await u.tap('.hear .btn.pri');
+    let said = '';
+    for (let told = Date.now(), was = ''; Date.now() - t0 < 600000 && !said; await sleep(1200)) {
+      const now = await u.run(() => ({ going: (document.querySelector('.hear-n')?.innerText ?? '').replace(/\s+/g, ' ').replace(/ Stop$/, ''), toast: document.querySelector('.toast')?.textContent ?? '' })).catch(() => ({ going: was, toast: '' }));
+      if (/Lines added|No speech|could not|needs the internet|few requests|may not load|not enough/.test(now.toast)) said = now.toast;
+      else if (now.going.replace(/ \d+%/, '') !== was.replace(/ \d+%/, '') || Date.now() - told > 30000) { console.log(`     after ${since()}: ${now.going || 'nothing on the screen'}`); told = Date.now(); was = now.going; }
+    }
+    await u.shot('heard');
+    if (/needs the internet|could not be loaded|few requests/.test(said)) console.log(`     the model could not be fetched from here (${since()}): ${said}`);
+    else check(/^Lines added: \d+$|^No speech was found/.test(said), 'the phone fetches a speech model and lets it listen', `${said || 'it said nothing'} (${since()})`);
+  });
+
   // with a project open, as when a phone needs the memory for something else
   await part('the app closed and opened again', home, async () => {
     await sleep(800); await u.shot('drafts');
