@@ -191,12 +191,21 @@ export async function fetchFile(url: string, tell: (part: number) => void, stop:
     return nativeFile(url, tell, stop);
   }
   if (!r.ok) throw bad(r.status);
-  const all = +(r.headers.get('content-length') ?? 0), parts: Uint8Array<ArrayBuffer>[] = [], from = r.body?.getReader();
+  const all = +(r.headers.get('content-length') ?? 0), parts: Blob[] = [], from = r.body?.getReader();
   if (!from) return r.blob();
+  // Handed to the browser every few megabytes, which may then keep them on the disk. Gathered in the page until the end, a speech model of 185 MB
+  // would lie in its memory twice for a moment, and a phone ends a page that takes so much
+  let some: Uint8Array<ArrayBuffer>[] = [], held = 0;
   try {
-    for (let n = 0; ;) { const { done, value } = await from.read(); if (done) break; parts.push(value); n += value.length; if (all) tell(Math.min(1, n / all)); }
+    for (let n = 0; ;) {
+      const { done, value } = await from.read();
+      if (done) break;
+      some.push(value); held += value.length; n += value.length;
+      if (held >= 8 << 20) { parts.push(new Blob(some)); some = []; held = 0; }
+      if (all) tell(Math.min(1, n / all));
+    }
   } catch (e) { if (stop.aborted) throw e; throw new NetError('no-net'); } // the connection broke off
-  return new Blob(parts, { type: r.headers.get('content-type') ?? '' });
+  return new Blob([...parts, ...some], { type: r.headers.get('content-type') ?? '' });
 }
 /** Piece by piece, because every piece crosses from the phone to the page as text. */
 async function nativeFile(url: string, tell: (part: number) => void, stop: AbortSignal): Promise<Blob> {
