@@ -286,8 +286,13 @@ async function brim(drafts) {
   await drafts(); await u.tap('.draft .dr-o'); await until(() => !!document.querySelector('.ed .title'));
   const a = await fill(1), one = await name('Into what was put aside'); await u.shot('brim');
   check(!one.waits && /almost full/.test(one.says), 'without any room the last changes go into what was put aside', `${a} MB free, afterwards ${await free()} MB; the app says: ${one.says}`);
-  const b = await fill(2), two = await name('Without any room', true); await u.shot('no-room');
-  check(two.waits, 'after that the app says that they are not saved yet', `${b} MB free, afterwards ${await free()} MB; the app says: ${two.says}`);
+  // the phone now clears what it can do without, so whatever becomes free is taken at once until the app has said something
+  const taker = 'i=0; while [ -e /data/local/tmp/taking ]; do l=$(df -k /data | tail -1 | awk "{print \\$4}"); if [ "$l" -gt 1700 ]; then fallocate -l $(((l - 1500) * 1024)) /data/local/tmp/full-more-$i; i=$((i + 1)); fi; sleep 0.2; done';
+  const b = await fill(2); sh(`touch /data/local/tmp/taking; nohup sh -c '${taker}' > /dev/null 2>&1 &`);
+  const two = await name('Without any room', true), c = await free(); await u.shot('no-room');
+  sh('rm -f /data/local/tmp/taking'); await sleep(600);
+  const kept = !two.waits && two.says.split('stored are ')[1].includes('Without any room');
+  check(two.waits || kept, kept ? 'after that they are still saved, because there was room again' : 'after that the app says that they are not saved yet', `${b} MB free, afterwards ${c} MB; the app says: ${two.says}`);
   sh('rm -f /data/local/tmp/full-*');
   const saved = await until(() => !document.querySelector('.top .unk'), undefined, 30000).then(() => true, () => false), n = await drafts(), l = await run(() => [...document.querySelectorAll('.draft')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | '));
   check(saved && l.includes('Without any room'), 'and saves them by itself as soon as there is room', `${n} projects: ${l}`);
