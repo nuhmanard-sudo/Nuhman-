@@ -21,6 +21,27 @@ Download/Kathrika. Then uninstall the old app, install the new one, and bring ev
 **Actions → Kathrika for iPhone** makes **Kathrika-simulator.zip**, the iPhone app for the simulator on a Mac. It does not run on a real
 iPhone. Apple only allows that for signed apps, see below.
 
+## Find out what a phone does with it
+
+No two kinds of phone have the same graphics chip and encoders, and the phones that GitHub simulates have none of them. So try every new version
+on real ones: at least a cheap or old phone and a good one.
+
+1. Charge the phone to more than half, take it off the charger and close other apps.
+2. In the app: **Settings → Test this phone → Short test**. It takes a minute or two and must end with "Everything that was tested is right."
+3. Then **With a 10-minute video**. Leave the app open and the phone alone until it is done. On a cheap phone that can take half an hour.
+4. Write down what it shows, or send the text under **Report a problem**, which holds all of it:
+   - how many of the looks are right. One that is wrong is named in the report, with how far it is off,
+   - how long the video took. The report also has the time for its first and its last tenth: when the last one took much longer, the phone
+     slowed down because it became hot,
+   - whether its pictures are the right ones, and how many milliseconds the sound is from them. Up to 45 nobody notices,
+   - how warm the phone became,
+   - whether the app was closed in the middle. Then the test has no result, and the next start says how far it had come. On Android the
+     report also says why the phone closed the app.
+
+What the test cannot find out: whether the video looks good to the eye, whether the phone's own player and the apps people share to play
+it, how a long recording with the camera goes, and whether phones of some makers stop an export when another app is opened meanwhile.
+Those need a person: make a short video with a few effects and words, export it in 1080p, watch it in the gallery and send it to somebody.
+
 ## What you need on your computer
 
 | For | You need |
