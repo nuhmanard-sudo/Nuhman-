@@ -3,12 +3,17 @@
  * give the number of the picture, the first one counting 1, the next 2, then 4 (white means yes), below them the opposite, and below those the colours of COLOURS. A beep starts with
  * every second of the clip.
  */
-import { FILTERS, TRANSITIONS } from '@/data';
+import { TRANSITIONS } from '@/data';
 import { layoutMain, newAudio, newFx, newMedia, newProject, newText, TEXT0, transDur, type Project } from '@/engine/model';
 
 export const COLOURS = ['#c53030', '#2f855a', '#2b6cb0', '#d69e2e', '#c98f6b', '#808080', '#6b46c1', '#f4f1ea'];
 export const FPS = 30;
 const PIECE = 4, SOFT = 0.5;
+/**
+ * The filters of the film. Under these, white and black stay about 100 of 255 apart, so the number of a picture is read safely. Not every filter is like that:
+ * "solar" makes the two nearly alike, and "invert" turns the number into another one.
+ */
+export const MILD = ['fresh', 'daylight', 'vivid', 'crisp', 'morning', 'monsoon', 'backwater', 'kasavu', 'tharavadu', 'teahills', 'sandhya', 'sadya', 'beach', 'pooram', 'honey', 'bronze', 'studio', 'tealorange', 'noirblue', 'desert', 'bleach', 'chrome', 'calendar', 'bw'];
 
 /** Pieces from all over the clip, with filters and transitions, words, effects and music. */
 export function testFilm(clip: string, secs: number): Project {
@@ -16,10 +21,11 @@ export function testFilm(clip: string, secs: number): Project {
   for (let i = 0; i < n; i++) {
     const soft = i % 3 === 1 && i < n - 1, at = i * PIECE;
     p.main.push(newMedia(clip, PIECE + (soft ? SOFT : 0), {
-      in: [0, 2.5, 1, 3.5, 0.5, 3][i % 6], fit: 'fill', filter: i % 2 ? { id: FILTERS[(i * 5) % FILTERS.length].id, amt: 1 } : undefined, trans: soft ? { id: TRANSITIONS[i % TRANSITIONS.length].id, dur: SOFT } : undefined,
+      in: [0, 2.5, 1, 3.5, 0.5, 3][i % 6], fit: 'fill', filter: i % 2 ? { id: MILD[(i >> 1) % MILD.length], amt: 1 } : undefined, trans: soft ? { id: TRANSITIONS[i % TRANSITIONS.length].id, dur: SOFT } : undefined,
     }));
     p.layers.push(newText('എന്റെ കേരളം', at + 0.4, 3.2, { style: { ...structuredClone(TEXT0), size: 15 }, tf: { x: 0, y: 0.3, scale: 1, rot: 0, opacity: 1 }, anim: { in: { id: 't-wpop-in', dur: 0.8 } } }));
-    if (i % 4 === 3) p.layers.push(newFx(['film-grain', 'light-leak', 'bokeh', 'vignette'][(i >> 2) % 4], at, PIECE, { lane: 1 }));
+    // not at full strength: a vignette makes the corners black, and then the number of the picture cannot be read there
+    if (i % 4 === 3) { const id = ['film-grain', 'light-leak', 'bokeh', 'vignette'][(i >> 2) % 4]; p.layers.push(newFx(id, at, PIECE, { lane: 1, fx: { id, amt: 0.6, speed: 1 } })); }
   }
   p.audio.push(newAudio('music:onam', '', 0, secs, { vol: 0.12 }));
   layoutMain(p);

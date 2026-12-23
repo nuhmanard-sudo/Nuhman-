@@ -883,6 +883,21 @@ FLOWS.trial = async () => {
     return out;
   });
   check(heard.every((x) => x.late.length === 7 && x.none.join() === '7.5' && x.late.every((v) => Math.abs(v) < 3)), 'a phone that cannot decode sound piece by piece finds the beeps just as well', JSON.stringify(heard.map((x) => x.late.map((v) => +v.toFixed(2)))));
+  // the filters and effects of the test film must leave the number of a picture readable: the vignette is the darkest of them
+  const read = await page.evaluate(async () => {
+    const F = await import('/src/trial/film.ts'), A = await import('/src/engine/media/assets.ts'), E = await import('/src/engine/export/export.ts'), M = await import('/src/engine/model.ts'), out = [];
+    const clip = await A.importFile(new File([await (await fetch('data/trial.mp4')).arrayBuffer()], 'trial.mp4', { type: 'video/mp4' }), 'trial.mp4', {}, false), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+    c.width = 64; c.height = 24;
+    for (const id of F.MILD) {
+      const p = M.newProject({ w: 1080, h: 1920, main: [M.newMedia(clip.id, 4, { in: 3.5, fit: 'fill', filter: { id, amt: 1 } })], layers: [M.newFx('vignette', 0, 4, { fx: { id: 'vignette', amt: 0.6, speed: 1 } })] });
+      const b = await createImageBitmap(await E.exportFrame(p, 0, 360, false, 'image/png')); x.drawImage(b, 0, 0, b.width, b.height / 8, 0, 0, 64, 24); b.close();
+      const d = x.getImageData(0, 0, 64, 24).data, field = (k, y) => { let s = 0; for (let j = 2; j < 6; j++) for (let i = 2; i < 6; i++) s += (d[((y * 8 + j) * 64 + k * 8 + i) * 4] + d[((y * 8 + j) * 64 + k * 8 + i) * 4 + 1] + d[((y * 8 + j) * 64 + k * 8 + i) * 4 + 2]) / 48; return s; };
+      out.push([id, F.strip(d).n, Math.round(Math.min(...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => Math.abs(field(k, 0) - field(k, 1)))))]);
+    }
+    await A.deleteAsset(clip.id);
+    return out;
+  });
+  check(read.length > 20 && read.every(([, n, apart]) => n === 105 && apart > 60), 'under every filter of the test film the number of a picture is read with room to spare', read.filter(([, n, apart]) => n !== 105 || apart <= 60).map((r) => r.join(' ')).join(' | ') || `at least ${Math.min(...read.map((r) => r[2]))} of 255 between white and black`);
   // a phone that closes the app in the middle of it
   await page.evaluate(() => localStorage.setItem('kathrika.trial', JSON.stringify({ at: Date.now(), secs: 600, step: 'film', done: 0.42, parts: [JSON.parse(localStorage.getItem('kathrika.trial')).parts[0]] })));
   await u.home(); await u.press('Settings'); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); await u.shot('closed');

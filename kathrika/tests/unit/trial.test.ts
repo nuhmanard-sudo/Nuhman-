@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { duration } from '@/engine/model';
 import { measure, tooFar } from '@/trial/compare';
-import { beepsIn, COLOURS, FPS, offBy, picturesIn, some, strip, testFilm } from '@/trial/film';
+import { FILTERS } from '@/data';
+import { beepsIn, COLOURS, FPS, MILD, offBy, picturesIn, some, strip, testFilm } from '@/trial/film';
 
 /** 5 × 8 fields of one colour each, as looks.ts gives them. */
 const fields = (tone: (i: number) => number[]) => btoa(String.fromCharCode(...Array.from({ length: 40 }, (_, i) => tone(i)).flat()));
@@ -36,6 +37,10 @@ describe('the film that tests a phone', () => {
   it('has a filter, a transition, words, an effect and music even when it is short', () => {
     expect([short.main.some((m) => m.filter), short.main.some((m) => m.trans), short.layers.some((l) => l.kind === 'text'), short.layers.some((l) => l.kind === 'fx'), short.audio.length]).toEqual([true, true, true, true, 1]);
     expect(short.main.at(-1)!.trans).toBeUndefined();
+    // what would hide the number of a picture stays out, or is not at full strength
+    expect(MILD.filter((id) => !FILTERS.some((f) => f.id === id))).toEqual([]); expect(MILD).not.toContain('solar'); expect(MILD).not.toContain('invert');
+    expect(new Set(long.main.map((m) => m.filter?.id))).toEqual(new Set([undefined, ...MILD]));
+    for (const l of long.layers) if (l.kind === 'fx') expect(l.fx.amt).toBeLessThan(0.7);
   });
   it('never asks for more of the clip than its 8 seconds', () => { for (const m of long.main) expect(m.in + m.dur).toBeLessThanOrEqual(8); });
   it('knows which picture of the clip belongs where', () => {
