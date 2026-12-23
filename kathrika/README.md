@@ -61,6 +61,8 @@ npm run build        # the finished web page, in dist/
 npx vite build --mode page    # the same for a claude.ai page, in dist-page/
 ```
 
+When something is meant to look different from now on, or there is something new to choose from: `KEEP=1 npm run e2e -- looks` takes the looks of today as the new measure.
+
 The browser tests need [Playwright](https://playwright.dev) with Chromium, and ffmpeg. Phones only allow the camera and the microphone on pages with https.
 
 The Android app runs in the web view of the phone, which is often an older Chrome. `CHROME=<path to its program> npm run e2e` runs the browser tests in one: Google keeps every version at
@@ -74,7 +76,7 @@ The Android app runs in the web view of the phone, which is often an older Chrom
 | `src/ui` | The screens. All words in English and Malayalam are in `i18n.ts` |
 | `src/platform` | What differs between a phone app, a web page and a claude.ai page |
 | `android`, `ios` | The two apps around the web page |
-| `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens. `phones` does the same with the finished apps, on an Android phone or a simulated one and on a simulated iPhone, see [PACKAGING.md](docs/PACKAGING.md) |
+| `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens. `phones` does the same with the finished apps, on an Android phone or a simulated one and on a simulated iPhone, see [PACKAGING.md](docs/PACKAGING.md). `looks` knows how every effect, transition, filter, sticker and so on should look; browser and phones are compared with it |
 | `tools` | Helpers, below |
 
 A project is plain data: every editing step takes one and returns a new one. The preview, the small pictures and the export draw it with the same code, so

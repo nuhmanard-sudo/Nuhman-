@@ -3,6 +3,7 @@
  * Unlike the tests in ../e2e this uses the real app: its own web view, the phone's keyboard, picker, camera and gallery.
  */
 import { zipSync } from 'fflate';
+import { compare, drawAll, judge, script, wanted } from '../looks/looks.mjs';
 
 let failed = 0;
 export const check = (ok, what, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${extra !== '' ? `  (${extra})` : ''}`); return ok; };
@@ -482,6 +483,19 @@ export async function use(u) {
     if (!filmed) console.log('     what it can film:', JSON.stringify(await u.run(FILMS).catch((e) => e.message)));
     check(filmed, 'and films'); await u.shot('filmed');
     await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');
+  });
+
+  // a graphics chip can do other things than the one of a computer, so everything that the app can draw is drawn once and compared
+  await part('every look', home, async () => {
+    const t0 = Date.now(), code = await script(), want = wanted(), all = Object.keys(want).length;
+    for (let i = 0; i < code.length; i += 3e5) await u.run((s, more) => { window.looksCode = more ? window.looksCode + s : s; }, code.slice(i, i + 3e5), i > 0);
+    await u.run(() => { const s = window.looksCode; delete window.looksCode; (0, eval)(s); });
+    const got = await drawAll(u.run, 30, 1200), n = Object.keys(got).length, tried = Object.fromEntries(Object.entries(want).filter(([id]) => id in got));
+    const far = Object.keys(tried).filter((id) => got[id][0] !== '!').map((id) => compare(tried[id], got[id]).apart).sort((a, b) => a - b), at = (k) => far[Math.min(far.length - 1, Math.floor(far.length * k))]?.toFixed(2);
+    console.log(`     ${n} of ${all} looks drawn in ${Math.round((Date.now() - t0) / 1000)} s; from what they should be they are ${at(0.5)} apart in the middle, ${at(0.9)} for nine of ten, ${at(0.99)} for 99 of a hundred, ${at(1)} at most`);
+    const bad = judge(tried, got, 4, 20);
+    for (const x of bad.slice(0, 60)) console.log(`       ${x.id}: ${x.why}`);
+    check(n === all && !bad.length, `everything that the app can draw looks as it should: effects, transitions, filters, words, stickers`, `${bad.length} do not, ${all - n} were not tried`);
   });
   await home();
 }

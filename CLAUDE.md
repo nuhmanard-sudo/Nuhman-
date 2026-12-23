@@ -15,6 +15,7 @@ Guidance for Claude (Claude Code, the Claude GitHub App and the `@claude` GitHub
     change touches, for example `npm run e2e -- tools phone:edit`).
   - Every word on screen is in `src/ui/i18n.ts`, in English and Malayalam. New words need both.
   - Only fonts with an open licence may be committed. FML and ML-TT fonts must not be.
+  - After changing or adding effects, transitions, filters, text looks, stickers and the like run `KEEP=1 npm run e2e -- looks`, and look at the difference in `tests/looks/looks.json`: only what was meant to change may be in it.
   - After changing sound effects run `node tools/sound-lengths.mjs`, after changing names of recorded ones (`tools/sounds/names.txt`) `node tools/sounds.mjs`, after changing packages `node tools/licenses.mjs`.
 - `.github/workflows/` – Claude automation (see README), and `kathrika-apps.yml` and `kathrika-iphone.yml`, which check Kathrika, build its test apps and try them on simulated phones after every push.
 
