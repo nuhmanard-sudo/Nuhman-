@@ -201,17 +201,23 @@ export async function fetchFile(url: string, tell: (part: number) => void, stop:
 /** Piece by piece, because every piece crosses from the phone to the page as text. */
 async function nativeFile(url: string, tell: (part: number) => void, stop: AbortSignal): Promise<Blob> {
   const STEP = 2 << 20, parts: Blob[] = [];
+  // The phone's downloader cannot be stopped, and on a slow network a piece takes minutes. So stopping does not wait for it: the piece is left alone and ends by itself.
+  const stopped = new Promise<never>((_, no) => stop.addEventListener('abort', () => no(new DOMException('', 'AbortError')), { once: true }));
+  stopped.catch(() => {});
   let type = '';
   for (let from = 0, all = 1; from < all;) {
-    const r = await nativeGet({ url, responseType: 'blob', headers: { Range: `bytes=${from}-${from + STEP - 1}` } })!.catch(() => { throw new NetError('no-net'); });
     if (stop.aborted) throw new DOMException('', 'AbortError');
+    const r = await Promise.race([nativeGet({ url, responseType: 'blob', headers: { Range: `bytes=${from}-${from + STEP - 1}` } })!.catch(() => { throw new NetError('no-net'); }), stopped]);
     if (r.status >= 400) throw bad(r.status);
     const of = (name: string) => Object.entries(r.headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
     const part = await (await fetch(`data:application/octet-stream;base64,${String(r.data).replace(/\s/g, '')}`)).blob();
+    // "bytes 0-2097151/5255225": where the piece begins, and how long the whole file is. Without that, or when it does not fit the piece that was asked for, the file would come out cut off or mixed up
+    const [, at, total] = /(\d+)-\d+\/(\d+)\s*$/.exec(of('content-range')) ?? [];
+    if (r.status !== 206) parts.length = 0; // the whole file came at once, also when pieces of it came before
+    else if (+at !== from || !part.size || from + part.size > +total || (from && +total !== all)) throw new NetError('gone');
     type ||= of('content-type');
     parts.push(part); from += part.size;
-    all = r.status === 206 ? +(of('content-range').split('/')[1] ?? 0) : 0; // the whole file came at once
-    if (!part.size) break;
+    all = r.status === 206 ? +total : 0;
     if (all) tell(from / all);
   }
   return new Blob(parts, { type });

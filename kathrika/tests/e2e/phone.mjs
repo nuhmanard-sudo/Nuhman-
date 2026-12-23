@@ -1007,17 +1007,21 @@ FLOWS.fetched = async () => {
   const u = await phone('fetched'), { page, check } = u, mp3 = readFileSync(c.at('song.mp3'));
   await page.addInitScript((b64) => {
     const none = async () => ({}), all = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)), asked = (window.asked = []);
-    window.net = { there: true };
+    // `odd`: what the site does with the other songs. Nothing: it does not have them. 'slow': a piece only comes when `come` is called. 'star': it does not say how long the file is,
+    // 'bare': it says nothing about the piece at all. 'again': it sends the first piece, whichever is asked for. 'whole': after the first piece it sends the whole file
+    window.net = { there: true, odd: '' };
     window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x, Plugins: {
       Kathrika: { tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: none, working: none, ends: async () => ({ ends: [] }) },
       // as HttpRequestHandler.java answers: the status, the headers, and the bytes in base64 with a line break every 76 letters. This site gives 64 KB at most at a time
       CapacitorHttp: { get: async ({ url, headers, responseType }) => {
+        const odd = url.endsWith('Carefree.mp3') ? '' : window.net.odd || 'none';
         asked.push({ url, range: headers?.Range, responseType });
         if (!window.net.there) throw new Error('Unable to resolve host');
-        if (!url.endsWith('Carefree.mp3')) return { status: 404, url, headers: { 'Content-Type': 'text/html' }, data: '' };
-        const m = /bytes=(\d+)-(\d+)/.exec(headers?.Range ?? ''), from = m ? +m[1] : 0, to = Math.min(m ? +m[2] : all.length - 1, from + 65535, all.length - 1), part = all.subarray(from, to + 1);
+        if (odd === 'none') return { status: 404, url, headers: { 'Content-Type': 'text/html' }, data: '' };
+        if (odd === 'slow') await new Promise((ok) => { window.net.come = ok; });
+        const range = /bytes=(\d+)-(\d+)/.exec(headers?.Range ?? ''), m = odd === 'whole' && +range?.[1] ? null : range, from = m && odd !== 'again' ? +m[1] : 0, to = m ? Math.min(+m[2], from + 65535, all.length - 1) : all.length - 1, part = all.subarray(from, to + 1);
         let s = ''; for (let i = 0; i < part.length; i += 8192) s += String.fromCharCode(...part.subarray(i, i + 8192));
-        return { status: m ? 206 : 200, url, headers: { 'Content-Type': 'application/octet-stream', 'Accept-Ranges': 'bytes', ...(m ? { 'Content-Range': `bytes ${from}-${to}/${all.length}` } : {}) }, data: btoa(s).replace(/(.{76})/g, '$1\n') };
+        return { status: m ? 206 : 200, url, headers: { 'Content-Type': 'application/octet-stream', 'Accept-Ranges': 'bytes', ...(m && odd !== 'bare' ? { 'Content-Range': `bytes ${from}-${to}/${odd === 'star' ? '*' : all.length}` } : {}) }, data: btoa(s).replace(/(.{76})/g, '$1\n') };
       } },
     } };
   }, mp3.toString('base64'));
@@ -1036,6 +1040,27 @@ FLOWS.fetched = async () => {
   const name = await page.locator('.songs-n ~ .snd b').nth(1).innerText();
   await row(name).locator('.add').click(); await page.waitForSelector('.toast');
   check(/could not be loaded/.test(await page.locator('.toast').innerText()) && (await u.project()).audio.length === 1, 'a song that is not there any more is said so', `${name}: ${await page.locator('.toast').innerText()}`);
+  // A piece that is long on its way. The phone's downloader cannot be stopped, but whoever taps "Cancel" does not have to wait for it
+  const site = async (odd) => { await again(); await asked(); await page.evaluate((odd) => { window.net.odd = odd; }, odd); };
+  await site('slow');
+  await row(name).locator('.add').click(); await page.waitForFunction(() => window.net.come); await u.shot('on-its-way');
+  await u.press('Cancel', page.locator('.box.busy'));
+  const shut = await u.count('.box.busy', 0);
+  await page.evaluate(() => window.net.come()); await u.wait(500);
+  check(shut && (await asked()).length === 1 && (await u.project()).audio.length === 1 && !(await page.locator('.toast').count()), '"Cancel" ends it while a piece is still on its way, and nothing more is asked for');
+  // a site that does not say how long the file is or which piece it sends, and one that sends the first piece again: what came is no song, and is not kept as one
+  for (const [odd, pieces] of [['star', 1], ['bare', 1], ['again', 2]]) {
+    await site(odd);
+    await row(name).locator('.add').click(); await page.waitForSelector('.toast');
+    check(/could not be loaded/.test(await page.locator('.toast').innerText()) && (await u.project()).audio.length === 1 && (await asked()).length === pieces, `pieces that do not make up the song are not kept as the song (${odd})`, await page.locator('.toast').innerText());
+  }
+  // and one that sends the whole file in place of the second piece: that file is the song, not the first piece with the file behind it
+  await site('whole');
+  const third = await page.locator('.songs-n ~ .snd b').nth(2).innerText();
+  await row(third).locator('.add').click(); await u.until((S, name) => S.project.value.audio.some((i) => i.name === name), third, 30000); await u.wait(300);
+  const whole = await u.S(async (S, name) => { const A = await import('/src/engine/media/assets.ts'), x = S.project.value.audio.find((i) => i.name === name); return { dur: x.dur, size: (await A.blobOf(x.asset)).size }; }, third);
+  check(whole.size === mp3.length && near(whole.dur, 12, 0.1) && (await asked()).length === 2, 'a whole file that comes in place of a piece is the song', `${third}: ${whole.size} of ${mp3.length} bytes, ${whole.dur.toFixed(1)} s`);
+  await u.press('Undo');
   await again();
   await page.evaluate(() => { window.net.there = false; }); await page.route('https://incompetech.com/**', (r) => r.abort('internetdisconnected'));
   await row(name).locator('.add').click(); await page.waitForSelector('.toast');

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MUSIC_CATS } from '@/data/audio/music';
 import { creditText, mustName, parseMusic, readCommons, readOpenverse, type CommonsAnswer } from '@/data/audio/online';
+import { fetchFile } from '@/platform';
 
 describe('music by Kevin MacLeod', () => {
   const list = parseMusic(readFileSync(new URL('../../public/data/incompetech.txt', import.meta.url), 'utf8'));
@@ -39,5 +40,69 @@ describe('searching for free works', () => {
     expect(r.next).toBe(2);
     expect(r.works.map((w) => [w.name, w.dur, w.credit.by, w.credit.lic, mustName(w.credit)])).toEqual([['River', 5.4, 'one', 'CC BY 3.0', true], ['Sea', undefined, 'Unknown', 'CC0 1.0', false]]);
     expect(creditText(r.works[0].credit)).toBe('"River" by one, edited\nhttps://f/a\nLicensed under CC BY 3.0 https://l/3');
+  });
+});
+
+/**
+ * A song in the phone apps, from a site that does not let pages read its files: the phone's own downloader fetches it, piece by piece. Its answers are played
+ * here the way Capacitor hands them to the page (HttpRequestHandler.java): the status, the headers as they came, and the bytes in base64 with line breaks.
+ */
+describe('a file that the phone\'s own downloader fetches', () => {
+  type Asked = { headers: { Range: string } };
+  type Answer = { status: number; headers: Record<string, string>; data: string };
+  const file = Uint8Array.from({ length: 300000 }, (_, i) => (i * 7 + (i >> 9)) & 255), STEP = 2 << 20, own = fetch;
+  const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64').replace(/(.{76})/g, '$1\n');
+  /** The piece that was asked for, from a site that gives 64 KB at most at a time. `of`: how long it says the whole file is. */
+  const piece = (o: Asked, of: number | string = file.length): Answer => { const from = +/bytes=(\d+)-/.exec(o.headers.Range)![1], part = file.subarray(from, from + 65536); return { status: 206, headers: { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${from}-${from + part.length - 1}/${of}` }, data: b64(part) }; };
+  const whole = (): Answer => ({ status: 200, headers: { 'content-type': 'audio/mpeg' }, data: b64(file) });
+  /** A phone app whose downloader answers like this: `n` counts its requests. The page's own request is refused, as for a site that gives pages no permission. Returns what was asked for. */
+  function phone(answer: (o: Asked, n: number) => Answer | Promise<Answer>) {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => (url.startsWith('data:') ? own(url) : Promise.reject(new TypeError('Failed to fetch'))));
+    vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', Plugins: { CapacitorHttp: { get: async (o: Asked) => answer(o, asked.push(o.headers.Range)) } } } });
+    return asked;
+  }
+  /** What comes of it: the file, something else, or why nothing. */
+  const come = (stop = new AbortController(), tell = (_: number) => {}) => fetchFile('https://incompetech.com/song.mp3', tell, stop.signal).then(async (b) => (Buffer.from(await b.arrayBuffer()).equals(Buffer.from(file)) ? `the file, ${b.type}` : `${b.size} other bytes`), (e: Error) => e.message || e.name);
+  const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is put together from its pieces, every byte once', async () => {
+    const asked = phone((o) => piece(o)), told: number[] = [];
+    expect(await come(undefined, (part) => told.push(part))).toBe('the file, application/octet-stream');
+    expect(asked).toEqual([0, 1, 2, 3, 4].map((i) => `bytes=${i * 65536}-${i * 65536 + STEP - 1}`));
+    expect(told.at(-1)).toBe(1);
+  });
+  it('is the whole file when a site sends that, also after pieces of it', async () => {
+    phone(whole); expect(await come()).toBe('the file, audio/mpeg');
+    phone((o, n) => (n < 3 ? piece(o) : whole())); expect(await come()).toBe('the file, application/octet-stream');
+  });
+  it('is not kept when the pieces do not make up one whole file', async () => {
+    const odd: [string, (o: Asked, n: number) => Answer][] = [
+      ['the length is not known', (o) => piece(o, '*')], ['no word about the piece', (o) => ({ ...piece(o), headers: {} })], ['the first piece again and again', () => piece({ headers: { Range: 'bytes=0-' } })],
+      ['an empty piece', (o, n) => (n < 3 ? piece(o) : { ...piece(o), data: '' })], ['more bytes than the file is said to have', (o) => piece(o, 70000)],
+      ['another file from the third piece on', (o, n) => (n < 3 ? piece(o) : { ...piece(o, file.length + 9), data: b64(new Uint8Array(65536)) })],
+    ];
+    for (const [what, answer] of odd) { phone(answer); expect(await come(), what).toBe('gone'); }
+  });
+  it('says why when the site does not have it, or the network goes away in the middle', async () => {
+    phone((o) => ({ ...piece(o), status: 404 })); expect(await come()).toBe('gone');
+    phone((o, n) => { if (n > 2) throw new Error('Unable to resolve host'); return piece(o); }); expect(await come()).toBe('no-net');
+  });
+  it('stops at once while a piece is on its way, whatever becomes of that piece', async () => {
+    for (const fails of [false, true]) {
+      const stop = new AbortController();
+      let arrive = () => {};
+      const asked = phone((o) => new Promise<Answer>((ok, no) => { arrive = () => (fails ? no(new Error('Unable to resolve host')) : ok(piece(o))); })), end = come(stop);
+      await wait(20); stop.abort();
+      expect(await Promise.race([end, wait(500).then(() => 'still waiting')])).toBe('AbortError');
+      arrive(); await wait(20);
+      expect(asked.length).toBe(1);
+    }
+  });
+  it('asks for no further piece once it was stopped', async () => {
+    const stop = new AbortController(), asked = phone((o) => piece(o));
+    expect(await come(stop, () => stop.abort())).toBe('AbortError');
+    expect(asked.length).toBe(1);
   });
 });
