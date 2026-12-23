@@ -83,22 +83,24 @@ function exchange(id: Id, b: Blob) {
   moved.value = { id };
   if (u) setTimeout(() => URL.revokeObjectURL(u), 20000);
 }
+/** Fetches a file once more that cannot be read any longer. On a full phone the storage can break again meanwhile, and then the new one is lost as well. */
+async function freshen(id: Id): Promise<void> {
+  for (let n = 0; n < 4; n++) {
+    const b = blobs.get(id);
+    if (!b || (await opens(b))) return;
+    const mine = await db.get<Blob>('blobs', id).catch(() => undefined);
+    if (mine && blobs.get(id) === b && (await opens(mine))) exchange(id, mine);
+  }
+}
 // the storage had broken: files that were read from it are lost for this page, but they are still there
-renewed.subscribe((n) => {
-  if (n) void (async () => {
-    for (const [id, b] of [...blobs]) {
-      if (await opens(b)) continue;
-      const mine = await db.get<Blob>('blobs', id).catch(() => undefined);
-      if (mine && blobs.get(id) === b && (await opens(mine))) exchange(id, mine);
-    }
-  })();
-});
+renewed.subscribe((n) => { if (n) void (async () => { for (const id of [...blobs.keys()]) await freshen(id); })(); });
 
 /** When this file is stored here. */
 export const settled = async (id: Id): Promise<void> => { await lent.get(id); };
 export async function blobOf(id: Id): Promise<Blob> {
   let b = blobs.get(id);
   if (b && lent.has(id) && !(await opens(b))) { if (!db.waits('blobs', id)) await lent.get(id); b = blobs.get(id); }
+  if (b && renewed.peek()) { await freshen(id); b = blobs.get(id); }
   if (!b) {
     b = await db.get<Blob>('blobs', id);
     if (!b) throw new Error('missing-file');

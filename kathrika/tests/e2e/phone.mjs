@@ -569,6 +569,17 @@ FLOWS.full = async () => {
   // the browser has closed it, and says nothing about it but this. The clip was read from it
   await page.evaluate(() => { window.full = 'to the brim'; window.quit(); }); check(await u.count(sign, 1), 'a storage that was closed quietly is noticed as well'); const readable = () => u.S(async (S) => (await import('/src/engine/media/assets.ts')).blobOf(S.project.value.main[0].asset).then((b) => b.slice(0, 1).arrayBuffer()).then((b) => b.byteLength, (e) => e.name)), dark = await readable();
   await page.evaluate(() => { window.full = false; }); await u.count(sign, 0); await u.wait(500); check(dark === 'NotReadableError' && await readable() === 1, 'files that were read before it broke are fetched once more', `${dark}, then ${await readable()}`);
+  // it breaks again and again, also while files are being fetched once more
+  const storm = await page.evaluate(async () => {
+    const { assets, blobOf } = await import('/src/engine/media/assets.ts'), wait = (ms) => new Promise((ok) => setTimeout(ok, ms)); let bad = 0;
+    for (let k = 0; k < 20; k++) {
+      for (let i = 0; i < 6; i++) { window.quit(); await wait(Math.random() * 8); }
+      await wait(100);
+      for (const id of assets.value.keys()) if (!(await (await blobOf(id)).slice(0, 1).arrayBuffer().then(() => true, () => false))) bad++;
+    }
+    return bad;
+  });
+  check(storm === 0, 'also when it breaks again and again', `${storm} files that cannot be read`);
   // an export without room for the film
   await page.evaluate(() => { window.tooBig = true; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await page.locator('.xp .btn.pri.big').click(); await page.waitForSelector('.xp-e', { timeout: 60000 }); await u.shot('film');
   check(/^There is not enough free space on this phone Your project is safe\. Free some space/.test((await page.locator('.xp-e').innerText()).replace(/\s+/g, ' ')), 'a film that does not fit is not called ready', (await page.locator('.xp-e').innerText()).replace(/\s+/g, ' '));
@@ -596,7 +607,7 @@ FLOWS.full = async () => {
   const size = await u.S(async (S) => (await (await import('/src/engine/media/assets.ts')).blobOf(S.project.value.main[1].asset)).size); check((await u.project()).main.length === 2 && size > 1000, 'and still there after the app was closed', `${size} bytes`);
   // things the app can make anew go first, without a word
   await page.evaluate(async () => { const { db } = await import('/src/lib/db.ts'); await db.put('blobs', 'light:old', new Blob(['small copy'])); document.querySelector('.toast')?.remove(); window.full = 'until a file goes'; });
-  await rename('Without its small copies');
+  await rename('Without its small copies'); for (let i = 0; i < 20 && await there() !== 'Without its small copies'; i++) await u.wait(200); // a busy computer needs longer
   check(await there() === 'Without its small copies' && await page.locator(sign).count() === 0 && !/no room/.test(await toast()) && !(await page.evaluate(async () => (await (await import('/src/lib/db.ts')).db.keys('blobs')).includes('light:old'))), 'the app first throws away what it can make anew', `${await there()} | ${await toast()}`);
   // files that nobody uses any more
   await page.evaluate(async (b64) => { const { importFile } = await import('/src/engine/media/assets.ts'); await importFile(new File([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))], 'left over.mp4', { type: 'video/mp4' })); window.full = 'until a file goes'; }, readFileSync(c.at('count.mp4')).toString('base64'));
