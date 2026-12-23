@@ -8,6 +8,7 @@ import { lightSize } from '@/engine/media/light';
 import { bytesOf, MODELS } from '@/engine/recognise/models';
 import { ZIP_MOST } from '@/lib/zip';
 import { fonts } from '@/engine/text/fonts';
+import { MAKER } from '@/data/maker';
 import { adChoices, adState, wakeAds } from './ads';
 import { size } from './clock';
 import { myFonts } from './fontstore';
@@ -30,6 +31,19 @@ const CREDITS: [string, string][] = [
   // the two speech models are not part of the app: whoever wants captions from speech fetches one
   ['Koyal Malayalam ASR 120M, Adalat AI', 'CC BY 4.0'], ['Shruti, Udgam Labs (from Cactus Whistle)', 'Apache 2.0'], ['ONNX Runtime, onnx-asr', 'MIT'],
 ];
+
+/** The privacy policy. Both stores want it inside the app under this very name, as well as on a web page of the maker's. */
+function Privacy({ ads }: { ads: boolean }) {
+  return (
+    <details class="pol">
+      <summary>{t('privacy')}</summary>
+      {(['pp_stay', 'pp_pick', 'pp_online', 'pp_speech', 'pp_share'] as const).map((k) => <p key={k}>{t(k)}</p>)}
+      {ads && <p>{t('pp_ads')}</p>}
+      {MAKER.name && MAKER.contact && <p>{t('pp_who').replace('{n}', MAKER.name).replace('{c}', MAKER.contact)}</p>}
+      {MAKER.page && <p><a href={MAKER.page} target="_blank" rel="noopener noreferrer">{t('pp_page')}</a></p>}
+    </details>
+  );
+}
 
 /** The names of all fonts. There are hundreds, so they stay folded in. */
 function FontNames() {
@@ -86,6 +100,7 @@ export function SettingsPage() {
         <button type="button" class="li" onClick={() => { reporting.value = true; }}><Icon n="warn" s={21} /><span>{t('report')}<small>{t('report_row')}</small></span><Icon n="next" s={18} /></button>
         <button type="button" class="li" onClick={() => { reporting.value = true; }}><Icon n="check" s={21} /><span>{t('trial')}<small>{t('trial_row')}</small></span><Icon n="next" s={18} /></button>
         {ad?.has && (ad.choices ? <button type="button" class="li" onClick={() => void adChoices()}><Icon n="lock" s={21} /><span>{t('ad_choices')}<small>{t('ads_hint')}</small></span><Icon n="next" s={18} /></button> : <div class="li"><Icon n="info" s={21} /><span>{t('ads')}<small>{t('ads_hint')}</small></span></div>)}
+        <Privacy ads={!!ad?.has} />
         <details><summary>{t('credits')}</summary><FontNames />{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>
     </div>

@@ -838,6 +838,14 @@ FLOWS.closed = async () => {
   await page.locator('.rep .btn.pri').click(); await page.waitForFunction(() => window.shared);
   const sent = await page.evaluate(() => ({ ...window.shared, text: window.sent })); check(sent.mime === 'text/plain' && sent.text.startsWith('It closed\nwhen I tapped Export\n\nKathrika') && sent.text.endsWith(text), 'it goes to whom the person chooses, with their own words in front', sent.text.slice(0, 60));
   await page.goBack(); await page.waitForTimeout(300); check(await count('.rep') === 0 && await count('.page.set') === 1, 'the back button closes it');
+  // Google Play wants the privacy policy inside the app, under that name. It says what stays on the phone, and it has to fit a narrow screen in both languages
+  const policy = page.locator('details.pol'), read = async () => { const said = await policy.evaluate((d) => ({ name: d.querySelector('summary').textContent, parts: d.querySelectorAll('p').length, text: d.textContent, fits: d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= innerWidth })); return said; };
+  const speak = (l) => page.evaluate(async (l) => { (await import('/src/ui/i18n.ts')).setLang(l); }, l);
+  await policy.locator('summary').click(); await page.waitForTimeout(200); await shot('policy');
+  const en = await read(); await speak('ml'); await page.waitForTimeout(300); const ml = await read();
+  check(en.name === 'Privacy policy' && en.parts >= 5 && /stay on it/.test(en.text) && /camera and the microphone/.test(en.text) && !/Google gets/.test(en.text) && en.fits, 'the privacy policy is inside the app, and says nothing of ads in an app without them', `${en.name}: ${en.parts} parts`);
+  check(ml.name === 'സ്വകാര്യതാ നയം' && ml.parts === en.parts && /ഈ ഫോണിൽ തന്നെ/.test(ml.text) && ml.fits, 'in Malayalam too', `${ml.name}: ${ml.parts} parts`);
+  await speak('en');
   return { ...u, errors: [...u.errors.filter((e) => !/Out of memory/.test(e)), ...faults] };
 };
 
