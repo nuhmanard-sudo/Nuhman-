@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
-const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // a checkout on Windows has other line ends
 /** Google's own number, in all of its test ads. */
 const GOOGLES = '3940256099942544', APP = /^ca-app-pub-(\d{16})~\d{10}$/, AD = /^ca-app-pub-(\d{16})\/\d{10}$/;
 const NAMES = ['ANDROID_APP', 'ANDROID_BANNER', 'ANDROID_FULL', 'IPHONE_APP', 'IPHONE_BANNER', 'IPHONE_FULL'];
@@ -50,7 +50,9 @@ describe('what the two apps are built with', () => {
     expect(manifest).not.toContain('AD_ID'); // with numbers it comes from Google's library by itself
   });
   test('the numbers are written in plain letters: a space of another kind, as copying from a web page brings, would stay in a number', () => {
-    expect(read('ads.xcconfig')).toMatch(/^[\n\x20-\x7e]*$/);
+    // each one named with its line, because such a character cannot be seen
+    const odd = read('ads.xcconfig').split('\n').flatMap((l, i) => [...l].filter((c) => c < ' ' || c > '~').map((c) => `line ${i + 1}: U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`));
+    expect(odd).toEqual([]);
   });
   test('the number of the small ad may be left out: both phones tell the page, which keeps no room for one then', () => {
     expect(read('android/app/src/main/java/app/kathrika/editor/AdsPlugin.java')).toContain('.put("small", !number(BANNER).isEmpty())');

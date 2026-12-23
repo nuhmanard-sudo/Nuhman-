@@ -19,7 +19,7 @@ const none = signal(false);
 /** How it went, in the words of the phone's side. */
 let small = '', big = '';
 /** One line for "Report a problem". Empty in an app without ads. */
-export const adFacts = () => { const s = adState.peek(); return !adBridge() || s?.has === false ? '' : [awake.peek() ? 'on' : `not started${s?.why ? ` (${s.why})` : ''}`, s?.small === false ? `small ones: no number in this build${small && `, ${small}`}` : small && `small ones: ${small}`, big && `after a film: ${big}`].filter(Boolean).join('; '); };
+export const adFacts = () => { const s = adState.peek(); return !adBridge() || s?.has === false ? '' : [awake.peek() ? 'on' : `not started${s?.why ? ` (${s.why})` : ''}`, s?.small === false ? `small ones: no number in this build${!awake.peek() && small ? `, ${small}` : ''}` : small && `small ones: ${small}`, big && `after a film: ${big}`].filter(Boolean).join('; '); };
 
 const MINUTE = 60000, why = (e: unknown) => (e as Error | null)?.message || String(e);
 const soon = <T,>(job: Promise<T>) => Promise.race([job, new Promise<never>((_, no) => { setTimeout(() => no(new Error('no answer')), 20000); })]);
