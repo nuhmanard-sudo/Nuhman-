@@ -52,6 +52,7 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         // iOS stops a page that needs too much memory, and Capacitor loads it again. Nobody will finish the old page's files then.
         pageLoads = webView?.observe(\.isLoading, options: [.new]) { [weak self] _, change in
             guard let self = self, change.newValue == true else { return }
+            DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = false } // nor will anybody let the screen sleep again, if the old page kept it on
             self.files.async {
                 for file in self.made.values { self.drop(file) }
             }

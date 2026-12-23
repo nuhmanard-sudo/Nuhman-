@@ -8,6 +8,10 @@ def (major, minor, patch) = appVersion.tokenize('.-').take(3)*.toInteger()
 def ads = new Properties()
 file('../../ads.xcconfig').withReader('UTF-8') { ads.load(it) }
 def googlesApp = 'ca-app-pub-3940256099942544~3347511713'
+// An ad needs the number of its app. Without it the finished app would take Google's own app number for that ad, so every build stops here and says so.
+if (!ads.getProperty('ANDROID_APP', '').trim() && (ads.getProperty('ANDROID_BANNER', '').trim() || ads.getProperty('ANDROID_FULL', '').trim())) {
+    throw new GradleException('ads.xcconfig: ANDROID_BANNER or ANDROID_FULL has a number, but ANDROID_APP has none. An ad needs the number of its app as well (docs/PACKAGING.md, "Ads").')
+}
 
 android {
     namespace = "app.kathrika.editor"
@@ -28,12 +32,17 @@ android {
             manifestPlaceholders = [adsApp: googlesApp, adsBanner: 'ca-app-pub-3940256099942544/9214589741', adsFull: 'ca-app-pub-3940256099942544/1033173712']
         }
         release {
-            manifestPlaceholders = [adsApp: ads.getProperty('ANDROID_APP') ?: googlesApp, adsBanner: ads.getProperty('ANDROID_BANNER', ''), adsFull: ads.getProperty('ANDROID_FULL', '')]
+            // Trimmed, because a space behind a number in ads.xcconfig would go into the manifest with it, and Google's part reads the number there by itself.
+            manifestPlaceholders = [adsApp: ads.getProperty('ANDROID_APP', '').trim() ?: googlesApp, adsBanner: ads.getProperty('ANDROID_BANNER', '').trim(), adsFull: ads.getProperty('ANDROID_FULL', '').trim()]
             minifyEnabled = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
+
+// A store build without ad numbers never starts Google's ad part, so it must not ask the phone for the advertising ID that this part brings along:
+// src/noads/AndroidManifest.xml takes that out. The answer to "Advertising ID" in the Play Console is then a plain no.
+if (!ads.getProperty('ANDROID_BANNER', '').trim() && !ads.getProperty('ANDROID_FULL', '').trim()) android.sourceSets.release.manifest.srcFile 'src/noads/AndroidManifest.xml'
 
 dependencies {
     implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"

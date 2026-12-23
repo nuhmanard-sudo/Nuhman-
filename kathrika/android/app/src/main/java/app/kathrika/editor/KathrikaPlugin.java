@@ -296,6 +296,7 @@ public class KathrikaPlugin extends Plugin {
 
     @PermissionCallback
     private void storageAnswered(PluginCall call) {
+        if (call == null) return; // the app or its screen was made anew while the phone was asking: the page that wanted to save is gone, and load() has cleared its file away
         if (getPermissionState("storage") == PermissionState.GRANTED) save(call);
         else work(call, () -> {
             drop(own(call));
@@ -539,7 +540,7 @@ public class KathrikaPlugin extends Plugin {
 
     @PermissionCallback
     private void messagesAnswered(PluginCall call) {
-        call.resolve();
+        if (call != null) call.resolve(); // without one, the app or its screen was made anew while the phone was asking, and nobody waits for the answer
     }
 
     @Override

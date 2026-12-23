@@ -11,8 +11,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json",
     "test": "vitest run",
     "e2e": "node tests/e2e/run.mjs",
-    "android": "npm run build && cap sync android",
-    "ios": "npm run build && cap sync ios"
+    "android": "vitest run tests/unit/ads.test.ts && npm run build && cap sync android",
+    "ios": "vitest run tests/unit/ads.test.ts && npm run build && cap sync ios"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

@@ -1,5 +1,6 @@
 // The numbers of your ads from AdMob, for the finished apps. Both builds read them here: Android (android/app/build.gradle) and the iPhone (Xcode, "Release").
 // Without a number that kind of ad is left out, and without any the app has no ads at all. Test builds always show Google's test ads, whatever stands here.
+// An ad needs the number of its app as well: with an ad's number and no app's, the Android build stops and says so, and `npm test` does for both.
 // How to get the numbers, and what else belongs to it: docs/PACKAGING.md, "Ads".
 
 // The app has a ~ in its number, an ad has a /.

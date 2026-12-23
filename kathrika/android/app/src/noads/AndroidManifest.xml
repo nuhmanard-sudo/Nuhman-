@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For a store build without ad numbers (ads.xcconfig is empty). Google's ad library is inside every build, and it brings the permission for the
+     advertising ID along. A build without numbers never starts that library, so it must not ask for the ID either: the answer to "Advertising ID"
+     in the Play Console is then a plain no. app/build.gradle lays this file over the main one for exactly those builds. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+</manifest>
