@@ -341,6 +341,11 @@ FLOWS.sound = async () => {
   await u.tool('Match sound'); await u.until((S) => !S.busy.value, undefined, 30000); await u.wait(500);
   p = await u.project();
   check(near(p.audio[0].start - p.audio[0].in, 0, 0.03), 'separate sound is matched with the video', `${(p.audio[0].start - p.audio[0].in).toFixed(3)}s off`);
+  // sound that was split off a combined clip is a mix that is made anew each time the app starts
+  await u.none(); await u.S(async (S) => { const { combine } = await import('/src/engine/ops.ts'), r = combine(S.project.value, [S.project.value.main[0].id]); S.edit(r.p); S.sel.value = r.id; }); await u.tool('Take sound'); await u.until((S) => S.project.value.audio.some((a) => a.sub)); await u.wait(1300);
+  await page.reload(); await page.waitForSelector('.draft'); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); await u.wait(600);
+  const loud = await u.S(async (S) => { const { ensurePcm } = await import('/src/engine/audio/pcm.ts'), x = await ensurePcm(S.project.value.audio.find((a) => a.sub).asset).catch(() => null); return x ? x.ch[0].reduce((m, v) => Math.max(m, Math.abs(v)), 0) : 0; });
+  check(loud > 5000, 'the sound of a combined clip is still there after a restart', `${loud}`);
   return u;
 };
 

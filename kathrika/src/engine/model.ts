@@ -265,6 +265,8 @@ export interface AudioItem extends Item, SoundProps {
   kf?: Keyframes;
   /** Beat markers in source seconds. */
   beats?: number[];
+  /** Sound that was split off a combined clip: what can be heard of the timeline in it. Its `asset` is `comp:…`. */
+  sub?: Project;
 }
 
 export type AnyItem = LayerItem | AudioItem;
@@ -453,7 +455,7 @@ export function shown(p: Project, t: number, lead = 0, k = 1, wait = 0, out: Sho
 
 /** Every item, inside combined clips too. */
 export function every(p: Project, f: (i: AnyItem, p: Project) => void): void {
-  for (const i of [...p.main, ...p.layers, ...p.audio] as AnyItem[]) { f(i, p); if (i.kind === 'media' && i.sub) every(i.sub, f); }
+  for (const i of [...p.main, ...p.layers, ...p.audio] as AnyItem[]) { f(i, p); if ('sub' in i && i.sub) every(i.sub, f); }
 }
 
 /* ------------------------------------------------------------------ speed */

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { assetOf, assets } from '../../src/engine/media/assets';
-import { bezier, duration, ease, inner, maskAt, newAudio, newFx, newMedia, newProject, newText, shown, strengthAt, type AnyItem, type MediaItem, type Project, type TextItem } from '../../src/engine/model';
+import { bezier, duration, ease, inner, maskAt, newAudio, newFx, newMedia, newProject, newText, shown, strengthAt, type AnyItem, type AudioItem, type MediaItem, type Project, type TextItem } from '../../src/engine/model';
 import * as O from '../../src/engine/ops';
 
 beforeAll(() => {
@@ -112,6 +112,13 @@ describe('combined clips', () => {
     expect(shown(p, 9.5, 1).map((x) => [x.m.asset, +x.wait.toFixed(3)])).toEqual([['v1', 0], ['v2', 0.5]]);
     expect(inner(p.main[1])).toBe(inner(p.main[1]));
     expect([...O.assetIds(p)].sort()).toEqual(['img', 'music:x', 'sfx:pop', 'v1', 'v2']);
+  });
+  test('sound that is split off one needs its files also when the clip is gone', () => {
+    const r = O.combine(base(), ['b', 'c', 't', 's'])!, d = O.detachAudio(r.p, r.id)!, p = O.remove(d.p, [r.id]), a = get<AudioItem>(p, d.id);
+    expect(a.asset).toBe(get(r.p, r.id).asset);
+    expect(times(a.sub!.main)).toEqual([[0, 6], [6, 3]]); expect(a.sub!.layers).toEqual([]); expect(a.sub!.audio.length).toBe(1);
+    expect([...O.assetIds(p)].filter((i) => !i.startsWith('color:')).sort()).toEqual(['music:x', 'sfx:pop', 'v1', 'v2']);
+    expect(O.detachAudio(base(), 'a')!.p.audio.every((x) => !x.sub)).toBe(true);
   });
 });
 

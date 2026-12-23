@@ -470,10 +470,15 @@ export function freeze(p: Project, id: Id, t: number, still: Id, dur = 2, cut?: 
   return { p: r, id: img.id };
 }
 
+/** What can be heard of a timeline, for sound that goes on without its picture. The clips keep their places. */
+const heard = (p: Project): Project => {
+  const loud = (m: MediaItem) => !!assetOf(m.asset)?.audio, bare = (m: MediaItem): MediaItem => ({ ...m, cut: undefined, lut: undefined, bg: undefined, mask: undefined, steady: undefined, flicker: undefined, sub: m.sub && heard(m.sub) });
+  return { ...p, bg: { t: 'color', c: '#000000' }, cover: undefined, main: p.main.map((m) => (loud(m) ? bare(m) : newMedia('color:#000000', m.dur, { id: m.id, start: m.start, trans: m.trans }))), layers: p.layers.flatMap((l) => (l.kind === 'media' && loud(l) ? [bare(l)] : [])) };
+};
 export function detachAudio(p: Project, id: Id): { p: Project; id: Id } | null {
   const c = find(p, id)?.item;
   if (c?.kind !== 'media') return null;
-  const a = newAudio(c.asset, assetOf(c.asset)?.name ?? '', c.start, c.dur, { in: c.in, speed: c.curve ? meanSpeed(c) : c.speed, keepPitch: c.keepPitch, vol: c.vol, voice: c.voice, denoise: c.denoise, clean: c.clean, pitch: c.pitch, eq: c.eq, even: c.even, fadeIn: c.fadeIn, fadeOut: c.fadeOut, kf: c.kf?.vol && { vol: structuredClone(c.kf.vol) } });
+  const a = newAudio(c.asset, assetOf(c.asset)?.name ?? '', c.start, c.dur, { in: c.in, speed: c.curve ? meanSpeed(c) : c.speed, keepPitch: c.keepPitch, vol: c.vol, voice: c.voice, denoise: c.denoise, clean: c.clean, pitch: c.pitch, eq: c.eq, even: c.even, fadeIn: c.fadeIn, fadeOut: c.fadeOut, kf: c.kf?.vol && { vol: structuredClone(c.kf.vol) }, sub: c.sub && heard(c.sub) });
   return { p: addAudio(patch<MediaItem>(p, id, (i) => ({ ...i, muted: true })), a), id: a.id };
 }
 
