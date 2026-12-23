@@ -8,8 +8,8 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, failures, FIND, sleep, use } from './flow.mjs';
 
-const [apk, out] = process.argv.slice(2), APP = 'app.kathrika.editor', PORT = 9333;
-if (!apk || !out) { console.error('node tests/phones/android.mjs <app.apk> <folder>'); process.exit(2); }
+const [apk, out, gallery] = process.argv.slice(2), APP = 'app.kathrika.editor', GALLERY = 'app.kathrika.test.gallery', PORT = 9333;
+if (!apk || !out) { console.error('node tests/phones/android.mjs <app.apk> <folder> [gallery.apk, made by tests/phones/gallery/build.sh]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 180000 }), sh = (c) => adb('shell', c).trim();
 
@@ -111,6 +111,12 @@ const u = {
   },
   async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
   async back() { sh('input keyevent 4'); },
+  /** The gallery that stands in for a phone maker's (tests/phones/gallery), where the test has one. */
+  gallery: gallery ? GALLERY : '',
+  /** How that gallery was asked the last time. */
+  asked: () => sh("logcat -d -s KathrikaGallery:I | grep 'asked with' | tail -n 1 || true").replace(/^.*?asked with /, ''),
+  /** Which app is in front. */
+  front: () => / u\d+ (\S+)/.exec(front())?.[1] ?? '',
   /** What comes to the front when a tap leads out of the app, and back into the app again. */
   async elsewhere(sel, text) {
     await u.tap(sel, text);
@@ -319,6 +325,8 @@ sh('content call --uri content://media/external/file --method scan_volume --arg 
 const listed = () => sh('content query --uri content://media/external/video/media --projection _id:_display_name:_size:date_modified:duration:is_pending 2>&1 || true').split('\n').filter((x) => x.includes('clip.mp4')).join();
 for (let i = 0, was = ''; i < 40; i++) { const now = listed(); if (now && now === was && !/duration=NULL|is_pending=1/.test(now)) { console.log('     the phone lists', now); break; } was = now; await sleep(1500); }
 console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.version.release')} (${sh('getprop ro.build.version.sdk')}), web view ${sh("dumpsys webviewupdate | grep -m1 'Current WebView package' || true").replace(/.*: /, '')}, app ${(statSync(apk).size / 1e6).toFixed(1)} MB`);
+// A simulated phone has no gallery of a phone maker, so the test brings one of its own. The app is to find it and ask it, as it would Samsung's or Xiaomi's
+if (gallery) { adb('install', '-r', gallery); for (const p of ['READ_MEDIA_VIDEO', 'READ_MEDIA_IMAGES']) sh(`pm grant ${GALLERY} android.permission.${p}`); }
 // which apps the phone has to pick a photo or a video from. The app asks the gallery that came with the phone when it finds one (Gallery.java)
 console.log(`     photos can be picked from: ${sh("cmd package query-activities --brief -a android.intent.action.PICK -t 'image/*' 2> /dev/null | grep / || true").split('\n').map((x) => x.trim()).filter(Boolean).join(', ') || 'no app'}`);
 adb('install', '-r', apk);

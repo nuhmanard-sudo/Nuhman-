@@ -121,6 +121,9 @@ jobs:
         with:
           name: Kathrika-test.apk
           path: kathrika/app
+      # No simulated phone has the gallery of a phone maker, and that is what the app asks for photos and videos. So the test brings one of its own.
+      - name: A gallery for the phone
+        run: sh tests/phones/gallery/build.sh "$PWD/app/gallery.apk"
       - name: Get a simulated phone
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -158,7 +161,7 @@ jobs:
           (while kill -0 $phone; do echo "$(date +%T) $(ps -o rss=,pcpu= -p $phone) free $(free -m | awk '/^Mem/{print $7}')"; sleep 2; done) > phone/memory.txt 2>&1 &
           sleep 20
       - name: Edit, export, save, film
-        run: node tests/phones/android.mjs app/Kathrika-test.apk phone
+        run: node tests/phones/android.mjs app/Kathrika-test.apk phone app/gallery.apk
       - name: What the simulated phone itself says
         if: failure()
         run: |
