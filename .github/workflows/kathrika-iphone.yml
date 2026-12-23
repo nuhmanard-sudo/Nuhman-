@@ -41,8 +41,12 @@ jobs:
   ios:
     name: iPhone app (for the simulator)
     needs: clip
-    # GitHub gives up when it has no free Mac within a quarter of an hour. That happened every time with macos-15 and macos-15-intel. This is the kind it takes when none is named.
-    runs-on: macos-26
+    # GitHub gives up when it has no free Mac of a kind within a quarter of an hour, which happens often. So two kinds are asked for, one with Apple's chip and one with Intel's.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 75
     defaults:
       run:
@@ -71,10 +75,10 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath build
           CODE_SIGNING_ALLOWED=NO
-      - run: ditto -c -k --keepParent ios/App/build/Build/Products/Debug-iphonesimulator/App.app Kathrika-simulator.zip
+      - run: ditto -c -k --keepParent ios/App/build/Build/Products/Debug-iphonesimulator/App.app Kathrika-simulator-${{ matrix.mac }}.zip
       - uses: actions/upload-artifact@v7
         with:
-          path: kathrika/Kathrika-simulator.zip
+          path: kathrika/Kathrika-simulator-${{ matrix.mac }}.zip
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -98,7 +102,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kathrika-iphone-phone
+          name: kathrika-iphone-phone-${{ matrix.mac }}
           path: kathrika/phone
           if-no-files-found: ignore
           retention-days: 14
