@@ -132,7 +132,7 @@ export async function mend(b: Blob): Promise<Blob> {
     const c = await Conversion.init({ input, output, tracks: 'primary', copy: { mode: 'forced', shiftTolerance: Infinity } });
     if (!v || !c.isValid || !c.utilizedTracks.some((t) => t.type === 'video')) return b;
     await c.execute();
-    return to.blob(mp4 ? 'video/mp4' : 'video/webm');
+    return await to.blob(mp4 ? 'video/mp4' : 'video/webm');
   } catch (e) { console.warn('recording kept as it is', e); return b; } finally { input.dispose(); }
 }
 

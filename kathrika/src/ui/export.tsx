@@ -7,7 +7,8 @@ import { assetOf } from '@/engine/media/assets';
 import { coverShot } from '@/engine/cover';
 import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, sizeFor, wayOf, type ExportOpts, type Result } from '@/engine/export/export';
 import { inMp4 } from '@/engine/export/ways';
-import { timesAway } from '@/engine/stop';
+import { NoRoom, timesAway } from '@/engine/stop';
+import { freeBytes, waiting } from '@/lib/db';
 import { note as keepNote } from '@/lib/notes';
 import { canShare, goOnBehind, haptic, isIOS, native, saveFile, shareFile, stayAwake } from '@/platform';
 import { adAfterFilm, adWaits, dropAd, showAd } from './ads';
@@ -16,7 +17,7 @@ import { Icon, type IconName } from './icons';
 import { t } from './i18n';
 import { cutShort, making } from './left';
 import { reporting } from './report';
-import { coverOf, now, project, say, sayKept, saveNow, thePlayer } from './state';
+import { coverOf, hush, now, project, say, sayKept, saveNow, thePlayer } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider, Toggle } from './widgets';
@@ -28,6 +29,8 @@ type Kind = 'video' | 'gif' | 'audio' | 'photo' | 'text';
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(b > 2e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.x.' + k, v); return localStorage.getItem('kathrika.x.' + k); } catch { return null; } };
 
+/** Free room that is needed until a file is in the gallery, in times its size: once here, once on its way there and once in it. */
+const COPIES = 3;
 const SIZES = [480, 720, 1080, 1440, 2160], sizeName = (s: number) => (s === 2160 ? '4K' : s === 1440 ? '2K' : `${s}p`), filmName = (s: number, fps: number, both = fps > 30) => (both ? `${sizeName(s)}\u00a0${fps}` : sizeName(s));
 /** The next easier film, for a phone that could not finish this one. */
 const easier = (short: number, fps: number) => (short > 1080 ? { short: 1080, fps } : fps > 30 ? { short, fps: 30 } : short > 480 ? { short: short > 720 ? 720 : 480, fps } : null);
@@ -107,6 +110,13 @@ export function ExportScreen() {
   useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
   const k = kind.value, shot = usePicture(p, k, at.current), end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
   const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
+  const free = useSignal<number | undefined>(undefined);
+  useEffect(() => {
+    const look = () => { if (!document.hidden && !run.peek()) void freeBytes().then((n) => { free.value = n; }); };
+    look();
+    document.addEventListener('visibilitychange', look); // back from the gallery or the phone's settings, perhaps with more room
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [!!run.value]);
   // what this phone makes of the chosen size
   useEffect(() => {
     if (k !== 'video') return;
@@ -134,13 +144,14 @@ export function ExportScreen() {
         const s = still ? side.value : Math.min(2160, Math.max(short.value, 1080)), flat = k === 'photo' && !(still && png.value), blob = await exportFrame(p, at.current, s, k === 'text', flat ? 'image/jpeg' : 'image/png'), [w, h] = sizeFor(p, s);
         res.value = { blob, ext: flat ? 'jpg' : 'png', mime: blob.type, w, h, missing: [] };
       } else {
-        res.value = await exportProject(p, other && film ? { ...opts, ...other } : opts, (x) => {
+        const made = await exportProject(p, other && film ? { ...opts, ...other } : opts, (x) => {
           run.value = x.stage === 'cut' ? { done: x.done, cut: true } : { done: x.stage === 'sound' ? x.done * 0.05 : x.stage === 'finish' ? 1 : 0.05 + x.done * 0.95, left: x.left };
           behind?.tell(run.value.done);
           if (Math.abs(run.value.done - marked) >= 0.02) mark(marked = run.value.done);
         }, stop.current.signal);
+        if (made.missing.length && waiting.peek()) throw new NoRoom(); // on a full phone even what is there cannot be read
         took.value = (performance.now() - from) / 1000;
-        const r = res.value, less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
+        const r = (res.value = made), less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
         end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}`;
         if (film) void adAfterFilm();
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
@@ -150,7 +161,7 @@ export function ExportScreen() {
     } catch (e) {
       const at = `${((performance.now() - from) / 1000).toFixed(1)} s, ${Math.round((run.peek()?.done ?? 0) * 100)} %`;
       if (e instanceof Cancelled) end = `stopped by hand after ${at}`;
-      else { console.error(e); bad.value = { short: short.value, fps: fps.value, why: (e as Error).message || 'error' }; end = `failed after ${at}: ${bad.value.why}`; }
+      else { console.error(e); bad.value = { short: short.value, fps: fps.value, why: (e as Error).message || 'error' }; if (e instanceof NoRoom) hush(); end = `failed after ${at}: ${bad.value.why}`; }
     }
     sleep(); making();
     if (k !== 'photo' && k !== 'text') keepNote('film', `${film ? `${short.peek()}p ${fps.peek()}` : k}, ${Math.round(duration(p))} s long, ${end}${timesAway() > aways ? ', partly behind another app' : ''}`);
@@ -179,9 +190,10 @@ export function ExportScreen() {
   useLayoutEffect(() => { leaveExport.value = () => void close(); });
   const r = res.value, ratio = p.w / p.h, names = k === 'video' || k === 'audio';
   // after a failure: once more, or in one tap the next easier size, unless another one was chosen meanwhile
-  const b = bad.value, again = b && (k !== 'video' || (b.short === short.value && b.fps === fps.value)), less = again && k === 'video' ? easier(b.short, b.fps) : null;
+  const b = bad.value, noRoom = b?.why === new NoRoom().message, again = b && (k !== 'video' || (b.short === short.value && b.fps === fps.value)), less = again && k === 'video' ? easier(b.short, b.fps) : null;
   // what comes out, in two short lines
   const px = (s: number) => sizeFor(p, s).join(' × '), facts = k === 'video' ? [`${px(short.value)}${way.value ? ` · ${way.value.mp4 ? 'MP4' : 'WebM'}` : ''}`, `${clock(end)} · ${t('about')} ${size(estimate(p, opts))}`] : k === 'gif' ? [`${px(opts.short)} · GIF`, `${clock(opts.to! - opts.from!)} · ${t('about')} ${size(estimate(p, opts))}`] : k === 'audio' ? [t('as_audio'), `${clock(end)} · ${t('about')} ${size(estimate(p, opts))}`] : [`${px(still ? side.value : Math.min(2160, Math.max(short.value, 1080)))} · ${k === 'photo' && !(still && png.value) ? 'JPG' : 'PNG'}`, still ? '' : `${t('time')} ${clock(at.current)}`];
+  const need = k === 'photo' || k === 'text' ? 0 : estimate(p, opts) * COPIES + 20e6;
   const note = () => {
     const w = way.value, enough = SIZES.find((s) => s > most * 0.9);
     if (w && !w.mp4) return ` ${t('size_webm')}${w.at30 ? ` ${t('size_30')}` : ''}`;
@@ -228,13 +240,14 @@ export function ExportScreen() {
             {b && (
               <div class="xp-e" role="alert">
                 <Icon n="warn" s={22} />
-                <div><b>{b.closed ? t('cut_short') : k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t(b.closed ? 'safe_again' : b.why.startsWith('no answer') ? 'try_restart' : 'try_lower')}</span><small>{b.why}</small><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>
+                <div><b>{b.closed ? t('cut_short') : noRoom ? t('no_space') : k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t(b.closed ? 'safe_again' : noRoom ? 'no_space_film' : b.why.startsWith('no answer') ? 'try_restart' : 'try_lower')}</span><small>{noRoom ? free.value !== undefined && free.value >= need && t('room_left').replace('{n}', size(free.value)) : b.why}</small><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>
               </div>
             )}
             <div class="xp-h">
               <div class={`xp-i ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(k === 'audio' ? 1 : ratio) }}>{k === 'audio' ? <Icon n="music" s={30} /> : shot.pic && <img src={shot.pic} alt="" />}</div>
               <div><b dir="auto">{p.name || t('untitled')}</b>{facts.map((x) => x && <span key={x}>{x}</span>)}</div>
             </div>
+            {(free.value ?? Infinity) < need && <p class="hint bad">{t('room_short').replace('{n}', size(need)).replace('{m}', size(free.value!))}</p>}
             <div class="xp-k"><Seg opts={KINDS.filter((x) => !still || x[0] === 'photo' || x[0] === 'text').map(([v, n, l]) => [v, <><Icon n={n} s={22} />{t(l)}</>, t(l)] as const)} value={k} onPick={(v) => { kind.value = v; bad.value = null; }} /></div>
             {still && k === 'photo' && (
               <>

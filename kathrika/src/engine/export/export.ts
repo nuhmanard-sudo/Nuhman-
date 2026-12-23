@@ -1,7 +1,7 @@
 /** Renders the finished video on the phone itself. Nothing is uploaded. */
 import { BufferTarget, Mp4OutputFormat, Output, VideoSample, WebMOutputFormat } from 'mediabunny';
 import { duration, every, TEXT0, type Mark, type Project } from '../model';
-import { alive, attended, breathe, Cancelled, Dead, NoAnswer, onScreen, timesAway, within } from '../stop';
+import { alive, attended, breathe, Cancelled, Dead, NoAnswer, NoRoom, onScreen, timesAway, within } from '../stop';
 import { COVER_TIME, coverShot } from '../cover';
 import { Compositor } from '../gl/compositor';
 import { ExportFrames } from '../media/decode';
@@ -12,7 +12,7 @@ import { lostSounds, mix, prepareSounds, sounds } from '../audio/mix';
 import { hold, release, SR } from '../audio/pcm';
 import { Player } from '../player';
 import { STICKER_FONTS } from '@/data/stickers';
-import { blobTarget } from './blobTarget';
+import { blobTarget, sure } from './blobTarget';
 import { GifWriter } from './gif';
 import { soundIn, writeSound, type Song } from './sound';
 import { Reel, Unlike } from './reel';
@@ -143,7 +143,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance
       if ((silent.get(way.codec) ?? 0) > (way.codec === ways[0].codec ? 1 : 0)) continue;
       for (let k = 0; k < 2; k++) try { return await write(way); } catch (e) {
-        if (e instanceof Cancelled || e instanceof Dead || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
+        if (e instanceof Cancelled || e instanceof Dead || e instanceof NoRoom || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
         console.warn('this encoder did not finish the film', JSON.stringify(way), String(e));
         why = e;
         frames.rewind(); front?.rewind();
@@ -186,7 +186,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
         break;
       } catch (e) {
         // A new encoder takes over behind the last finished second. One that fails right at the start is no use, unless the app was away just then or the graphics chip was the reason.
-        if (stop.aborted || e instanceof Cancelled || e instanceof Unlike || ((i <= 12 || e instanceof Dead) && was === timesAway() && !gone())) throw e;
+        if (stop.aborted || e instanceof Cancelled || e instanceof NoRoom || e instanceof Unlike || ((i <= 12 || e instanceof Dead) && was === timesAway() && !gone())) throw e;
         if (reel.next > got || was !== timesAway()) { got = reel.next; tries = 0; }
         if (++tries > 3) throw e;
         anew++;
@@ -210,7 +210,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       throw e;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm';
-    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${way.codec}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
+    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${way.codec}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
   }
 }
 

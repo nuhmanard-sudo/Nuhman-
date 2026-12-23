@@ -520,6 +520,110 @@ FLOWS.given = async () => {
   return { errors: all, name: 'given', ctx: u.ctx };
 };
 
+/* ---- a phone without any room left, the way Chromium behaves on one: a file is refused, and anything small breaks the storage until it is opened anew */
+FLOWS.full = async () => {
+  const u = await phone('full'), { page, check } = u, sign = '.top .unk', card = '.unk-c', toast = async () => (await page.locator('.toast').textContent({ timeout: 1500 }).catch(() => '')).replace(/\s+/g, ' ').trim();
+  await page.addInitScript(() => {
+    const p = IDBObjectStore.prototype, { put, delete: del, get } = p, { transaction } = IDBDatabase.prototype, open = indexedDB.open.bind(indexedDB), broken = new WeakSet(), dead = new WeakSet(), { slice } = Blob.prototype;
+    const all = new Set(); let read = [];
+    Object.assign(window, { full: false, tried: [], opened: 0, breakNow: false, tooBig: false });
+    // files that were read from it before cannot be read any more once it has broken, and a film that does not fit cannot be read back
+    p.get = function (k) { const r = get.call(this, k); r.addEventListener('success', () => { if (r.result instanceof Blob) read.push(r.result); }); return r; };
+    Blob.prototype.slice = function (...a) { const b = slice.apply(this, a); if (dead.has(this) || (window.tooBig && this.type.startsWith('video/') && a[0] === this.size - 1)) b.arrayBuffer = () => Promise.reject(new DOMException('The requested file could not be read', 'NotReadableError')); return b; };
+    window.die = () => { for (const b of read) dead.add(b); read = []; };
+    window.quit = () => { window.die(); for (const d of all) if (d.onclose) { all.delete(d); broken.add(d); d.dispatchEvent(new Event('close')); } }; // the app's own, not the test's
+    IDBDatabase.prototype.transaction = function (...a) { if (window.breakNow) { window.breakNow = false; broken.add(this); } if (broken.has(this)) throw new DOMException('The database connection is closing.', 'InvalidStateError'); return transaction.apply(this, a); };
+    p.put = function (v, k) {
+      const r = put.call(this, v, k), t = this.transaction;
+      if (!window.full) return r;
+      window.tried.push(`${this.name}/${k}`);
+      if (!(v instanceof Blob)) { broken.add(t.db); window.die(); }
+      Object.defineProperty(t, 'error', { value: v instanceof Blob ? new DOMException('Failed to write blobs (IOError)', 'DataError') : new DOMException('Connection is closing because of: IO error: FILE_ERROR_NO_SPACE', 'UnknownError') });
+      t.abort();
+      return r;
+    };
+    p.delete = function (k) { if (window.full === 'until a file goes' && this.name === 'blobs') window.full = false; return del.call(this, k); };
+    IDBFactory.prototype.open = function (...a) {
+      window.opened++;
+      if (!localStorage.getItem('shut') && window.full !== 'to the brim') { const r = open(...a); r.addEventListener('success', () => all.add(r.result)); return r; }
+      const r = {}; setTimeout(() => { r.error = new DOMException('Internal error opening backing store for indexedDB.open.', 'UnknownError'); r.onerror?.(); }, 5); return r;
+    };
+  });
+  const rename = async (name) => { await u.S((S, name) => { S.edit((p) => ({ ...p, name })); }, name); await u.wait(1300); }, there = () => page.evaluate(async () => (await new Promise((ok) => { const r = indexedDB.open('kathrika', 1); r.onsuccess = () => { const q = r.result.transaction('projects').objectStore('projects').getAll(); q.onsuccess = () => { ok(q.result); r.result.close(); }; }; })).map((p) => p.name).sort().join());
+  await u.start(['count.mp4']); await rename('Before'); check(await there() === 'Before' && !(await page.locator(sign).count()), 'with room everything is as always');
+  // a change that cannot be stored
+  await page.evaluate(() => { window.full = true; }); await rename('While it was full'); await u.shot('sign');
+  check(await u.count(sign, 1) && /no room left on this phone.*What now\?$/.test(await toast()), 'it says at once that a change is not saved', await toast());
+  check(await there() === 'Before', 'and it is not, as on a real phone', await there());
+  await page.locator(sign).click(); await page.waitForSelector('.box'); await u.shot('what-now');
+  check(/^Not saved yet.*Free some space on the phone.*Try again$/.test((await page.locator('.box').innerText()).replace(/\s+/g, ' ').replace('Cancel ', '')), 'what can be done about it', (await page.locator('.box').innerText()).replace(/\s+/g, ' '));
+  await page.locator('.box .btn.pri').click(); await u.wait(500); check(await toast() === 'There is still no room' && await page.locator(sign).count() === 1, 'whoever tries again too early is told', await toast());
+  await u.back(); await u.shot('card');
+  check(await page.locator(card).count() === 1 && /While it was full/.test(await page.locator('.draft').first().innerText()), 'the first page has the sign as well, and the newest version', (await page.locator('.draft').first().innerText()).replace(/\s+/g, ' '));
+  await page.locator('.draft .dr-o').click(); await page.waitForSelector('.ed .it.m'); check((await u.project()).name === 'While it was full', 'opening it again gives the newest version');
+  await page.evaluate(() => { window.full = false; }); check(await u.count(sign, 0) && await toast() === 'Everything is saved now' && await there() === 'While it was full', 'as soon as there is room it is saved by itself', `${await toast()} | ${await there()}`);
+  // the browser has closed it, and says nothing about it but this. The clip was read from it
+  await page.evaluate(() => { window.full = 'to the brim'; window.quit(); }); check(await u.count(sign, 1), 'a storage that was closed quietly is noticed as well'); const readable = () => u.S(async (S) => (await import('/src/engine/media/assets.ts')).blobOf(S.project.value.main[0].asset).then((b) => b.slice(0, 1).arrayBuffer()).then((b) => b.byteLength, (e) => e.name)), dark = await readable();
+  await page.evaluate(() => { window.full = false; }); await u.count(sign, 0); await u.wait(500); check(dark === 'NotReadableError' && await readable() === 1, 'files that were read before it broke are fetched once more', `${dark}, then ${await readable()}`);
+  // an export without room for the film
+  await page.evaluate(() => { window.tooBig = true; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await page.locator('.xp .btn.pri.big').click(); await page.waitForSelector('.xp-e', { timeout: 60000 }); await u.shot('film');
+  check(/^There is not enough free space on this phone Your project is safe\. Free some space/.test((await page.locator('.xp-e').innerText()).replace(/\s+/g, ' ')), 'a film that does not fit is not called ready', (await page.locator('.xp-e').innerText()).replace(/\s+/g, ' '));
+  await page.evaluate(() => { window.tooBig = false; }); await page.locator('.xp-t .btn.big').first().click(); await page.waitForSelector('.xp-a', { timeout: 60000 }); check(!(await page.locator('.xp .bad').count()), 'with room it is'); await u.shut();
+  // where the free room is known, the last of it is left alone, and there is some that was put aside
+  const aside = await page.evaluate(async () => {
+    const { db, roomRules, waiting } = await import('/src/lib/db.ts'), stored = () => new Promise((ok) => { const r = indexedDB.open('kathrika', 1); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => { ok(q.result.filter((x) => x.length === 3).join()); r.result.close(); }; }; });
+    let left = 3e6, kept = 16e6;
+    roomRules({ left: async () => left, reserve: async () => { const had = kept > 0; left += kept; kept = 0; return had; } });
+    await db.put('kv', 'one', 1); await new Promise((ok) => setTimeout(ok, 100)); const a = [waiting.value, await stored(), document.querySelector('.toast')?.textContent]; left = 3e6;
+    await db.put('kv', 'two', 2); a.push(waiting.value, await stored()); left = 5e9; for (const k of ['one', 'two']) await db.del('kv', k); return a.join(' | ');
+  });
+  check(aside === ' | one | This phone is almost full. Free some space soon, so that your work stays safe. | work | one', 'the last changes go into room that was put aside, and one is told', aside);
+  await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => 30e6, reserve: async () => false }); }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await u.wait(300); await u.shot('film-short');
+  check(/needs about \d+ MB of free space until it is saved\. This phone has only 30 MB left/.test(await page.locator('.xp .bad').innerText({ timeout: 3000 }).catch(() => '')), 'an export says beforehand when the room will not do', await page.locator('.xp-b .hint').first().innerText({ timeout: 500 }).catch(() => 'nothing said')); await u.shut();
+  await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => undefined }); });
+  // a clip that has no room
+  await page.evaluate(() => { window.full = true; }); await u.none();
+  await page.locator('.plus').first().click(); await u.wait(400); await u.files(['phone.mov'], () => page.locator('.sheet .from .btn').first().click());
+  await u.until((S) => S.project.value.main.length === 2, undefined, 20000).catch(() => {}); await u.done(); await u.wait(1300); await page.locator(sign).click(); await page.waitForSelector('.box');
+  check((await u.project()).main.length === 2 && /do not delete the videos and photos/.test(await page.locator('.box').innerText()), 'a clip that has no room can be used, and one is told to keep the original', (await page.locator('.box').innerText()).replace(/\s+/g, ' '));
+  await u.seek(7); const plays = await u.S(async (S) => { const pl = S.thePlayer(); pl.pause(); await pl.play(6.5); await new Promise((r) => setTimeout(r, 700)); pl.pause(); return pl.time.value ?? S.now(); }); check(plays > 6.6, 'and played', String(plays));
+  await page.evaluate(() => { window.full = false; }); await page.locator('.box .btn.pri').click(); check(await u.count(sign, 0), 'it is stored when there is room');
+  await page.reload(); await page.waitForSelector('.draft'); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m');
+  const size = await u.S(async (S) => (await (await import('/src/engine/media/assets.ts')).blobOf(S.project.value.main[1].asset)).size); check((await u.project()).main.length === 2 && size > 1000, 'and still there after the app was closed', `${size} bytes`);
+  // things the app can make anew go first, without a word
+  await page.evaluate(async () => { const { db } = await import('/src/lib/db.ts'); await db.put('blobs', 'light:old', new Blob(['small copy'])); document.querySelector('.toast')?.remove(); window.full = 'until a file goes'; });
+  await rename('Without its small copies');
+  check(await there() === 'Without its small copies' && await page.locator(sign).count() === 0 && !/no room/.test(await toast()) && !(await page.evaluate(async () => (await (await import('/src/lib/db.ts')).db.keys('blobs')).includes('light:old'))), 'the app first throws away what it can make anew', `${await there()} | ${await toast()}`);
+  // files that nobody uses any more
+  await page.evaluate(async (b64) => { const { importFile } = await import('/src/engine/media/assets.ts'); await importFile(new File([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))], 'left over.mp4', { type: 'video/mp4' })); window.full = 'until a file goes'; }, readFileSync(c.at('count.mp4')).toString('base64'));
+  await rename('With room again'); await page.locator(sign).click(); await page.waitForSelector('.box'); await u.shot('unused');
+  const offer = await page.locator('.box .btn').last().innerText(); await page.locator('.box .btn').last().click();
+  check(/^Delete \(2(\.\d)? MB\)$/.test(offer) && await u.count(sign, 0) && await there() === 'With room again' && (await u.project()).main.length === 2, 'and it offers to clear files that no project uses', `${offer} | ${await there()}`);
+  await u.back();
+  // a backup that does not fit
+  const back = await page.evaluate(async () => {
+    const { backup } = await import('/src/ui/parcel.ts'), { openFile } = await import('/src/ui/share.tsx'), { deleteForever, allProjects } = await import('/src/ui/projects.ts'), { assets } = await import('/src/engine/media/assets.ts'), { db, roomRules } = await import('/src/lib/db.ts');
+    const ids = (await allProjects()).map((p) => p.id), zip = await backup(ids, () => {}), says = () => document.querySelector('.toast')?.textContent, soon = () => new Promise((ok) => setTimeout(ok, 300)), now = async () => [(await allProjects()).length, assets.value.size, (await db.keys('blobs')).length].join(), all = [await now()];
+    await deleteForever(ids); all.push(await now());
+    window.full = true; await openFile(zip); await soon(); all.push(await now(), says()); window.full = false; // nobody knows how much is free
+    roomRules({ giveUp: async () => false, left: async () => 51e6 }); await openFile(zip); await soon(); all.push(await now(), says());
+    roomRules({ giveUp: async () => false, left: async () => 5e9 }); await openFile(zip); await soon(); all.push(await now(), says());
+    return all.join(' | ');
+  });
+  check(back === '1,2,2 | 0,0,0 | 0,0,0 | There is not enough free space on this phone | 0,0,0 | There is not enough free space on this phone | 1,2,2 | Projects brought back: 1', 'a backup that does not fit stays out as a whole, and comes in when it does', back);
+  // the browser closes the storage for reasons of its own
+  await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); const was = await page.evaluate(() => { window.breakNow = true; return window.opened; }); await rename('Opened anew');
+  check(await there() === 'Opened anew' && await page.evaluate(() => window.opened) > was && await page.locator(sign).count() === 0, 'a storage that the browser has closed is opened anew', await there());
+  // it does not open at all
+  await page.evaluate(() => localStorage.setItem('shut', '1')); await page.reload(); await page.waitForSelector('.empty h2'); await u.shot('shut');
+  check(/cannot be opened right now/.test(await page.locator('.empty').innerText()) && await page.locator('.hero').count() === 0, 'when it does not open, nobody is shown an empty list', (await page.locator('.empty').innerText()).replace(/\s+/g, ' '));
+  await page.evaluate(() => localStorage.removeItem('shut')); await page.locator('.empty .btn.pri').click(); await page.waitForSelector('.draft'); check(/Opened anew/.test(await page.locator('.draft').first().innerText()), 'and everything is there again as soon as it does');
+  await page.evaluate(() => localStorage.setItem('shut', '1')); await page.reload(); await page.waitForSelector('.empty h2'); await page.locator('.empty .tx').click(); await page.waitForSelector('.hero'); check(await page.locator('.draft').count() === 0, 'one can go on without the drafts');
+  await page.evaluate(() => localStorage.removeItem('shut')); await page.goto(s.url + '/'); await page.waitForSelector('.draft'); check(await there() === 'Opened anew', 'which leaves them as they are');
+  u.errors.splice(0, u.errors.length, ...u.errors.filter((e) => !/no room|Internal error opening/.test(e)));
+  return u;
+};
+
 /* ---- an export that is too much for the phone, and one that gets ready behind another app. The phone's messages and its gallery are played here */
 FLOWS.behind = async () => {
   const u = await phone('behind'), { page, check } = u;
