@@ -14,6 +14,8 @@ import { check as note, chromium, clips, devices, finish, footage, heavy, NETS, 
 const c = clips(), { SHOTS, URL: given } = process.env;
 /** How long the report of a problem may take to gather what it knows. Each fact has a few seconds, and a slow machine uses them up: 15 were too few on GitHub's. */
 const REPORT = 45000;
+/** How long a film may take that is made whole before the test goes on: seconds on a free machine, minutes on a slow one beside two other tests. */
+const FILM = 180000;
 footage(c.dir);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const s = given ? { url: given, close() {} } : await serve(process.argv.length < 3 || process.argv.includes('cutout') ? NETS : []);
@@ -584,9 +586,9 @@ FLOWS.full = async () => {
   });
   check(storm === 0, 'also when it breaks again and again', `${storm} files that cannot be read`);
   // an export without room for the film
-  await page.evaluate(() => { window.tooBig = true; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await page.locator('.xp .btn.pri.big').click(); await page.waitForSelector('.xp-e', { timeout: 60000 }); await u.shot('film');
+  await page.evaluate(() => { window.tooBig = true; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await page.locator('.xp .btn.pri.big').click(); await page.waitForSelector('.xp-e', { timeout: FILM }); await u.shot('film');
   check(/^There is not enough free space on this phone Your project is safe\. Free some space/.test((await page.locator('.xp-e').innerText()).replace(/\s+/g, ' ')), 'a film that does not fit is not called ready', (await page.locator('.xp-e').innerText()).replace(/\s+/g, ' '));
-  await page.evaluate(() => { window.tooBig = false; }); await page.locator('.xp-t .btn.big').first().click(); await page.waitForSelector('.xp-a', { timeout: 60000 }); check(!(await page.locator('.xp .bad').count()), 'with room it is'); await u.shut();
+  await page.evaluate(() => { window.tooBig = false; }); await page.locator('.xp-t .btn.big').first().click(); await page.waitForSelector('.xp-a', { timeout: FILM }); check(!(await page.locator('.xp .bad').count()), 'with room it is'); await u.shut();
   // where the free room is known, the last of it is left alone, and there is some that was put aside
   const aside = await page.evaluate(async () => {
     const { db, roomRules, waiting } = await import('/src/lib/db.ts'), stored = () => new Promise((ok) => { const r = indexedDB.open('kathrika', 1); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => { ok(q.result.filter((x) => x.length === 3).join()); r.result.close(); }; }; });
@@ -1455,7 +1457,10 @@ FLOWS.light = async () => {
   const look = async (t) => { await u.seek(t); await u.wait(450); return u.S((S) => { const pl = S.thePlayer(), r = pl.comp.pixels(S.project.value, pl.time.value, pl.frames.provider, {}, 640); let n = 0; for (let b = 0; b < 8; b++) if (r.px[(Math.round((630 / 720) * r.h) * r.w + Math.round(((70 + b * 60) / 1280) * r.w)) * 4] > 128) n |= 1 << b; return { n, light: pl.frames.slots.some((s) => s.light) }; }); };
   const right = (l) => l.every(([t, g]) => near(g.n, Math.floor(t * 30 + 1e-6), 1)), told = (l) => l.map(([t, g]) => `${t}s: ${g.n}${g.light ? ' small' : ''}`).join(', '), TIMES = [0.3, 4.1, 1.7, 5.8];
   const first = await look(2.5); check(near(first.n, 75, 1), 'right away the preview plays the file itself', told([[2.5, first]]));
-  await u.until(async (S, id) => { window.L ??= await import('/src/engine/media/light.ts'); return window.L.lightened.value?.id === id; }, id, 90000);
+  // the copy is made behind the scenes, and beside other tests on a slow machine that takes minutes. When it does not come at all, the failure says how far it got
+  await u.until(async (S, id) => { window.L ??= await import('/src/engine/media/light.ts'); return window.L.lightened.value?.id === id; }, id, FILM).catch(async (e) => {
+    throw new Error(`${e.message.slice(0, 60)}: no small copy after ${FILM / 1000} s. ${JSON.stringify(await u.S(async () => ({ making: window.L.lightening.value, held: (await import('/src/engine/stop.ts')).onDuty() || 'by nothing' })).catch((x) => String(x)))}`);
+  });
   const seen = []; for (const t of TIMES) seen.push([t, await look(t)]);
   check(right(seen) && seen.every(([, g]) => g.light), 'soon it plays a small copy, upright and at the same times', told(seen));
   const b64 = await u.S(async (S, id) => { const { db } = await import('/src/lib/db.ts'), b = new Uint8Array(await (await db.get('blobs', 'light:' + id)).arrayBuffer()); let s = ''; for (let k = 0; k < b.length; k += 8192) s += String.fromCharCode(...b.subarray(k, k + 8192)); return btoa(s); }, id);

@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-/** Runs all browser tests side by side, a few at a time, and says which failed. Run: npm run e2e   Only some: npm run e2e -- engine phone:camera */
+/**
+ * Runs all browser tests side by side, a few at a time, and says which failed. Run: npm run e2e   Only some: npm run e2e -- engine phone:camera
+ * LANES=2 runs two at a time and not three: for a machine with few or slow cores, where films take so long beside each other that waits run out.
+ */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,6 +30,6 @@ const one = ([name, file, ...args]) => new Promise((done) => {
   });
 });
 const queue = [...list], bad = [], next = async () => { for (let t = queue.shift(); t; t = queue.shift()) if (await one(t)) bad.push(t[0]); };
-await Promise.all(Array.from({ length: Math.min(3, list.length) }, next));
+await Promise.all(Array.from({ length: Math.min(Math.max(1, Math.floor(+process.env.LANES) || 3), list.length) }, next));
 console.log(bad.length ? `Failed: ${bad.join(', ')}` : 'All browser tests passed');
 process.exit(bad.length ? 1 : 0);

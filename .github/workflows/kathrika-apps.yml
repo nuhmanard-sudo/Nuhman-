@@ -74,7 +74,8 @@ jobs:
           sudo apt-get install -y -q ffmpeg > /dev/null
           npm install --no-save --no-audit --no-fund playwright@1.63.0
           npx playwright install --with-deps chromium
-      - run: npm run e2e
+      # Two at a time: three beside each other make films so slowly on this machine's four cores that waits run out, a different one each time
+      - run: LANES=2 npm run e2e
 
   android:
     name: Android app

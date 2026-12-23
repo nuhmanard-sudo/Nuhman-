@@ -56,7 +56,7 @@ npm ci
 npm run dev          # the editor on http://localhost:5199, also for phones on the same Wi-Fi
 npm run typecheck
 npm test             # unit tests, a few seconds
-npm run e2e          # browser tests, about four minutes; only some: npm run e2e -- engine phone:camera
+npm run e2e          # browser tests, about a quarter of an hour on four cores; only some: npm run e2e -- engine phone:camera
 npm run build        # the finished web page, in dist/
 npx vite build --mode page    # the same for a claude.ai page, in dist-page/
 ```
@@ -69,6 +69,8 @@ When something is meant to look different from now on, or there is something new
 (`src/trial/looks.json`). The difference in that file shows what has changed: only what was meant to may be in it.
 
 The browser tests need [Playwright](https://playwright.dev) with Chromium, and ffmpeg. Phones only allow the camera and the microphone on pages with https.
+Three of them run at a time. On a machine with few or slow cores films are then made so slowly that a wait runs out, a different one each time:
+`LANES=2 npm run e2e` runs two at a time, as GitHub's machines do.
 
 The Android app runs in the web view of the phone, which is often an older Chrome. `CHROME=<path to its program> npm run e2e` runs the browser tests in one: Google keeps every version at
 `https://storage.googleapis.com/chrome-for-testing-public/<version>/linux64/chrome-linux64.zip`. Version 133.0.6943.141, for one, showed two faults that newer ones do not have.
