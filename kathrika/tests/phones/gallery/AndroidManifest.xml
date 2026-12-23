@@ -21,5 +21,24 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+        <!-- Galleries often answer with more than one of their screens. The app has to take them for one gallery, and go to the right screen. -->
+        <activity-alias android:name=".Album" android:targetActivity=".Pick" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+        <!-- And a screen that nobody else may open must be left alone. -->
+        <activity-alias android:name=".Own" android:targetActivity=".Pick" android:exported="false">
+            <intent-filter android:priority="10">
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

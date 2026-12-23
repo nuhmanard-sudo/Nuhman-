@@ -41,8 +41,16 @@ class FilePicker extends BridgeWebChromeClient {
             else if (!kind.isEmpty()) more = true;
         }
         if (!more && (images || videos) && !asked.isCaptureEnabled()) {
-            Intent to = picker ? asked.createIntent() : files ? Gallery.files(images, videos) : Gallery.request(view.getContext(), images, videos);
-            return super.onShowFileChooser(view, answer, new From(asked, to == null ? asked.createIntent() : to));
+            Intent to = picker ? null : files ? Gallery.files(images, videos) : Gallery.request(view.getContext(), images, videos);
+            if (to != null) {
+                try {
+                    return super.onShowFileChooser(view, answer, new From(asked, to));
+                } catch (RuntimeException e) {
+                    // a gallery that answered and does not let itself be opened after all. Android's own picker is always there
+                    Gallery.failed(e);
+                }
+            }
+            return super.onShowFileChooser(view, answer, new From(asked, asked.createIntent()));
         }
         for (String kind : asked.getAcceptTypes()) {
             if (kind.startsWith(".") && MimeTypeMap.getSingleton().getMimeTypeFromExtension(kind.substring(1)) == null) return super.onShowFileChooser(view, answer, new From(asked, asked.createIntent().setType("*/*"), "*/*"));
