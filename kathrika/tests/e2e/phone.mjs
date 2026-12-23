@@ -12,6 +12,8 @@ import { unzipSync, zipSync } from 'fflate';
 import { check as note, chromium, clips, devices, finish, footage, heavy, NETS, pcm, probe, rgb, serve } from './lib.mjs';
 
 const c = clips(), { SHOTS, URL: given } = process.env;
+/** How long the report of a problem may take to gather what it knows. Each fact has a few seconds, and a slow machine uses them up: 15 were too few on GitHub's. */
+const REPORT = 45000;
 footage(c.dir);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const s = given ? { url: given, close() {} } : await serve(process.argv.length < 3 || process.argv.includes('cutout') ? NETS : []);
@@ -787,13 +789,13 @@ FLOWS.ads = async () => {
   await page.evaluate(() => window.google.refuse()); await u.wait(400); p = await places(); check(await page.locator('.adr').count() === 0 && near(p.page.bottom, p.h, 1), 'when Google has none the page gets the room back', JSON.stringify(p));
   // the settings, and the report
   await page.locator('.quick button', { hasText: 'Settings' }).click(); await page.locator('.li', { hasText: 'Privacy choices for ads' }).click(); await u.shot('settings'); l = await log(); check(what(l.filter((x) => x.what !== 'banner')) === 'choices' && await page.locator('#small').count() === 0, 'the answers about privacy can be changed in the settings, which have no ad', what(l));
-  await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); const text = await page.locator('.rep pre').textContent(); check(/^Ads: on; small ones: none, No fill\.; after a film: none/m.test(text), 'and the report says how it went with the ads', text.match(/^Ads.*$/m)?.[0]);
+  await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled', { timeout: REPORT }); const text = await page.locator('.rep pre').textContent(); check(/^Ads: on; small ones: none, No fill\.; after a film: none/m.test(text), 'and the report says how it went with the ads', text.match(/^Ads.*$/m)?.[0]);
   // a build with the number of the full-screen ad only: its phone says that it has no small one. Asked for one all the same, it would measure as ever, fetch nothing and say nothing
   await page.addInitScript(() => { window.google.small = false; });
   await u.home(); await page.waitForFunction(() => window.log.some((x) => x.what === 'begin')); await u.wait(600); await u.shot('no-small'); l = await log(); p = await places();
   check(what(l) === 'look ask begin' && l[1].home && await page.locator('.adr').count() === 0 && near(p.page.bottom, p.h, 1), 'a build without the number of the small ad keeps no room for one, and asks the person as ever', `${what(l)} ${JSON.stringify(p)}`);
   await page.locator('.home .tx', { hasText: 'See all' }).click(); await page.waitForSelector('.tgrid'); await u.wait(600); p = await places(); check(!(await log()).length && await page.locator('.adr').count() === 0 && near(p.page.bottom, p.h, 1), 'nor does its list of templates', JSON.stringify(p));
-  await page.goBack(); await page.waitForSelector('.hero'); await page.locator('.quick button', { hasText: 'Settings' }).click(); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled');
+  await page.goBack(); await page.waitForSelector('.hero'); await page.locator('.quick button', { hasText: 'Settings' }).click(); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled', { timeout: REPORT });
   const told = await page.locator('.rep pre').textContent(); check(/^Ads: on; small ones: no number in this build$/m.test(told), 'and the report says that there is none in this build', told.match(/^Ads.*$/m)?.[0]);
   return u;
 };
@@ -839,7 +841,7 @@ FLOWS.closed = async () => {
   await die(); await page.locator('.back > .ib').click(); check(await count('.back') === 0, 'it can be put away'); await page.reload(); await page.waitForSelector('.draft'); check(await count('.back') === 0, 'and does not come back');
   // what the app knows about it
   await page.evaluate(() => { console.error(new Error('Nothing to be read in Our secret trip (count.mp4)')); });
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); await page.locator('.rep textarea').fill('It closed\nwhen I tapped Export'); await shot('report');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled', { timeout: REPORT }); await page.locator('.rep textarea').fill('It closed\nwhen I tapped Export'); await shot('report');
   const text = await page.locator('.rep pre').textContent();
   check(/Kathrika 1\.0\.0, Android app/.test(text) && /closed at \d+ % of a film, 1080p 60/.test(text) && /480p 60, \d+ s long, made in [\d.]+ s with avc/.test(text) && /too little memory on the phone, 812 MB/.test(text) && /The last one: 1080 x 1920, \d+ s, 1 video, 1 effect|The last one: \d+ x \d+, \d+ s, 1 video/.test(text), 'the report tells what happened', text);
   check(/Nothing to be read in \(name\) \(\(name\)(\.mp4)?\)/.test(text) && !/secret|count\.mp4/.test(text), 'but no names of files and projects');
