@@ -20,6 +20,9 @@ These parts come from others. Their licences are in [public/licenses.txt](public
 | MediaPipe [Selfie Segmentation](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Selfie%20Segmentation.pdf) and [MagicTouch](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf) by Google | Apache 2.0 | Find people, and what is tapped, to cut them out: `public/nets/people.net` and `tap.net`. Put into another file format by `tools/nets.py` |
 | U²-Netp by Xuebin Qin and others, as packed by [@planby-tech/rmbg-webgpu](https://www.npmjs.com/package/@planby-tech/rmbg-webgpu) | Apache 2.0 | Finds what stands out in a picture: `public/nets/thing.net`. Put into another file format by `tools/nets.py` |
 | [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) by Jean-Marc Valin and others, as packed by [@jitsi/rnnoise-wasm](https://www.npmjs.com/package/@jitsi/rnnoise-wasm) | BSD-3-Clause, the package Apache 2.0 | Keeps a voice and takes noise away (Clean sound) |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT | Runs the speech models for captions on the phone. Its WebAssembly part also holds Eigen (MPL-2.0), protobuf (BSD), Abseil (Apache 2.0) and more, see its ThirdPartyNotices.txt |
+| [shruti-onnx](https://www.npmjs.com/package/shruti-onnx) by Udgam Labs | Apache 2.0 | Turns what the speech model Shruti says into text |
+| [onnx-asr](https://pypi.org/project/onnx-asr/) by Ilya Stupakov | MIT | `public/speech/nemo80.onnx`, which prepares sound for the speech model Koyal, and the way that model's answers are read |
 | [free-music-library-mcp](https://pypi.org/project/free-music-library-mcp/) by Surendran B | MIT | The list of the music on incompetech.com, `public/data/incompetech.txt` |
 | 312 font families, the Malayalam ones from Kalkandam, the others from [Google Fonts](https://fonts.google.com) | SIL OFL 1.1, Apache 2.0 | Listed with their licences in [public/fonts/LICENSES.txt](public/fonts/LICENSES.txt) |
 
@@ -34,6 +37,12 @@ None of this is part of the app or of this folder.
 - **Music by Kevin MacLeod** (1,442 pieces, [incompetech.com](https://incompetech.com)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Whoever
   publishes a video with it has to name the piece, its maker and the licence. The app keeps these with the piece and shows them on the export screen, ready to copy.
 - **Search results from [Wikimedia Commons](https://commons.wikimedia.org) and [Openverse](https://openverse.org).** Only works in the public domain or under CC0 and CC BY are offered.
+  Kathrika is not endorsed by either of them.
+
+- **Two speech models for captions**, from [Hugging Face](https://huggingface.co), each fetched once when somebody chooses it:
+  [Koyal Malayalam ASR 120M](https://huggingface.co/adalat-ai/koyal-ml-120m-1.0) by Adalat AI under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the form its
+  makers prepared for ONNX Runtime, unchanged (its encoder started from AI4Bharat's MahaDhwani, MIT); and [Shruti](https://huggingface.co/udgamlabs/Shruti-ONNX) for Malayalam by
+  Udgam Labs under Apache 2.0, a changed [Cactus Whistle](https://huggingface.co/Cactus-Compute/whistle), with its NOTICE at that address. The app names both under Settings.
   Kathrika is not endorsed by either of them.
 
 Pixabay, Mixkit and similar sites do not allow their music inside other apps. The app links to them, and people add the files they have saved there.

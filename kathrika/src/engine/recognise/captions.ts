@@ -1,0 +1,49 @@
+/** From the speech in a project to the lines of its captions. */
+import { levels } from '../audio/match';
+import { ensurePcm } from '../audio/pcm';
+import { assetOf } from '../media/assets';
+import { srcSpan, srcTime, type AudioItem, type MediaItem, type Project } from '../model';
+import { Cancelled } from '../stop';
+import type { Cue } from '@/lib/cues';
+import { linesOf, pieces, to16k, type Word } from './hear';
+import type { Listener } from './listener';
+
+const STEP = 0.02;
+type Speaker = MediaItem | AudioItem;
+/** What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the internet. */
+export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filter((l): l is MediaItem => l.kind === 'media'), ...p.audio]
+  .filter((i) => !i.off && !i.muted && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit);
+
+/**
+ * Listens to everything that may be speech and writes it down in lines, each at the moment it is said in the film. `on` hears how far it is, and how many
+ * lines there are so far. Clips that play faster or slower are understood from their sound as it was recorded.
+ */
+export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number }> {
+  const jobs: { i: Speaker; pcm: Awaited<ReturnType<typeof ensurePcm>>; ps: [number, number][] }[] = [];
+  for (const i of speakers(p)) {
+    const pcm = await ensurePcm(i.asset).catch(() => null);
+    if (stop.aborted) throw new Cancelled();
+    if (pcm) jobs.push({ i, pcm, ps: pieces(levels(pcm.ch[0], pcm.sr, i.in, i.in + srcSpan(i), STEP), STEP) });
+  }
+  const all = jobs.reduce((n, j) => n + j.ps.reduce((s, [a, b]) => s + b - a, 0), 0), cues: Cue[] = [];
+  let done = 0;
+  for (const { i, pcm, ps } of jobs) {
+    // when in the film a moment of the recording is heard
+    const at = (s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) - i.in < s) a = m; else b = m; } return i.start + (a + b) / 2; };
+    const words: Word[] = [];
+    for (const [a, b] of ps) {
+      const heard = await l.hear(to16k(pcm.ch, pcm.sr, i.in + a, i.in + b, pcm.gain ?? 1), english).catch((e: unknown) => { throw stop.aborted ? new Cancelled() : e; });
+      if (stop.aborted) throw new Cancelled();
+      // Koyal ends everything it hears with a full stop, also a piece that was cut in the middle of a sentence. A line of captions needs none at its end
+      const last = heard.at(-1);
+      if (last) last.text = last.text.replace(/[.।]$/, '');
+      for (const w of heard) if (w.text) words.push({ ...w, from: at(a + w.from), to: at(a + w.to) });
+      done += b - a;
+      on(done / all, cues.length + linesOf(words).length);
+    }
+    cues.push(...linesOf(words));
+  }
+  cues.sort((x, y) => x.start - y.start);
+  // where two speak at once, each line makes way for the next
+  return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: all };
+}

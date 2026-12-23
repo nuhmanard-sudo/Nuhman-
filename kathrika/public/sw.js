@@ -43,8 +43,8 @@ self.addEventListener('fetch', (e) => {
   if (r.method !== 'GET' || !r.url.startsWith(home) || r.headers.has('range')) return;
   const path = new URL(r.url).pathname.slice(new URL(home).pathname.length);
   if (r.mode === 'navigate') { if (path === '' || path === 'index.html') e.respondWith(page(r)); }
-  else if (path.startsWith('assets/')) e.respondWith(caches.match(r, { ignoreVary: true }).then((kept) => kept ?? fetch(r)));
   else if (KEPT.includes(path)) e.respondWith(file(e, r));
+  else if (path.startsWith('assets/')) e.respondWith(caches.match(r, { ignoreVary: true }).then((kept) => kept ?? fetch(r)));
 });
 
 async function page(r) {

@@ -66,8 +66,11 @@ await settled(2000);
 const letters = () => page.seen.filter((r) => r.path.startsWith('fonts/')), missing = () => [...new Set(letters().map((r) => r.path))].filter((f) => !list(store, 'files')[0][1].includes(f));
 let store = await kept(page);
 for (let k = 0; k < 16 && missing().length; k++) { await page.waitForTimeout(500); store = await kept(page); }
-const scripts = readdirSync(at('one/assets')).map((f) => `assets/${f}`), used = new Set(letters().map((r) => r.path));
+// what runs the speech models is 15 MB that only captions from speech need: it is kept when it is first used, like a font
+const large = (f) => /ort-wasm[\w.-]*\.wasm$/.test(f), scripts = readdirSync(at('one/assets')).map((f) => `assets/${f}`).filter((f) => !large(f)), used = new Set(letters().map((r) => r.path));
 check(list(store, 'build').length === 1 && scripts.every((f) => list(store, 'build')[0][1].includes(f)), 'every script of the build is kept', `${scripts.length} files`);
+const runtime = readdirSync(at('one/assets')).filter(large).map((f) => `assets/${f}`);
+check(runtime.length === 1 && !list(store, 'build')[0][1].some(large) && !list(store, 'files')[0][1].some(large), 'but not what only captions from speech need', runtime.join());
 check(used.size > 1 && letters().some((r) => !r.worker) && !missing().length, 'fonts of the first visit are kept, also those from before the worker', `${used.size} fonts, ${letters().filter((r) => !r.worker).length} from before${missing().length ? `, missing: ${missing().join(' ')}` : ''}`);
 
 /* ---- no network */

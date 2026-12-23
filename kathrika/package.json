@@ -26,7 +26,9 @@
     "@tensorflow/tfjs-core": "^4.22.0",
     "fflate": "^0.8.4",
     "mediabunny": "^1.66.8",
-    "preact": "^11.3.0"
+    "onnxruntime-web": "^1.31.1",
+    "preact": "^11.3.0",
+    "shruti-onnx": "^0.2.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",

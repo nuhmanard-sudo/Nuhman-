@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 const FONTS = fileURLToPath(new URL('./public/fonts', import.meta.url));
 const families = (file = fileURLToPath(new URL('./src/data/fonts.gen.json', import.meta.url))) => JSON.parse(readFileSync(file, 'utf8')) as { id: string; files: Record<string, string> }[];
 
+const RUNTIME = /ort-wasm[\w.-]*\.wasm$/;
+
 /** Writes into sw.js which files make up this build, so that the web version can keep them for use without a network. */
 const offline: Plugin = {
   name: 'offline',
@@ -15,8 +17,9 @@ const offline: Plugin = {
     const sw = join(dir, 'sw.js');
     if (!existsSync(sw)) return;
     const mark = (files: string[]) => files.reduce((h, f) => h.update(f).update(readFileSync(join(dir, f))), createHash('sha256')).digest('hex').slice(0, 10);
-    const scripts = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
-    const kept = ['manifest.webmanifest', ...['data', 'fonts', 'icons', 'nets', 'sounds'].flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => relative(dir, join(f.parentPath, f.name)).replaceAll('\\', '/')).sort())];
+    // what runs the speech models is 15 MB, and only whoever wants captions from speech needs it: it is kept from first use, like a font
+    const scripts = Object.keys(bundle).filter((f) => f.startsWith('assets/') && !RUNTIME.test(f)).sort();
+    const kept = ['manifest.webmanifest', ...Object.keys(bundle).filter((f) => RUNTIME.test(f)), ...['data', 'fonts', 'icons', 'nets', 'sounds', 'speech'].flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => relative(dir, join(f.parentPath, f.name)).replaceAll('\\', '/')).sort())];
     const line = `const BUILD = 'kathrika-build-${mark(['index.html', ...scripts])}', FILES = 'kathrika-files-${mark(kept)}', SCRIPTS = ${JSON.stringify(scripts)}, KEPT = ${JSON.stringify(kept)};`;
     const code = readFileSync(sw, 'utf8').replace(/^const BUILD = .*$/m, () => line);
     if (!code.includes(line)) this.error('sw.js has no "const BUILD = …" line to fill in');
@@ -54,6 +57,9 @@ const page: Plugin = {
       rmSync(join(nets, f));
     }
     rmSync(join(dir, 'sw.js'), { force: true });
+    // a claude.ai page may fetch nothing from other sites, so no speech model can get there, and what would run one only takes room
+    for (const f of readdirSync(join(dir, 'assets')).filter((f) => RUNTIME.test(f))) rmSync(join(dir, 'assets', f));
+    rmSync(join(dir, 'speech'), { recursive: true, force: true });
   },
 };
 
@@ -61,7 +67,8 @@ export default defineConfig(({ mode }) => ({
   // Relative base: the same build runs from a web host, a claude.ai page, and inside the Android/iOS shells.
   base: './',
   plugins: [offline, page],
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  // 'udgam-textnorm': see the file it leads to
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)), 'udgam-textnorm': fileURLToPath(new URL('./src/engine/recognise/no-digits.ts', import.meta.url)) } },
   build: {
     target: ['es2022', 'chrome111', 'safari16.4'],
     outDir: mode === 'page' ? 'dist-page' : 'dist',
