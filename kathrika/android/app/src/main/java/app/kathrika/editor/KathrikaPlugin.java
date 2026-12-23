@@ -173,6 +173,12 @@ public class KathrikaPlugin extends Plugin {
         call.resolve(new JSObject().put("free", here.getUsableSpace()).put("all", here.getTotalSpace()).put("copies", straight() ? 2 : 3).put("kept", Keep.kept()).put("how", Keep.how()));
     }
 
+    /** Where photos and videos came from the last time: which app is the phone's gallery, for the report of a problem. */
+    @PluginMethod
+    public void pictures(PluginCall call) {
+        call.resolve(new JSObject().put("says", Gallery.last()));
+    }
+
     /** How the phone feels, for "Test this phone": the battery's degrees, what the phone says about its warmth (0 is fine, from 3 on it slows down), how full the battery is, and the memory. */
     @PluginMethod
     public void condition(PluginCall call) {

@@ -9,7 +9,7 @@ import { bitrateFor, sizeFor } from '@/engine/export/export';
 import { waysFor } from '@/engine/export/ways';
 import { db, durable, waiting } from '@/lib/db';
 import { notes, type Note } from '@/lib/notes';
-import { canShare, copyText, ends, hosted, native, room, saveFile, shareFile } from '@/platform';
+import { canShare, copyText, ends, hosted, native, pickedFrom, room, saveFile, shareFile } from '@/platform';
 import { trial, trialFacts } from '@/trial/trial';
 import { adFacts } from './ads';
 import { Icon } from './icons';
@@ -50,6 +50,7 @@ async function facts(): Promise<string> {
   const gl = thePlayer()?.comp.g.gl, more = gl?.getExtension('WEBGL_debug_renderer_info'), nav = navigator as Navigator & { deviceMemory?: number };
   const films = async () => { const l: string[] = []; for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) { const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), way = (await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal')))[0]; l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}` : 'no'}`); } return l.join(', '); };
   await soon(lookForModels(), 2000);
+  const from = (await soon(pickedFrom(), 2000)) ?? '';
   const [stored, kept, phone, writes, closed, all] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), soon(films(), 6000), soon(ends()), db.all<Project>('projects').catch(() => [])]);
   const p = whole() ?? [...all].sort((a, b) => b.updated - a.updated)[0], faults = notes('fault'), made = notes('film'), starts = notes('start');
   const out = [
@@ -62,6 +63,7 @@ async function facts(): Promise<string> {
     ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     ...(speechFacts() ? [`Captions from speech: ${speechFacts()}`] : []),
+    ...(from ? [`Photos and videos: ${from}`] : []),
     `Projects: ${all.length}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
     ...(trial.peek() ? ['', `Test of this phone, ${when(trial.peek()!.at)}`, ...trialFacts()] : []),
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),

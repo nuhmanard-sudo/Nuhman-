@@ -111,6 +111,15 @@ const u = {
   },
   async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
   async back() { sh('input keyevent 4'); },
+  /** What comes to the front when a tap leads out of the app, and back into the app again. */
+  async elsewhere(sel, text) {
+    await u.tap(sel, text);
+    for (const t0 = Date.now(); Date.now() - t0 < 20000 && front().includes(APP + '/');) await sleep(700);
+    await sleep(2000); await u.shot('elsewhere');
+    const where = / u\d+ (\S+)/.exec(front())?.[1] ?? front().slice(0, 120);
+    for (let i = 0; i < 5 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); await u.back(); await sleep(1500); }
+    return where;
+  },
   /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. True when the app is back with it. */
   async pick(sel, name) {
     // a slow phone takes its time to open the picker; until then the app itself is in front, as it is again after a clip was chosen
@@ -310,6 +319,8 @@ sh('content call --uri content://media/external/file --method scan_volume --arg 
 const listed = () => sh('content query --uri content://media/external/video/media --projection _id:_display_name:_size:date_modified:duration:is_pending 2>&1 || true').split('\n').filter((x) => x.includes('clip.mp4')).join();
 for (let i = 0, was = ''; i < 40; i++) { const now = listed(); if (now && now === was && !/duration=NULL|is_pending=1/.test(now)) { console.log('     the phone lists', now); break; } was = now; await sleep(1500); }
 console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.version.release')} (${sh('getprop ro.build.version.sdk')}), web view ${sh("dumpsys webviewupdate | grep -m1 'Current WebView package' || true").replace(/.*: /, '')}, app ${(statSync(apk).size / 1e6).toFixed(1)} MB`);
+// which apps the phone has to pick a photo or a video from. The app asks the gallery that came with the phone when it finds one (Gallery.java)
+console.log(`     photos can be picked from: ${sh("cmd package query-activities --brief -a android.intent.action.PICK -t 'image/*' 2> /dev/null | grep / || true").split('\n').map((x) => x.trim()).filter(Boolean).join(', ') || 'no app'}`);
 adb('install', '-r', apk);
 sh('logcat -c');
 await calm();

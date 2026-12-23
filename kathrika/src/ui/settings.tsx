@@ -1,7 +1,7 @@
 /** Settings, storage, backups, and who made what. */
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { room } from '@/platform';
+import { native, room } from '@/platform';
 import { version } from '../../package.json';
 import { assets, type Asset } from '@/engine/media/assets';
 import { lightSize } from '@/engine/media/light';
@@ -57,6 +57,11 @@ export function SettingsPage() {
         <Slider label={t('photo_len')} value={p.photo} min={0.5} max={10} step={0.5} def={3} unit="s" onInput={(photo) => setPref({ photo })} />
         <Toggle label={t('snap')} on={p.snap} onSet={(snap) => setPref({ snap })} />
         <PreviewQuality />
+        {native() === 'android' && <>
+          <div class="fl"><span>{t('pick_from')}</span></div>
+          <Seg opts={[['gallery', t('gallery')], ['android', t('pick_android')]]} value={p.pick} onPick={(pick) => setPref({ pick })} />
+          <p class="hint">{t('pick_hint')}</p>
+        </>}
         <Toggle label={t('light_on')} hint={`${t('light_hint')}${copies.value ? ` ${t('light_now')}: ${size(copies.value)}` : ''}`} on={p.light} onSet={(light) => { setPref({ light }); if (!light) copies.value = 0; }} />
         <button type="button" class="li" onClick={() => { screen.value = 'langs'; }}><Icon n="globe" s={21} /><span>{t('langs')}<small>{tabs.value.map((x) => x.name).join(' · ')}</small></span><Icon n="next" s={18} /></button>
         <button type="button" class="li" onClick={() => { screen.value = 'fonts'; }}><Icon n="font" s={21} /><span>{t('my_fonts')}<small>{myFonts.value.length ? `${myFonts.value.length} · ${size(letters)}` : t('fonts_hint')}</small></span><Icon n="next" s={18} /></button>

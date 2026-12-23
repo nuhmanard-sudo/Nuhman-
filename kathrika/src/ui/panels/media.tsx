@@ -6,7 +6,7 @@ import { SCENE_CATS } from '@/data/scenes';
 import { assetOf, assets, deleteAsset, type Asset } from '@/engine/media/assets';
 import type { AudioItem } from '@/engine/model';
 import { patch } from '@/engine/ops';
-import { haptic } from '@/platform';
+import { haptic, native } from '@/platform';
 import { addMain, addOver, cutMainToBeats, findBeatsSel, importAll, PICTURES, replaceWith } from '../actions';
 import { startFilming } from '../camera';
 import { Icon } from '../icons';
@@ -35,7 +35,8 @@ export function MediaPanel() {
     else if (to === 'cover') { edit((p) => ({ ...p, cover: { t: 0, asset: l[0].id } })); panel.value = { id: 'cover' }; }
     else addMain(l);
   };
-  const open = async () => use((await importAll(await chooseFiles(to === 'bg' || to === 'cover' ? 'image/*' : PICTURES, many))).filter((a) => a.kind === 'video' || a.kind === 'image'));
+  const open = async (browse = false) => use((await importAll(await chooseFiles(to === 'bg' || to === 'cover' ? 'image/*' : PICTURES, many, false, browse))).filter((a) => a.kind === 'video' || a.kind === 'image'));
+  const android = native() === 'android';
   const tap = (id: string) => { if (!many) return use([assetOf(id)!]); picked.value = picked.value.includes(id) ? picked.value.filter((x) => x !== id) : [...picked.value, id]; };
   const drop = async (a: Asset) => {
     if (!(await inUse(a.id)) && (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true))) await deleteAsset(a.id);
@@ -45,8 +46,9 @@ export function MediaPanel() {
     <Sheet title={to === 'replace' ? t('replace') : to === 'cover' ? t('cover') : to === 'bg' ? t('background') : t('add')} tall tabs={to === 'bg' || to === 'cover' ? undefined : <Seg small opts={[['mine', t('mine')], ['stock', t('stock')], ['color', t('colors')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'mine' && (
         <>
-          <div class="from">
-            <button type="button" class="btn pri" onClick={open}><Icon n="image" s={21} />{t('choose_files')}</button>
+          <div class={android ? 'from three' : 'from'}>
+            <button type="button" class="btn pri" onClick={() => void open()}><Icon n="image" s={21} />{t(android ? 'gallery' : 'choose_files')}</button>
+            {android && <button type="button" class="btn" onClick={() => void open(true)}><Icon n="file" s={21} />{t('files')}</button>}
             <button type="button" class="btn" onClick={() => startFilming((l) => use(to === 'bg' || to === 'cover' ? l.filter((a) => a.kind === 'image') : l))}><Icon n="camera" s={21} />{t('camera')}</button>
           </div>
           {!list.length && <p class="hint">{t('mine_empty')}</p>}

@@ -32,6 +32,15 @@
         <intent>
             <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
+        <!-- Which app is the phone's gallery (Gallery.java): the app asks it for photos and videos, and never looks into it itself. -->
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="video/*" />
+        </intent>
     </queries>
 
     <!-- No backup to the cloud: the videos stay on the phone, and they would be too large for it. -->

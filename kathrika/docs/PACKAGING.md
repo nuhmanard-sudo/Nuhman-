@@ -121,6 +121,16 @@ change that in the phone's settings, under **Apps → Kathrika**. Phones without
   `ios/App/App/ml.lproj/InfoPlist.strings`. Apple turns apps down when this sentence is missing or vague.
 - **Android:** the phone words the question itself. The permissions are listed in `android/app/src/main/AndroidManifest.xml`.
 
+## Where photos and videos come from
+
+- **Android:** a page that asks for pictures gets Android's own photo picker, which looks like Google Photos and shows only a few of the phone's folders. People
+  look for their clips in the gallery that came with the phone, so the app asks that one (`Gallery.java`, `FilePicker.java`): Samsung's, Xiaomi's, Oppo's and so on.
+  Where a phone has only Google Photos, that opens, and where it has no gallery at all, Android's picker does, as before. **Files** in the list for adding opens
+  Android's file browser with every folder, and in the settings somebody can go back to Android's picker. "Report a problem" names the app that answered.
+  The app needs no permission for any of this, because it never looks into the phone's pictures itself: it gets only what somebody chooses. A gallery inside the
+  app, as some editors have, would need the permission to read all photos and videos, which Google Play gives only after a declaration and a review.
+- **iPhone:** the phone's own list opens, with the photo library, the camera and Files.
+
 ## Exports behind other apps
 
 - **Android** lets an app work on while another one is open only if it says so in a notification (`ExportService.java`). At the first export the phone asks whether

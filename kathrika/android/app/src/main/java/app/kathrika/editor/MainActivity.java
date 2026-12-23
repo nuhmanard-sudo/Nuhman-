@@ -7,19 +7,14 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.webkit.MimeTypeMap;
 import android.webkit.RenderProcessGoneDetail;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient.FileChooserParams;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.splashscreen.SplashScreen;
-import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
-import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
@@ -120,68 +115,5 @@ public class MainActivity extends BridgeActivity {
                 }
             })
             .show();
-    }
-
-    /**
-     * Android's file picker only knows kinds of files, not endings. For an ending it has never heard of (.cube, .lrc) it would grey out the very files
-     * that are wanted, or none would be left to ask for, which closes the app. Then all files are offered, and the page checks what it gets.
-     * What was chosen is also kept for the page to ask for: see chosen() in KathrikaPlugin.
-     */
-    private static class FilePicker extends BridgeWebChromeClient {
-
-        FilePicker(Bridge bridge) {
-            super(bridge);
-        }
-
-        @Override
-        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> page, FileChooserParams asked) {
-            ValueCallback<Uri[]> answer = (files) -> {
-                KathrikaPlugin.chose(files);
-                page.onReceiveValue(files);
-            };
-            for (String kind : asked.getAcceptTypes()) {
-                if (kind.startsWith(".") && MimeTypeMap.getSingleton().getMimeTypeFromExtension(kind.substring(1)) == null) return super.onShowFileChooser(view, answer, new AllFiles(asked));
-            }
-            return super.onShowFileChooser(view, answer, asked);
-        }
-    }
-
-    private static class AllFiles extends FileChooserParams {
-
-        private final FileChooserParams asked;
-
-        AllFiles(FileChooserParams asked) {
-            this.asked = asked;
-        }
-
-        @Override
-        public String[] getAcceptTypes() {
-            return new String[] { "*/*" };
-        }
-
-        @Override
-        public Intent createIntent() {
-            return asked.createIntent().setType("*/*");
-        }
-
-        @Override
-        public int getMode() {
-            return asked.getMode();
-        }
-
-        @Override
-        public boolean isCaptureEnabled() {
-            return false;
-        }
-
-        @Override
-        public CharSequence getTitle() {
-            return asked.getTitle();
-        }
-
-        @Override
-        public String getFilenameHint() {
-            return asked.getFilenameHint();
-        }
     }
 }
