@@ -38,6 +38,8 @@ const FACTS = async () => {
     files: { text: await own('data/ml-words.txt'), sound: await own('sounds/pop-1.mp3'), 'sound, as a piece': await own('sounds/pop-1.mp3', { headers: { range: 'bytes=0-' } }) },
   };
 };
+/** In the page: how large the files are in which the app keeps longer films while they are made and looked at. */
+const KEPT = async () => { try { const l = []; for await (const f of (await (await navigator.storage.getDirectory()).getDirectoryHandle('films')).values()) l.push((await f.getFile()).size); return l; } catch (e) { return String(e); } };
 /** In the page: keeps what the app notes about things that went wrong and were made good, and hands out what came since the last time. */
 const HEAR = () => {
   if (!window.warned) { const w = console.warn.bind(console), l = (window.warned = []); console.warn = (...a) => { l.push(a.map(String).join(' ').slice(0, 300)); w(...a); }; }
@@ -291,9 +293,14 @@ export async function use(u) {
     await leave(); await sleep(500);
   });
 
+  /** A film with so many bytes that the app writes it into a file of its own while it is made. */
+  const larger = async () => { await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '1080p').catch(() => {}); await u.tap('.xp .seg button', 'Best').catch(() => {}); };
+  const lies = async () => { const l = await u.run(KEPT); check(l.length === 1 && l[0] > 1e6, 'a longer film lies in a file of its own', JSON.stringify(l)); };
+  const goes = async () => { await sleep(1500); const l = await u.run(KEPT); check(Array.isArray(l) && !l.length, 'which goes when nobody needs it any more', JSON.stringify(l)); };
+
   if (u.behind) await part('an export behind another app', editor, async () => {
     const b = u.behind, had = (await b.films()).length, t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
-    await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {});
+    await larger();
     await u.tap('.xp-f .btn.pri'); await u.until(there, '.xp-r, .xp-a'); await sleep(1000);
     const from = await u.run(() => document.querySelector('.xp-r > b')?.textContent ?? 'ready');
     await b.leave(); await sleep(1500);
@@ -302,20 +309,20 @@ export async function use(u) {
     await u.shot('behind');
     check(await b.left() && now.messages.some((m) => m.title === (now.works ? 'Making your video' : 'Your video is ready')), 'while another app is open the phone shows what this one does', `${from} when it was left, then ${first}`);
     const ready = () => now.messages.find((m) => m.title === 'Your video is ready');
-    for (; !ready() && Date.now() - t0 < 300000; now = await b.said()) { const d = now.messages[0]?.done; if (d >= 0 && d !== steps.at(-1)) steps.push(d); await sleep(1200); }
-    check(!!ready() && (steps.length > 1 || Date.now() - t0 < 12000) && steps.every((d, i) => !i || d > steps[i - 1]), 'it goes on there, and the phone says when it is ready', `${since()}, with the app on the screen it took ${took}: ${steps.join(' ')} % ${JSON.stringify(now)}`);
+    for (; !ready() && Date.now() - t0 < 420000; now = await b.said()) { const d = now.messages[0]?.done; if (d >= 0 && d !== steps.at(-1)) steps.push(d); await sleep(1200); }
+    check(!!ready() && (steps.length > 1 || Date.now() - t0 < 12000) && steps.every((d, i) => !i || d > steps[i - 1]), 'it goes on there, and the phone says when it is ready', `${since()}, a small one with the app on the screen took ${took}: ${steps.join(' ')} % ${JSON.stringify(now)}`);
     const l = await b.films();
     check(l.length === had + 1 && long > 0 && Math.abs(lasts(l[0]) - long) < 0.2, 'the whole film is in the gallery by then', l[0]);
     await b.open('Your video is ready');
     check(!await b.left() && await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 20000).catch(() => false), 'a tap on that message leads back to it');
     await u.shot('back'); now = await b.said();
     check(!now.works && !now.messages.length, 'and nothing is left of the messages', JSON.stringify(now));
-    await goOn(); await sleep(500);
+    await lies(); await goOn(); await goes();
   });
 
   if (u.away) await part('an export with another app in between', editor, async () => {
     const at = () => u.run(() => document.querySelector('.xp-r > b')?.textContent ?? 'ready'), t0 = Date.now();
-    await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {});
+    await larger();
     await u.tap('.xp-f .btn.pri'); await u.until(there, '.xp-r, .xp-a'); await sleep(1500);
     const was = await at(); await u.away(8); const then = await at();
     await u.shot('back');
@@ -325,7 +332,7 @@ export async function use(u) {
     await u.tap('.xp-a .btn.pri'); await u.allow?.(); await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => {}); await sleep(800);
     const file = await u.gallery();
     check(long > 0 && Math.abs(lasts(file) - long) < 0.2, 'and nothing is missing in the film', file);
-    await goOn(); await sleep(500);
+    await lies(); await goOn(); await goes();
   });
 
   await part('a background taken away', editor, async () => {
@@ -377,6 +384,7 @@ export async function use(u) {
     const text = await u.run(() => document.querySelector('.rep pre').textContent);
     console.log(text.replace(/^/gm, '     | '));
     check(/^Kathrika \d/.test(text) && /480p \d+, \d+ s long, made in/.test(text) && (!u.closings || /Closed by the phone\n( {2}.*\n)*? {2}\d.*by the person/.test(text)), 'a report of a problem says what the app and the phone know');
+    if (await u.run(() => !!window.Capacitor?.isNativePlatform?.())) check(/^Storage .*\b(?!0\.0 GB)\d+\.\d GB of \d+\.\d GB free on the phone/m.test(text), 'and how much room there is', /^Storage.*/m.exec(text)?.[0]);
     if (ads) check(/^Ads: on; small ones: (shown|none)/m.test(text), 'and how it went with the ads');
   });
 
