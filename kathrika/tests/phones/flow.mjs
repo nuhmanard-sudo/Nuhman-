@@ -351,7 +351,7 @@ export async function use(u) {
 
   await part("words, with the phone's keyboard and the one that turns English letters into Malayalam", editor, async () => {
     await open('.sheet textarea', '.ed .tool', 'Text'); await u.tap('.sheet .seg button', 'Phone keyboard'); await u.tap('.sheet textarea');
-    // the page marks itself when it knows of a keyboard, which can take a while on a slow machine. Without one nothing is tried here: any field is above a keyboard that is not there
+    // the page marks itself when it knows of a keyboard, which can take a while on a slow machine. Without one the check fails: any field is above a keyboard that is not there, so nothing would have been tried
     await u.until(() => document.body.classList.contains('kb'), undefined, 8000).catch(() => {}); await sleep(1500);
     const room = await u.run(() => { const r = document.querySelector('.sheet textarea').getBoundingClientRect(), v = visualViewport; return { bottom: Math.round(r.bottom), seen: Math.round(v.offsetTop + v.height), page: innerHeight, open: document.body.classList.contains('kb') }; });
     await u.shot('keyboard');

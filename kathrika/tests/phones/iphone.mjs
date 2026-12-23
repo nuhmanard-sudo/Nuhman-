@@ -69,7 +69,7 @@ async function attach() {
  */
 const HEED = () => {
   if (window.wrong) return false;
-  const l = (window.wrong = []), told = console.error.bind(console), words = (x) => String(x?.stack && !String(x.stack).includes(x.message) ? `${x}\n${x.stack}` : x?.stack ?? x).slice(0, 600);
+  const l = (window.wrong = []), told = console.error.bind(console), words = (x) => String(x?.stack ? (String(x.stack).includes(x.message) ? x.stack : `${x}\n${x.stack}`) : x).slice(0, 600);
   addEventListener('error', (e) => l.push(words(e.error ?? e.message)));
   addEventListener('unhandledrejection', (e) => l.push(words(e.reason)));
   console.error = (...a) => { l.push(a.map(words).join(' ')); told(...a); };
@@ -166,9 +166,9 @@ const u = {
     for (let i = 0; i < 6; i++) { const l = await question(), yes = l.find((x) => /^(allow|ok|allow full access|allow while using app)$/i.test(x)); if (yes) { log('the phone asks:', l.join(' | ')); await u.shot('question'); await mobile('alert', { action: 'accept', buttonLabel: yes }); return; } await sleep(1500); }
   },
   async gallery() {
-    const file = films().filter((f) => !had.has(f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+    const now = films(), file = now.filter((f) => !had.has(f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
     if (!file) return '';
-    had.add(file); // no film is handed out twice: when the next one is not saved, the one before must not stand in for it
+    for (const f of now) had.add(f); // no film is handed out twice, and none that was there before stands in for the next one
     copyFileSync(file, join(out, 'Kathrika.mp4'));
     const input = new Input({ source: new FilePathSource(file), formats: ALL_FORMATS }), v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
     return `${v?.codec} ${v?.displayWidth}x${v?.displayHeight}, sound ${a?.codec}, ${(await input.computeDuration()).toFixed(2)} s, ${(statSync(file).size / 1e6).toFixed(1)} MB`;
@@ -241,7 +241,7 @@ try {
 await run(() => 0).catch((e) => errors.push(`the page could not be asked at the end: ${e.message.slice(0, 200)}`));
 check(!errors.length, 'the page reported no errors', errors.slice(0, 6).join(' || ').slice(0, 1500));
 // The page runs in processes of its own beside the app's, and when one of those ends badly the app lives on and loads the page anew. The Mac names each report after its process
-const reports = join(homedir(), 'Library/Logs/DiagnosticReports'), ended = existsSync(reports) ? readdirSync(reports).filter((f) => f.endsWith('.ips') && statSync(join(reports, f)).mtimeMs > began) : [], crash = ended.filter((f) => /^(App|com\.apple\.WebKit\.)/.test(f));
+const reports = join(homedir(), 'Library/Logs/DiagnosticReports'), ended = existsSync(reports) ? readdirSync(reports).filter((f) => f.endsWith('.ips') && statSync(join(reports, f)).mtimeMs > began) : [], crash = ended.filter((f) => /^(App-|com\.apple\.WebKit\.)/.test(f));
 if (ended.length) log('programs on this Mac that ended badly meanwhile:', ended.join(', ').slice(0, 1500));
 check(!crash.length && !anew, 'the app never crashed', [anew && `its page was loaded anew ${anew} time(s) without the app having been closed`, crash.join(', '), crash.length && readFileSync(join(reports, crash[0]), 'utf8').slice(0, 1500)].filter(Boolean).join('; '));
 await ask('DELETE', '').catch(() => {});

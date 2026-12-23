@@ -131,7 +131,8 @@ const u = {
       if (asks()) await patience();
       const was = front(); await u.back();
       // a slow phone takes its time over that. Pressed again before something else is in front, the second one would reach the app and close what is open there
-      for (const t0 = Date.now(); Date.now() - t0 < 6000 && front() === was;) await sleep(500);
+      // between two apps Android may name nothing as being in front: that is not something else yet
+      for (const t0 = Date.now(); Date.now() - t0 < 6000 && [was, ''].includes(front());) await sleep(500);
       await sleep(1000);
     }
     return where;
@@ -160,7 +161,7 @@ const u = {
     await u.shot('picker-stuck'); console.log('     the picker is stuck:', front().slice(0, 160));
     for (const n of screen().slice(0, 60)) console.log('       ', [n.class?.split('.').pop(), n.says, n['resource-id'], n.clickable === 'true' ? 'can be tapped' : '', n.bounds].filter(Boolean).join(' '));
     // as in elsewhere(): pressed again before something else is in front, the second one would reach the app and close what is open there
-    for (let i = 0; i < 4 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); const was = front(); await u.back(); for (const t0 = Date.now(); Date.now() - t0 < 6000 && front() === was;) await sleep(500); await sleep(1000); }
+    for (let i = 0; i < 4 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); const was = front(); await u.back(); for (const t0 = Date.now(); Date.now() - t0 < 6000 && [was, ''].includes(front());) await sleep(500); await sleep(1000); }
     return false;
   },
   /** Says yes to whatever the phone asks, until `next` is on the page. A slow phone takes its time to ask, and it asks about the camera and the microphone one after the other. */
@@ -351,10 +352,12 @@ sh('logcat -c');
 await calm();
 await start();
 await calm(60000);
+// Stopped by hand in the middle of filling the phone, the files would stay and go on taking what becomes free
+process.once('SIGINT', () => { try { sh('rm -f /data/local/tmp/taking /data/local/tmp/full /data/local/tmp/full-*'); } catch { /* the phone is gone */ } process.exit(130); });
 try {
   await use(u);
   // Android itself knows a simulated phone by that mark, and adb calls them all emulator
-  if (process.env.FULL || sh('getprop ro.boot.qemu') === '1' || /^emulator-/.test(adb('get-serialno').trim())) await full().finally(tidy);
+  if (process.env.FULL === '1' || sh('getprop ro.boot.qemu') === '1' || /^emulator-/.test(adb('get-serialno').trim())) await full().finally(tidy);
   else console.log('     (a real phone is not filled to the brim, so whether the projects stay then was not tried. FULL=1 does it all the same)');
 } catch (e) {
   if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
