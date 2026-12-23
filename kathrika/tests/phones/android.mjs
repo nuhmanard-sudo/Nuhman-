@@ -221,6 +221,21 @@ async function stored() {
     return { version: value, pages: db.prepare('select storage_key, name, persistent from buckets').all().map((b) => `${b.storage_key} ${b.name}, ${b.persistent ? 'to be kept' : 'may be cleared'}`) };
   } catch (e) { return `cannot be read: ${String(e.message).slice(0, 200)}, there is ${sh(`run-as ${APP} find app_webview -name 'QuotaManager*' 2>&1 || true`).slice(0, 300)}`; }
 }
+/** In the page: up to how many MB a file that is put together from pieces, as a long film is, can be read back. The browser keeps the pieces itself, or they go into the storage first. */
+const LARGE = async (most) => {
+  const a = new Uint8Array(8 << 20), reads = (b) => b.slice(b.size - 1).arrayBuffer().then(() => true, () => false), out = {};
+  for (let i = 0; i < a.length; i += 65536) crypto.getRandomValues(a.subarray(i, i + 65536));
+  const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }), open = indexedDB.open('large', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('b');
+  const db = await ask(open), store = (mode) => db.transaction('b', mode).objectStore('b');
+  for (const [way, piece] of [['stored', async (n) => { await ask(store('readwrite').put(new Blob([a]), n)); return ask(store('readonly').get(n)); }], ['alone', async () => a]]) {
+    let film = new Blob([]), why = 'as large as wanted'; const t = performance.now();
+    try { while (film.size < most * 2 ** 20) { const next = new Blob([film, await piece(film.size)]); if (!(await reads(next))) { why = 'then it cannot be read'; break; } film = next; } } catch (e) { why = String(e).slice(0, 150); }
+    out[way] = `${film.size / 2 ** 20} MB in ${((performance.now() - t) / 1000).toFixed(1)} s, ${why}`;
+  }
+  db.close(); indexedDB.deleteDatabase('large');
+  return out;
+};
 /**
  * A phone that is nearly full. When less than 2 GB or a tenth of it is free, a web view clears what pages have stored: all of it, and even while the app is open.
  * It looks for the first time five minutes after the start, so this takes a while.
@@ -228,6 +243,9 @@ async function stored() {
 async function full() {
   const room = () => { const [, all, , free] = sh('df -k /data | tail -1').match(/\s(\d+)\s+(\d+)\s+(\d+)\s+\d+%/).map((n) => (n * 1024) / 1e6); return { all, free }; }, mb = (n) => `${Math.round(n)} MB`;
   const drafts = async () => { await u.restart(); await until(() => !!document.querySelector('.hero'), undefined, 40000); await until(() => !!document.querySelector('.draft'), undefined, 8000).catch(() => {}); return run(() => document.querySelectorAll('.draft').length); };
+  const before = room();
+  console.log(`     the phone has ${mb(before.free)} of ${mb(before.all)} left. A long film can have`, JSON.stringify(await run(LARGE, Math.min(640, 8 * Math.floor(before.free / 20)))));
+  await u.restart(); // gives back what that took
   // much is needed for this to happen: clearing it has to help
   await run(async (n) => { const db = await new Promise((ok, no) => { const r = indexedDB.open('ballast', 1); r.onupgradeneeded = () => r.result.createObjectStore('b'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); for (let i = 0; i < n; i++) await new Promise((ok, no) => { const t = db.transaction('b', 'readwrite'); t.objectStore('b').put(new Blob([crypto.getRandomValues(new Uint8Array(60000)), new Uint8Array(20e6)]), i); t.oncomplete = ok; t.onabort = () => no(t.error); }); db.close(); }, 8);
   const low = Math.min(2147, room().all / 10), had = await drafts();
@@ -238,8 +256,28 @@ async function full() {
   while (Date.now() - t0 < 400000 && !cleared) { await sleep(10000); if (room().free > free + 100) cleared = since(); }
   const says = await run(async () => (await window.Capacitor.Plugins.Kathrika.room?.()) ?? null), left = await drafts(), how = `${had} projects before, ${was} on the full phone, ${left} after ${since()}, ${cleared ? `cleared after ${cleared}` : 'nothing was cleared'}${says ? `, the app says ${JSON.stringify(says)}` : ''}`;
   console.log('     stored are now', await stored()); await u.shot('full');
+  if (says) await brim(drafts);
   sh('rm -f /data/local/tmp/full'); await run(() => void indexedDB.deleteDatabase('ballast'));
   if (says) check(had > 0 && was === had && left === had && !cleared, 'a nearly full phone keeps the projects', how); else console.log(`     a nearly full phone: ${how}`);
+}
+/** And then without any room at all. What the app put aside while there was plenty takes the last changes. After that they wait until there is room again, and nothing breaks. */
+async function brim(drafts) {
+  const free = () => run(async () => Math.round((await window.Capacitor.Plugins.Kathrika.room()).free / 1e5) / 10);
+  const fill = async (n) => { for (let i = 0; i < 6; i++) { const left = sh('df -k /data | tail -1').match(/\s(\d+)\s+\d+%/)[1] * 1024 - 1.5e6; if (left > 0) sh(`fallocate -l ${Math.round(left)} /data/local/tmp/full-${n}-${i} 2> /dev/null || true`); } return free(); };
+  const name = async (words) => {
+    await u.tap('.ed .title'); await until(() => !!document.querySelector('.box input'));
+    await run((w) => { const i = document.querySelector('.box input'); i.value = w; i.dispatchEvent(new Event('input', { bubbles: true })); }, words);
+    await u.tap('.box .btn.pri'); await sleep(3000);
+    return run(() => [!!document.querySelector('.top .unk'), document.querySelector('.toast')?.textContent ?? 'no message']);
+  };
+  await drafts(); await u.tap('.draft .dr-o'); await until(() => !!document.querySelector('.ed .title'));
+  const a = await fill(1), [lost, told] = await name('Into what was put aside'); await u.shot('brim');
+  check(!lost && /almost full/.test(told), 'without any room the last changes go into what was put aside', `${a} MB free, afterwards ${await free()} MB; the app says: ${told}`);
+  const b = await fill(2), [waits, says] = await name('Without any room'); await u.shot('no-room');
+  check(waits, 'after that the app says that they are not saved yet', `${b} MB free; the app says: ${says}`);
+  sh('rm -f /data/local/tmp/full-*');
+  const saved = await until(() => !document.querySelector('.top .unk'), undefined, 30000).then(() => true, () => false), n = await drafts(), l = await run(() => [...document.querySelectorAll('.draft')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | '));
+  check(saved && l.includes('Without any room'), 'and saves them by itself as soon as there is room', `${n} projects: ${l}`);
 }
 async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); await aim(); }
 
