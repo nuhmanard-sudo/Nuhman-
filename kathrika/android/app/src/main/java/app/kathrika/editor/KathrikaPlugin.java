@@ -176,7 +176,14 @@ public class KathrikaPlugin extends Plugin {
     /** Where photos and videos come from on this phone: which app is its gallery, for the report of a problem. */
     @PluginMethod
     public void pictures(PluginCall call) {
-        call.resolve(new JSObject().put("says", Gallery.describe(getContext())));
+        String says;
+        try {
+            says = Gallery.describe(getContext());
+        } catch (RuntimeException e) {
+            // the phone's list of apps can fail. That must not close the app, least of all while somebody reports a problem
+            says = "cannot be told: " + e;
+        }
+        call.resolve(new JSObject().put("says", says));
     }
 
     /** How the phone feels, for "Test this phone": the battery's degrees, what the phone says about its warmth (0 is fine, from 3 on it slows down), how full the battery is, and the memory. */
