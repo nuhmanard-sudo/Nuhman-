@@ -40,7 +40,7 @@ const FACTS = async () => {
 };
 /**
  * In the page, with a finished film on it: its pictures beside those of the clip that it was made of. For some moments it says how far the two are apart, how far the film is from another
- * moment of the clip, and how bright it is: 0 is the same or black, 255 the opposite or white. A film that is black or stands still shows at once.
+ * moment of the clip, how bright it is, and how much red, green and blue there is in it: 0 is the same or black, 255 the opposite or white. A film that is black or stands still shows at once.
  */
 const PICTURES = async (times) => {
   const W = 36, H = 64, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d', { willReadFrequently: true }), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,14 +53,14 @@ const PICTURES = async (times) => {
     for (const t of times) {
       await Promise.race([new Promise((ok) => { v.onseeked = ok; v.currentTime = t; }), wait(8000)]); await wait(250);
       x.drawImage(v, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data;
-      l.push(Array.from({ length: W * H }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11));
+      l.push(Object.assign(Array.from({ length: W * H }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11), { rgb: [0, 1, 2].map((c) => { let s = 0; for (let i = c; i < d.length; i += 4) s += d[i]; return Math.round(s / W / H); }) }));
     }
     v.removeAttribute('src'); v.load();
     return l;
   };
   const mean = (l) => Math.round((l.reduce((s, n) => s + n, 0) / l.length) * 10) / 10, apart = (a, b) => mean(a.map((n, i) => Math.abs(n - b[i])));
   const film = await stills(document.querySelector('.xp-v video').src), url = URL.createObjectURL(own), clip = await stills(url); URL.revokeObjectURL(url);
-  return times.map((t, i) => ({ t, apart: apart(film[i], clip[i]), other: apart(film[i], clip[(i + 2) % times.length]), bright: mean(film[i]), clip: mean(clip[i]) }));
+  return times.map((t, i) => ({ t, apart: apart(film[i], clip[i]), other: apart(film[i], clip[(i + 2) % times.length]), bright: mean(film[i]), clip: mean(clip[i]), rgb: film[i].rgb.join() }));
 };
 /**
  * In the page, for films whose pictures are wrong: what the phone's encoder makes of forty moving fields, drawn by the processor and by the graphics chip, asked in several ways.
@@ -68,6 +68,7 @@ const PICTURES = async (times) => {
  */
 const ENCODES = async (w, h, bitrate) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, make = () => Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const names = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'], can = await Promise.all(names.map((codec) => VideoEncoder.isConfigSupported({ codec, width: w, height: h, bitrate, framerate: 30 }).then((r) => r.supported, () => false))), codec = names[can.indexOf(true)] ?? names[0];
   const flat = make(), x = flat.getContext('2d'), deep = make(), g = deep.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
   const draw = (chip, i) => {
     for (let n = 0; n < 40; n++) {
@@ -80,7 +81,7 @@ const ENCODES = async (w, h, bitrate) => {
     const sizes = [], t = performance.now(); let says = '', bright = 0;
     try {
       const e = new VideoEncoder({ output: (k) => sizes.push(`${k.type === 'key' ? 'k' : ''}${k.byteLength}`), error: (y) => { says = String(y); } });
-      e.configure({ codec: 'avc1.640028', width: w, height: h, bitrate, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' }, ...more });
+      e.configure({ codec, width: w, height: h, bitrate, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' }, ...more });
       for (let i = 0; i < 16 && !says; i++) {
         const f = new VideoFrame(draw(chip, i), { timestamp: i * 33333, alpha: 'discard' });
         if (i === 9) { const all = new Uint8Array(f.allocationSize()); await f.copyTo(all); let s = 0, n = 0; for (let k = 0; k < all.length; k += 997) { s += all[k]; n++; } bright = Math.round(s / n); }
@@ -88,7 +89,7 @@ const ENCODES = async (w, h, bitrate) => {
       }
       await Promise.race([e.flush(), wait(20000).then(() => { throw new Error('no answer'); })]); e.close();
     } catch (y) { says ||= String(y); }
-    out[how] = `${says || 'fine'}, given ${bright}, ${Math.round(performance.now() - t)} ms: ${sizes.join(' ')}`;
+    out[how] = `${codec}, ${says || 'fine'}, given ${bright}, ${Math.round(performance.now() - t)} ms: ${sizes.join(' ')}`;
   }
   g.getExtension('WEBGL_lose_context')?.loseContext();
   return out;
@@ -326,7 +327,7 @@ export async function use(u) {
   /** Whether the finished film shows what it should. */
   const right = async (what) => {
     const l = await u.run(PICTURES, [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]).catch((e) => String(e.message).slice(0, 200)), fine = Array.isArray(l) && l.every((p) => p.apart < 30 && p.apart < p.other);
-    check(fine, `the pictures in ${what} are right`, Array.isArray(l) ? l.map((p) => `${p.t} s: ${p.apart} apart, ${p.other} from another moment, bright ${p.bright} (the clip ${p.clip})`).join(' | ') : l);
+    check(fine, `the pictures in ${what} are right`, Array.isArray(l) ? l.map((p) => `${p.t} s: ${p.apart} apart, ${p.other} from another moment, bright ${p.bright} (the clip ${p.clip}), red, green, blue ${p.rgb}`).join(' | ') : l);
     console.log('     that film:', JSON.stringify(await u.look?.()));
     if (!fine) for (const [how, says] of Object.entries(await u.run(ENCODES, 1080, 1920, 11.8e6).catch((e) => ({ 'the trial': e.message })))) console.log(`     the encoder, ${how}: ${says}`);
   };

@@ -175,9 +175,10 @@ vec4 tex(vec2 uv){
   return a;
 }
 #ifdef CUBIC
+uniform vec2 uPoints; // how many the file has across and down. Some phones say 0 when a shader asks for that itself, and the clip became one flat colour
 /* Catmull-Rom: a picture that is made larger stays crisp instead of turning soft. The four corners count for next to nothing and are left out. */
 vec4 crisp(sampler2D s, vec2 uv){
-  vec2 z = vec2(textureSize(s, 0)), p = uv*z, c = floor(p-.5)+.5, f = p-c;
+  vec2 z = uPoints, p = uv*z, c = floor(p-.5)+.5, f = p-c;
   vec2 w0 = f*(-.5+f*(1.-.5*f)), w1 = 1.+f*f*(1.5*f-2.5), w2 = f*(.5+f*(2.-1.5*f)), w3 = f*f*(.5*f-.5), w = w1+w2;
   vec2 a = (c-1.)/z, b = (c+w2/w)/z, d = (c+2.)/z;
   float k0 = w.x*w0.y, k1 = w0.x*w.y, k2 = w.x*w.y, k3 = w3.x*w.y, k4 = w.x*w3.y;
