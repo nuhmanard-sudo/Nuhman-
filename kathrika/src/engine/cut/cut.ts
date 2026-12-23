@@ -120,11 +120,11 @@ class Hand {
   }
   async find(shot: Shot, wish: Wish): Promise<Answer> {
     if (this.here) { await breathe(); return { ...(await this.here.find(shot, wish)), way: this.here.way }; }
-    const r = await this.ask<Answer>({ op: 'find', shot, wish }, [shot.px.buffer as ArrayBuffer]);
+    const r = await within(90000, this.ask<Answer>({ op: 'find', shot, wish }, [shot.px.buffer as ArrayBuffer]), 'the background removal');
     if (r.way && r.way !== way) { way = r.way; try { localStorage.setItem(WAY, r.way); } catch { /* no storage here */ } }
     return r;
   }
-  about(shot: Shot): Promise<About> { return this.here ? this.here.about(shot) : this.ask({ op: 'about', shot }, [shot.px.buffer as ArrayBuffer]); }
+  about(shot: Shot): Promise<About> { return this.here ? this.here.about(shot) : within(90000, this.ask<About>({ op: 'about', shot }, [shot.px.buffer as ArrayBuffer]), 'the background removal'); }
   get alone() { return !this.w; }
   close() { this.w?.terminate(); this.here?.free(); for (const x of this.waiting.values()) x.no(new Cancelled()); this.waiting.clear(); }
 }

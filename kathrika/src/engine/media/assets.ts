@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { db } from '@/lib/db';
 import { uid, type Id, type MediaItem } from '../model';
-import { onDuty, within } from '../stop';
+import { onDuty, steadily, within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
@@ -226,7 +226,9 @@ const OLD = { primaries: 'smpte170m', transfer: 'smpte170m', matrix: 'smpte170m'
 
 /** The pictures of a file, in the colours in which the preview shows them. Many small videos, such as those sent on by messengers, do not say which ones they use; the saved film would have other greens and reds than the screen. */
 export async function videoIn(input: Input) {
-  const v = await input.getPrimaryVideoTrack(), c = GUESSES && v ? await v.getDecoderConfig().catch(() => null) : null, s = c?.colorSpace;
+  const v = await input.getPrimaryVideoTrack();
+  if (v) { const can = v.canDecode.bind(v); v.canDecode = () => within(8000, can()).catch(() => false); } // where the phone never answers, its own player is asked
+  const c = GUESSES && v ? await v.getDecoderConfig().catch(() => null) : null, s = c?.colorSpace;
   if (!v || !c || (s?.primaries && s.transfer && s.matrix)) return v;
   const colorSpace = { ...(/^(vp09|av01)/.test(c.codec) || (c.codedHeight ?? 0) < 720 ? OLD : HD), fullRange: s?.fullRange ?? false };
   v.getDecoderConfig = async () => ({ ...c, colorSpace });
@@ -272,21 +274,17 @@ export async function videoElement(id: Id): Promise<HTMLVideoElement> {
   el.muted = true; el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
   el.setAttribute('playsinline', ''); el.setAttribute('muted', '');
   el.src = await urlOf(id);
-  await new Promise<void>((ok, no) => {
-    const t = setTimeout(() => no(new Error('timeout')), 15000);
-    el.onloadeddata = () => { clearTimeout(t); ok(); };
-    el.onerror = () => { clearTimeout(t); no(new Error('video')); };
-    el.load();
-  });
+  await within(15000, new Promise<void>((ok, no) => { el.onloadeddata = () => ok(); el.onerror = () => no(new Error('video')); el.load(); }), PLAYER);
   return el;
 }
-export const seekTo = (el: HTMLVideoElement, t: number) => new Promise<void>((ok) => {
-  if (Math.abs(el.currentTime - t) < 1e-3 && el.readyState >= 2) return ok();
-  const done = () => { el.removeEventListener('seeked', done); clearTimeout(k); ok(); };
-  const k = setTimeout(done, 4000);
-  el.addEventListener('seeked', done);
+const PLAYER = "the phone's video player";
+/** `must`: fails when that picture does not come. Otherwise it goes on with the one that is there. */
+export async function seekTo(el: HTMLVideoElement, t: number, must = false) {
+  if (Math.abs(el.currentTime - t) < 1e-3 && el.readyState >= 2) return;
+  const there = new Promise<void>((ok) => { el.addEventListener('seeked', () => ok(), { once: true }); });
   el.currentTime = t;
-});
+  await within(must ? 12000 : 4000, there, PLAYER).catch((e) => { if (must) throw e; });
+}
 
 async function probeAudio(id: Id, file: Blob): Promise<Partial<Asset>> {
   try {
@@ -463,7 +461,7 @@ async function fillStrip(a: Asset, s: Strip) {
       const first = await v.getFirstTimestamp();
       while (order.length) {
         await free();
-        for await (const c of new CanvasSink(v, { width: W, height: TALL, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(order.map((k) => Math.max(first, (k + 0.3) * s.step)))) {
+        for await (const c of steadily(20000, new CanvasSink(v, { width: W, height: TALL, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(order.map((k) => Math.max(first, (k + 0.3) * s.step))))) {
           const k = order.shift()!;
           if (c) put(k, c.canvas);
           while (onDuty() === 'wait') await sleep(150);
@@ -477,7 +475,7 @@ async function fillStrip(a: Asset, s: Strip) {
     }
   } catch { /* use the element below */ }
   const el = await videoElement(a.id);
-  for (const i of order) { await free(); await seekTo(el, (i + 0.3) * s.step); put(i, el); }
+  for (const i of order) { await free(); await seekTo(el, (i + 0.3) * s.step, true); put(i, el); }
   el.removeAttribute('src'); el.load();
   stripVersion.value++;
   await keepStrip(a.id, s);

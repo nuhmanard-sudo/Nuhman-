@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 import { AudioBufferSink, BufferTarget, Conversion, Mp4OutputFormat, MkvOutputFormat, Output } from 'mediabunny';
 import { assetOf, blobOf, builtinSounds, openInput } from '../media/assets';
 import type { Id } from '../model';
+import { NoAnswer, steadily, within } from '../stop';
 import type { ProcessJob, Req } from './worker';
 
 export const SR = 48000;
@@ -22,10 +23,12 @@ export const pcmVersion = signal(0);
 /* ------------------------------------------------------------------ worker */
 
 let worker: Worker | null = null;
-let seq = 0;
+let seq = 0, queued = 0;
 const waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>();
 type Job = Req extends infer R ? (R extends Req ? Omit<R, 'id'> : never) : never;
-function call<T>(req: Job): Promise<T> {
+/** `secs` of sound have to be worked through. What comes after a longer job gets the time for that one as well. */
+function call<T>(req: Job, secs = 60): Promise<T> {
+  const none = (e: Error) => { for (const w of waiting.values()) w.no(e); waiting.clear(); worker?.terminate(); worker = null; };
   if (!worker) {
     worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e: MessageEvent<{ id: number; out?: unknown; err?: string }>) => {
@@ -33,10 +36,12 @@ function call<T>(req: Job): Promise<T> {
       waiting.delete(e.data.id);
       if (e.data.err) w?.no(new Error(e.data.err)); else w?.ok(e.data.out);
     };
-    worker.onerror = (e) => { for (const w of waiting.values()) w.no(new Error(e.message || 'worker')); waiting.clear(); worker = null; };
+    worker.onerror = (e) => none(new Error(e.message || 'worker'));
   }
   const id = ++seq;
-  return new Promise<T>((ok, no) => { waiting.set(id, { ok: ok as (v: unknown) => void, no }); worker!.postMessage({ ...req, id }); });
+  queued += secs;
+  return within(120000 + queued * 2000, new Promise<T>((ok, no) => { waiting.set(id, { ok: ok as (v: unknown) => void, no }); worker!.postMessage({ ...req, id }); }), 'the sound worker')
+    .catch((e) => { if (e instanceof NoAnswer) none(e); throw e; }).finally(() => { queued -= secs; });
 }
 
 export interface SoundInfo {
@@ -54,16 +59,16 @@ export function soundLibrary(): Promise<SoundLibrary> {
   }));
 }
 
-export const beatsOf = async (id: Id): Promise<{ bpm: number; beats: number[] }> => { const p = await ensurePcm(id); return call({ op: 'beats', ch: p.ch, sr: p.sr }); };
+export const beatsOf = async (id: Id): Promise<{ bpm: number; beats: number[] }> => { const p = await ensurePcm(id); return call({ op: 'beats', ch: p.ch, sr: p.sr }, p.len / p.sr); };
 
 /* ------------------------------------------------------------------ decoding */
 
 const ready = new Map<Id, Pcm>();
 const jobs = new Map<Id, Promise<Pcm>>();
-const failed = new Set<Id>();
+/** Files whose sound could not be read, and prepared pieces that failed, by their key. */
+const failed = new Set<string>();
 
 export const pcmNow = (id: Id): Pcm | undefined => ready.get(id);
-export const pcmFailed = (id: Id) => failed.has(id);
 
 export function ensurePcm(id: Id): Promise<Pcm> {
   const r = ready.get(id);
@@ -71,7 +76,7 @@ export function ensurePcm(id: Id): Promise<Pcm> {
   let j = jobs.get(id);
   if (!j) {
     j = load(id).then(
-      (p) => { ready.set(id, p); makeRoom(id); jobs.delete(id); if (id.startsWith('sfx:')) builtinSounds.set(id, { name: assetOf(id)?.name ?? '', ml: builtinSounds.get(id)?.ml, dur: p.len / p.sr }); pcmVersion.value++; return p; },
+      (p) => { ready.set(id, p); failed.delete(id); makeRoom(id); jobs.delete(id); if (id.startsWith('sfx:')) builtinSounds.set(id, { name: assetOf(id)?.name ?? '', ml: builtinSounds.get(id)?.ml, dur: p.len / p.sr }); pcmVersion.value++; return p; },
       (e) => { failed.add(id); jobs.delete(id); pcmVersion.value++; throw e; },
     );
     jobs.set(id, j);
@@ -132,12 +137,12 @@ async function decodeStream(blob: Blob, long: boolean): Promise<Pcm | null> {
   if (typeof AudioDecoder === 'undefined') return null;
   const input = openInput(blob);
   const track = await input.getPrimaryAudioTrack();
-  if (!track || !(await track.canDecode())) return null;
+  if (!track || !(await within(10000, track.canDecode()))) return null;
   const dur = await track.computeDuration();
   const sr = long ? 24000 : SR, chans = long ? 1 : Math.min(2, await track.getNumberOfChannels());
   const n = Math.ceil(dur * sr) + 1;
   const ch = Array.from({ length: chans }, () => new Int16Array(n));
-  for await (const { buffer, timestamp } of new AudioBufferSink(track).buffers()) {
+  for await (const { buffer, timestamp } of steadily(20000, new AudioBufferSink(track).buffers(), 'the sound decoder')) {
     const src = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
     const ratio = buffer.sampleRate / sr, count = Math.ceil(buffer.length / ratio), at = Math.round(timestamp * sr);
     for (let c = 0; c < chans; c++) {
@@ -160,7 +165,7 @@ async function decodeWhole(blob: Blob): Promise<Pcm> {
   if (blob.size > 12e6 || blob.type.startsWith('video')) data = await extractAudio(blob).catch(() => null);
   data ??= await blob.arrayBuffer();
   const ctx = new OfflineAudioContext(2, 1, SR);
-  const b = await ctx.decodeAudioData(data);
+  const b = await within(180000, ctx.decodeAudioData(data), 'the sound decoder');
   const ch = Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, i) => { const s = b.getChannelData(i), y = new Int16Array(s.length); for (let k = 0; k < s.length; k++) y[k] = i16(s[k]); return y; });
   return finish(ch, SR);
 }
@@ -217,6 +222,8 @@ export interface Shape { asset: Id; in: number; dur: number; speed: number; curv
 export const needsWork = (s: Shape) => !!s.voice || !!s.denoise || !!s.pitch || !!s.eq?.some((v) => v) || (s.keepPitch && (s.speed !== 1 || !!s.curve?.length));
 const keyOf = (s: Shape) => JSON.stringify([s.asset, +s.in.toFixed(3), +s.dur.toFixed(3), s.speed, s.curve, s.keepPitch, s.voice, s.denoise, s.denoise && s.clean, s.pitch, s.eq]);
 
+/** Was tried, and cannot be heard. */
+export const unheard = (s: Shape) => failed.has(s.asset) || (needsWork(s) && failed.has(keyOf(s)));
 export const workNow = (s: Shape): Pcm | undefined => { const k = keyOf(s), p = done.get(k); if (p) { done.delete(k); done.set(k, p); } return p; };
 export function ensureWork(s: Shape, span: number): Promise<Pcm> {
   const k = keyOf(s);
@@ -229,14 +236,15 @@ export function ensureWork(s: Shape, span: number): Promise<Pcm> {
       const again = repeats(s.asset), a = Math.max(0, Math.floor((s.in - 0.2) * src.sr)), b = Math.min(again ? 1e12 : src.len, Math.ceil((s.in + span + 0.2) * src.sr));
       const part = (c: Int16Array) => { if (b <= c.length) return c.slice(a, Math.max(a + 1, b)); const y = new Int16Array(Math.max(1, b - a)); for (let i = 0; i < y.length; i++) y[i] = c[(a + i) % c.length]; return y; };
       const job: ProcessJob = { ...s, ch: src.ch.map(part), sr: src.sr, offset: a / src.sr, outSr: SR };
-      const r = await call<{ ch: Int16Array[]; sr: number; gain: number }>({ op: 'process', job });
+      const r = await call<{ ch: Int16Array[]; sr: number; gain: number }>({ op: 'process', job }, job.ch[0].length / src.sr);
       const p = { ...finish(r.ch, r.sr), gain: r.gain };
       done.set(k, p);
+      failed.delete(k);
       makeRoom(k);
       doing.delete(k);
       pcmVersion.value++;
       return p;
-    })().catch((e) => { doing.delete(k); throw e; });
+    })().catch((e) => { doing.delete(k); failed.add(k); pcmVersion.value++; throw e; });
     doing.set(k, j);
   }
   return j;

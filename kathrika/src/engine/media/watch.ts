@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { CanvasSink } from 'mediabunny';
 import { db } from '@/lib/db';
 import { clamp, srcSpan, type Id, type MediaItem } from '../model';
-import { breathe, Cancelled } from '../stop';
+import { breathe, Cancelled, steadily } from '../stop';
 import { assetOf, blobOf, openInput, seekTo, videoElement, videoIn } from './assets';
 import { between, evenLight, findCuts, greyOf, Meter, steadyPath, type Steady, type Track } from './motion';
 
@@ -30,12 +30,12 @@ export async function look(id: Id, from: number, to: number, side: number, begin
     const v = await videoIn(openInput(await blobOf(id)));
     if (v && (await v.canDecode())) {
       const f = begin();
-      for await (const p of new CanvasSink(v, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases(Math.max(await v.getFirstTimestamp(), from), to)) await see(p.canvas, p.timestamp, f);
+      for await (const p of steadily(20000, new CanvasSink(v, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases(Math.max(await v.getFirstTimestamp(), from), to))) await see(p.canvas, p.timestamp, f);
       return;
     }
   } catch (e) { if (e instanceof Cancelled || stop.aborted) throw e; }
   const el = await videoElement(id), fps = clamp(a.fps ?? 30, 10, 60), f = begin();
-  try { for (let t = from; t < Math.min(to, el.duration); t += 1 / fps) { await seekTo(el, t); await see(el, t, f); } } finally { el.removeAttribute('src'); el.load(); }
+  try { for (let t = from; t < Math.min(to, el.duration); t += 1 / fps) { await seekTo(el, t, true); await see(el, t, f); } } finally { el.removeAttribute('src'); el.load(); }
 }
 
 /** A Track that says whether camera movement was measured or only light and cuts. */

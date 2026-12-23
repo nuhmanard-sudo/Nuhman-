@@ -1,12 +1,13 @@
 /** Jobs that make a new file out of an old one: a still from a video, footage played backwards, a voice recording. */
-import { AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
+import { BufferTarget, CanvasSink, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
 import { assetOf, assets, blobOf, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
-import { audioCodec, bitrateFor } from '../export/export';
+import { bitrateFor } from '../export/export';
+import { soundIn, writeSound } from '../export/sound';
 import { asked, inMp4, track, waysFor } from '../export/ways';
 import { remake } from './remake';
-import { breathe, Cancelled } from '../stop';
+import { breathe, Cancelled, steadily, within } from '../stop';
 
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 const jpeg = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('image'))), 'image/jpeg', 0.95));
@@ -20,9 +21,9 @@ export async function grabStill(id: Id, t: number): Promise<Asset> {
   let done = false;
   try {
     const v = await videoIn(openInput(await blobOf(id)));
-    if (v && (await v.canDecode())) { const f = await new CanvasSink(v, { width: w, height: h, fit: 'fill' }).getCanvas(Math.max(await v.getFirstTimestamp(), t)); if (f) { x.drawImage(f.canvas, 0, 0); done = true; } }
+    if (v && (await v.canDecode())) { const f = await within(10000, new CanvasSink(v, { width: w, height: h, fit: 'fill' }).getCanvas(Math.max(await v.getFirstTimestamp(), t))); if (f) { x.drawImage(f.canvas, 0, 0); done = true; } }
   } catch { /* use the element */ }
-  if (!done) { const el = await videoElement(id); await seekTo(el, t); x.drawImage(el, 0, 0, w, h); el.removeAttribute('src'); el.load(); }
+  if (!done) { const el = await videoElement(id); await seekTo(el, t, true); x.drawImage(el, 0, 0, w, h); el.removeAttribute('src'); el.load(); }
   return importFile(await jpeg(c), `${a.name} ${t.toFixed(1)}s.jpg`);
 }
 
@@ -51,37 +52,28 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
   const target = new BufferTarget(), out = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target });
   const video = new CanvasSource(canvas, { ...asked(way, bitrate, fps), keyFrameInterval: 0.5 });
   out.addVideoTrack(video, track(way, fps));
-  const ac = a.audio ? await audioCodec(mp4) : null;
-  const sound = ac ? new AudioBufferSource({ codec: ac, bitrate: 192000 }) : null;
-  if (sound) out.addAudioTrack(sound);
+  const p = a.audio ? await ensurePcm(id).catch(() => null) : null;
+  const feed = soundIn(out, p && (await writeSound(mp4, Math.round(len * SR), (s, m) => [0, 1].map((c) => { const d = new Float32Array(m), src = p.ch[Math.min(c, p.ch.length - 1)]; for (let i = 0; i < m; i++) d[i] = (src[Math.round((to - (s + i) / SR) * p.sr)] ?? 0) / 32768; return d; }), () => {}, check)));
   await out.start();
   try {
-    if (sound) {
-      const p = await ensurePcm(id).catch(() => null), n = Math.round(len * SR);
-      for (let s = 0; p && s < n; s += SR * 4) {
-        check();
-        const m = Math.min(SR * 4, n - s), b = new AudioBuffer({ length: m, numberOfChannels: 2, sampleRate: SR });
-        for (let c = 0; c < 2; c++) { const d = b.getChannelData(c), src = p.ch[Math.min(c, p.ch.length - 1)]; for (let i = 0; i < m; i++) d[i] = (src[Math.round((to - (s + i) / SR) * p.sr)] ?? 0) / 32768; }
-        await sound.add(b);
-      }
-    }
+    await feed(Infinity);
     let end = 0;
     for (let b = len; b > 1e-3; b -= pack) {
       const lo = Math.max(0, b - pack), got: { c: HTMLCanvasElement | OffscreenCanvas; t: number; d: number }[] = [];
-      for await (const f of sink.canvases(Math.max(first, at0 + lo), Math.max(first, at0 + b))) { check(); const t = f.timestamp - at0; if (t < b - 1e-4) got.push({ c: f.canvas, t: Math.max(lo, t), d: f.duration }); }
+      for await (const f of steadily(20000, sink.canvases(Math.max(first, at0 + lo), Math.max(first, at0 + b)), 'the video decoder')) { check(); const t = f.timestamp - at0; if (t < b - 1e-4) got.push({ c: f.canvas, t: Math.max(lo, t), d: f.duration }); }
       for (let i = got.length - 1; i >= 0; i--) {
         const next = i + 1 < got.length ? got[i + 1].t : b, ts = len - next, d = next - got[i].t;
         if (d < 1e-4) continue;
         g.drawImage(got[i].c, 0, 0);
-        await video.add(Math.max(end, ts), d);
+        await within(40000, video.add(Math.max(end, ts), d), 'the video encoder');
         end = ts + d;
         check();
       }
       on(share + (1 - share) * clamp((len - lo) / len, 0, 1));
       await breathe();
     }
-    await out.finalize();
-  } catch (e) { await out.cancel().catch(() => {}); throw e; }
+    await within(60000, out.finalize(), 'the video encoder');
+  } catch (e) { void out.cancel().catch(() => {}); throw e; }
   return importFile(new Blob([target.buffer!], { type: mp4 ? 'video/mp4' : 'video/webm' }), `${a.name} ⟲.${mp4 ? 'mp4' : 'webm'}`, { rev: { of: id, from, to } });
 }
 

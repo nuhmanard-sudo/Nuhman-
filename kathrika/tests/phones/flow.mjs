@@ -27,6 +27,11 @@ const FACTS = async () => {
     h264: [await video('avc1.42001f', 480, 854), await video('avc1.640028', 1080, 1920), await video('avc1.640033', 2160, 3840)], hevc: await video('hvc1.1.6.L120.B0', 1080, 1920), aac: await sound(), cores: navigator.hardwareConcurrency,
   };
 };
+/** In the page: keeps what the app notes about things that went wrong and were made good, and hands out what came since the last time. */
+const HEAR = () => {
+  if (!window.warned) { const w = console.warn.bind(console), l = (window.warned = []); console.warn = (...a) => { l.push(a.map(String).join(' ').slice(0, 300)); w(...a); }; }
+  return window.warned.splice(0);
+};
 /** In the page: how many pictures a second are drawn while it plays, and whether the clock runs. */
 const PLAYING = async (ms) => {
   const clock = () => document.querySelector('.tm b').textContent, from = clock(), t0 = performance.now();
@@ -105,14 +110,16 @@ export async function use(u) {
   const seen = async (why) => console.log(`     ${why}:`, JSON.stringify(await u.run(SEEN).catch((e) => e.message)));
   /** One thing that people do. When it goes wrong the report says what is on the screen, and the next thing is tried all the same. */
   const part = async (what, from, f) => {
-    const t = Date.now();
-    try { await from(); await f(); } catch (e) {
+    const t = Date.now(), was = failed, warned = () => u.run(HEAR).catch(() => []);
+    try { await from(); await warned(); await f(); } catch (e) {
       check(false, what, e.message.slice(0, 300));
       if (u.gone?.()) throw e;
       await Promise.resolve(u.shot('stuck')).catch(() => {});
       if (u.why) console.log(u.why());
       if (/page is gone/.test(e.message)) await u.restart(); else await seen('on the screen'); // the rest can be tried all the same
     }
+    const l = await warned();
+    if (l.length) console.log(`     ${failed > was ? 'the app noted' : 'made good by the app'}:`, l.slice(-8).join(' | '));
     console.log(`     (${what}: ${Math.round((Date.now() - t) / 1000)} s)`);
   };
   /** Taps until the next thing is there, as people do, and says so when once was not enough. */
@@ -193,10 +200,10 @@ export async function use(u) {
     if (u.behind) await u.allow('.xp-a', 9000); // the first time Android asks whether the app may show messages
     else await sleep(3000);
     await u.shot('exporting');
-    for (let i = 0; i < 16 && !await u.until(there, '.xp-a', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
-    const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : ''));
+    for (let i = 0; i < 16 && !await u.until(there, '.xp-a, .xp-e', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
+    const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : '')), bad = made ? '' : await u.run(() => document.querySelector('.xp-e')?.textContent ?? '');
     took = `${Math.round((Date.now() - t0) / 1000)} s`;
-    if (!check(!!made, 'the video is made', `${made}, ${took}`)) return;
+    if (!check(!!made, 'the video is made', `${made || bad}, ${took}`)) return;
     await sleep(1200); await u.shot('exported');
     await u.tap('.xp-a .btn.pri'); await u.allow?.();
     check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved');

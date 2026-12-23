@@ -7,7 +7,7 @@ import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, s
 import { stillFrame } from './live';
 import { route, Sides } from './sides';
 import { needsWatching, readings, watchClip, type Job } from './watch';
-import { Cancelled, onScreen, within } from '../stop';
+import { Cancelled, Dead, NoAnswer, onScreen, within } from '../stop';
 
 /** Asked for a moment later than the frame begins, so rounding never picks the one before. */
 const SLIP = 2e-4;
@@ -74,7 +74,7 @@ async function elementReader(m: MediaItem): Promise<Reader> {
   const el = await videoElement(m.asset);
   let ver = 0;
   return {
-    async next(t) { await seekTo(el, Math.min(t, Math.max(0, el.duration - 0.02))); ver = ++serial; },
+    async next(t) { await seekTo(el, Math.min(t, Math.max(0, el.duration - 0.02)), true); ver = ++serial; },
     frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver }),
     at: () => el.currentTime,
     close() { el.removeAttribute('src'); el.load(); },
@@ -95,8 +95,13 @@ export class ExportFrames {
   /** Photos that are needed all the time, and those that are kept for now. */
   private always: Id[] = [];
   private kept = new Set<Id>();
-  /** Files that could not be read at all, by name. */
-  readonly missing = new Set<string>();
+  /** Files that could not be read at all, by name, and since when. */
+  readonly missing = new Map<string, number>();
+  private t = 0;
+  /** Clips that were read well. */
+  private fine = new Set<Id>();
+  /** How often the video decoder did not answer while the phone's own player did. */
+  private mute = 0;
   /** Files whose background could not be taken away. */
   readonly uncut = new Set<string>();
   /** `size` is that of the finished picture, which photos are read for. */
@@ -113,9 +118,10 @@ export class ExportFrames {
 
   private async photo(m: MediaItem) {
     if (this.failed.has(m.asset)) return;
-    try { return await ensureBitmap(m.asset, this.sides.of(m)); } catch { this.sides.most(m, LIVE_SIDE); }
-    try { await ensureBitmap(m.asset); } catch { this.failed.add(m.asset); this.missing.add(assetOf(m.asset)?.name ?? m.asset); }
+    try { return await within(20000, ensureBitmap(m.asset, this.sides.of(m)), 'a photo'); } catch { this.sides.most(m, LIVE_SIDE); }
+    try { await within(20000, ensureBitmap(m.asset), 'a photo'); } catch { this.failed.add(m.asset); this.miss(m); }
   }
+  private miss(m: MediaItem) { const name = assetOf(m.asset)?.name ?? m.asset; if (!this.missing.has(name)) this.missing.set(name, this.t); }
 
   /** Loads what is needed all the time. Photos come when it is their turn: those of a long slideshow would not fit into a phone's memory together. */
   async stills(job: Job = { on: () => {}, stop: new AbortController().signal }, cut = true) {
@@ -152,6 +158,7 @@ export class ExportFrames {
 
   /** Decodes what is visible at time t. */
   async prepare(t: number) {
+    this.t = t;
     const near = shown(this.p, t, SOON), now = near.filter((s) => !s.wait), vids = now.filter((s) => assetOf(s.m.asset)?.kind === 'video'), on = new Set(vids.map((s) => s.m.id));
     const photos = (l: typeof near) => l.flatMap(({ m }) => [...(assetOf(m.asset)?.kind === 'image' ? [m] : []), ...(m.bg?.t === 'image' ? [behind(m.bg.asset)] : [])]), soon = photos(near);
     this.keep(soon.map((m) => m.asset));
@@ -159,7 +166,7 @@ export class ExportFrames {
     for (const m of soon) void this.photo(m);
     for (const [id, r] of this.readers) if (!on.has(id)) { r.close(); this.readers.delete(id); }
     await Promise.all(vids.filter((s) => !this.failed.has(s.m.id)).map(async ({ m, at: local }) => {
-      const at = srcTime(m, local), had = this.readers.get(m.id), show = async (r: Reader) => { this.readers.set(m.id, r); if (r.slow) await onScreen(true); await within(20000, r.next(at)); };
+      const at = srcTime(m, local), had = this.readers.get(m.id), show = async (r: Reader) => { this.readers.set(m.id, r); if (r.slow) await onScreen(true); await within(20000, r.next(at), 'the video decoder'); };
       const open = async () => {
         const times: number[] = [], way = route(this.p, m.id)!;
         for (let k = Math.round((t - this.from) * this.fps); ; k++) { const x = this.from + k / this.fps, s = x < this.to ? through(way, x) : null; if (s === null) break; times.push(s); }
@@ -167,10 +174,21 @@ export class ExportFrames {
       };
       // One broken frame, or a decoder that never answers, must not end the whole export. One that did its work until now was taken away by another app, and a new one goes on from here;
       // what fails from the start is read the slower way.
-      const ways = [...(had ? [async () => had] : []), open, () => elementReader(m)];
-      for (const [k, way] of ways.entries()) try { return await show(await way()); } catch {
+      const ways = [...(had ? [async () => had] : []), ...(this.mute > 1 ? [] : [open]), () => elementReader(m)];
+      let silent = 0;
+      for (const [k, way] of ways.entries()) try {
+        const job = way();
+        await show(await within(25000, job, 'the video decoder').catch((e) => { void job.then((r) => r.close(), () => {}); throw e; }));
+        this.fine.add(m.id);
+        if (silent) this.mute++;
+        return;
+      } catch (e) {
         this.readers.get(m.id)?.close(); this.readers.delete(m.id);
-        if (k === ways.length - 1) { this.failed.add(m.id); this.missing.add(assetOf(m.asset)?.name ?? m.asset); }
+        if (e instanceof NoAnswer) silent++;
+        if (k < ways.length - 1) continue;
+        // Nobody said that anything is wrong with this clip, and it did well until now, or it is the first one of all: then it is the phone that has stopped reading videos, and the film would be black.
+        if (silent === ways.length && (this.fine.has(m.id) || !this.fine.size)) throw new Dead('the video decoder');
+        this.failed.add(m.id); this.miss(m);
       }
     }));
   }

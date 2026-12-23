@@ -1,5 +1,6 @@
 /** Which of its encoders a phone can use for a film, and how it has to be asked: the same chip may say no to one wording and yes to the next. */
 import { canEncodeVideo, type VideoCodec } from 'mediabunny';
+import { within } from '../stop';
 
 export interface Way {
   codec: VideoCodec;
@@ -27,7 +28,7 @@ export async function waysFor(w: number, h: number, fps: number, bitrate: number
   for (const codec of hevc ? (['hevc', 'avc', 'vp9', 'vp8'] as const) : (['avc', 'hevc', 'vp9', 'vp8'] as const)) {
     const list: Way[] = [];
     for (const untold of [false, true]) for (const bitrateMode of [undefined, 'constant'] as const) for (const fullCodecString of names[codec] ?? [undefined]) list.push({ codec, more: { ...(fullCodecString && { fullCodecString }), ...(bitrateMode && { bitrateMode }) }, ...(untold && { untold }) });
-    const ok = await Promise.all(list.map((x) => canEncodeVideo(codec, { width: w, height: h, bitrate: bitsFor(x, bitrate, fps), ...(x.untold ? {} : { frameRate: fps }), ...x.more }).catch(() => false)));
+    const ok = await Promise.all(list.map((x) => within(10000, canEncodeVideo(codec, { width: w, height: h, bitrate: bitsFor(x, bitrate, fps), ...(x.untold ? {} : { frameRate: fps }), ...x.more })).catch(() => false)));
     out.push(...list.filter((_, i) => ok[i]).slice(0, 3));
   }
   return out;

@@ -8,17 +8,17 @@ import { followOn } from '@/engine/media/follow';
 import type { Job } from '@/engine/media/watch';
 import { clamp, duration, maskAt, MIN_DUR, newMedia, newProject, srcSpan, srcTime, tfAt, type AudioItem, type Keyframe, type KfProp, type MediaItem, type Project, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { followPath, patch, setInner } from '@/engine/ops';
-import { Cancelled } from '@/engine/stop';
+import { alive, attended, Cancelled } from '@/engine/stop';
 import { t, type Str } from './i18n';
 import { busy, edit, enter, now, panel, project, say, selected, thePlayer } from './state';
 
 /** Gives null when it was stopped or did not work out. */
 export async function working<T>(text: Str, fail: Str, f: (job: Job) => Promise<T>): Promise<T | null> {
-  const c = new AbortController(), on = (done?: number) => { busy.value = { text: t(text), done, stop: () => c.abort() }; };
+  const c = new AbortController(), on = (done?: number) => { alive(); busy.value = { text: t(text), done, stop: () => c.abort() }; };
   thePlayer()?.pause();
   on();
-  try { const r = await f({ on, stop: c.signal }); return c.signal.aborted ? null : r; }
-  catch (e) { if (!(e instanceof Cancelled)) { console.error(e); say(fail); } return null; }
+  try { const r = await attended(180, f({ on, stop: c.signal })); return c.signal.aborted ? null : r; }
+  catch (e) { c.abort(); if (!(e instanceof Cancelled)) { console.error(e); say(fail); } return null; }
   finally { busy.value = null; }
 }
 

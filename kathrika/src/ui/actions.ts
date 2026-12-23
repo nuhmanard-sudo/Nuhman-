@@ -1,5 +1,4 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
-import { Cancelled } from '@/engine/export/export';
 import {
   areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, uid,
   type AnyItem, type AudioItem, type BeatPlan, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
@@ -20,7 +19,7 @@ import type { Cue } from '@/lib/cues';
 import { haptic } from '@/platform';
 import { chooseFiles } from './files';
 import { lang, nameOf, t } from './i18n';
-import { openCombined, stillOf } from './jobs';
+import { openCombined, stillOf, working } from './jobs';
 import { busy, chooseMany, chooseNone, chosenIds, clipAtHead, edit, now, openProject, panel, prefs, project, say, seal, sel, selected, thePlayer } from './state';
 
 export const PICTURES = 'image/*,video/*';
@@ -339,15 +338,8 @@ export async function reverseSel() {
     const { of, from, to } = a.rev;
     return edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: of, in: clamp(to - (m.in + span), from, to), cut: turned(m, to) })));
   }
-  thePlayer()?.pause();
-  const stop = new AbortController();
-  const show = (d: number) => { busy.value = { text: t('reversing'), done: d, stop: () => stop.abort() }; };
-  show(0);
-  try {
-    const r = await reverseClip(i.asset, i.in, Math.min(a.dur, i.in + span), show, stop.signal);
-    edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, cut: turned(m, r.rev!.to), in: Math.max(0, r.rev!.to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
-  } catch (e) { if (!(e instanceof Cancelled)) { console.error(e); say('err_codec'); } }
-  busy.value = null;
+  const r = await working('reversing', 'err_codec', (job) => reverseClip(i.asset, i.in, Math.min(a.dur, i.in + span), job.on, job.stop));
+  if (r) edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, cut: turned(m, r.rev!.to), in: Math.max(0, r.rev!.to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
 }
 
 export function replaceWith(a: Asset) {

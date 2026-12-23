@@ -2,6 +2,7 @@
 import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { blobTarget } from '../export/blobTarget';
 import { levelOf } from '../export/ways';
+import { within } from '../stop';
 
 export interface Camera {
   stream: MediaStream;
@@ -62,7 +63,7 @@ const recorder = (stream: MediaStream, mimeType: string) => new MediaRecorder(st
 /** The kinds of film for this picture, the likeliest first. A browser says yes to kinds of H.264 that the phone's chip does not know, and then writes nothing. */
 async function kindsFor(stream: MediaStream): Promise<string[]> {
   const list = KINDS.filter((k) => MediaRecorder.isTypeSupported(k.type)), [width, height, bitrate] = measure(stream), level = levelOf(width, height, 30, bitrate);
-  const no = typeof VideoEncoder === 'undefined' ? [] : await Promise.all(list.map((k) => !!k.avc && VideoEncoder.isConfigSupported({ codec: `avc1.${k.avc}${level}`, width, height, bitrate, framerate: 30 }).then((r) => !r.supported, () => true)));
+  const no = typeof VideoEncoder === 'undefined' ? [] : await Promise.all(list.map((k) => !!k.avc && within(5000, VideoEncoder.isConfigSupported({ codec: `avc1.${k.avc}${level}`, width, height, bitrate, framerate: 30 })).then((r) => !r.supported, () => true)));
   return [...list.filter((_, i) => !no[i]), ...list.filter((_, i) => no[i])].map((k) => k.type).sort((x, y) => +(y === proven) - +(x === proven));
 }
 /** Films a moment that nobody sees until something has been written, so that the first real recording is not the one that fails. */

@@ -1,25 +1,26 @@
 /** Renders the finished video on the phone itself. Nothing is uploaded. */
-import { AudioBufferSource, BufferTarget, canEncodeAudio, Mp4OutputFormat, Output, VideoSample, WebMOutputFormat, type AudioCodec } from 'mediabunny';
+import { BufferTarget, Mp4OutputFormat, Output, VideoSample, WebMOutputFormat } from 'mediabunny';
 import { duration, every, TEXT0, type Mark, type Project } from '../model';
-import { breathe, Cancelled, onScreen, timesAway, within } from '../stop';
+import { alive, attended, breathe, Cancelled, Dead, NoAnswer, onScreen, timesAway, within } from '../stop';
 import { COVER_TIME, coverShot } from '../cover';
 import { Compositor } from '../gl/compositor';
 import { ExportFrames } from '../media/decode';
 import { assetOf, lutOf } from '../media/assets';
 import { cutAll, cutClips } from '../cut/cut';
 import { loadFonts } from '../text/fonts';
-import { mix, prepareSounds, sounds } from '../audio/mix';
+import { lostSounds, mix, prepareSounds, sounds } from '../audio/mix';
 import { hold, release, SR } from '../audio/pcm';
 import { Player } from '../player';
 import { STICKER_FONTS } from '@/data/stickers';
 import { blobTarget } from './blobTarget';
 import { GifWriter } from './gif';
+import { soundIn, writeSound, type Song } from './sound';
 import { Reel, Unlike } from './reel';
 import { inMp4, track, waysFor, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
-export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[]; /** What wrote it, and how often that had to begin anew. */ way?: string }
+export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Files whose sound could not be read. */ silent?: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[]; /** What wrote it, and how often that had to begin anew. */ way?: string }
 export type Progress = (p: { stage: 'sound' | 'cut' | 'render' | 'finish'; done: number; left?: number }) => void;
 export { Cancelled };
 
@@ -56,19 +57,13 @@ export const canHevc = async (p: { w: number; h: number }): Promise<boolean> => 
 /** How this phone will write a film, for the export menu. Null when it can only be recorded while it plays. */
 export async function wayOf(p: { w: number; h: number }, o: ExportOpts): Promise<Way | null> { const [w, h] = sizeFor(p, o.short); return (await waysFor(w, h, o.fps, rateOf(w, h, o), o.hevc))[0] ?? null; }
 
-export async function audioCodec(mp4: boolean): Promise<AudioCodec | null> {
-  if (!mp4) return (await canEncodeAudio('opus').catch(() => false)) ? 'opus' : null;
-  if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SR, bitrate: 192000 }).catch(() => false)) return 'aac';
-  // most browsers cannot write AAC themselves, and phones expect it inside MP4
-  const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
-  registerAacEncoder();
-  return (await canEncodeAudio('aac').catch(() => false)) ? 'aac' : null;
-}
-
 export async function exportProject(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
-  const me = {};
+  const me = {}, quit = new AbortController(), end = () => quit.abort();
   hold(me, sounds(p));
-  try { return await make(p, o, on, stop); } finally { release(me); }
+  stop.addEventListener('abort', end);
+  if (stop.aborted) end();
+  // whatever still waits for something after this was given up lets go of its things as soon as it wakes up
+  try { return await attended(180, make(p, o, (x) => { alive(); on(x); }, quit.signal)); } finally { end(); stop.removeEventListener('abort', end); release(me); }
 }
 async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
   const check = () => { if (stop.aborted) throw new Cancelled(); };
@@ -76,9 +71,19 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
   const len = to - from;
   if (len <= 0) throw new Error('empty');
   on({ stage: 'sound', done: 0 });
-  if (o.kind !== 'gif') await prepareSounds(p, (d, n) => on({ stage: 'sound', done: d / n }));
+  // reading the sounds, then writing them as one
+  if (o.kind !== 'gif') await prepareSounds(p, (d, n) => on({ stage: 'sound', done: (d / n) / 2 }));
   check();
-  if (o.kind === 'audio') return audioOnly(p, from, len, on, check);
+  const list = sounds(p), sing = (mp4: boolean, done: (share: number) => void, had: Song | null = null) => writeSound(mp4, Math.round(len * SR), (at, k) => mix(list, Math.round(from * SR) + at, k), done, check, had);
+  if (o.kind === 'audio') {
+    const s = await sing(true, (done) => on({ stage: 'render', done }));
+    if (!s) throw new Error('no-audio-encoder');
+    const target = new BufferTarget(), out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target }), feed = soundIn(out, s);
+    await out.start();
+    await feed(Infinity);
+    await out.finalize();
+    return { blob: new Blob([target.buffer!], { type: 'audio/mp4' }), ext: 'm4a', mime: 'audio/mp4', w: 0, h: 0, missing: [], silent: lostSounds(p) };
+  }
 
   const [w, h] = sizeFor(p, o.short);
   const bitrate = rateOf(w, h, o);
@@ -86,7 +91,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
   if (o.kind === 'video' && !ways.length) return record(p, o, w, h, bitrate, from, to, on, stop);
 
   const shot = o.cover && o.kind === 'video' && !from ? coverShot(p) : null, front = shot && new ExportFrames(shot.p, o.fps, shot.at, shot.at + 1 / o.fps, [w, h]);
-  await loadFonts([...fontsIn(p), ...(shot ? fontsIn(shot.p) : [])]);
+  await within(30000, loadFonts([...fontsIn(p), ...(shot ? fontsIn(shot.p) : [])]), 'the fonts');
   const drawer = () => {
     const c = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
     c.resize(w, h);
@@ -94,7 +99,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     if (c.g.gl.drawingBufferWidth < w || c.g.gl.drawingBufferHeight < h) { c.dispose(); throw new Error('gpu-size'); }
     return c;
   };
-  let comp = drawer();
+  let comp = drawer(), heard: Song | null = null;
   const gone = () => comp.g.lost || comp.g.gl.isContextLost();
   const frames = new ExportFrames(p, o.fps, from, to, [w, h]);
   const n = Math.max(1, Math.round(len * o.fps));
@@ -129,45 +134,40 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
       const x = c2.getContext('2d', { willReadFrequently: true })!;
       for (let i = 0; i < n; i++) { await draw(i); x.drawImage(comp.canvas as HTMLCanvasElement, 0, 0); gif.add(x.getImageData(0, 0, w, h).data, delay); await report(i + 1); }
-      return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing], uncut: [...frames.uncut] };
+      return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing.keys()], uncut: [...frames.uncut] };
     }
 
     let why: unknown = new Error('no-encoder');
-    for (const way of ways) for (let k = 0; k < 2; k++) try { return await write(way); } catch (e) {
-      if (e instanceof Cancelled || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
-      console.warn('this encoder did not finish the film', way, e);
-      why = e;
-      frames.rewind(); front?.rewind();
-      if (!(e instanceof Unlike)) break;
+    const silent = new Map<string, number>();
+    for (const way of ways) {
+      // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance
+      if ((silent.get(way.codec) ?? 0) > (way.codec === ways[0].codec ? 1 : 0)) continue;
+      for (let k = 0; k < 2; k++) try { return await write(way); } catch (e) {
+        if (e instanceof Cancelled || e instanceof Dead || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
+        console.warn('this encoder did not finish the film', JSON.stringify(way), String(e));
+        why = e;
+        frames.rewind(); front?.rewind();
+        if (e instanceof NoAnswer) silent.set(way.codec, (silent.get(way.codec) ?? 0) + 1);
+        if (!(e instanceof Unlike)) break;
+      }
     }
     throw why;
   } finally { frames.close(); front?.close(); comp.dispose(); }
 
   /** Writes the film with one encoder. Fails when that one gives up at once although it had said yes, as some phones' do, or again and again. */
   async function write(way: Way): Promise<Result> {
-    const mp4 = inMp4(way), ac = await audioCodec(mp4);
+    const mp4 = inMp4(way);
+    heard = await sing(mp4, (done) => on({ stage: 'sound', done: 0.5 + done / 2 }), heard);
     const big = (len * bitrate) / 8 > 110e6;
     const sink = big ? blobTarget() : null;
     const buffer = big ? null : new BufferTarget();
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: big ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
     const reel = new Reel(way, bitrate, o.fps, () => (mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat()));
     output.addVideoTrack(reel.film, { ...track(way, o.fps), maximumPacketCount: n + 4 });
-    const audio = ac ? new AudioBufferSource({ codec: ac, bitrate: 192000 }) : null;
-    if (audio) output.addAudioTrack(audio, { maximumPacketCount: Math.ceil((len * SR) / 960) + 16 });
+    const feed = soundIn(output, heard);
     output.setMetadataTags({ title: p.name || undefined, comment: 'Made with Kathrika' });
     await output.start();
-    const list = sounds(p), total = Math.round(len * SR), WIN = SR * 2;
-    let sent = 0;
-    const feed = async (upto: number) => {
-      while (audio && sent < Math.min(total, upto)) {
-        const k = Math.min(WIN, total - sent);
-        const [l, r] = mix(list, Math.round(from * SR) + sent, k);
-        const b = new AudioBuffer({ length: k, numberOfChannels: 2, sampleRate: SR });
-        b.copyToChannel(l as Float32Array<ArrayBuffer>, 0); b.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
-        await audio.add(b);
-        sent += k;
-      }
-    };
+    const holes = new Set<string>(); // files that are missing in the part that stays
     let i = 0, pic: VideoSample | null = null, tries = 0, anew = 0, got = 0, was = timesAway();
     began = performance.now(); idle = 0;
     try {
@@ -178,19 +178,20 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
           // where nothing has changed the same picture is handed over once more, without reading it from the graphics chip again
           if (pic && !comp.fresh) { pic.setTimestamp(when.timestamp); pic.setDuration(when.duration); } else { pic?.close(); pic = new VideoSample(comp.canvas as HTMLCanvasElement, when); }
           if (gone()) throw new Error('gpu');
-          await within(40000, reel.add(pic));
-          await feed((i / o.fps + 1) * SR);
+          await within(i < 12 ? 20000 : 40000, reel.add(pic), 'the video encoder');
+          await feed(i / o.fps + 1);
           await report(i + 1);
         }
-        await within(180000, reel.finish(n));
+        await within(180000, reel.finish(n), 'the video encoder');
         break;
       } catch (e) {
         // A new encoder takes over behind the last finished second. One that fails right at the start is no use, unless the app was away just then or the graphics chip was the reason.
-        if (stop.aborted || e instanceof Cancelled || e instanceof Unlike || (i <= 12 && was === timesAway() && !gone())) throw e;
+        if (stop.aborted || e instanceof Cancelled || e instanceof Unlike || ((i <= 12 || e instanceof Dead) && was === timesAway() && !gone())) throw e;
         if (reel.next > got || was !== timesAway()) { got = reel.next; tries = 0; }
         if (++tries > 3) throw e;
         anew++;
-        console.warn('a new encoder goes on', i, reel.next, e);
+        console.warn('a new encoder goes on', i, reel.next, String(e));
+        for (const [x, t] of frames.missing) if (t < from + reel.next / o.fps) holes.add(x);
         pic?.close(); pic = null;
         await reel.drop();
         await rest(tries);
@@ -200,42 +201,21 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
         frames.rewind(); front?.rewind();
         i = reel.next;
       }
-      await feed(total);
+      await feed(Infinity);
       on({ stage: 'finish', done: 1 });
-      await output.finalize();
+      await within(120000, output.finalize(), 'the file');
     } catch (e) {
       await reel.drop();
-      await output.cancel().catch(() => {});
+      await within(3000, output.cancel()).catch(() => {});
       throw e;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm';
-    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...frames.missing], uncut: [...frames.uncut], way: `${way.codec}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
+    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${way.codec}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
   }
 }
 
 /** The phone gets a moment to put things in order. */
 const rest = (n = 1) => new Promise<void>((r) => { setTimeout(r, 250 * n); });
-
-async function audioOnly(p: Project, from: number, len: number, on: Progress, check: () => void): Promise<Result> {
-  const list = sounds(p), total = Math.round(len * SR), WIN = SR * 4;
-  const ac = await audioCodec(true);
-  if (!ac) throw new Error('no-audio-encoder');
-  const target = new BufferTarget(), out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
-  const src = new AudioBufferSource({ codec: ac, bitrate: 192000 });
-  out.addAudioTrack(src);
-  await out.start();
-  for (let at = 0; at < total; at += WIN) {
-    check();
-    const k = Math.min(WIN, total - at), [l, r] = mix(list, Math.round(from * SR) + at, k);
-    const b = new AudioBuffer({ length: k, numberOfChannels: 2, sampleRate: SR });
-    b.copyToChannel(l as Float32Array<ArrayBuffer>, 0); b.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
-    await src.add(b);
-    on({ stage: 'render', done: (at + k) / total });
-    await breathe();
-  }
-  await out.finalize();
-  return { blob: new Blob([target.buffer!], { type: 'audio/mp4' }), ext: 'm4a', mime: 'audio/mp4', w: 0, h: 0, missing: [] };
-}
 
 /** For browsers without a video encoder: plays the project once and records it. Takes as long as the video. */
 async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: number, from: number, to: number, on: Progress, stop: AbortSignal): Promise<Result> {
@@ -268,9 +248,9 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
       stop.addEventListener('abort', () => end(() => no(new Cancelled())), { once: true });
     });
     rec.stop();
-    await ended;
+    await within(60000, ended, 'the recorder');
     const mime = type.split(';')[0];
-    return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [], uncut };
+    return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [], silent: lostSounds(p), uncut };
   } finally { player.dispose(); }
 }
 

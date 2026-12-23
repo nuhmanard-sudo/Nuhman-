@@ -4,7 +4,7 @@
  */
 import { clamp, duration, kfValue, QUIET, srcSpan, srcTime, transDur, type Id, type Keyframe, type Project, type SoundProps } from '../model';
 import { assetOf } from '../media/assets';
-import { ensurePcm, ensureWork, finish, hold, makers, needsWork, pcmFailed, pcmNow, release, repeats, SR, workNow, type Pcm, type Shape } from './pcm';
+import { ensurePcm, ensureWork, finish, hold, makers, needsWork, pcmNow, release, repeats, SR, unheard, workNow, type Pcm, type Shape } from './pcm';
 import { tap } from './dsp';
 
 export interface Sound extends Shape {
@@ -74,7 +74,9 @@ export async function prepareSounds(p: Project, onStep?: (done: number, all: num
   };
   await Promise.all([one(), one(), one()]);
 }
-export const soundsReady = (p: Project): boolean => sounds(p).every((s) => find(s) || pcmFailed(s.asset));
+export const soundsReady = (p: Project): boolean => sounds(p).every((s) => find(s) || unheard(s));
+/** Names of the files that should be heard in this project, also inside its combined clips, and cannot be. */
+export const lostSounds = (p: Project): string[] => [...new Set(sounds(p).flatMap((s) => { const q = s.asset.startsWith('comp:') ? subs.get(s.asset) : null; return unheard(s) ? [assetOf(s.asset)?.name || s.asset] : q ? lostSounds(q) : []; }))];
 
 /** How far to pull a ducked track down at time t. */
 function duckAt(leads: Sound[], t: number): number {

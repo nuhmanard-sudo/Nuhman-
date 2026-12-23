@@ -147,6 +147,46 @@ check(whole(left, same.worst - 6) && left.shown <= 5 && left.ms > 900, 'where on
 const free = await under('free', '(n) => { if (n === 40) X.go(900); }', {}, () => K.stop.needsScreen(false));
 check(whole(free, same.worst - 6) && free.shown > 5, 'elsewhere it goes on behind other apps', `${tell(free)}, ${free.shown} pictures meanwhile`);
 
+/* ---- parts of the phone that never answer, as happens now and then on Android. The long waits are 20 times shorter here */
+const BREAK = (how) => {
+  const T = window.setTimeout.bind(window), I = window.setInterval.bind(window), never = () => new Promise(() => {});
+  window.setTimeout = (f, ms, ...a) => T(f, ms >= 5000 ? ms / 20 : ms, ...a); window.setInterval = (f, ms, ...a) => I(f, ms >= 5000 ? ms / 20 : ms, ...a);
+  /** Says yes to everything, takes what it is given, and that is the last that is heard of it. */
+  const deaf = (name, ask, then = () => {}) => { window[name] = class { static isConfigSupported(c) { return ask(c); } state = 'unconfigured'; encodeQueueSize = 0; decodeQueueSize = 0; constructor(init) { this.init = init; } configure() { this.state = 'configured'; } addEventListener() {} removeEventListener() {} reset() {} close() { this.state = 'closed'; } encode() { this.encodeQueueSize++; then(this); } decode() { this.decodeQueueSize++; } flush() { return never(); } }; };
+  const real = (name) => { const X = window[name]; return (c) => X.isConfigSupported(c); }, aac = async (config) => ({ supported: true, config });
+  if (how === 'song') deaf('AudioEncoder', aac);
+  if (how === 'song dies') deaf('AudioEncoder', aac, (e) => { e.state = 'closed'; e.init.error(new DOMException('taken away', 'EncodingError')); });
+  if (how === 'song unknown') deaf('AudioEncoder', never);
+  if (how === 'film') deaf('VideoEncoder', real('VideoEncoder'));
+  if (how === 'clip' || how === 'clip and player') deaf('VideoDecoder', real('VideoDecoder'));
+  if (how === 'clip and player') window.LATER = () => { Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: () => '', set() {} }); };
+  if (how === 'clip unknown') VideoDecoder.isConfigSupported = never;
+  if (how === 'no sound') { AudioDecoder.isConfigSupported = async () => ({ supported: false }); OfflineAudioContext.prototype.decodeAudioData = () => Promise.reject(new Error('no')); }
+};
+const broken = async (how) => {
+  const q = await browser.newPage();
+  await q.addInitScript(BREAK, how);
+  await q.goto(`${s.url}/tests/e2e/engine.html`);
+  await q.waitForFunction(() => window.K, null, { timeout: 60000 });
+  const r = await q.evaluate(async (f) => {
+    const a = await K.assets.importFile(K.file(f, 'count.mp4', 'video/mp4')), { model: m } = K, p = m.newProject({ w: 1280, h: 720, main: [m.newMedia(a.id, 3)] });
+    window.LATER?.();
+    try { const r = await K.exp.exportProject(p, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), ext: r.ext, missing: r.missing, silent: r.silent }; } catch (e) { return { error: String(e?.message ?? e) }; }
+  }, c.b64('count.mp4'));
+  await q.close();
+  if (r.error) return r;
+  const f = await save(r.b, `${how.replace(/ /g, '-')}.${r.ext}`), l = JSON.parse(probe(f, '-show_streams', '-count_frames')).streams, v = l.find((x) => x.codec_type === 'video'), a = l.find((x) => x.codec_type === 'audio');
+  delete r.b;
+  return { ...r, frames: +v.nb_read_frames, right: [0, 1, 2.5].every((t) => readBits(rgb(f, t + 0.001, 640, 360), 640, 360, 3) === Math.round(t * 30)), sound: a ? `${a.codec_name} ${(+a.duration).toFixed(1)}` : '' };
+};
+const good = (r) => !r.error && r.frames === 90 && r.right && r.sound === 'aac 3.0' && !r.missing.length, all = async (l) => { const o = []; for (let i = 0; i < l.length; i += 4) o.push(...(await Promise.all(l.slice(i, i + 4).map(broken)))); return o; };
+const [song, dies, unknown, clip, askClip, film, dead, mute] = await all(['song', 'song dies', 'song unknown', 'clip', 'clip unknown', 'film', 'clip and player', 'no sound']);
+check([song, dies, unknown].every((r) => good(r) && !r.silent.length), "when the phone's sound encoder does not answer, breaks or cannot be asked, the app writes the sound itself", [song, dies, unknown].map((r) => r.error ?? r.sound).join(' | '));
+check([clip, askClip].every((r) => good(r) && !r.silent.length), "when the video decoder does not answer, the phone's own player reads the clip", [clip, askClip].map((r) => r.error ?? `${r.frames} frames`).join(' | '));
+check(film.error === 'no answer from the video encoder', 'when no video encoder answers, the export ends and says so', JSON.stringify(film));
+check(dead.error === 'no answer from the video decoder', 'when nothing on the phone reads videos any more, it ends as well, and makes no black film', JSON.stringify(dead));
+check(good(mute) && mute.silent.join() === 'count', 'a clip whose sound cannot be read is named', JSON.stringify(mute));
+
 /* ---- other formats */
 const gif = await save((await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'gif', short: 240, fps: 10, quality: 'normal', from: 0.5, to: 2 }, () => {}, new AbortController().signal); return K.b64(r.blob); })), 'out.gif');
 const gp = JSON.parse(probe(gif, '-show_streams', '-count_frames')).streams[0];

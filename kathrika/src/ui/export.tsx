@@ -137,7 +137,8 @@ export function ExportScreen() {
           if (Math.abs(run.value.done - marked) >= 0.02) mark(marked = run.value.done);
         }, stop.current.signal);
         took.value = (performance.now() - from) / 1000;
-        end = `made in ${took.value.toFixed(1)} s with ${res.value.way ?? 'the recorder'}, ${size(res.value.blob.size)}`;
+        const r = res.value, less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
+        end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}`;
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
         if (behind && document.hidden) await Promise.race([save(), new Promise((r) => setTimeout(r, 240000))]);
       }
@@ -182,6 +183,7 @@ export function ExportScreen() {
             {!url.value ? null : r.mime.startsWith('image') ? <div class={`xp-v ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(ratio) }}><img src={url.value} alt="" /></div> : <Watch r={r} url={url.value} ratio={ratio} pic={shot.pic} />}
             <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}{k === 'video' && took.value > 0 && <><br />{t('took').replace('{n}', clock(took.value))}</>}</p>
             {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.join(', ')}</p>}
+            {!!r.silent?.length && <p class="hint bad">{t('sound_lost')}: {r.silent.join(', ')}</p>}
             {!!r.uncut?.length && <p class="hint bad">{t('cut_left')}: {r.uncut.join(', ')}</p>}
             {names && <Credits p={p} />}
             <div class="xp-m">
@@ -212,7 +214,7 @@ export function ExportScreen() {
             {b && (
               <div class="xp-e" role="alert">
                 <Icon n="warn" s={22} />
-                <div><b>{b.closed ? t('cut_short') : k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t(b.closed ? 'safe_again' : 'try_lower')}</span><small>{b.why}</small><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>
+                <div><b>{b.closed ? t('cut_short') : k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t(b.closed ? 'safe_again' : b.why.startsWith('no answer') ? 'try_restart' : 'try_lower')}</span><small>{b.why}</small><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>
               </div>
             )}
             <div class="xp-h">
