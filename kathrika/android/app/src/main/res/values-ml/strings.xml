@@ -2,4 +2,6 @@
 <resources>
     <string name="old_webview">ഈ ഫോണിലെ \"%1$s\" പഴയതാണ്. പ്ലേ സ്റ്റോറിൽ അത് അപ്ഡേറ്റ് ചെയ്ത ശേഷം Kathrika വീണ്ടും തുറക്കുക.</string>
     <string name="update">അപ്ഡേറ്റ് ചെയ്യുക</string>
+    <string name="channel_progress">തയ്യാറാകുന്ന വീഡിയോകൾ</string>
+    <string name="channel_ready">പൂർത്തിയായ വീഡിയോകൾ</string>
 </resources>

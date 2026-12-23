@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- The short buzz when a video is ready (navigator.vibrate). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- An export goes on while another app is on the screen, and a message tells how far it is (ExportService). Its kind has had a name of its own since Android 15. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" android:maxSdkVersion="34" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 8 and 9 only: later versions take a video into the gallery without a permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
@@ -61,6 +67,11 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".ExportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

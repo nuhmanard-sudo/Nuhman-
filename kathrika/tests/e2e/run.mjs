@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const here = new URL('.', import.meta.url).pathname;
 // long ones first, so that nothing waits alone at the end
-const ALL = [['phone:fits', 'phone.mjs', 'fits'], ['phone:light', 'phone.mjs', 'light'], ['tools', 'tools.mjs'], ['engine', 'engine.mjs'], ['smooth', 'smooth.mjs'], ['offline', 'offline.mjs'], ['phone:edit', 'phone.mjs', 'edit'], ['phone:make', 'phone.mjs', 'photo', 'templates', 'given', 'fresh'], ['phone:keep', 'phone.mjs', 'backup', 'camera'], ['phone:hands', 'phone.mjs', 'sound', 'touch'], ['phone:langs', 'phone.mjs', 'langs', 'online'], ['cutout', 'cutout.mjs'], ['phone:cutout', 'phone.mjs', 'cutout']];
+const ALL = [['phone:fits', 'phone.mjs', 'fits'], ['phone:light', 'phone.mjs', 'light'], ['tools', 'tools.mjs'], ['engine', 'engine.mjs'], ['smooth', 'smooth.mjs'], ['offline', 'offline.mjs'], ['phone:edit', 'phone.mjs', 'edit'], ['phone:make', 'phone.mjs', 'photo', 'templates', 'given', 'fresh'], ['phone:keep', 'phone.mjs', 'backup', 'camera', 'behind'], ['phone:hands', 'phone.mjs', 'sound', 'touch'], ['phone:langs', 'phone.mjs', 'langs', 'online'], ['cutout', 'cutout.mjs'], ['phone:cutout', 'phone.mjs', 'cutout']];
 const want = process.argv.slice(2).filter((a) => !a.startsWith('-')), list = want.length ? want.flatMap((w) => { const m = ALL.filter(([n]) => n === w || n.split(':')[0] === w); return m.length ? m : w.startsWith('phone:') ? [[w, 'phone.mjs', w.slice(6)]] : []; }) : ALL;
 if (!list.length) { console.log(`There are: ${ALL.map(([n]) => n).join(', ')}, and phone:<name>`); process.exit(2); }
 

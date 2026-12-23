@@ -13,7 +13,7 @@ import { Icon, Logo } from './icons';
 import { lang, setLang, t } from './i18n';
 import { tabs } from './langs';
 import { backup, clearUnused, restore, unusedFiles } from './projects';
-import { busy, confirmBox, drafts, loadDrafts, prefs, say, screen, setPref } from './state';
+import { busy, confirmBox, drafts, loadDrafts, prefs, say, sayKept, screen, setPref } from './state';
 import { IconBtn, Seg, Slider, Toggle } from './widgets';
 
 export const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
@@ -25,7 +25,7 @@ export async function saveBackup(ids: string[] | null, name = '') {
     const b = await backup(ids, (done) => { busy.value = { text: t('packing'), done }; }), day = new Date().toLocaleDateString('sv');
     busy.value = null;
     const r = await saveFile(b, `Kathrika ${name.replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').trim() || 'backup'} ${day}.zip`);
-    if (r !== 'cancelled') say(r === 'too_big' ? 'too_big' : r === 'failed' ? 'save_failed' : 'backup_saved');
+    sayKept(r, 'backup_saved');
   } catch (e) { console.error(e); busy.value = null; say(e instanceof RangeError ? 'backup_big' : 'save_failed'); }
 }
 export async function openBackup() {

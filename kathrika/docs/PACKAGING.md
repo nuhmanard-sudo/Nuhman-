@@ -100,14 +100,26 @@ change that in the phone's settings, under **Apps → Kathrika**. Phones without
   `ios/App/App/ml.lproj/InfoPlist.strings`. Apple turns apps down when this sentence is missing or vague.
 - **Android:** the phone words the question itself. The permissions are listed in `android/app/src/main/AndroidManifest.xml`.
 
-Because of these two, both stores want a **privacy policy**: a public web page of your own. As the app is now, this is true and can go into it:
+## Exports behind other apps
 
-- Videos, photos and recordings are edited on the phone and stay there. The app sends nothing anywhere, and has no accounts, ads or trackers.
+- **Android** lets an app work on while another one is open only if it says so in a notification (`ExportService.java`). At the first export the phone asks whether
+  Kathrika may show notifications. The export goes on after a no, too, but then nobody sees how far it is. The Play Console asks what such work is for,
+  under **App content → Foreground service permissions**: it is **media processing**, on Android 14 **data sync**. "The person starts the export of a video and
+  waits for it" is the reason. A short video of an export that goes on while another app is open is what Google wants to see with it.
+- **iPhone:** Apple lets no app draw while it is not on the screen. The export waits and goes on when the person comes back.
+
+## The privacy policy
+
+Because of the camera and the microphone, both stores want a **privacy policy**: a public web page of your own. As the app is now, this is true and can go into it:
+
+- Videos, photos and recordings are edited on the phone and stay there. The app has no accounts, ads or trackers, and sends nothing to its makers.
+- Someone who looks for online music sends the words to Openverse and Wikimedia Commons, and gets the pieces from the sites that keep them. Nothing else goes along.
 - The camera and the microphone are only used while you record in the app.
 - On the iPhone the app only adds finished videos and pictures to Photos. It sees only those that you choose.
 
-With that, the answer to Google's **Data safety** form is that no data is collected or shared, and to Apple's **App Privacy** form it is
-**Data Not Collected**. If the app ever starts to send something, these answers have to change first.
+With that, you as the maker collect nothing. What is left to answer in Google's **Data safety** form and Apple's **App Privacy** form is the search for
+online music, whose words go to those two sites when somebody taps on it. Both forms explain when such a search has to be named. If the app ever
+starts to send more, these answers have to change first.
 
 ## A new version
 

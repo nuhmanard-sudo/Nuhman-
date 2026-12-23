@@ -26,7 +26,9 @@ export function haptic(ms = 10) {
 let downloads: Promise<Awaited<ReturnType<ClaudeHost['use']>>> | null = null;
 const claudeSaver = () => (downloads ??= window.claude!.use!('downloads').catch(() => null));
 
-export type SaveResult = 'saved' | 'shared' | 'cancelled' | 'too_big' | 'failed';
+export type SaveResult = 'saved' | 'shared' | 'cancelled' | 'too_big' | 'no_space' | 'no_right' | 'failed';
+/** What the native side says when it could not save. */
+const WHY: Record<string, SaveResult> = { CANCELLED: 'cancelled', NO_SPACE: 'no_space', DENIED: 'no_right' };
 
 const b64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1] ?? ''); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 
@@ -53,7 +55,7 @@ export async function saveFile(b: Blob, name: string): Promise<SaveResult> {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 60000);
     return 'saved';
-  } catch (e) { if ((e as { code?: string }).code === 'CANCELLED') return 'cancelled'; console.error(e); return 'failed'; }
+  } catch (e) { console.error(e); return WHY[(e as { code?: string }).code ?? ''] ?? 'failed'; }
 }
 
 const asFile = (b: Blob, name: string) => new File([b], name, { type: b.type });
@@ -210,4 +212,24 @@ export async function stayAwake(): Promise<() => void> {
   const k = cap()?.Plugins.Kathrika; // web views on older iPhones have no lock of their own
   if (k?.awake) { await k.awake({ on: true }).catch(() => {}); return () => void k.awake({ on: false }).catch(() => {}); }
   try { const l = await navigator.wakeLock.request('screen'); return () => void l.release().catch(() => {}); } catch { return () => {}; }
+}
+
+/** A long job that goes on while another app is on the screen. `tell` says how far it is. With words at the end, whoever is in another app then hears about it. */
+export interface Behind { tell(done: number): void; end(said?: { title: string; text: string }): void }
+/** Only the Android app can do that. It shows the job in the phone's messages meanwhile. */
+export function goOnBehind(title: string, text: string): Behind | null {
+  const k = native() === 'android' ? cap()?.Plugins.Kathrika : undefined, say = (o: object) => void k!.working(o).catch(() => {});
+  if (!k?.working) return null;
+  let shown = -1, at = 0;
+  say({ on: true, title, text });
+  void k.messages?.().catch(() => {});
+  return {
+    tell(done) {
+      const percent = Math.floor(done * 100), t = performance.now();
+      if (t - at < (percent === shown ? 30000 : 900)) return; // the same number now and then, as a sign of life
+      shown = percent; at = t;
+      say({ on: true, percent });
+    },
+    end: (said) => say({ on: false, ...said }),
+  };
 }

@@ -627,7 +627,7 @@ body.kb .ed .pv{min-height:60px}
 .xp-b>*{flex:none}
 .xp-b h3{color:var(--tx2);font-size:14px;padding:16px 2px 6px}
 .xp-b>:not(.tg)+.tg{margin-top:14px}.xp-b .tg{padding:0 2px}
-.xp-b>.hint{text-align:center}
+.xp-b>.hint{text-align:center;text-wrap:balance}
 .xp-v{max-height:52vh;max-width:100%;margin:0 auto;border-radius:14px;overflow:hidden;background:#000;display:grid;place-items:center}
 .xp-v>*{grid-area:1/1}
 .xp-v video,.xp-v img{width:100%;height:100%;max-height:52vh;object-fit:contain}
@@ -637,7 +637,13 @@ body.kb .ed .pv{min-height:60px}
 .xp-l{display:flex;align-items:center;gap:8px;width:100%;color:var(--tx2);font-size:13px;font-variant-numeric:tabular-nums}
 .line{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:36px;margin:0;background:none;touch-action:pan-y;cursor:pointer}
 .see{background:repeating-conic-gradient(#3a3a3e 0 25%,#2a2a2d 0 50%) 0 0/20px 20px}
-.xp-a{display:flex;gap:10px}.xp-a .btn{flex:1 1 0;min-width:0;padding:0 10px}.xp-a .btn.pri{flex-grow:1.6}
+.xp-a,.xp-t{display:flex;gap:10px}.xp-a .btn,.xp-t .btn{flex:1 1 0;min-width:0;padding:0 10px}.xp-a .btn.pri{flex-grow:1.6}
+/* what went wrong, and what helps */
+.xp-e{display:flex;gap:12px;padding:14px;border-radius:16px;background:#e5482d24;margin-bottom:8px}
+.xp-e>svg{flex:none;color:#ff9a86}
+.xp-e>div{min-width:0;display:grid;gap:4px;font-size:14px;line-height:1.45;color:var(--tx2)}
+.xp-e b{color:var(--tx);font-size:15.5px;font-weight:650;line-height:1.35}
+.xp-e small{color:var(--tx3);font-size:12px;overflow-wrap:anywhere}
 .xp-m{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 12px;margin-top:8px}
 .xp-c{margin-top:18px;padding:14px;border-radius:16px;background:var(--s1);display:grid;gap:8px}
 .xp-c b{font-weight:650}.xp-c p{white-space:pre-line;overflow-wrap:anywhere;font-size:13.5px;line-height:1.5;color:var(--tx2);user-select:text;-webkit-user-select:text}

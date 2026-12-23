@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.mjs. For the messages about an export. Android only looks at its shape and colours it itself. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.5171"
+        android:scaleY="0.5171"
+        android:translateX="-0.333"
+        android:translateY="-0.41">
+        <path android:fillColor="#ffffff" android:pathData="M17.5,17.8 L43,32.5 a2.2,2.2 0 0 1 -1.1,4.1 c-1.4,0 -2.8,-0.4 -4,-1.1 L15.3,22.4 z" />
+        <path android:fillColor="#ffffff" android:pathData="M17.5,30.2 L43,15.5 a2.2,2.2 0 0 0 -1.1,-4.1 c-1.4,0 -2.8,0.4 -4,1.1 L15.3,25.6 z" />
+        <path android:strokeColor="#ffffff" android:strokeWidth="4.4" android:pathData="M4.7,14.5 a6.3,6.3 0 1 0 12.6,0 a6.3,6.3 0 1 0 -12.6,0 z" />
+        <path android:strokeColor="#ffffff" android:strokeWidth="4.4" android:pathData="M4.7,33.5 a6.3,6.3 0 1 0 12.6,0 a6.3,6.3 0 1 0 -12.6,0 z" />
+    </group>
+</vector>

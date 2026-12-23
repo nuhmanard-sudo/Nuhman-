@@ -5,6 +5,7 @@ import { covers, duration, type AnyItem, type Id, type Project } from '@/engine/
 import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
 import { Player } from '@/engine/player';
+import type { SaveResult } from '@/platform';
 import { t, type Str } from './i18n';
 import type { OwnLang } from './langs';
 
@@ -224,6 +225,13 @@ export function say(k: Str | string, action?: Toast['action'], ms = action ? 600
   said = performance.now();
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { toast.value = null; }, ms);
+}
+
+/** Says what came of saving a file. True when it is there now. */
+export function sayKept(r: SaveResult, good: Str = 'saved'): boolean {
+  const ok = r === 'saved' || r === 'shared';
+  if (r !== 'cancelled') say(ok ? good : r === 'failed' ? 'save_failed' : r, undefined, ok ? undefined : 5000);
+  return ok;
 }
 
 export interface Ask { title: string; text?: string; input?: { value: string; hint?: string }; ok: string; danger?: boolean; done(v: string | null): void }

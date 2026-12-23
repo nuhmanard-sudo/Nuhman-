@@ -96,6 +96,7 @@ The Python tools say at their top which packages they need.
 - Cutting out (`src/engine/cut/`) runs three small networks with TensorFlow.js, 6 MB together, which are loaded when they are first needed. A clip is worked through once and the result is kept, about 5 KB a picture. Edges are best where somebody stands clear of what is behind them. Something held right in front of another person or animal can be taken along; tapping and the brush put that right.
 - Online music and sounds (`src/data/audio/online.ts`, `src/ui/online.ts`) need the internet once. Afterwards a piece is a file of the app like any other. Works under CC BY need their maker named: the export screen shows the words.
 - Older iPhones: the app needs iOS 16.4 or newer. On Android it needs a WebView from 2023 or newer, which the Play Store keeps up to date.
+- On Android an export goes on while another app is open, and puts the video into the gallery by itself. On the iPhone it waits. When the phone takes its encoder or its graphics chip away in the middle, a new one goes on behind the last finished second (`src/engine/export/reel.ts`). When a phone cannot finish a video at all, the export screen offers the next smaller size.
 - Making a video uses the phone's own encoder. Every size can be chosen on every phone. Where its encoder does not write 2K or 4K as MP4, the video becomes a WebM, and the export screen says so beforehand (`src/engine/export/ways.ts`).
 
 What comes from others, and its licences: [NOTICE.md](NOTICE.md).

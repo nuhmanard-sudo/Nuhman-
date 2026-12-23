@@ -410,6 +410,59 @@ FLOWS.given = async () => {
   return { errors: all, name: 'given', ctx: u.ctx };
 };
 
+/* ---- an export that is too much for the phone, and one that gets ready behind another app. The phone's messages and its gallery are played here */
+FLOWS.behind = async () => {
+  const u = await phone('behind'), { page, check } = u;
+  await page.addInitScript(() => {
+    const none = async () => ({}), told = (window.told = []), gallery = (window.gallery = []);
+    let file;
+    window.Capacitor = {
+      isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x,
+      Plugins: { Kathrika: {
+        tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: async () => { told.push('asked'); return {}; }, working: async (o) => { told.push(o); return {}; },
+        begin: async ({ name }) => { file = []; return { path: name }; }, append: async ({ data }) => { file.push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))); return {}; }, saveToGallery: async (o) => { gallery.push({ ...o, file: new Blob(file) }); return { uri: '' }; },
+      } },
+    };
+    // encoders that say yes to every size and then give up on large pictures, as those of some phones do
+    const { configure, encode } = VideoEncoder.prototype;
+    VideoEncoder.prototype.configure = function (c) { this.big = Math.min(c.width, c.height) > 720; return configure.call(this, c); };
+    VideoEncoder.prototype.encode = function (...a) { if (this.big) throw new DOMException('Out of memory', 'OperationError'); return encode.apply(this, a); };
+    let away = false;
+    Object.defineProperty(document, 'hidden', { get: () => away });
+    window.leave = (on) => { away = on; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+  await u.start(['count.mp4']);
+  const told = () => page.evaluate(() => window.told.splice(0)), foot = () => page.locator('.xp-f .btn').allTextContents();
+  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await page.locator('.xp .seg button', { hasText: /^1080p$/ }).click(); await page.locator('.xp .seg button', { hasText: /^60$/ }).click(); await told();
+  await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-e', { timeout: 60000 }); await u.shot('too-much');
+  let said = await told(), words = await page.locator('.xp-e').textContent();
+  check(/could not finish the video in 1080p\s60/.test(words) && /project is safe/.test(words) && /^Try again,Try in 1080p\s30$/.test(await foot()), 'a size that is too much for the phone is named, and an easier one offered', `${words} ${await foot()}`);
+  check(said.filter((x) => x === 'asked').length === 1 && said.at(-1).on === false && said.at(-1).title === 'The export stopped', 'the phone is told that it stopped', JSON.stringify(said.at(-1)));
+  await page.locator('.xp .seg button', { hasText: /^480p$/ }).click(); check((await foot()).join() === 'Export', 'whoever chooses a size by hand gets the usual button'); await page.locator('.xp .seg button', { hasText: /^1080p$/ }).click();
+  await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-e:has-text("in 1080p"):not(:has-text("60"))', { timeout: 60000 }); await told();
+  await page.locator('.xp-f .btn.pri', { hasText: 'Try in 720p' }).click(); await page.waitForSelector('.xp-r'); await u.shot('making');
+  check(/open other apps meanwhile/.test(await page.locator('.xp-r .hint').textContent()), 'the screen says that other apps can be opened');
+  await page.evaluate(() => window.leave(true)); await page.waitForSelector('.xp-a', { timeout: 60000 }); await u.shot('ready');
+  said = await told();
+  const got = await page.evaluate(async () => window.gallery.map((x) => ({ name: x.name, mime: x.mime, size: x.file.size }))), steps = said.filter((x) => x.percent >= 0).map((x) => x.percent), film = c.at('behind.mp4');
+  writeFileSync(film, Buffer.from(await page.evaluate(async () => { const r = new FileReader(); r.readAsDataURL(window.gallery[0].file); await new Promise((ok) => { r.onload = ok; }); return r.result.split(',')[1]; }), 'base64'));
+  const v = JSON.parse(probe(film, '-show_streams')).streams.find((x) => x.codec_type === 'video');
+  check(said[0].on && said[0].title === 'Making your video' && !!said[0].text && steps.length > 2 && steps.at(-1) > 60 && steps.every((x, i) => !i || x > steps[i - 1]), 'the messages of the phone show how far it is', JSON.stringify(said));
+  check(got.length === 1 && Math.min(v.width, v.height) === 720 && +v.nb_frames === 180, 'a film that gets ready behind another app is in the gallery already', `${JSON.stringify(got)} ${v.width}x${v.height} ${v.nb_frames}`);
+  check(said.at(-1).title === 'Your video is ready' && /saved in the gallery/.test(said.at(-1).text), 'and the phone says so', JSON.stringify(said.at(-1)));
+  await page.evaluate(() => window.leave(false)); check((await foot()).at(-1) === 'Saved', 'back in the app it is marked as saved');
+  await page.locator('.xp-b .tx').click(); await page.locator('.xp-f .btn.pri').click(); await u.press('Cancel'); await page.waitForSelector('.xp-t'); said = await told();
+  check(said.at(-1).on === false && !said.at(-1).title && await page.locator('.xp-e').count() === 0, 'whoever stops it hears nothing more', JSON.stringify(said.at(-1)));
+  // the gallery does not take it: for want of space, or of the right to
+  for (const [code, text] of [['NO_SPACE', /not enough free space/], ['DENIED', /may not save files/]]) {
+    await page.evaluate((code) => { window.Capacitor.Plugins.Kathrika.saveToGallery = async () => { throw Object.assign(new Error('no'), { code }); }; }, code);
+    if (!await page.locator('.xp-a').count()) { await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 60000 }); }
+    await page.locator('.xp-a .btn.pri').click(); await u.wait(400);
+    check(text.test(await page.locator('.toast').textContent()) && (await foot()).at(-1) !== 'Saved', `a file that cannot be saved says why (${code})`, await page.locator('.toast').textContent());
+  }
+  return { ...u, errors: u.errors.filter((e) => !/Out of memory|Error: no\b/.test(e)) };
+};
+
 /* ---- photo editor, collage, beat video, slideshow */
 FLOWS.photo = async () => {
   const u = await phone('photo', 'iPhone 14'), { page, check } = u, size = (f) => { const { width, height } = JSON.parse(probe(f, '-show_streams')).streams[0]; return `${width}x${height}`; };

@@ -13,7 +13,7 @@ import { setCaptions } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
 import { fromPasted } from '../malayalam';
-import { edit, now, panel, project, say, seal, sel, thePlayer } from '../state';
+import { edit, now, panel, project, say, sayKept, seal, sel, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Act, chooseFiles, Sheet, Strip } from '../widgets';
 
@@ -27,7 +27,7 @@ export function CaptionsPanel() {
     setCaptions(lines.map((l) => { const d = ((l.length + 6) / all) * end, c = { start: at, end: at + d, text: l }; at += d; return c; }));
     page.value = 'list';
   };
-  const save = async () => { const r = await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`); if (r === 'saved') say('saved'); else if (r === 'failed') say('save_failed'); };
+  const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
   return (
     <Sheet title={t('captions')} tall extra={page.value === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = list.map((c) => c.text).join('\n'); page.value = 'write'; }} /> : page.value === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { page.value = 'list'; }} /> : undefined}>
       {page.value === 'write' && (

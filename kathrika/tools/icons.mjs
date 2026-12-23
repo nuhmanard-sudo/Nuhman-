@@ -41,13 +41,13 @@ const svg = (size, part, plate) => {
 </svg>
 `;
 };
-const vector = (size, part) => {
+const vector = (size, part, about, one) => {
   const { s, x, y } = place(size, part);
   const shapes = MARK.map((m) => (m.fill
-    ? `        <path android:fillColor="${m.fill}" android:pathData="${m.d}" />`
-    : `        <path android:strokeColor="${m.stroke}" android:strokeWidth="${LINE}" android:pathData="${m.d}" />`)).join('\n');
+    ? `        <path android:fillColor="${one ?? m.fill}" android:pathData="${m.d}" />`
+    : `        <path android:strokeColor="${one ?? m.stroke}" android:strokeWidth="${LINE}" android:pathData="${m.d}" />`)).join('\n');
   return `<?xml version="1.0" encoding="utf-8"?>
-<!-- Made by tools/icons.mjs. The launcher shows the middle 72 of these 108; its themed icon and the launch screen use this drawing too. -->
+<!-- Made by tools/icons.mjs. ${about} -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="${size}dp"
     android:height="${size}dp"
@@ -114,7 +114,9 @@ save('public/icons/icon-180.png', await png(180, square, true));
 // Android may cut this one to any shape: the mark stays inside the middle circle that is always kept (80 % of the width).
 save('public/icons/maskable-512.png', await png(512, square, true));
 
-save('android/app/src/main/res/drawable/ic_launcher_foreground.xml', vector(108, 0.45));
+const drawable = 'android/app/src/main/res/drawable';
+save(`${drawable}/ic_launcher_foreground.xml`, vector(108, 0.45, 'The launcher shows the middle 72 of these 108; its themed icon and the launch screen use this drawing too.'));
+save(`${drawable}/ic_message.xml`, vector(24, 0.92, 'For the messages about an export. Android only looks at its shape and colours it itself.', '#ffffff'));
 
 const ios = 'ios/App/App/Assets.xcassets';
 save(`${ios}/AppIcon.appiconset/AppIcon-512@2x.png`, await png(1024, square, true));

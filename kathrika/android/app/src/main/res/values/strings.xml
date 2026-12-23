@@ -3,4 +3,6 @@
     <string name="app_name" translatable="false">Kathrika</string>
     <string name="old_webview">Kathrika needs a newer version of \"%1$s\" on this phone. Update it in the Play Store, then open Kathrika again.</string>
     <string name="update">Update</string>
+    <string name="channel_progress">Videos being made</string>
+    <string name="channel_ready">Finished videos</string>
 </resources>

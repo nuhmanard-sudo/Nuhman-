@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
@@ -54,7 +55,10 @@ import java.util.concurrent.Executors;
  * A file arrives in pieces (begin, append, append, …) and is put together in the app's cache. Only files that begin itself has made are ever
  * written, saved, shared or deleted. Every other path is turned down, whatever the page asks for.
  */
-@CapacitorPlugin(name = "Kathrika", permissions = @Permission(alias = "storage", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE }))
+@CapacitorPlugin(name = "Kathrika", permissions = {
+    @Permission(alias = "storage", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE }),
+    @Permission(alias = "messages", strings = { Manifest.permission.POST_NOTIFICATIONS })
+})
 public class KathrikaPlugin extends Plugin {
 
     /** Files are handled one after the other, away from the page and the screen. One for the whole app, so that saving goes on when the screen is made anew. */
@@ -312,6 +316,40 @@ public class KathrikaPlugin extends Plugin {
             else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         });
         call.resolve();
+    }
+
+    /** An export begins, has got further, or is over. ExportService keeps it going while another app is on the screen. */
+    @PluginMethod
+    public void working(PluginCall call) {
+        Context app = getContext().getApplicationContext();
+        Integer percent = call.getInt("percent");
+        if (!call.getBoolean("on", false)) ExportService.stop(app, bridge.getApp().isActive() ? null : call.getString("title"), call.getString("text", ""));
+        else if (percent == null) ExportService.start(app, call.getString("title", ""), call.getString("text", ""));
+        else ExportService.tell(app, percent);
+        call.resolve();
+    }
+
+    /** Since Android 13 the owner is asked whether an app may show messages. This asks once; the export does not depend on the answer. */
+    @PluginMethod
+    public void messages(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getPermissionState("messages") == PermissionState.PROMPT) requestPermissionForAlias("messages", call, "messagesAnswered");
+        else call.resolve();
+    }
+
+    @PermissionCallback
+    private void messagesAnswered(PluginCall call) {
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnResume() {
+        ExportService.seen(getContext());
+    }
+
+    /** The page is closed, and what it was making with it. */
+    @Override
+    protected void handleOnDestroy() {
+        ExportService.stop(getContext().getApplicationContext(), null, null);
     }
 
     /** For the back button (MainActivity): the page has nothing left to close. The app steps aside and keeps the work open. */
