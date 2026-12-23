@@ -34,11 +34,14 @@ function look(s: Stamp): Look {
 const strength = (a: Float32Array) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
 /** 1 for the same shapes, whatever their brightness and contrast, and 0 when they have nothing in common. */
 const alike = (a: Float32Array, b: Float32Array) => { const k = strength(a) * strength(b) * a.length; return k ? a.reduce((s, v, i) => s + v * b[i], 0) / k : 0; };
-/** How much of what changed between two drawn pictures has also changed between the two that were read: 1 is all of it. Null when hardly anything did. */
-function followed(a: Stamp, z: Stamp, a2: Stamp, z2: Stamp): number | null {
-  let all = 0, same = 0;
-  for (let i = 0; i < a.length; i++) { const m = z[i] - a[i]; all += m * m; same += m * (z2[i] - a2[i]); }
-  return Math.sqrt(all / a.length) < 4 ? null : same / all;
+/**
+ * What became of the change between two drawn pictures in the two that were read. `share`: how much of it is there, 1 for all of it. `alike`: whether
+ * what changed there is the same change, 1 for the same shapes whatever their strength. Null when hardly anything changed in the drawn ones.
+ */
+function followed(a: Stamp, z: Stamp, a2: Stamp, z2: Stamp): { share: number; alike: number } | null {
+  let all = 0, same = 0, got = 0;
+  for (let i = 0; i < a.length; i++) { const m = z[i] - a[i], m2 = z2[i] - a2[i]; all += m * m; same += m * m2; got += m2 * m2; }
+  return Math.sqrt(all / a.length) < 4 ? null : { share: same / all, alike: got ? same / Math.sqrt(all * got) : 0 };
 }
 
 /** Below this a picture is too plain to be compared. */
@@ -55,8 +58,10 @@ export function wrong(drawn: readonly Stamp[], read: readonly (Stamp | undefined
     if (strength(a.light) >= PLAIN) { if (alike(a.light, b.light) < 0.5) return strength(b.light) < 2 ? 'empty pictures' : 'other pictures'; told = true; }
     if (strength(a.colour) >= PALE) { if (alike(a.colour, b.colour) < 0.3) return 'other colours'; told = true; }
   }
-  const [a, z] = [read[0], read[read.length - 1]];
-  if (a && z && (followed(drawn[0], drawn[drawn.length - 1], a, z) ?? 1) < 0.4) return 'standing pictures';
+  // Pictures stand when next to nothing of the change arrived, or when little arrived and that little is another change. A weak encoder that blurs
+  // what moves is not that: in an old Chrome 37 % of the change of a test picture came back, three quarters alike, in a film that was right
+  const [a, z] = [read[0], read[read.length - 1]], f = a && z ? followed(drawn[0], drawn[drawn.length - 1], a, z) : null;
+  if (f && f.share < 0.4 && (f.alike < 0.5 || f.share < 0.15)) return 'standing pictures';
   return told ? '' : null;
 }
 

@@ -34,6 +34,19 @@ describe('whether an encoder wrote what was drawn', () => {
   test('pictures that stand still are found, but not where nothing moved', () => {
     expect(wrong([one, two], [one, one])).toBe('standing pictures');
     expect(wrong([one, one], [one, one])).toBe('');
+    // an encoder that goes on writing the first picture, with the grain of its own in it
+    const grainy = (s: Stamp, n: number) => turn(s, (p) => p.map((v) => v + noise(n)) as unknown as Point);
+    expect(wrong([one, two], [one, grainy(one, 6)])).toBe('standing pictures');
+    expect(wrong([one, two], [grainy(one, 12), grainy(one, 12)])).toBe('standing pictures');
+  });
+
+  test('an encoder that blurs what moves is not taken for one that stands', () => {
+    // what changed is there, in the same place, but weaker: as an old Chrome wrote a test picture at a low bitrate (37 % of the change, in a film that was right)
+    const part = (k: number, n = 0) => make((x, y) => { const i = 4 * (y * W + x); return [0, 1, 2].map((c) => one[i + c] + k * (two[i + c] - one[i + c]) + noise(n)) as unknown as Point; });
+    expect(wrong([one, two], [one, part(0.37, 4)])).toBe('');
+    expect(wrong([one, two], [one, part(0.2)])).toBe('');
+    // next to nothing of it is as good as nothing
+    expect(wrong([one, two], [one, part(0.08)])).toBe('standing pictures');
   });
 
   test('torn pictures and mixed up colours are found', () => {
