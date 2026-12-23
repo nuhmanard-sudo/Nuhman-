@@ -181,7 +181,8 @@ The web page has none. As long as `ads.xcconfig` is empty, the finished apps hav
 3. Copy the six numbers into `kathrika/ads.xcconfig`: the number of each app (with a `~`) and of each ad (with a `/`). They are no secrets, everybody who has the
    app can read them. If one is left out, that kind of ad is left out. `npm test` finds a mixed-up number.
 4. Build as above. Only finished builds show your ads: a **signed bundle** or **APK** in *release* on Android, an **Archive** in Xcode. Test builds always have Google's
-   test ads. Never tap on your own ads, Google closes accounts for that.
+   test ads, with the words "Test Ad" on them: `Kathrika-test.apk` from GitHub is such a build. Google wants test ads gone from what is published, and they are:
+   a finished build never asks for one. Never tap on your own ads, Google closes accounts for that.
 
 New numbers may bring no ads for some hours. Google also wants to look at an app, and at a file `app-ads.txt` on the web page that you name in the store, before it
 shows ads in full. AdMob says what goes into that file.
