@@ -649,6 +649,25 @@ FLOWS.fits = async () => {
 FLOWS.light = async () => {
   const u = await phone('light'), { page, check } = u;
   heavy(c.dir);
+  /** What is in the small moving pictures on the screen, as one number each: 0 for a plain one. */
+  const small = () => page.evaluate(() => [...document.querySelectorAll('canvas')].filter((x) => { const r = x.getBoundingClientRect(); return r.width > 30 && r.top < innerHeight - 20 && r.bottom > 20 && r.left < innerWidth - 20 && r.right > 20; }).map((x) => {
+    const g = Object.assign(document.createElement('canvas'), { width: 24, height: 24 }).getContext('2d', { willReadFrequently: true });
+    g.drawImage(x, 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data;
+    let n = 0, plain = true;
+    for (let i = 0; i < d.length; i++) { n = (n * 31 + d[i]) | 0; if (d[i] !== d[i % 4]) plain = false; }
+    return plain ? 0 : n;
+  }));
+  const alive = async (what) => {
+    let a = [], b = [];
+    for (let k = 0; k < 30; k++) { a = await small(); if (a.length > 2 && a.every((x) => x)) break; await u.wait(200); }
+    for (let k = 0; k < 10; k++) { await u.wait(200); b = await small(); if (b.some((x, i) => x !== a[i])) break; }
+    check(a.length > 2 && a.every((x) => x) && b.some((x, i) => x !== a[i]), `${what}: every small picture is drawn, and they move`, `${a.filter((x) => x).length} of ${a.length}, ${b.filter((x, i) => x !== a[i]).length} have moved`);
+  };
+  await u.home(); await alive('home');
+  await page.locator('h2 .tx', { hasText: 'See all' }).first().click(); await page.waitForSelector('.page'); await u.wait(500);
+  await alive('templates');
+  await u.back(); await page.waitForSelector('.hero'); await u.wait(300);
   await u.start(['heavy.mov']);
   const id = (await u.project()).main[0].asset;
   /** The number in the picture at `t`, and which copy it was read from. */

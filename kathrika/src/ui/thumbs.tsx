@@ -1,9 +1,11 @@
 /** Small live pictures for libraries, drafts and templates. One hidden canvas renders them all in turn. */
 import { useEffect, useRef } from 'preact/hooks';
 import { Compositor, type FrameIn, type FrameProvider } from '@/engine/gl/compositor';
+import type { Target } from '@/engine/gl/gl';
 import { stillFrame } from '@/engine/media/live';
 import { cutAt, cutClips, cutVersion } from '@/engine/cut/cut';
 import { assetOf, lutOf, stripOf, stripVersion } from '@/engine/media/assets';
+import { moments } from '@/engine/ahead';
 import { coverShot } from '@/engine/cover';
 import { clamp, covers, duration, newMedia, srcTime, type MediaItem, type Project } from '@/engine/model';
 import { fontVersion } from '@/engine/text/fonts';
@@ -28,26 +30,52 @@ const provider: FrameProvider = (m, srcT, p): FrameIn | null => {
   return null;
 };
 
+const LOOK = { live: true, lut: lutOf };
+
+/** The hidden canvas. One that never belonged to the page can hand its pictures over instead of having them copied. Safari copies in any case. */
+function maker(): Compositor {
+  if (comp) return comp;
+  let c: Compositor | null = null;
+  if (typeof OffscreenCanvas !== 'undefined' && !('GestureEvent' in window)) try { c = new Compositor(new OffscreenCanvas(2, 2)); } catch { /* it cannot draw this way */ }
+  c ??= new Compositor(document.createElement('canvas'));
+  const { onRestore } = c.g;
+  c.g.onRestore = () => { onRestore?.(); round = null; for (const j of jobs) j.fresh = false; wake(); }; // pictures that were handed over are gone too
+  return (comp = c);
+}
+
 /** Draws one moment of a project into a 2D canvas. False when something is still loading. */
 export function drawThumb(p: Project, t: number, to: HTMLCanvasElement): boolean {
-  try { comp ??= new Compositor(document.createElement('canvas')); } catch { return true; }
-  if (comp.g.lost) return false;
-  comp.resize(to.width, to.height);
-  const ok = comp.render(p, t, provider, { live: true, lut: lutOf });
-  const c = to.getContext('2d')!;
+  let m: Compositor;
+  try { m = maker(); } catch { return true; }
+  if (m.g.lost) return false;
+  m.resize(to.width, to.height);
+  const ok = m.render(p, t, provider, LOOK), c = to.getContext('2d')!;
   c.clearRect(0, 0, to.width, to.height);
-  c.drawImage(comp.canvas as HTMLCanvasElement, 0, 0, to.width, to.height);
+  c.drawImage(m.canvas, 0, 0, to.width, to.height);
   return ok;
 }
 
 /** Frees the hidden canvas's memory, for example before a long export. */
-export function dropThumbs() { comp?.dispose(); comp = null; snaps.clear(); }
+export function dropThumbs() { comp?.dispose(); comp = round = null; snaps.clear(); }
 
 /* ------------------------------------------------------------------ scheduler */
 
-interface Job { cv: HTMLCanvasElement; p: Project; at: (s: number) => number; live: boolean; seen: boolean; fresh: boolean; last: number; tries: number }
+interface Job {
+  cv: HTMLCanvasElement; p: Project; at: (s: number) => number; live: boolean; seen: boolean; fresh: boolean; last: number; tries: number;
+  /** What is still being made for its first picture. */
+  needs?: string[];
+  /** The moment it shows, and how many of the later ones have been looked through. */
+  t: number; next: number;
+}
 const jobs = new Set<Job>();
-let raf = 0, turn = 0;
+let raf = 0;
+/**
+ * What the graphics chip is working on. It draws later than it is asked to. Whatever shows a picture that is not done waits for it, and on a weak phone the work would pile up
+ * until the whole screen stands still. So pictures go on the page when they are done, and only then the next ones are asked for.
+ */
+let round: { mark: WebGLSync | null; since: number; pics: { j: Job; pic: Target }[]; n: number; again: boolean } | null = null;
+/** How many pictures it gets at a time, and until when none for those that have one already. */
+let share = 2, rest = 0;
 const eye = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => {
   for (const e of es) for (const j of jobs) if (j.cv === e.target) j.seen = e.isIntersecting;
   wake();
@@ -56,23 +84,78 @@ const eye = typeof IntersectionObserver === 'undefined' ? null : new Intersectio
 function wake() { if (!raf && jobs.size) raf = requestAnimationFrame(run); }
 const paused = () => thePlayer()?.playing.peek() ?? false;
 
+/** Whether all is there for its first picture. What is not gets made in the background, a few things at a time. */
+function ready(j: Job, m: Compositor): boolean {
+  const left = m.left();
+  if (!j.needs) {
+    if (left.length > share) return false;
+    m.rehearse(j.p, j.t, provider, LOOK);
+    j.needs = m.left();
+  } else if (j.needs.length) j.needs = j.needs.filter((k) => left.includes(k));
+  return !j.needs.length;
+}
+
+/** Puts a finished picture on the page. */
+function hang(j: Job, pic: Target, m: Compositor) {
+  m.put(pic);
+  if (m.g.lost || !jobs.has(j)) return;
+  if (!(m.canvas instanceof HTMLCanvasElement)) return j.cv.getContext('bitmaprenderer')?.transferFromImageBitmap(m.canvas.transferToImageBitmap());
+  const c = j.cv.getContext('2d')!;
+  c.clearRect(0, 0, j.cv.width, j.cv.height);
+  c.drawImage(m.canvas, 0, 0);
+}
+
+/** Shows the last pictures and measures how long they took. False while they are not done. */
+function settle(m: Compositor, now: number, end: number): boolean {
+  if (!round) return true;
+  const { mark, since, pics, n, again } = round;
+  if (mark) {
+    const took = now - since;
+    if (!m.g.passed(mark) && took < 2000) return false;
+    round.mark = null;
+    if (took > 70) share = Math.max(1, share >> 1); else if (n >= share) share = Math.min(8, share * 2);
+    if (again && took > 45) rest = now + took; // everything else on the screen gets as long
+  }
+  for (; pics.length && performance.now() < end; pics.shift()) hang(pics[0].j, pics[0].pic, m);
+  if (pics.length) return false;
+  round = null;
+  return true;
+}
+
 function run(ms: number) {
   raf = 0;
-  const list = [...jobs], end = performance.now() + 7;
-  let more = false;
-  for (let k = 0; k < list.length; k++) {
-    const j = list[(turn + k) % list.length];
-    if (!j.seen || document.hidden) continue;
-    const due = !j.fresh || (j.live && !paused() && ms - j.last > 70);
-    if (j.live || !j.fresh) more = true;
-    if (!due) continue;
-    if (performance.now() > end) { turn = (turn + k) % list.length; break; }
-    let ok = true;
-    try { ok = drawThumb(j.p, j.at(ms / 1000), j.cv); } catch (e) { console.error(e); }
+  const now = performance.now(), end = now + 7, here = document.hidden ? [] : [...jobs].filter((j) => j.seen), first = here.filter((j) => !j.fresh);
+  if (round || first.length || here.some((j) => j.live)) raf = requestAnimationFrame(run); else return;
+  let m: Compositor;
+  try { m = maker(); } catch { cancelAnimationFrame(raf); raf = 0; return; }
+  if (m.g.lost || !settle(m, now, end)) return;
+  // those without a picture come first. When all have one, those go on that have waited longest
+  const again = !first.length, list = !again ? first : paused() || now < rest ? [] : here.filter((j) => j.live && ms - j.last > 70), pics: { j: Job; pic: Target }[] = [];
+  const waiting = m.left().length;
+  for (let k = 0; k < 4 && performance.now() < end && m.work(2); k++);
+  let n = 0, given = waiting - m.left().length;
+  for (const j of list.sort((a, b) => a.last - b.last)) {
+    if (n >= share || performance.now() > end) break;
+    const t = j.at(ms / 1000);
+    if (t < j.t) j.next = 0;
+    j.t = t;
+    m.size(j.cv.width, j.cv.height);
+    try {
+      if (!j.fresh && !j.needs) given++;
+      if (!j.fresh && !ready(j, m)) continue;
+      const got = m.start(j.p, t, provider, LOOK);
+      if (got) pics.push({ j, pic: got.pic });
+      j.fresh = !!got?.ok || ++j.tries > 40;
+    } catch (e) { console.error(e); j.fresh = true; }
     j.last = ms;
-    j.fresh = ok || ++j.tries > 40;
+    n++;
+    // something that it shows soon, so that it does not halt there
+    const soon = again && !given && moments(j.p)[j.next];
+    if (!soon || soon.at > t + 1.5) continue;
+    j.next++;
+    if (soon.look > t && !m.left().length) { m.rehearse(j.p, soon.look, provider, LOOK); given++; }
   }
-  if (more) raf = requestAnimationFrame(run);
+  if (n || given) round = { mark: m.g.mark(), since: now, pics, n, again };
 }
 fontVersion.subscribe(() => { for (const j of jobs) { j.fresh = false; j.tries = 0; } wake(); });
 cutVersion.subscribe(() => { for (const j of jobs) if (cutClips(j.p).length) { j.fresh = false; j.tries = 0; } wake(); });
@@ -84,7 +167,7 @@ export function Thumb({ p, w, h, at = 0, loop, from = 0 }: { p: Project; w: numb
   useEffect(() => {
     const cv = ref.current!;
     const born = performance.now() / 1000;
-    const j: Job = { cv, p, at: (s) => (loop ? from + ((s - born) % loop) : at), live: !!loop, seen: !eye, fresh: false, last: 0, tries: 0 };
+    const j: Job = { cv, p, at: (s) => (loop ? from + ((s - born) % loop) : at), live: !!loop, seen: !eye, fresh: false, last: 0, tries: 0, t: 0, next: 0 };
     jobs.add(j);
     eye?.observe(cv);
     wake();
@@ -128,12 +211,13 @@ export function snapOf(p: Project, m: MediaItem | null, plain = true): string {
   const t = clamp(now(), m.start, m.start + m.dur - 0.02);
   if (pl && covers(m, now())) {
     const bare: MediaItem = plain ? { ...m, adj: undefined, filter: undefined, lut: undefined, fx: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, kf: undefined, tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }, fit: 'fill' } : m;
-    try { comp ??= new Compositor(document.createElement('canvas')); } catch { return m.asset; }
-    comp.resize(220, 220);
-    comp.render({ ...p, w: 220, h: 220, bg: { t: 'color', c: '#000000' }, main: [bare], layers: [] }, t, pl.frames.provider, { lut: lutOf });
+    let g: Compositor;
+    try { g = maker(); } catch { return m.asset; }
+    g.resize(220, 220);
+    g.render({ ...p, w: 220, h: 220, bg: { t: 'color', c: '#000000' }, main: [bare], layers: [] }, t, pl.frames.provider, { lut: lutOf });
     const c = document.createElement('canvas');
     c.width = c.height = 220;
-    c.getContext('2d')!.drawImage(comp.canvas as HTMLCanvasElement, 0, 0);
+    c.getContext('2d')!.drawImage(g.canvas, 0, 0);
     return keepSnap(c);
   }
   return m.asset;

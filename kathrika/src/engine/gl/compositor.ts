@@ -142,6 +142,8 @@ export class Compositor {
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.g.forget(); }
     this.W = w; this.H = h;
   }
+  /** For pictures that do not go on the canvas yet, which would be emptied by another size. */
+  size(w: number, h: number) { this.W = Math.max(2, Math.round(w)); this.H = Math.max(2, Math.round(h)); }
 
   /** Returns false when some picture was not ready, so the caller knows to draw again. */
   render(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): boolean {
@@ -153,11 +155,24 @@ export class Compositor {
     return this.ok;
   }
 
+  /** Has a picture drawn off screen. `put` shows it later, when the graphics chip is done and nothing has to wait for it. `ok` as with `render`. */
+  start(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): { pic: Target; ok: boolean } | null {
+    const pic = this.compose(p, t, frames, o);
+    if (!pic) return null;
+    this.g.run();
+    this.sweep();
+    return { pic, ok: this.ok };
+  }
+  put(pic: Target) { this.resize(pic.w, pic.h); this.g.show(pic); this.g.release(pic); }
+
   /** Goes through a picture that comes later without drawing it, so that its shaders, words, photos and colour tables are there in time. False when something is still loading. */
   rehearse(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): boolean {
     this.g.dry = true;
     try { return !!this.compose(p, t, frames, o) && this.ok; } catch { return true; /* comes up again when it is drawn */ } finally { this.g.dry = false; }
   }
+
+  /** The names of what `rehearse` left to be done. */
+  left(): string[] { return [...this.baking.keys(), ...this.g.left()]; }
 
   /** Spends a few milliseconds on what `rehearse` left to be done. False when there was nothing. */
   work(ms = 3): boolean {

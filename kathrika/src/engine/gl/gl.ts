@@ -112,6 +112,19 @@ export class Gl {
     return true;
   }
 
+  /** The programs that are still being made. */
+  left(): string[] { return [...this.making.keys()]; }
+
+  /** What is drawn is only handed over here and done later. This puts a mark behind all of it so far. */
+  mark(): WebGLSync | null { const { gl } = this, m = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return m; }
+  /** Whether everything before the mark has been done. Such a mark is then gone. */
+  passed(m: WebGLSync): boolean {
+    const { gl } = this;
+    if (gl.getSyncParameter(m, gl.SYNC_STATUS) === gl.UNSIGNALED) return false;
+    gl.deleteSync(m);
+    return true;
+  }
+
   /**
    * Finishes one program that was handed over earlier. Many drivers do the last part of their work at the first drawing, so one is made where nobody sees it.
    * False when nothing is waiting.
