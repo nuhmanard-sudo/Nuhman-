@@ -1,0 +1,158 @@
+package app.kathrika.editor;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient.FileChooserParams;
+import androidx.activity.result.ActivityResultCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContract;
+import com.getcapacitor.Bridge;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * FilePicker.java with galleries that answer as Android's own picker never does, and with ones that cannot be opened. The gallery of the simulated
+ * phone always answers well, so the others are played here: the page asks, the phone opens something or refuses to, and an answer comes back. A page
+ * can only ask again after it has its answer, so every question has to get exactly one. Capacitor and AndroidX are not there without Gradle: small
+ * classes in tests/android stand in for what FilePicker.java uses of them, and KathrikaPlugin.java beside this file for the app's plugin.
+ * Run: sh tests/android/run.sh <android-all.jar>. Not a part of the app.
+ */
+public class Answers {
+
+    /** The phone behind the app: what it opened, what it refuses to open, and the answer of the app that is open. */
+    static final class Phone extends Bridge {
+        final List<Intent> opened = new ArrayList<>(); RuntimeException noBrowser, noPicker; Way<?, ?> way;
+        @Override public <I, O> ActivityResultLauncher<I> registerForActivityResult(ActivityResultContract<I, O> contract, ActivityResultCallback<O> callback) { Way<I, O> w = new Way<>(this, contract, callback); way = w; return w; }
+        void open(Intent to) {
+            RuntimeException no = Intent.ACTION_GET_CONTENT.equals(to.getAction()) ? noPicker : noBrowser;
+            if (no != null) throw no;
+            opened.add(to);
+        }
+        void answers(int code, Intent with) { way.back(code, with); }
+    }
+    /** The way to another app and back, as AndroidX keeps it for whoever registered. */
+    static final class Way<I, O> extends ActivityResultLauncher<I> {
+        final Phone phone; final ActivityResultContract<I, O> contract; final ActivityResultCallback<O> callback;
+        Way(Phone phone, ActivityResultContract<I, O> contract, ActivityResultCallback<O> callback) { this.phone = phone; this.contract = contract; this.callback = callback; }
+        @Override public void launch(I input) { phone.open(contract.createIntent(null, input)); }
+        void back(int code, Intent with) { callback.onActivityResult(contract.parseResult(code, with)); }
+    }
+    /** What a page asks for, as the web view tells it. Its own request is Android's: for files of the first kind that the page named. */
+    static final class Asked extends FileChooserParams {
+        final boolean several, camera; final String[] kinds;
+        Asked(boolean several, boolean camera, String... kinds) { this.several = several; this.camera = camera; this.kinds = kinds; }
+        @Override public int getMode() { return several ? MODE_OPEN_MULTIPLE : MODE_OPEN; }
+        @Override public String[] getAcceptTypes() { return kinds; }
+        @Override public boolean isCaptureEnabled() { return camera; }
+        @Override public CharSequence getTitle() { return null; }
+        @Override public String getFilenameHint() { return null; }
+        @Override public Intent createIntent() { return new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(kinds[0]); }
+    }
+    /** The page, and what it hears back. */
+    static final class Page implements ValueCallback<Uri[]> {
+        int answers; Uri[] got;
+        @Override public void onReceiveValue(Uri[] files) { answers++; got = files; }
+        String heard() { return answers == 0 ? "nothing yet" : answers > 1 ? answers + " answers" : got == null ? "no files" : Arrays.toString(got); }
+    }
+    /** One question of a page to a phone. There is no web view without a phone, so the picker gets none. */
+    static final class Asks {
+        final Phone phone = new Phone(); final FilePicker picker = new FilePicker(phone); final Page page = new Page();
+        Asks(RuntimeException noBrowser, RuntimeException noPicker, boolean several, boolean camera, String... kinds) {
+            phone.noBrowser = noBrowser; phone.noPicker = noPicker;
+            if (!picker.onShowFileChooser(null, page, new Asked(several, camera, kinds))) throw new AssertionError("the question is left to the web view, which answers it a second time");
+        }
+        Asks(boolean several, String... kinds) { this(null, null, several, false, kinds); }
+        /** The request that went out, in the words of the simulated phone's gallery (tests/phones/gallery/Pick.java). */
+        String opened() {
+            if (phone.opened.size() != 1) return phone.opened.size() + " apps";
+            Intent to = phone.opened.get(0);
+            return to.getAction().replace("android.intent.action.", "") + ", kind " + to.getType() + ", several " + to.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false) + ", kinds " + Arrays.toString(to.getStringArrayExtra(Intent.EXTRA_MIME_TYPES));
+        }
+        Asks answered(int code, Intent with) { phone.answers(code, with); return this; }
+    }
+
+    static int checks = 0;
+    static void is(String what, String got, String want) { checks++; if (!got.equals(want)) throw new AssertionError(what + ": " + got + "\n   and not: " + want); }
+
+    static final Uri A = Uri.parse("content://media/external/video/media/7"), B = Uri.parse("content://media/external/images/media/8");
+    static final String[] FILES = { "image/*", "video/*", Gallery.FILES };
+    static final String PICKER = "GET_CONTENT, kind image/*, several true, kinds [image/*, video/*]";
+    static Intent one(Uri file) { return new Intent().setData(file); }
+    /** Several files in a list, as galleries hand them over. An entry of null is one without an address. */
+    static Intent list(Uri... files) {
+        ClipData list = null;
+        for (Uri file : files) {
+            ClipData.Item entry = file == null ? new ClipData.Item("no address") : new ClipData.Item(file);
+            if (list == null) list = new ClipData("files", new String[] { "video/mp4" }, entry); else list.addItem(entry);
+        }
+        Intent with = new Intent();
+        with.setClipData(list);
+        return with;
+    }
+    /** "Files" asked, and the file browser answered. Its door stands in for the gallery's: both go the same way through FilePicker.java. */
+    static String heard(int code, Intent with) { return new Asks(true, FILES).answered(code, with).page.heard(); }
+    static String says() { return Gallery.describe(Phones.phone(Phones.google())); }
+
+    public static void main(String[] a) {
+        String both = "[" + A + ", " + B + "]", only = "[" + A + "]", pixel = "no gallery of its own on this phone (only com.google.android.apps.photos), so Android's picker";
+
+        Asks files = new Asks(true, FILES);
+        is("\"Files\" opens the file browser, asked as the gallery is: for several, and with each kind", files.opened(), "OPEN_DOCUMENT, kind */*, several true, kinds [image/*, video/*]");
+        is("the page waits while it is open", files.page.heard(), "nothing yet");
+        is("several files arrive in their order", files.answered(Activity.RESULT_OK, list(A, B)).page.heard(), both);
+        is("and are kept for the page to ask for", Arrays.toString(KathrikaPlugin.chosen), both);
+        is("an answer that nobody waits for is left alone", files.answered(Activity.RESULT_OK, one(B)).page.heard(), both);
+        // Android may start the app anew while the gallery is open. Its answer then meets a page that never asked
+        Phone anew = new Phone();
+        new FilePicker(anew);
+        anew.answers(Activity.RESULT_OK, one(B));
+        is("so is an answer for a page that is gone", Arrays.toString(KathrikaPlugin.chosen), both);
+        is("one file as it is", heard(Activity.RESULT_OK, one(A)), only);
+        is("a list counts before the file beside it", heard(Activity.RESULT_OK, list(A, B).setData(A)), both);
+        is("nothing chosen", heard(Activity.RESULT_CANCELED, null), "no files");
+        is("nothing chosen, whatever comes along", heard(Activity.RESULT_CANCELED, one(A)), "no files");
+
+        // what Android's own picker never answers, but a gallery may
+        is("a gallery that says all went well and sends nothing", heard(Activity.RESULT_OK, null), "no files");
+        is("then nothing is kept for the page either", String.valueOf(KathrikaPlugin.chosen.length), "0");
+        is("a gallery that sends an empty answer", heard(Activity.RESULT_OK, new Intent()), "no files");
+        is("a list with an entry that has no address", heard(Activity.RESULT_OK, list(A, null, B)), both);
+        is("a list without any address", heard(Activity.RESULT_OK, list(null, null)), "no files");
+        is("a list without any address beside a file", heard(Activity.RESULT_OK, list((Uri) null).setData(A)), only);
+
+        Asks set = new Asks(true, "image/*", "video/*", Gallery.PICKER);
+        is("who has chosen Android's picker in the settings gets it", set.opened(), PICKER);
+        is("one photo from the file browser", new Asks(false, "image/*", Gallery.FILES).opened(), "OPEN_DOCUMENT, kind image/*, several false, kinds null");
+        is("a word that says where to look is no kind, also when it comes first", new Asks(false, Gallery.PICKER, "image/*").opened(), "GET_CONTENT, kind image/*, several false, kinds [image/*]");
+        is("nothing went wrong so far", says(), pixel);
+
+        // a gallery that answered the search and cannot be opened after all: Android's picker, and a note for the report
+        Asks gone = new Asks(new ActivityNotFoundException("No Activity found to handle Intent"), null, true, false, FILES);
+        is("a gallery that is not there after all: Android's picker", gone.opened(), PICKER);
+        is("the page waits for that one", gone.page.heard(), "nothing yet");
+        is("and gets its file from there", gone.answered(Activity.RESULT_OK, one(A)).page.heard(), only);
+        is("the report tells it", says(), pixel + "; the last time it could not be opened (ActivityNotFoundException: No Activity found to handle Intent), so Android's picker");
+        Asks shut = new Asks(new SecurityException("Permission Denial: starting Intent"), null, true, false, FILES);
+        is("a gallery that refuses: Android's picker", shut.opened(), PICKER);
+        is("the report tells that too", says(), pixel + "; the last time it could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
+        Asks nothing = new Asks(new SecurityException("no"), new ActivityNotFoundException("none"), true, false, FILES);
+        is("when nothing opens at all", nothing.opened(), "0 apps");
+        is("the page hears so at once, or it could never ask again", nothing.page.heard(), "no files");
+        // without a word the phone's gallery is looked for, which needs the web view of a phone. Here the search fails for want of one
+        is("when the search for the gallery fails: Android's picker", new Asks(true, "image/*", "video/*").opened(), PICKER);
+
+        // everything else is Capacitor's, as before
+        Asks sound = new Asks(false, "audio/*"), camera = new Asks(null, null, false, true, "image/*");
+        is("a song is asked for by Capacitor", (sound.picker.passedOn != null) + ", " + sound.phone.opened.size(), "true, 0");
+        sound.picker.answer.onReceiveValue(new Uri[] { A });
+        is("and its answer reaches the page", sound.page.heard(), only);
+        is("and is kept for the page to ask for", Arrays.toString(KathrikaPlugin.chosen), only);
+        is("the camera is opened by Capacitor", (camera.picker.passedOn != null) + ", " + camera.phone.opened.size(), "true, 0");
+        System.out.println("every question of the page gets its answer, whatever a gallery says: " + checks + " checks");
+    }
+}

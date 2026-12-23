@@ -153,8 +153,11 @@ change that in the phone's settings, under **Apps → Kathrika**. Phones without
 
 - **Android:** a page that asks for pictures gets Android's own photo picker, which looks like Google Photos and shows only a few of the phone's folders. People
   look for their clips in the gallery that came with the phone, so the app asks that one (`Gallery.java`, `FilePicker.java`): Samsung's, Xiaomi's, Oppo's and so on.
-  Where a phone has no gallery of its own, as those with Google Photos alone, Android's picker opens as before. **Files** in the list for adding opens
-  Android's file browser with every folder, and in the settings somebody can go back to Android's picker. "Report a problem" names the app that answered.
+  Where a phone has no gallery of its own, as those with Google Photos alone, Android's picker opens as before. It also opens when the gallery cannot be opened,
+  and for photos and videos together where several galleries are installed and none of them came with the phone: Android could only be asked for both with a
+  made-up kind, which some galleries take for photos alone. **Files** in the list for adding opens Android's file browser with every folder, and in the settings
+  somebody can go back to Android's picker. A gallery that hands over only one file a visit cannot fill a collage or a split screen: the app says so then, and
+  names these two ways to take several. "Report a problem" names the app that answered.
   The app needs no permission for any of this, because it never looks into the phone's pictures itself: it gets only what somebody chooses. A gallery inside the
   app, as some editors have, would need the permission to read all photos and videos, which Google Play gives only after a declaration and a review.
 - **iPhone:** the phone's own list opens, with the photo library, the camera and Files.
@@ -276,7 +279,7 @@ without internet, and it updates itself the next time it is opened with a connec
 | The test apps on GitHub | `../.github/workflows/kathrika-apps.yml` (Android), `../.github/workflows/kathrika-iphone.yml` |
 | Using the finished Android app on a phone, step by step | `node tests/phones/android.mjs <app.apk> <folder for pictures> [gallery.apk]` |
 | A gallery for a simulated phone, which has none of a phone maker's: the app is to find it and ask it for photos and videos | `sh tests/phones/gallery/build.sh <gallery.apk>` (needs `ANDROID_HOME` and a JDK, no Gradle) |
-| The app's search for the phone's gallery, on played phones of many makers (Samsung, Xiaomi, Oppo, a phone with Google Photos alone …) | `sh tests/android/run.sh <android-all.jar>` (needs a JDK; the jar is `org.robolectric:android-all` from Maven) |
+| The app's search for the phone's gallery, on played phones of many makers (Samsung, Xiaomi, Oppo, a phone with Google Photos alone …), and what it makes of galleries that answer oddly or cannot be opened | `sh tests/android/run.sh <android-all.jar>` (needs a JDK; the jar is `org.robolectric:android-all` from Maven) |
 | The same on a simulated iPhone, on a Mac | `node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures>` |
 
 `icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. `android.mjs` needs `adb` and `ffmpeg`,

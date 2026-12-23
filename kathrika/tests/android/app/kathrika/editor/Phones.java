@@ -141,8 +141,16 @@ public class Phones {
         Gallery.Phone installed = phone(google(), files(), screen("org.fossify.gallery", "activities.MainActivity", false, to(PICK, I, V), to(GET, I, V)));
         is("somebody installed a gallery", installed, true, true, "GET_CONTENT */* org.fossify.gallery.activities.MainActivity in org.fossify.gallery");
         Gallery.Phone both = phone(google(), screen("org.fossify.gallery", "activities.MainActivity", false, to(PICK, I, V), to(GET, I, V)), screen("com.simplemobiletools.gallery.pro", "activities.MainActivity", false, to(PICK, I, V), to(GET, I, V)));
-        is("two installed galleries: Android asks which", both, true, true, "PICK image/* video/* anybody");
-        says("two installed galleries", both, "whichever Android takes of com.google.android.apps.photos, org.fossify.gallery, com.simplemobiletools.gallery.pro");
+        // asked to pick "image/* video/*", some galleries show photos alone, and nobody can tell which gallery Android goes to. So Android asks which
+        // only when one kind is wanted
+        is("two installed galleries, photos and videos together", both, true, true, "Android's picker");
+        is("two installed galleries, photos only: Android asks which", both, true, false, "PICK image/* anybody");
+        is("two installed galleries, videos only: Android asks which", both, false, true, "PICK video/* anybody");
+        says("two installed galleries", both, "several galleries and none of them the phone's own (com.google.android.apps.photos, org.fossify.gallery, com.simplemobiletools.gallery.pro), so Android's picker for photos and videos together");
+        Gallery.Phone twoOwn = phone(google(), screen("com.android.gallery3d", "app.GalleryActivity", true, to(PICK, I, V), to(GET, I, V)), screen("com.google.android.apps.photosgo", "picker.PickerActivity", true, to(PICK, I, V), to(GET, I, V)));
+        is("a phone that came with two galleries, photos and videos together", twoOwn, true, true, "Android's picker");
+        is("a phone that came with two galleries, photos only: Android asks which", twoOwn, true, false, "PICK image/* anybody");
+        says("a phone that came with two galleries", twoOwn, "several galleries and none of them the phone's own (com.google.android.apps.photos, com.android.gallery3d, com.google.android.apps.photosgo), so Android's picker for photos and videos together");
         Gallery.Phone ownAndMore = phone(google(), screen("com.sec.android.gallery3d", "app.GalleryActivity", true, to(PICK, I, V), to(GET, I, V)), screen("org.fossify.gallery", "activities.MainActivity", false, to(PICK, I, V), to(GET, I, V)));
         is("the phone's own gallery and an installed one", ownAndMore, true, true, "GET_CONTENT */* com.sec.android.gallery3d.app.GalleryActivity in com.sec.android.gallery3d");
         Gallery.Phone twoForFiles = phone(google(), screen("a.gallery.one", "Main", false, to(GET, I, V)), screen("b.gallery.two", "Main", false, to(GET, I, V)));

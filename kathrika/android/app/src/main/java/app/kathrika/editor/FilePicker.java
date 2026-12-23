@@ -1,11 +1,16 @@
 package app.kathrika.editor;
 
+import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient.FileChooserParams;
 import android.webkit.WebView;
+import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebChromeClient;
 import java.util.ArrayList;
@@ -14,7 +19,9 @@ import java.util.List;
 /**
  * What opens when the page asks for files.
  *
- * Photos and videos come from the phone's own gallery, or from its file browser when the page says so: see Gallery.
+ * Photos and videos come from the phone's own gallery, or from its file browser when the page says so: see Gallery. This class opens those itself
+ * and reads what they answer. Capacitor reads an answer as Android's own picker gives it: with a gallery that says all went well and sends nothing
+ * along, or a list with an entry that has no address, the app would close there. And a gallery that cannot be opened would count as nothing chosen.
  * For everything else Android's file picker opens. It only knows kinds of files, not endings. For an ending it has never heard of (.cube, .lrc) it
  * would grey out the very files that are wanted, or none would be left to ask for, which closes the app. Then all files are offered, and the page
  * checks what it gets.
@@ -22,8 +29,20 @@ import java.util.List;
  */
 class FilePicker extends BridgeWebChromeClient {
 
+    /** Opens the gallery, the file browser or Android's picker, and brings back its answer. */
+    private final ActivityResultLauncher<Intent> opener;
+    /** The page's question that this answer is for. */
+    private ValueCallback<Uri[]> waiting;
+
     FilePicker(Bridge bridge) {
         super(bridge);
+        // here, as Capacitor does it for its own: Android has to know who takes the answers before the screen is up
+        opener = bridge.registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), (said) -> {
+            ValueCallback<Uri[]> answer = waiting;
+            waiting = null;
+            // nobody waits when Android has started the app anew while the gallery was open: that page is gone
+            if (answer != null) answer.onReceiveValue(read(said));
+        });
     }
 
     @Override
@@ -41,21 +60,53 @@ class FilePicker extends BridgeWebChromeClient {
             else if (!kind.isEmpty()) more = true;
         }
         if (!more && (images || videos) && !asked.isCaptureEnabled()) {
-            Intent to = picker ? null : files ? Gallery.files(images, videos) : Gallery.request(view.getContext(), images, videos);
-            if (to != null) {
-                try {
-                    return super.onShowFileChooser(view, answer, new From(asked, to));
-                } catch (RuntimeException e) {
-                    // a gallery that answered and does not let itself be opened after all. Android's own picker is always there
-                    Gallery.failed(e);
-                }
+            try {
+                Intent to = picker ? null : files ? Gallery.files(images, videos) : Gallery.request(view.getContext(), images, videos);
+                if (to != null) return open(answer, new From(asked, to));
+            } catch (RuntimeException e) {
+                // a gallery that answered and does not let itself be opened after all. Android's own picker is always there
+                Gallery.failed(e);
             }
-            return super.onShowFileChooser(view, answer, new From(asked, asked.createIntent()));
+            try {
+                return open(answer, new From(asked, asked.createIntent()));
+            } catch (RuntimeException e) {
+                // not even that one opens. The page has to hear it: as long as a question of its is open, it cannot ask another
+                answer.onReceiveValue(null);
+                return true;
+            }
         }
         for (String kind : asked.getAcceptTypes()) {
             if (kind.startsWith(".") && MimeTypeMap.getSingleton().getMimeTypeFromExtension(kind.substring(1)) == null) return super.onShowFileChooser(view, answer, new From(asked, asked.createIntent().setType("*/*"), "*/*"));
         }
         return super.onShowFileChooser(view, answer, asked);
+    }
+
+    /** Takes a request to its app. On it goes what Capacitor puts on it: that several files may be chosen, and each kind when the page named more than one. */
+    private boolean open(ValueCallback<Uri[]> answer, FileChooserParams asked) {
+        Intent to = asked.createIntent();
+        String[] kinds = asked.getAcceptTypes();
+        // Android's own request takes the page's first word for the kind, also when that one only says where to look
+        boolean word = to.getType() != null && to.getType().startsWith(".");
+        if (asked.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) to.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        if (kinds.length > 1 || word) to.putExtra(Intent.EXTRA_MIME_TYPES, kinds);
+        if (word) to.setType(kinds[0]);
+        opener.launch(to);
+        waiting = answer;
+        return true;
+    }
+
+    /** The files in an answer. null when nothing was chosen or nothing of it can be used: an answer may come without anything in it, and a list with an entry that has no address. */
+    private static Uri[] read(ActivityResult said) {
+        Intent with = said.getResultCode() == Activity.RESULT_OK ? said.getData() : null;
+        if (with == null) return null;
+        List<Uri> files = new ArrayList<>();
+        ClipData several = with.getClipData();
+        for (int i = 0; several != null && i < several.getItemCount(); i++) {
+            Uri one = several.getItemAt(i).getUri();
+            if (one != null) files.add(one);
+        }
+        if (files.isEmpty() && with.getData() != null) files.add(with.getData());
+        return files.isEmpty() ? null : files.toArray(new Uri[0]);
     }
 
     /** What the page asked for, taken to another place than Android would take it to. */

@@ -16,7 +16,7 @@ import { grabStill, reverseClip } from '@/engine/media/tools';
 import { stillCut } from '@/engine/cut/cut';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import type { Cue } from '@/lib/cues';
-import { haptic } from '@/platform';
+import { haptic, native } from '@/platform';
 import { chooseFiles } from './files';
 import { lang, nameOf, t } from './i18n';
 import { openCombined, stillOf, working } from './jobs';
@@ -123,10 +123,12 @@ function splitScreen(got: Asset[], p: { w: number; h: number; fps: number }): Me
   return newMedia(compIdOf(sub), len, { sub, fit: 'fill' });
 }
 const pictures = (l: Asset[]) => l.filter((a) => a.kind === 'video' || a.kind === 'image').slice(0, MAX_CELLS);
+/** A collage and a split screen need two files or more, and some galleries hand over one a visit. Then the person hears where several can be taken. */
+const onlyOne = (files: File[]) => { if (files.length === 1 && native() === 'android' && prefs.peek().pick === 'gallery') say('pick_one', undefined, 8000); };
 export async function newCollage(files: File[]) {
   const got = pictures(await importAll(files)), still = got.every((a) => a.kind === 'image');
   if (!got.length) return;
-  if (got.length === 1) return start([{ ...clipFor(got[0]), ...(still ? { dur: STILL } : {}) }], { ...shapeFor(got[0], still), photo: still || undefined });
+  if (got.length === 1) { start([{ ...clipFor(got[0]), ...(still ? { dur: STILL } : {}) }], { ...shapeFor(got[0], still), photo: still || undefined }); return onlyOne(files); }
   if (still) openProject(tidy(newProject({ name: stamp(), w: 1080, h: 1350, photo: true, ...collageOf(got.map((a) => ({ ...clipFor(a), dur: STILL }))) })));
   else { const m = splitScreen(got, { w: 1080, h: 1920, fps: 30 }); start([m]); sel.value = project.peek()!.main[0].id; openCombined(); }
   panel.value = { id: 'collage' };
@@ -134,7 +136,7 @@ export async function newCollage(files: File[]) {
 /** The same inside a video that is already being made. */
 export async function addSplitScreen(files: File[]) {
   const got = pictures(await importAll(files)), p = project.peek();
-  if (!p || got.length < 2) return got.length ? addMain(got) : undefined;
+  if (!p || got.length < 2) { if (got.length) { addMain(got); onlyOne(files); } return; }
   const m = splitScreen(got, p);
   edit((q) => insertMain(q, [m], insertIndex(q, now())));
   sel.value = m.id; openCombined();

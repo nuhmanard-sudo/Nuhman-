@@ -17,7 +17,9 @@ import java.util.Map;
  * A page that asks for pictures gets Android's own photo picker. It looks like Google Photos and shows only a few of the phone's folders, so that clips
  * from WhatsApp or from another app are hard to find there. People look for their clips in the gallery that came with the phone, so the app asks that
  * one. Where a phone has none (those with Google Photos alone, for one), Android's own way stays: its picker is lighter than Google's app, and never
- * asks anybody to sign in first. Where a phone has several galleries and none can be told to be its own, Android asks which.
+ * asks anybody to sign in first. Where a phone has several galleries and none can be told to be its own, Android asks which when photos alone or
+ * videos alone are wanted. For both together it could only be asked with a made-up kind, which some galleries take for photos alone: there its
+ * picker opens.
  * "Files" is the other door: Android's file browser, with every folder of the phone. And who likes Android's picker better says so in the settings.
  */
 final class Gallery {
@@ -85,7 +87,8 @@ final class Gallery {
     }
 
     private static Found find(Phone apps, boolean images, boolean videos) {
-        // "image/* video/*" is no kind that Android knows, but galleries do: they show both, and Android takes it to whoever shows pictures
+        // "image/* video/*" is no kind that Android knows, and Android takes it to whoever shows pictures. Many galleries show both for it, but some
+        // take it for photos alone. So it only goes to a gallery that cannot be asked in the usual way
         String kind = images && videos ? "image/* video/*" : videos ? "video/*" : "image/*";
         Intent pick = new Intent(Intent.ACTION_PICK).setType(kind).putExtra(Intent.EXTRA_LOCAL_ONLY, true);
         // an app that answers with two of its screens is one app all the same
@@ -104,8 +107,9 @@ final class Gallery {
         for (int i = 0; i < names.length; i++) cameWithPhone[i] = answers.get(names[i]);
         String own = choose(names, cameWithPhone), answer = String.join(", ", names);
         if (galleries(names) == 0) return new Found(null, "no gallery of its own on this phone" + (names.length == 0 ? "" : " (only " + answer + ")") + ", so Android's picker");
-        // several, and none is the phone's own: Android asks, or takes the one that the person has chosen for good
-        if (own == null) return pickable ? new Found(pick, "whichever Android takes of " + answer) : new Found(null, "several galleries and none of them the phone's own (" + answer + "), so Android's picker");
+        // several, and none is the phone's own: Android asks, or takes the one that the person has chosen for good. Not for photos and videos together:
+        // nobody can tell which gallery Android goes to, and one that takes the made-up kind for photos alone would show no video
+        if (own == null) return pickable && !(images && videos) ? new Found(pick, "whichever Android takes of " + answer) : new Found(null, "several galleries and none of them the phone's own (" + answer + "), so Android's picker" + (pickable ? " for photos and videos together" : ""));
         // the usual way to ask for several files at once, which galleries know best
         Intent get = new Intent(Intent.ACTION_GET_CONTENT).setType(images && videos ? "*/*" : kind).putExtra(Intent.EXTRA_LOCAL_ONLY, true).setPackage(own);
         List<ResolveInfo> forFiles = open(apps, get), toPick = open(apps, pick.setPackage(own));

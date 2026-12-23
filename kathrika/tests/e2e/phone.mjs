@@ -1056,6 +1056,21 @@ FLOWS.fetched = async () => {
   check(await asks(() => page.click('.hero')) === 'image/*,video/*,.picker (several)', 'who likes Android\'s own picker better gets it, after saying so in the settings');
   await u.S((S) => S.setPref({ pick: 'gallery' }));
   check(await asks(() => page.click('.hero')) === 'image/*,video/* (several)', 'and the gallery again afterwards');
+  // Some galleries hand over one file a visit, too few for a collage or a split screen. The app says then where several can be taken
+  const one = async () => { await u.wait(700); const said = await page.locator('.toast').count() ? await page.locator('.toast').innerText() : ''; for (let i = 0; i < 80 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } return said; };
+  await u.files(['photo.jpg'], () => u.press('Collage')); await page.waitForSelector('.ed');
+  let said = await one();
+  check(/^The gallery gave only one file\. /.test(said) && !(await u.project()).collage, 'a collage that gets one file from the gallery says where several can be taken', said || 'not a word');
+  await u.back(); await u.S((S) => S.setPref({ pick: 'android' }));
+  await u.files(['photo.jpg'], () => u.press('Collage')); await page.waitForSelector('.ed');
+  said = await one();
+  check(said === '', 'and nothing of the kind with Android\'s picker, which takes several', said);
+  await u.back(); await u.S((S) => S.setPref({ pick: 'gallery' }));
+  await u.files(['count.mp4'], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); await u.wait(400);
+  await u.files(['phone.mov'], () => u.tool('Split screen')); await u.until((S) => S.project.value.main.length === 2);
+  said = await one();
+  check(/^The gallery gave only one file\. /.test(said), 'a split screen that gets one file says the same', said || 'not a word');
+  await u.back();
   // Galleries of some phones hand a file over without an ending to its name and without a kind. The app looks into the file then
   const bare = (file, name) => ({ name, mimeType: '', buffer: readFileSync(c.at(file)) });
   await u.files([bare('count.mp4', '1000012345'), bare('photo.jpg', 'IMG-20261223-WA0007'), bare('phone.mov', 'trim.3F2A61C4')], () => page.click('.hero'));
