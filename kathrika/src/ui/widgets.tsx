@@ -45,28 +45,41 @@ export function Slider({ label, value, min, max, step = 1, def = 0, onInput, uni
   );
 }
 
-/** A row that scrolls sideways. Its edge fades where there is more to see.
+/** The colour under a row, into which its ends fade. Over something see-through there is none. */
+function ground(e: Element | null): string {
+  for (; e; e = e.parentElement) {
+    const c = getComputedStyle(e).backgroundColor, solid = +(c.match(/[\d.]+/g)?.[3] ?? 1);
+    if (solid === 1) return c;
+    if (solid) break;
+  }
+  return 'transparent';
+}
+/** A row that scrolls sideways. Its end fades where there is more to see: a shade that sticks there, and no mask. A mask costs a picture of its own for every
+ *  frame while the row moves, and Android's simulated phone stands still for good under it.
  *  `show`: when this changes, what is chosen comes into view. `home`: when this changes, the row is back at its beginning. */
 export function Strip({ show, home, children, ...rest }: { show?: unknown; home?: unknown } & Kids & HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null), been = useRef(false);
   useLayoutEffect(() => {
-    const el = ref.current!, look = () => {
-      const most = el.scrollWidth - el.clientWidth, more = most < 2 ? '' : (el.scrollLeft > 2 ? 'l' : '') + (el.scrollLeft < most - 2 ? 'r' : '');
+    const el = ref.current!, track = el.firstElementChild!, look = () => {
+      const a = track.getBoundingClientRect(), b = el.getBoundingClientRect(), more = (a.left < b.left - 2 ? 'l' : '') + (a.right > b.right + 2 ? 'r' : '');
       if (more === (el.dataset.more ?? '')) return;
+      if (!el.dataset.more) { // what sticks keeps away from the edge as far as the row's own margin, so that is taken off again
+        const s = getComputedStyle(el);
+        for (const [k, v] of [['--ground', ground(el)], ['--l', `-${s.paddingLeft}`], ['--r', `-${s.paddingRight}`]]) el.style.setProperty(k, v);
+      }
       if (more) el.dataset.more = more; else delete el.dataset.more;
     };
-    const size = new ResizeObserver(look), kids = new MutationObserver(look);
-    size.observe(el);
-    kids.observe(el, { childList: true, subtree: true, characterData: true });
+    const size = new ResizeObserver(look);
+    size.observe(el); size.observe(track);
     el.addEventListener('scroll', look, { passive: true });
-    return () => { size.disconnect(); kids.disconnect(); };
+    return () => size.disconnect();
   }, []);
   useLayoutEffect(() => {
     const el = ref.current!, on = show === undefined ? null : el.querySelector('.on');
     if (on) { const a = on.getBoundingClientRect(), b = el.getBoundingClientRect(); el.scrollTo({ left: el.scrollLeft + a.left - b.left - (b.width - a.width) / 2, behavior: been.current ? 'smooth' : 'instant' }); }
   }, [show]);
   useLayoutEffect(() => { if (been.current) ref.current!.scrollTo({ left: 0, behavior: 'instant' }); been.current = true; }, [home]);
-  return <div {...rest} ref={ref}>{children}</div>;
+  return <div {...rest} ref={ref}><div class="tk">{children}<i class="fd" aria-hidden="true"><b /><b /></i></div></div>;
 }
 
 /** Each choice has its value, what it shows, and a spoken name when that is only a picture. */

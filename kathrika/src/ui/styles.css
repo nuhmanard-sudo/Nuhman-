@@ -110,15 +110,21 @@ select.in{width:auto;padding-right:6px}
 .pill.on{background:var(--pri);color:var(--pri-t)}
 .pill .dot{width:16px;height:16px;border-radius:50%;border:1.5px solid #fff8}
 .row{display:flex;align-items:center;gap:8px;min-width:0}
-.row>.chips,.row>.seg{flex:1;min-width:0}.acts>.seg{flex:none}
+.row>.chips,.row>.seg{flex:1;min-width:0}
 .acts{overflow-x:auto;scrollbar-width:none;padding:2px 0}
 .wrap{display:flex;flex-wrap:wrap;gap:7px}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--tx3);border-top-color:var(--tx);animation:sp .8s linear infinite;display:inline-block}
 @keyframes sp{to{transform:rotate(1turn)}}
 
-/* rows that scroll sideways: an edge fades where there is more */
-[data-more]{-webkit-mask-image:linear-gradient(90deg,var(--ml,#000),#000 30px,#000 calc(100% - 30px),var(--mr,#000));mask-image:linear-gradient(90deg,var(--ml,#000),#000 30px,#000 calc(100% - 30px),var(--mr,#000))}
-[data-more*=l]{--ml:#0000}[data-more*=r]{--mr:#0000}
+/* rows that scroll sideways: all that is in them lies on a track, and an end fades where there is more */
+.tk{position:relative;isolation:isolate;flex:1 0 auto;align-self:stretch;display:flex;flex-flow:inherit;align-items:inherit;justify-content:inherit;gap:inherit}
+.tk>.seg,.tk>.chips{flex:none}
+:is(.ideas,.cov .acts,.cam-e .row,.xp-k .seg)>.tk{flex:1 1 0;min-width:0}
+.fd{display:none;position:absolute;inset:0;z-index:1;pointer-events:none}
+[data-more]>.tk>.fd{display:block}.cam [data-more]>.tk>.fd{display:none}
+.fd b{position:sticky;float:left;left:var(--l);width:30px;height:100%;opacity:0;transition:opacity .15s;background:linear-gradient(90deg,var(--ground),#0000)}
+.fd b+b{float:right;left:auto;right:var(--r);background:linear-gradient(270deg,var(--ground),#0000)}
+[data-more*=l]>.tk>.fd b:first-child,[data-more*=r]>.tk>.fd b+b{opacity:1}
 .shf{display:flex;align-items:center;min-width:0}.shf .chips{flex:1;min-width:0}.shf>.ib{width:40px;margin-left:-8px;color:var(--tx2)}.shf>.ib.on{color:var(--acc)}
 
 /* sliders */

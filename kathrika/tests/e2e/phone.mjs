@@ -606,6 +606,12 @@ FLOWS.fits = async () => {
         if (!ok || ok.right > W || ok.top < 0 || ok.width < 30) out.push('no way to finish');
         const body = sheet.querySelector('.sheet-b'), b = body?.getBoundingClientRect();
         if (body && body.scrollWidth > body.clientWidth + 1) out.push(`slides sideways by ${body.scrollWidth - body.clientWidth}`);
+        // rows that scroll: Android's simulated phone stands still for good when one with a mask moves, so their ends fade under a shade that sticks there
+        for (const e of document.querySelectorAll('.ed *')) if (/auto|scroll/.test(getComputedStyle(e).overflowX) && getComputedStyle(e).maskImage !== 'none') { out.push('a mask on a row that scrolls: ' + name(e)); break; }
+        for (const e of document.querySelectorAll('.ed [data-more]')) {
+          const q = e.getBoundingClientRect(), [l, r] = [...e.querySelectorAll(':scope > .tk > .fd > b')].map((b) => b.getBoundingClientRect()), more = e.dataset.more;
+          if (more.includes('l') && Math.abs(l.left - q.left) > 1 || more.includes('r') && Math.abs(r.right - q.right) > 1) { out.push(`the shade is not at the end (${more}, ${Math.round(l.left - q.left)}, ${Math.round(q.right - r.right)}): ` + name(e)); break; }
+        }
         for (const k of sheet.querySelectorAll('.kbd .k')) { const q = k.getBoundingClientRect(); if (q.bottom > H || q.right > W + 1 || q.left < -1) { out.push('a key is cut off: ' + name(k)); break; } }
         const field = sheet.querySelector('.wr .ta'); if (field && field.clientWidth < 120) out.push(`only ${field.clientWidth} px to write in`);
         const under = document.querySelector('.ed .tp')?.getBoundingClientRect(); if (under?.width) for (const e of document.querySelectorAll('.ed .tp button')) { const q = e.getBoundingClientRect(); if (q.width && (q.right > under.right + 1 || q.left < under.left - 1)) { out.push('under the picture, cut off: ' + name(e)); break; } }
