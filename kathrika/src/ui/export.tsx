@@ -7,10 +7,14 @@ import { assetOf } from '@/engine/media/assets';
 import { coverShot } from '@/engine/cover';
 import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, sizeFor, wayOf, type ExportOpts, type Result } from '@/engine/export/export';
 import { inMp4 } from '@/engine/export/ways';
+import { timesAway } from '@/engine/stop';
+import { note as keepNote } from '@/lib/notes';
 import { canShare, goOnBehind, haptic, isIOS, native, saveFile, shareFile, stayAwake } from '@/platform';
 import { Credits } from './credits';
 import { Icon, type IconName } from './icons';
 import { t } from './i18n';
+import { cutShort, making } from './left';
+import { reporting } from './report';
 import { coverOf, now, project, say, sayKept, saveNow, thePlayer } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
@@ -51,7 +55,7 @@ function usePicture(p: Project, k: Kind, at: number) {
     if (k === 'audio') return;
     let on = true;
     const film = k === 'video', s = (film && coverShot(p)) || { p, at: film ? Math.min(duration(p) * 0.3, 1.2) : at };
-    if (!pic.peek() && film) pic.value = coverOf?.(p) ?? '';
+    if (!pic.peek() && film) { const c = coverOf?.(p); if (c?.whole) pic.value = c.url; }
     ready.current = exportFrame(s.p, s.at, 540, k === 'text', k === 'text' ? 'image/png' : 'image/jpeg').then((b) => { if (!on) return; const old = made.current; pic.value = made.current = URL.createObjectURL(b); if (old) setTimeout(() => URL.revokeObjectURL(old), 1500); }, () => { /* the small one stays */ });
     return () => { on = false; };
   }, [p, k]);
@@ -93,9 +97,10 @@ function Watch({ r, url, ratio, pic }: { r: Result; url: string; ratio: number; 
 const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 'text'][] = [['video', 'film', 'as_video'], ['gif', 'gif', 'as_gif'], ['audio', 'music', 'as_audio'], ['photo', 'image', 'as_photo'], ['text', 'text', 'text']];
 
 export function ExportScreen() {
-  const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(+(memo('short') ?? 1080)), fps = useSignal(+(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string } | null>(null), url = useSignal(''), saved = useSignal(''), saving = useSignal(false), stop = useRef<AbortController | null>(null), at = useRef(now());
-  useEffect(() => { void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => stop.current?.abort(); }, []);
+  const was = useRef(cutShort.peek()).current; // the app was closed over this one
+  const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(was?.short ?? +(memo('short') ?? 1080)), fps = useSignal(was?.fps ?? +(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), saving = useSignal(false), stop = useRef<AbortController | null>(null), at = useRef(now());
+  useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => stop.current?.abort(); }, []);
   useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
   const k = kind.value, shot = usePicture(p, k, at.current), end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
   const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
@@ -109,31 +114,41 @@ export function ExportScreen() {
     })();
     return () => { on = false; };
   }, [k, short.value, fps.value, q.value, mbps.value, hevc.value]);
-  const go = async (size?: { short: number; fps: number }) => {
-    if (size) { short.value = size.short; fps.value = size.fps; }
+  const go = async (other?: { short: number; fps: number }) => {
+    if (other) { short.value = other.short; fps.value = other.fps; }
     memo('short', String(short.value)); if (still) { memo('side', side.value >= full ? '9999' : String(side.value)); memo('png', png.value ? '1' : '0'); } memo('fps', String(fps.value)); memo('q', q.value); memo('mbps', String(mbps.value)); memo('cov', front.value ? '1' : '0'); if (hevc.value !== null) memo('hevc', hevc.value ? '1' : '0');
     bad.value = null; saved.value = ''; run.value = { done: 0 };
     stop.current = new AbortController();
     thePlayer()?.pause();
-    const film = k === 'video', behind = k === 'photo' || k === 'text' ? null : goOnBehind(t(film ? 'exporting' : 'exporting_file'), p.name || t('untitled'));
+    const film = k === 'video', from = performance.now(), aways = timesAway(), behind = k === 'photo' || k === 'text' ? null : goOnBehind(t(film ? 'exporting' : 'exporting_file'), p.name || t('untitled'));
     await Promise.all([saveNow(), Promise.race([shot.ready.current, new Promise((r) => setTimeout(r, 2500))])]);
     dropThumbs();
-    const sleep = await stayAwake();
+    const sleep = await stayAwake(), mark = (done: number) => { if (film) making({ short: short.peek(), fps: fps.peek(), done }); };
+    let marked = 0, end = '';
+    mark(0);
     try {
       if (k === 'photo' || k === 'text') {
         const s = still ? side.value : Math.min(2160, Math.max(short.value, 1080)), flat = k === 'photo' && !(still && png.value), blob = await exportFrame(p, at.current, s, k === 'text', flat ? 'image/jpeg' : 'image/png'), [w, h] = sizeFor(p, s);
         res.value = { blob, ext: flat ? 'jpg' : 'png', mime: blob.type, w, h, missing: [] };
       } else {
-        res.value = await exportProject(p, size && film ? { ...opts, ...size } : opts, (x) => {
+        res.value = await exportProject(p, other && film ? { ...opts, ...other } : opts, (x) => {
           run.value = x.stage === 'cut' ? { done: x.done, cut: true } : { done: x.stage === 'sound' ? x.done * 0.05 : x.stage === 'finish' ? 1 : 0.05 + x.done * 0.95, left: x.left };
           behind?.tell(run.value.done);
+          if (Math.abs(run.value.done - marked) >= 0.02) mark(marked = run.value.done);
         }, stop.current.signal);
+        took.value = (performance.now() - from) / 1000;
+        end = `made in ${took.value.toFixed(1)} s with ${res.value.way ?? 'the recorder'}, ${size(res.value.blob.size)}`;
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
         if (behind && document.hidden) await Promise.race([save(), new Promise((r) => setTimeout(r, 240000))]);
       }
       try { navigator.vibrate?.([30, 60, 30]); } catch { /* no motor */ }
-    } catch (e) { if (!(e instanceof Cancelled)) { console.error(e); bad.value = { short: short.value, fps: fps.value, why: (e as Error).message || 'error' }; } }
-    sleep();
+    } catch (e) {
+      const at = `${((performance.now() - from) / 1000).toFixed(1)} s, ${Math.round((run.peek()?.done ?? 0) * 100)} %`;
+      if (e instanceof Cancelled) end = `stopped by hand after ${at}`;
+      else { console.error(e); bad.value = { short: short.value, fps: fps.value, why: (e as Error).message || 'error' }; end = `failed after ${at}: ${bad.value.why}`; }
+    }
+    sleep(); making();
+    if (k !== 'photo' && k !== 'text') keepNote('film', `${film ? `${short.peek()}p ${fps.peek()}` : k}, ${Math.round(duration(p))} s long, ${end}${timesAway() > aways ? ', partly behind another app' : ''}`);
     behind?.end(res.value || bad.value ? { title: t(bad.value ? 'export_failed' : film ? 'film_ready' : 'export_done'), text: `${p.name || t('untitled')}${saved.value ? ` · ${t('in_gallery')}` : ''}` } : undefined);
     run.value = null; stop.current = null;
   };
@@ -165,7 +180,7 @@ export function ExportScreen() {
         <>
           <div class="xp-b">
             {!url.value ? null : r.mime.startsWith('image') ? <div class={`xp-v ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(ratio) }}><img src={url.value} alt="" /></div> : <Watch r={r} url={url.value} ratio={ratio} pic={shot.pic} />}
-            <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}</p>
+            <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}{k === 'video' && took.value > 0 && <><br />{t('took').replace('{n}', clock(took.value))}</>}</p>
             {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.join(', ')}</p>}
             {!!r.uncut?.length && <p class="hint bad">{t('cut_left')}: {r.uncut.join(', ')}</p>}
             {names && <Credits p={p} />}
@@ -197,7 +212,7 @@ export function ExportScreen() {
             {b && (
               <div class="xp-e" role="alert">
                 <Icon n="warn" s={22} />
-                <div><b>{k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t('try_lower')}</span><small>{b.why}</small></div>
+                <div><b>{b.closed ? t('cut_short') : k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t(b.closed ? 'safe_again' : 'try_lower')}</span><small>{b.why}</small><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>
               </div>
             )}
             <div class="xp-h">

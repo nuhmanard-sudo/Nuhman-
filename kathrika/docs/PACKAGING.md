@@ -103,10 +103,16 @@ change that in the phone's settings, under **Apps → Kathrika**. Phones without
 ## Exports behind other apps
 
 - **Android** lets an app work on while another one is open only if it says so in a notification (`ExportService.java`). At the first export the phone asks whether
-  Kathrika may show notifications. The export goes on after a no, too, but then nobody sees how far it is. The Play Console asks what such work is for,
-  under **App content → Foreground service permissions**: it is **media processing**, on Android 14 **data sync**. "The person starts the export of a video and
-  waits for it" is the reason. A short video of an export that goes on while another app is open is what Google wants to see with it.
+  Kathrika may show notifications. The export goes on after a no, too, but then nobody sees how far it is. The Play Console asks what such work is for, in the
+  declaration about foreground services under **Monitor and improve → App content**: it is **media processing**, on Android 14 **data sync**. "The person starts
+  the export of a video and waits for it" is the reason. Google wants a short video with it: an export that goes on while another app is open.
 - **iPhone:** Apple lets no app draw while it is not on the screen. The export waits and goes on when the person comes back.
+
+## When somebody reports a problem
+
+"Report a problem" (in the settings, and wherever something fails) shows a text: the phone, its graphics chip and encoders, the last films with their size and
+time, the last faults, and on Android when and why the phone closed the app. Nothing is sent by itself. The person reads it and sends it to whom they like. It
+holds no names, words or pictures from projects.
 
 ## The privacy policy
 
@@ -115,6 +121,7 @@ Because of the camera and the microphone, both stores want a **privacy policy**:
 - Videos, photos and recordings are edited on the phone and stay there. The app has no accounts, ads or trackers, and sends nothing to its makers.
 - Someone who looks for online music sends the words to Openverse and Wikimedia Commons, and gets the pieces from the sites that keep them. Nothing else goes along.
 - The camera and the microphone are only used while you record in the app.
+- A problem report goes only to the person you send it to yourself.
 - On the iPhone the app only adds finished videos and pictures to Photos. It sees only those that you choose.
 
 With that, you as the maker collect nothing. What is left to answer in Google's **Data safety** form and Apple's **App Privacy** form is the search for

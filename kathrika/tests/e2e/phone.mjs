@@ -463,6 +463,57 @@ FLOWS.behind = async () => {
   return { ...u, errors: u.errors.filter((e) => !/Out of memory|Error: no\b/.test(e)) };
 };
 
+/* ---- the phone stops the app while something is open, or in the middle of an export; and what can be told about it */
+FLOWS.closed = async () => {
+  const u = await phone('closed'), { ctx, check } = u, faults = [];
+  let page = u.page;
+  await ctx.addInitScript(() => {
+    const none = async () => ({});
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x, Plugins: { Kathrika: {
+      tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: none, working: none, begin: async () => { window.sent = ''; return { path: 'x' }; }, append: async ({ data }) => { window.sent += new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))); return {}; },
+      share: async (o) => { window.shared = o; return {}; }, ends: async () => ({ ends: [{ at: Date.UTC(2026, 11, 1), why: 'too little memory on the phone', mb: 812, part: 'sandboxed_process0', text: '' }] }),
+    } } };
+  });
+  /** The page dies as it does when a phone needs its memory: no last word, nothing tidied up. Then the app is opened again. */
+  const die = async () => {
+    const gone = page.waitForEvent('crash'); void page.goto('chrome://crash').catch(() => {}); await gone; await page.close();
+    page = await ctx.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', (e) => faults.push(String(e.stack || e)));
+    await page.goto(s.url + '/'); await page.waitForSelector('.hero'); await page.waitForTimeout(700);
+  };
+  const S = (f, a) => page.evaluate(`(async () => { const S = await import('/src/ui/state.ts'); return (${f})(S, ${JSON.stringify(a) ?? 'undefined'}); })()`), shot = async (what) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `closed-${what}.png`) }); }, count = (x) => page.locator(x).count();
+  await u.home(); check(await count('.back') === 0, 'at the first start there is nothing to go back to');
+  await u.start(['count.mp4']);
+  await S((S) => { S.edit((p) => ({ ...p, name: 'Our secret trip' })); S.thePlayer().seek(1.2); }); await u.wait(400); await S((S) => S.edit((p) => ({ ...p, main: p.main.map((m) => ({ ...m, vol: 0.4 })) }))); await u.wait(1300);
+  await die(); await shot('back');
+  check(/^Continue where you left offOur secret trip$/.test(await page.locator('.back').textContent()) && await count('.back img') === 1, 'after the phone has stopped the app it offers to go on', await page.locator('.back').textContent());
+  await page.locator('.bk-o').click(); await page.waitForSelector('.ed .it.m'); await page.waitForTimeout(500);
+  const got = await S((S) => ({ at: S.now(), vol: S.project.value.main[0].vol, name: S.project.value.name }));
+  check(Math.abs(got.at - 1.2) < 0.05 && got.vol === 0.4 && got.name === 'Our secret trip', 'at the same place, with the last change', JSON.stringify(got));
+  await page.locator('.top .ib').first().click(); await page.waitForSelector('.hero'); await page.waitForTimeout(400); await page.reload(); await page.waitForSelector('.draft'); check(await count('.back') === 0, 'whoever has closed it by hand is not asked');
+  // in the middle of an export
+  await page.locator('.draft .dr-o').click(); await page.waitForSelector('.ed .it.m'); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await page.locator('.xp .seg button', { hasText: /^1080p$/ }).click(); await page.locator('.xp .seg button', { hasText: /^60$/ }).click();
+  await page.locator('.xp-f .btn.pri').click(); await page.waitForFunction(() => parseInt(document.querySelector('.xp-r > b')?.textContent ?? '0', 10) >= 12, undefined, { timeout: 60000 });
+  await die(); await shot('back-film');
+  check(/^The video was not finished\d+% · Our secret trip$/.test(await page.locator('.back').textContent()), 'a film that was cut short is named', await page.locator('.back').textContent());
+  await page.locator('.bk-o').click(); await page.waitForSelector('.xp-e'); await shot('cut-short');
+  const words = await page.locator('.xp-e').textContent(), foot = await page.locator('.xp-f .btn').allTextContents();
+  check(/closed before/.test(words) && /1080p\s60 · (9|[1-9]\d)%/.test(words) && /^Try again,Try in 1080p\s30$/.test(foot.join()), 'the export screen offers the same once more, or an easier size', `${words} | ${foot}`);
+  await page.locator('.xp .seg button', { hasText: /^480p$/ }).click(); await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 90000 }); await shot('made');
+  check(/854 × 480.*Made in \d+:\d\d/.test(await page.locator('.xp-b .hint').first().textContent()), 'the finished film says how long it took', await page.locator('.xp-b .hint').first().textContent());
+  await page.locator('.xp header .ib').click(); await page.waitForTimeout(300);
+  await die(); await page.locator('.back > .ib').click(); check(await count('.back') === 0, 'it can be put away'); await page.reload(); await page.waitForSelector('.draft'); check(await count('.back') === 0, 'and does not come back');
+  // what the app knows about it
+  await page.evaluate(() => { console.error(new Error('Nothing to be read in Our secret trip (count.mp4)')); });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); await page.locator('.rep textarea').fill('It closed\nwhen I tapped Export'); await shot('report');
+  const text = await page.locator('.rep pre').textContent();
+  check(/Kathrika 1\.0\.0, Android app/.test(text) && /closed at \d+ % of a film, 1080p 60/.test(text) && /480p 60, \d+ s long, made in [\d.]+ s with avc/.test(text) && /too little memory on the phone, 812 MB/.test(text) && /The last one: 1080 x 1920, \d+ s, 1 video, 1 effect|The last one: \d+ x \d+, \d+ s, 1 video/.test(text), 'the report tells what happened', text);
+  check(/Nothing to be read in \(name\) \(\(name\)(\.mp4)?\)/.test(text) && !/secret|count\.mp4/.test(text), 'but no names of files and projects');
+  await page.locator('.rep .btn.pri').click(); await page.waitForFunction(() => window.shared);
+  const sent = await page.evaluate(() => ({ ...window.shared, text: window.sent })); check(sent.mime === 'text/plain' && sent.text.startsWith('It closed\nwhen I tapped Export\n\nKathrika') && sent.text.endsWith(text), 'it goes to whom the person chooses, with their own words in front', sent.text.slice(0, 60));
+  await page.goBack(); await page.waitForTimeout(300); check(await count('.rep') === 0 && await count('.page.set') === 1, 'the back button closes it');
+  return { ...u, errors: [...u.errors.filter((e) => !/Out of memory/.test(e)), ...faults] };
+};
+
 /* ---- photo editor, collage, beat video, slideshow */
 FLOWS.photo = async () => {
   const u = await phone('photo', 'iPhone 14'), { page, check } = u, size = (f) => { const { width, height } = JSON.parse(probe(f, '-show_streams')).streams[0]; return `${width}x${height}`; };

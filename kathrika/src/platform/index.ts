@@ -214,6 +214,11 @@ export async function stayAwake(): Promise<() => void> {
   try { const l = await navigator.wakeLock.request('screen'); return () => void l.release().catch(() => {}); } catch { return () => {}; }
 }
 
+/** One time that the phone closed the app: when, why, how much memory it had, and which part of it. */
+export interface End { at: number; why: string; mb?: number; part?: string; text?: string }
+/** The last few times. Only Android tells, since version 11. */
+export const ends = async (): Promise<End[]> => { const k = cap()?.Plugins.Kathrika; return k?.ends ? ((await k.ends()) as { ends: End[] }).ends : []; };
+
 /** A long job that goes on while another app is on the screen. `tell` says how far it is. With words at the end, whoever is in another app then hears about it. */
 export interface Behind { tell(done: number): void; end(said?: { title: string; text: string }): void }
 /** Only the Android app can do that. It shows the job in the phone's messages meanwhile. */

@@ -82,6 +82,7 @@ public class MainActivity extends BridgeActivity {
                 long now = SystemClock.elapsedRealtime();
                 if (!bridge.getApp().isActive() || now - lastLoss < 10_000) return false;
                 lastLoss = now;
+                KathrikaPlugin.pageLost(detail.didCrash());
                 recreate();
                 return true;
             }

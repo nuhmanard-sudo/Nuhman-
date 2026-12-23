@@ -6,6 +6,7 @@ import { loadAssets } from '@/engine/media/assets';
 import { lighten, lightRules, useLight } from '@/engine/media/light';
 import { newMedia, newProject } from '@/engine/model';
 import { keepStorage } from '@/lib/db';
+import { listen } from '@/lib/notes';
 import { needsScreen } from '@/engine/stop';
 import { isIOS, native, onGiven } from '@/platform';
 import { loadMyFonts } from './ui/fontstore';
@@ -14,6 +15,7 @@ import { exporting } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
 import { receive } from './ui/receive';
+import { reporting } from './ui/report';
 import { ask, busy, chooseNone, closeProject, full, hush, leave, levels, multi, panel, prefs, project, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
@@ -41,6 +43,7 @@ function fitScreen() {
 function backButton() {
   const back = (): boolean => {
     if (ask.peek()) { ask.peek()!.done(null); ask.value = null; return true; }
+    if (reporting.peek()) { reporting.value = false; return true; }
     if (filming.peek()) { leaveCamera.peek()?.(); return true; }
     if (exporting.peek()) { exporting.value = false; return true; }
     if (full.peek()) { full.value = false; return true; }
@@ -64,6 +67,7 @@ setTileMaker((asset) => {
   try { drawThumb(newProject({ w: 640, h: 800, main: [newMedia(asset, 2, { fit: 'fill' })] }), 0.6, c); return c; } catch { return null; }
 });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+listen();
 fitScreen();
 backButton();
 void loadAssets().then(() => { onGiven(receive); return emptyOldBin(); });
@@ -75,7 +79,7 @@ const light = computed(() => prefs.value.light);
 lightRules(() => (exporting.peek() || filming.peek() || busy.peek() ? 'stop' : cutting.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
 needsScreen(isIOS);
 cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || document.hidden ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
-effect(() => { void screen.value; void exporting.value; void filming.value; hush(); });
+effect(() => { void screen.value; void exporting.value; void filming.value; void reporting.value; hush(); });
 effect(() => { void useLight(light.value); });
 effect(() => lighten(light.value ? project.value : null));
 

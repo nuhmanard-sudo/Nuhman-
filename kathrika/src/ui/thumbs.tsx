@@ -232,14 +232,14 @@ export function keepSnap(c: HTMLCanvasElement): string {
 /** Asset and time for a thumbnail near one end of a clip. */
 export const endOf = (m: MediaItem, side: 'start' | 'end') => newMedia(m.asset, 4, { in: srcTime(m, side === 'start' ? 0.1 : Math.max(0, m.dur - 0.1)), speed: 0.001, fit: 'fill', crop: m.crop, adj: m.adj, filter: m.filter, cut: m.cut });
 
-/** The cover as it is, or a moment near the start while none is chosen. */
-export function drawCover(p: Project, c: HTMLCanvasElement, side: number) {
+/** The cover as it is, or a moment near the start while none is chosen. False while a clip in it is still being opened. */
+export function drawCover(p: Project, c: HTMLCanvasElement, side: number): boolean {
   const k = side / Math.max(p.w, p.h), s = coverShot(p) ?? { p, at: Math.min(duration(p) * 0.3, 1.2) };
   c.width = Math.round(p.w * k); c.height = Math.round(p.h * k);
-  drawThumb(s.p, Math.min(s.at, duration(s.p) - 0.01), c);
+  return drawThumb(s.p, Math.min(s.at, duration(s.p) - 0.01), c);
 }
 setCoverMaker((p) => {
   if (!duration(p)) return null;
   const c = document.createElement('canvas');
-  try { drawCover(p, c, 260); return c.toDataURL('image/jpeg', 0.7); } catch { return null; }
+  try { const whole = drawCover(p, c, 260); return { url: c.toDataURL('image/jpeg', 0.7), whole }; } catch { return null; }
 });

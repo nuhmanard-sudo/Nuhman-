@@ -13,6 +13,7 @@ import { Icon, Logo } from './icons';
 import { lang, setLang, t } from './i18n';
 import { tabs } from './langs';
 import { backup, clearUnused, restore, unusedFiles } from './projects';
+import { reporting } from './report';
 import { busy, confirmBox, drafts, loadDrafts, prefs, say, sayKept, screen, setPref } from './state';
 import { IconBtn, Seg, Slider, Toggle } from './widgets';
 
@@ -81,6 +82,7 @@ export function SettingsPage() {
       <section class="abt">
         <h2>{t('about_app')}</h2>
         <div class="li"><Logo s={26} /><span>{lang.value === 'ml' ? 'കത്രിക' : 'Kathrika'} {version}<small>{t('free_sounds')}</small></span></div>
+        <button type="button" class="li" onClick={() => { reporting.value = true; }}><Icon n="warn" s={21} /><span>{t('report')}<small>{t('report_row')}</small></span><Icon n="next" s={18} /></button>
         <details><summary>{t('credits')}</summary><FontNames />{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>
     </div>

@@ -106,7 +106,7 @@ async function work() {
       copies.set(id, Promise.resolve(URL.createObjectURL(b)));
       lightened.value = { id };
     } catch (e) {
-      if (e instanceof Cancelled) { if (on && assets.peek().has(id)) todo.push(id); await sleep(500); } else { console.warn('no small copy of', a.name, e); without.add(id); }
+      if (e instanceof Cancelled) { if (on && assets.peek().has(id)) todo.push(id); await sleep(500); } else { console.warn('no small copy of a', a.mime, a.w, a.h, e); without.add(id); }
     }
   }
   busy = false;

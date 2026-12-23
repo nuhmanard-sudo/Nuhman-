@@ -8,6 +8,7 @@ import { Player } from '@/engine/player';
 import type { SaveResult } from '@/platform';
 import { t, type Str } from './i18n';
 import type { OwnLang } from './langs';
+import { isOpen } from './left';
 
 export type Screen = 'settings' | 'home' | 'templates' | 'fonts' | 'langs' | 'fml' | 'edit';
 export const screen = signal<Screen>('home');
@@ -151,7 +152,7 @@ export function leave() {
   thePlayer()?.seek(l.at);
 }
 
-export function openProject(p: Project) {
+export function openProject(p: Project, at = 0) {
   levels.value = [];
   past.length = future.length = 0; tag = ''; flags();
   chooseNone(); panel.value = null; view.value = null;
@@ -160,7 +161,8 @@ export function openProject(p: Project) {
   pps.value = Math.max(12, Math.min(80, end > 0 ? Math.max(1400 / end, 40) : 60));
   project.value = p;
   screen.value = 'edit';
-  thePlayer()?.seek(0);
+  thePlayer()?.seek(Math.min(at, end));
+  keepPlace();
 }
 export async function closeProject() {
   while (levels.peek().length) leave();
@@ -168,6 +170,12 @@ export async function closeProject() {
   thePlayer()?.pause();
   view.value = null; project.value = null; chooseNone(); panel.value = null;
   screen.value = 'home';
+  isOpen(null);
+}
+/** Writes down what is open and where the playhead stands, for the start after the phone has closed the app. */
+function keepPlace() {
+  const l = levels.peek()[0], p = l?.host ?? project.peek();
+  if (p) isOpen({ id: p.id, name: p.name, at: l ? l.at : now() });
 }
 
 /** Item to act on when nothing is chosen: the main clip under the playhead. */
@@ -180,8 +188,8 @@ export function clipAtHead(): Id | null {
 /* ------------------------------------------------------------------ saving */
 
 export interface Draft { id: Id; name: string; updated: number; dur: number; w: number; h: number; thumb?: string; photo?: boolean; trash?: number }
-/** Projects on the home screen, and those in the bin. */
-export const drafts = signal<Draft[]>([]), binned = signal<Draft[]>([]);
+/** Projects on the home screen, and those in the bin. `listed` once they have been read. */
+export const drafts = signal<Draft[]>([]), binned = signal<Draft[]>([]), listed = signal(false);
 let timer = 0, dirty = false;
 /** Something that belongs to the project has changed: it is written down again, with a new picture for the home screen. */
 export function keepSoon() { dirty = true; clearTimeout(timer); timer = window.setTimeout(saveNow, 900); }
@@ -193,23 +201,33 @@ export async function saveNow(): Promise<void> {
   if (!p || !dirty) return;
   dirty = false;
   if (!p.main.length && !p.layers.length && !p.audio.length) return;
+  keepPlace();
   try {
     await db.put('projects', p.id, p);
-    const thumb = coverOf?.(p);
-    if (thumb) await db.put('kv', 'thumb:' + p.id, thumb);
+    await keepCover(p);
   } catch { dirty = true; }
 }
-/** Set by the thumbnail renderer. */
-export let coverOf: ((p: Project) => string | null) | null = null;
+let coverTimer = 0;
+/** The small picture for the home screen. While a clip is still being opened this tries again: half a picture must not take the place of a good one. */
+async function keepCover(p: Project, tries = 0) {
+  clearTimeout(coverTimer);
+  const c = coverOf?.(p);
+  if (!c) return;
+  if (!c.whole && tries < 5) { coverTimer = window.setTimeout(() => { const now = whole(); keepCover(now?.id === p.id ? now : p, tries + 1).catch(() => {}); }, 700); return; }
+  await db.put('kv', 'thumb:' + p.id, c.url);
+  if (tries && screen.peek() === 'home') await loadDrafts();
+}
+/** Set by the thumbnail renderer. `whole` is false while something in the picture is still being opened. */
+export let coverOf: ((p: Project) => { url: string; whole: boolean } | null) | null = null;
 export const setCoverMaker = (f: typeof coverOf) => { coverOf = f; };
 
 export async function loadDrafts() {
   const list = await db.all<Project>('projects').catch(() => []);
   const thumbs = await Promise.all(list.map((p) => db.get<string>('kv', 'thumb:' + p.id).catch(() => undefined)));
   const every = list.map((p, i): Draft => ({ id: p.id, name: p.name, updated: p.updated, dur: duration(p), w: p.w, h: p.h, thumb: thumbs[i], photo: p.photo, trash: p.trash })).sort((a, b) => b.updated - a.updated);
-  drafts.value = every.filter((d) => !d.trash); binned.value = every.filter((d) => d.trash).sort((a, b) => b.trash! - a.trash!);
+  drafts.value = every.filter((d) => !d.trash); binned.value = every.filter((d) => d.trash).sort((a, b) => b.trash! - a.trash!); listed.value = true;
 }
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) void saveNow(); });
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) { keepPlace(); void saveNow(); } });
 
 /* ------------------------------------------------------------------ messages */
 

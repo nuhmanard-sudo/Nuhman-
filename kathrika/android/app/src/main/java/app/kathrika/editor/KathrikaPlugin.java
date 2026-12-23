@@ -1,6 +1,8 @@
 package app.kathrika.editor;
 
 import android.Manifest;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -70,6 +72,14 @@ public class KathrikaPlugin extends Plugin {
     private final List<Uri> handed = new ArrayList<>();
     /** What was chosen last in the phone's own picker. */
     private static volatile Uri[] chosen = {};
+    /** When the phone has last stopped the page while the app itself went on, and whether that was a crash. */
+    private static volatile long lost;
+    private static volatile boolean lostInCrash;
+    /** Android's reasons, by their numbers (ApplicationExitInfo). */
+    private static final String[] WHY = {
+        "unknown reason", "closed itself", "stopped by a signal", "too little memory on the phone", "crash", "crash in native code", "did not answer", "could not start", "a permission was changed",
+        "used too much", "closed by the person or by an update", "stopped by the person", "something it needs was closed", "other reason", "did not wake up again", "the app was changed", "the app was updated"
+    };
 
     private interface Job {
         void run() throws Exception;
@@ -93,6 +103,27 @@ public class KathrikaPlugin extends Plugin {
             if (photos != null) delete(photos);
             tidy();
         });
+    }
+
+    static void pageLost(boolean crashed) {
+        lost = System.currentTimeMillis();
+        lostInCrash = crashed;
+    }
+
+    /** The last few times that the phone has closed the app, for "Report a problem". Android tells since version 11. */
+    @PluginMethod
+    public void ends(PluginCall call) {
+        JSArray list = new JSArray();
+        if (lost > 0) list.put(new JSObject().put("at", lost).put("why", lostInCrash ? "crash" : WHY[3]).put("part", "the page"));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ActivityManager phone = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            for (ApplicationExitInfo end : phone.getHistoricalProcessExitReasons(null, 0, 6)) {
+                int why = end.getReason();
+                String part = end.getProcessName().contains(":") ? end.getProcessName().replaceAll("^[^:]*:|:.*", "") : "", words = end.getDescription();
+                list.put(new JSObject().put("at", end.getTimestamp()).put("why", why >= 0 && why < WHY.length ? WHY[why] : "reason " + why).put("mb", end.getRss() / 1024).put("part", part).put("text", words == null ? "" : words));
+            }
+        }
+        call.resolve(new JSObject().put("ends", list));
     }
 
     @PluginMethod

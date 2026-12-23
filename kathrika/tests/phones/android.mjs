@@ -174,6 +174,8 @@ const u = {
     // adb lends only what is in the address of the message itself, so the file is named there too
     console.log('     ' + sh(`am start -a android.intent.action.SEND -d ${uri} -t video/mp4 --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity 2>&1`).split('\n').slice(0, 3).join(' ').slice(0, 300));
   },
+  /** This phone remembers when and why it closed the app. */
+  closings: true,
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
   /** Whether the phone itself does not answer any more. */
   gone() { try { return execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } },

@@ -273,13 +273,23 @@ export async function use(u) {
     await u.shot('sound');
   });
 
+  // with a project open, as when a phone needs the memory for something else
   await part('the app closed and opened again', home, async () => {
     await sleep(800); await u.shot('drafts');
     const before = await u.run(count, '.draft');
+    await open('.ed .it.m', '.draft .dr-o'); await sleep(2500);
     await u.restart(); await u.until(there, '.hero', 40000); await u.until(there, '.draft', 15000).catch(() => {});
     check(before >= 1 && await u.run(count, '.draft') === before, 'drafts are there after the app was closed', before);
-    await open('.ed .it.m', '.draft .dr-o'); await sleep(2000); await u.shot('opened-again');
+    check(await u.until(there, '.back .dr-t img', 10000).catch(() => false), 'and it offers to go on where it was', await u.run(() => document.querySelector('.back')?.textContent ?? 'no card')); await u.shot('go-on');
+    await open('.ed .it.m', '.bk-o'); await sleep(2000); await u.shot('opened-again');
     check(await u.run(() => [...document.querySelectorAll('.it')].some((e) => /കേരളം/.test(e.textContent))), 'with its words');
+  });
+
+  await part('the report of a problem', home, async () => {
+    await open('.page.set', '.quick button', 'Settings'); await open('.rep .btn.pri:not([disabled])', '.li', 'Report a problem'); await u.shot('report');
+    const text = await u.run(() => document.querySelector('.rep pre').textContent);
+    console.log(text.replace(/^/gm, '     | '));
+    check(/^Kathrika \d/.test(text) && /480p \d+, \d+ s long, made in/.test(text) && (!u.closings || /Closed by the phone\n {2}\d.*by the person/.test(text)), 'a report of a problem says what the app and the phone know');
   });
 
   // everything that moves in it has to be drawn

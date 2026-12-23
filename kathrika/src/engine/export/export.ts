@@ -19,7 +19,7 @@ import { inMp4, track, waysFor, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
-export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[] }
+export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[]; /** What wrote it, and how often that had to begin anew. */ way?: string }
 export type Progress = (p: { stage: 'sound' | 'cut' | 'render' | 'finish'; done: number; left?: number }) => void;
 export { Cancelled };
 
@@ -163,7 +163,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
         sent += k;
       }
     };
-    let i = 0, pic: VideoSample | null = null, tries = 0, got = 0, was = timesAway();
+    let i = 0, pic: VideoSample | null = null, tries = 0, anew = 0, got = 0, was = timesAway();
     began = performance.now(); idle = 0;
     try {
       for (;;) try {
@@ -184,6 +184,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
         if (stop.aborted || e instanceof Cancelled || e instanceof Unlike || (i <= 12 && was === timesAway() && !gone())) throw e;
         if (reel.next > got || was !== timesAway()) { got = reel.next; tries = 0; }
         if (++tries > 3) throw e;
+        anew++;
         console.warn('a new encoder goes on', i, reel.next, e);
         pic?.close(); pic = null;
         await reel.drop();
@@ -203,7 +204,7 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
       throw e;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm';
-    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...frames.missing], uncut: [...frames.uncut] };
+    return { blob: sink ? sink.blob(mime) : new Blob([buffer!.buffer!], { type: mime }), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...frames.missing], uncut: [...frames.uncut], way: `${way.codec}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
   }
 }
 

@@ -8,8 +8,10 @@ import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, 
 import { Icon, Logo, type IconName } from './icons';
 import { lang, setLang, t } from './i18n';
 import { BIN_DAYS, binProjects, copyProject, deleteForever, keepTemplate, renameProject, unbin } from './projects';
+import { exporting } from './export';
+import { cutShort, isOpen, left } from './left';
 import { openBackup, saveBackup } from './settings';
-import { binned, confirmBox, drafts, loadDrafts, openProject, say, screen, type Draft } from './state';
+import { binned, confirmBox, drafts, listed, loadDrafts, openProject, say, screen, type Draft } from './state';
 import { goTemplates, TemplateCard } from './templates';
 import { clock } from './timeline';
 import { startFilming } from './camera';
@@ -33,6 +35,7 @@ export function Home() {
   return (
     <div class="page home">
       <header class="brand"><Logo s={34} /><h1>{lang.value === 'ml' ? 'കത്രിക' : 'Kathrika'}</h1><div class="seg sm"><button type="button" class={lang.value === 'ml' ? 'on' : ''} lang="ml" onClick={() => setLang('ml')}>മലയാളം</button><button type="button" class={lang.value === 'en' ? 'on' : ''} lang="en" onClick={() => setLang('en')}>English</button></div></header>
+      <Back />
       <button type="button" class="hero" onClick={async () => { const f = await chooseFiles(PICTURES); if (f.length) void newFromFiles(f); }}>
         <span class="cutline"><Icon n="cut" s={22} w={1.8} /></span><b>{t('new_project')}</b><small>{t('new_hint')}</small><i><Icon n="plus" s={26} w={2.2} /></i>
       </button>
@@ -68,5 +71,26 @@ export function Home() {
   );
 }
 
+/** The way back to what was open when the app was closed without a word: by the phone, by a fault, or by hand. */
+function Back() {
+  const l = left.value, d = drafts.value.find((x) => x.id === l?.id);
+  if (!l || (listed.value && !d)) return null;
+  const go = async () => {
+    const p = await db.get<Project>('projects', l.id).catch(() => undefined);
+    if (!p) return isOpen(null);
+    openProject(p, l.at);
+    if (l.film && !p.photo) { cutShort.value = l.film; exporting.value = true; }
+  };
+  return (
+    <div class="back">
+      <button type="button" class="bk-o" onClick={() => void go()}>
+        <span class="dr-t">{d?.thumb ? <img src={d.thumb} alt="" /> : <Icon n="video" s={24} />}</span>
+        <span class="bk-t"><b>{t(l.film ? 'film_cut' : 'carry_on')}</b><small dir="auto">{l.film ? `${Math.round(l.film.done * 100)}% · ` : ''}{l.name || t('untitled')}</small></span>
+        <Icon n="next" s={20} />
+      </button>
+      <button type="button" class="ib" aria-label={t('close')} onClick={() => isOpen(null)}><Icon n="close" s={18} /></button>
+    </div>
+  );
+}
 const day = (n: number) => new Date(n).toLocaleDateString(lang.value === 'ml' ? 'ml' : undefined, { day: 'numeric', month: 'short', year: new Date(n).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 const Shot = ({ d }: { d: Draft }) => <span class="dr-t">{d.thumb ? <img src={d.thumb} alt="" /> : <Icon n="video" s={26} />}<em>{d.photo ? <Icon n="image" s={13} /> : clock(d.dur)}</em></span>;
