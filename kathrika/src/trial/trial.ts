@@ -137,13 +137,13 @@ async function sound(film: Blob, p: Project, secs: number, stop: AbortSignal): P
 }
 
 const HEAT = ['fine', 'light', 'moderate', 'severe', 'critical', 'emergency', 'shutdown'], CELLS = ['fine', 'fair', 'serious', 'critical'];
-/** How warm the phone became: Android tells the battery's degrees and a level of 0 to 6, an iPhone only a level of 0 to 3. */
+/** How warm the phone became: Android tells the battery's degrees and a level of 0 to 6, an iPhone only a level of 0 to 3. Too warm is where the phone itself slows down, or a battery of 48 degrees. */
 function warmth(l: Condition[]): Part[] {
   const a = l[0], b = l.at(-1);
   if (!a || !b) return [];
   const ios = native() === 'ios', words = ios ? CELLS : HEAT, most = Math.max(...l.map((x) => x.battery ?? 0)), heat = Math.max(...l.map((x) => x.heat ?? 0)), low = Math.min(...l.map((x) => x.free ?? Infinity));
   return [{
-    id: 'heat', ok: heat < (ios ? 2 : 3) && most < 45, says: a.battery ? `${a.battery.toFixed(0)}° → ${most.toFixed(0)}°` : `warm_${Math.min(3, heat)}`,
+    id: 'heat', ok: heat < (ios ? 2 : 3) && most < 48, says: a.battery ? `${a.battery.toFixed(0)}° → ${most.toFixed(0)}°` : `warm_${Math.min(3, heat)}`,
     more: [
       a.battery ? `battery ${a.battery.toFixed(1)}° before, at most ${most.toFixed(1)}°` : '', a.heat === undefined ? '' : `the phone calls its warmth ${words[a.heat]} before, ${words[heat]} at most`,
       a.level === undefined ? '' : `battery ${a.level} % full, then ${b.level} %${b.plugged ? ', on a charger' : ''}`, Number.isFinite(low) ? `${size(a.free ?? 0)} of ${size(a.memory ?? 0)} memory free before, at least ${size(low)}` : a.memory ? `${size(a.memory)} memory` : '',
@@ -167,7 +167,9 @@ async function film(secs: number, on: (step: Step, done: number) => void, stop: 
       behind?.tell(done);
       on('film', done);
     }, stop);
-    const took = since(), tenth = (i: number) => tenths[i + 1] - tenths[i], lost = [...r.missing, ...(r.silent ?? [])].length;
+    const took = since();
+    if (tenths.length === 10) tenths.push(took); // the last picture may not have been told
+    const tenth = (i: number) => tenths[i + 1] - tenths[i], lost = [...r.missing, ...(r.silent ?? [])].length;
     const l: Part[] = [{
       id: 'film', ok: !lost, says: clock(took),
       more: `${r.w} x ${r.h}, ${FPS} fps, ${secs} s, made in ${took.toFixed(1)} s${secs >= 120 && tenths.length > 10 ? ` (its first tenth in ${tenth(0).toFixed(1)} s, its last in ${tenth(9).toFixed(1)} s)` : ''} with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${lost ? ', files missing' : ''}`,
