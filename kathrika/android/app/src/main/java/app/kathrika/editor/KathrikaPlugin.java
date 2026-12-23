@@ -8,13 +8,16 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.system.ErrnoException;
@@ -168,6 +171,29 @@ public class KathrikaPlugin extends Plugin {
     public void room(PluginCall call) {
         File here = getContext().getFilesDir();
         call.resolve(new JSObject().put("free", here.getUsableSpace()).put("all", here.getTotalSpace()).put("copies", straight() ? 2 : 3).put("kept", Keep.kept()).put("how", Keep.how()));
+    }
+
+    /** How the phone feels, for "Test this phone": the battery's degrees, what the phone says about its warmth (0 is fine, from 3 on it slows down), how full the battery is, and the memory. */
+    @PluginMethod
+    public void condition(PluginCall call) {
+        Context context = getContext();
+        JSObject says = new JSObject();
+        Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); // nobody listens: this only reads what was said last
+        if (battery != null) {
+            int tenths = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE), level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), full = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+            if (tenths != Integer.MIN_VALUE) says.put("battery", tenths / 10.0);
+            if (level >= 0 && full > 0) says.put("level", Math.round(level * 100f / full));
+            says.put("plugged", battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0);
+        }
+        PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power != null) says.put("heat", power.getCurrentThermalStatus());
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        ActivityManager apps = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        if (apps != null) {
+            apps.getMemoryInfo(memory);
+            says.put("free", memory.availMem).put("memory", memory.totalMem);
+        }
+        call.resolve(says);
     }
 
     /** Puts some room aside while the phone has plenty. With `use` it goes, so that the last changes still fit on a phone that is full. */

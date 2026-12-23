@@ -257,6 +257,10 @@ export const room = async (): Promise<Room | null> => { const k = cap()?.Plugins
 /** Some room that the app puts aside on the phone while there is plenty. `use` lets go of it, and says whether there was any. */
 export const reserve = async (use = false): Promise<boolean> => { const k = cap()?.Plugins.Kathrika; return !!k?.reserve && !!((await k.reserve({ use })) as { freed?: boolean }).freed; };
 
+/** How the phone feels: its battery in degrees, what the phone itself says about its warmth (0 is fine; Android goes up to 6, an iPhone to 3), how full the battery is, and its memory. */
+export interface Condition { battery?: number; heat?: number; level?: number; plugged?: boolean; free?: number; memory?: number }
+export const condition = async (): Promise<Condition | null> => { const k = cap()?.Plugins.Kathrika; return k?.condition ? ((await k.condition()) as Condition) : null; };
+
 /** One time that the phone closed the app: when, why, how much memory it had, and which part of it. */
 export interface End { at: number; why: string; mb?: number; part?: string; text?: string }
 /** The last few times. Only Android tells, since version 11. */

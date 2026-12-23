@@ -3,7 +3,6 @@
  * Unlike the tests in ../e2e this uses the real app: its own web view, the phone's keyboard, picker, camera and gallery.
  */
 import { zipSync } from 'fflate';
-import { compare, drawAll, judge, script, wanted } from '../looks/looks.mjs';
 
 let failed = 0;
 export const check = (ok, what, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${extra !== '' ? `  (${extra})` : ''}`); return ok; };
@@ -487,17 +486,25 @@ export async function use(u) {
     await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');
   });
 
-  // a graphics chip can do other things than the one of a computer, so everything that the app can draw is drawn once and compared
-  await part('every look', home, async () => {
-    const t0 = Date.now(), code = await script(), want = wanted(), all = Object.keys(want).length;
-    for (let i = 0; i < code.length; i += 3e5) await u.run((s, more) => { window.looksCode = more ? window.looksCode + s : s; }, code.slice(i, i + 3e5), i > 0);
-    await u.run(() => { const s = window.looksCode; delete window.looksCode; (0, eval)(s); });
-    const got = await drawAll(u.run, 30, 1200), n = Object.keys(got).length, tried = Object.fromEntries(Object.entries(want).filter(([id]) => id in got));
-    const far = Object.keys(tried).filter((id) => got[id][0] !== '!').map((id) => compare(tried[id], got[id]).apart).sort((a, b) => a - b), at = (k) => far[Math.min(far.length - 1, Math.floor(far.length * k))]?.toFixed(2);
-    console.log(`     ${n} of ${all} looks drawn in ${Math.round((Date.now() - t0) / 1000)} s; from what they should be they are ${at(0.5)} apart in the middle, ${at(0.9)} for nine of ten, ${at(0.99)} for 99 of a hundred, ${at(1)} at most`);
-    const bad = judge(tried, got, 4, 20);
-    for (const x of bad.slice(0, 60)) console.log(`       ${x.id}: ${x.why}`);
-    check(n === all && !bad.length, `everything that the app can draw looks as it should: effects, transitions, filters, words, stickers`, `${bad.length} do not, ${all - n} were not tried`);
+  // every phone has chips of its own. The app draws all it can once, makes a film and reads it back, as anybody can with "Test this phone"
+  await part('a test of the phone by the app itself', home, async () => {
+    await open('.page.set', '.quick button', 'Settings'); await open('.trl-b .btn', '.li', 'Test this phone'); await u.shot('test');
+    const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`, now = () => u.run(() => (document.querySelector('.trl-n')?.innerText ?? '').replace(/\s+/g, ' ')).catch((e) => `no answer: ${e.message.slice(0, 80)}`);
+    await u.tap('.trl-b .btn', 'Short test'); await u.until(there, '.trl-n', 20000).catch(() => {});
+    for (let told = Date.now(), was = ''; Date.now() - t0 < 1500000; await sleep(3000)) {
+      const says = await now();
+      if (!says) break;
+      if (says.replace(/ \d+%$/, '') !== was.replace(/ \d+%$/, '') || Date.now() - told > 60000) { console.log(`     after ${since()}: ${says}`); told = Date.now(); was = says; }
+    }
+    await sleep(800); await u.shot('tested');
+    const x = await u.run(() => JSON.parse(localStorage.getItem('kathrika.trial') ?? 'null')), says = await u.run(() => document.querySelector('.trl-r')?.textContent ?? 'nothing'), by = (id) => x?.parts?.find((p) => p.id === id);
+    for (const p of x?.parts ?? []) console.log(`     ${p.ok ? 'ok   ' : 'WRONG'} ${p.id}: ${p.more}`);
+    const looks = by('looks'), film = by('film'), pics = by('pictures'), sound = by('sound');
+    check(!!looks?.ok && looks.n.close === looks.n.all, 'everything that the app can draw looks as it should: effects, transitions, filters, words, stickers', looks?.n ? `${looks.n.all - looks.n.close} of ${looks.n.all} do not, the furthest is ${looks.n.most.toFixed(1)} apart, drawn in ${Math.round(looks.n.secs)} s` : looks?.more ?? says);
+    check(!!film?.ok, 'it makes a film with cuts, filters, transitions, words and music', film?.more ?? says);
+    check(!!pics?.ok, 'every picture of that film is the one that belongs there', pics?.more ?? says);
+    check(!!sound?.ok, 'and its sound is where its pictures are', sound?.more ?? says);
+    check(x?.took > 0 && says === 'Everything that was tested is right.', 'the app says what it found', `${says} (${since()})`);
   });
   await home();
 }

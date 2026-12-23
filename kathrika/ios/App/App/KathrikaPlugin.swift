@@ -22,6 +22,7 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "awake", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "room", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "reserve", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "condition", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "given", returnType: CAPPluginReturnPromise)
     ]
 
@@ -226,6 +227,21 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         call.resolve(["free": free, "all": all, "copies": 2])
+    }
+
+    /// How the phone feels, for "Test this phone": what it says about its warmth (0 is fine, from 2 on it slows down), how full the battery is, and the memory.
+    @objc func condition(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let phone = UIDevice.current
+            phone.isBatteryMonitoringEnabled = true
+            var says: [String: Any] = [
+                "heat": ProcessInfo.processInfo.thermalState.rawValue,
+                "memory": Double(ProcessInfo.processInfo.physicalMemory),
+                "plugged": phone.batteryState == .charging || phone.batteryState == .full
+            ]
+            if phone.batteryLevel >= 0 { says["level"] = Int((phone.batteryLevel * 100).rounded()) }
+            call.resolve(says)
+        }
     }
 
     /// Puts some room aside while the phone has plenty. With `use` it goes, so that the last changes still fit on a phone that is full.

@@ -70,6 +70,7 @@ export function SettingsPage() {
         <h2>{t('about_app')}</h2>
         <div class="li"><Logo s={26} /><span>{appName()} {version}<small>{t('free_sounds')}</small></span></div>
         <button type="button" class="li" onClick={() => { reporting.value = true; }}><Icon n="warn" s={21} /><span>{t('report')}<small>{t('report_row')}</small></span><Icon n="next" s={18} /></button>
+        <button type="button" class="li" onClick={() => { reporting.value = true; }}><Icon n="check" s={21} /><span>{t('trial')}<small>{t('trial_row')}</small></span><Icon n="next" s={18} /></button>
         {ad?.has && (ad.choices ? <button type="button" class="li" onClick={() => void adChoices()}><Icon n="lock" s={21} /><span>{t('ad_choices')}<small>{t('ads_hint')}</small></span><Icon n="next" s={18} /></button> : <div class="li"><Icon n="info" s={21} /><span>{t('ads')}<small>{t('ads_hint')}</small></span></div>)}
         <details><summary>{t('credits')}</summary><FontNames />{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>

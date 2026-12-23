@@ -10,10 +10,12 @@ import { waysFor } from '@/engine/export/ways';
 import { db, durable, waiting } from '@/lib/db';
 import { notes, type Note } from '@/lib/notes';
 import { canShare, copyText, ends, hosted, native, room, saveFile, shareFile } from '@/platform';
+import { trial, trialFacts } from '@/trial/trial';
 import { adFacts } from './ads';
 import { Icon } from './icons';
 import { lang, t } from './i18n';
 import { say, sayKept, thePlayer, whole } from './state';
+import { Trial } from './trial';
 
 export const reporting = signal(false);
 
@@ -58,6 +60,7 @@ async function facts(): Promise<string> {
     ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     `Projects: ${all.length}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
+    ...(trial.peek() ? ['', `Test of this phone, ${when(trial.peek()!.at)}`, ...trialFacts()] : []),
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),
     ...(starts.length ? ['', 'Starts after the app had been closed', ...lines(starts)] : []),
     ...(closed?.length ? ['', 'Closed by the phone', ...closed.map((x) => `  ${when(x.at)}  ${x.why}${x.mb ? `, ${x.mb} MB` : ''}${x.part ? `, ${x.part}` : ''}${x.text ? `: ${x.text}` : ''}`)] : []),
@@ -67,14 +70,15 @@ async function facts(): Promise<string> {
 }
 
 export function Report() {
-  const told = useSignal(''), known = useSignal(''), text = `${told.value.trim() ? `${told.value.trim()}\n\n` : ''}${known.value}`;
-  useEffect(() => { let here = true; facts().then((x) => { if (here) known.value = x; }, (e) => { known.value = String(e); }); return () => { here = false; }; }, []);
+  const told = useSignal(''), known = useSignal(''), text = `${told.value.trim() ? `${told.value.trim()}\n\n` : ''}${known.value}`, look = () => void facts().then((x) => { known.value = x; }, (e) => { known.value = String(e); });
+  useEffect(look, []);
   const file = () => new Blob([text], { type: 'text/plain' }), name = `Kathrika ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.txt`, share = canShare(new Blob(['.'], { type: 'text/plain' }), name);
   return (
     <div class="xp rep" role="dialog" aria-label={t('report')}>
       <header class="top"><button type="button" class="ib" aria-label={t('close')} onClick={() => { reporting.value = false; }}><Icon n="close" /></button><b>{t('report')}</b></header>
       <div class="xp-b">
         <label class="rep-w">{t('what_happened')}<textarea class="in" rows={4} dir="auto" value={told.value} onInput={(e) => { told.value = e.currentTarget.value; }} /></label>
+        <Trial onEnd={look} />
         <h3>{t('report_facts')}</h3>
         <p class="hint">{t('report_hint')}</p>
         <pre lang="en" dir="ltr">{known.value || '…'}</pre>

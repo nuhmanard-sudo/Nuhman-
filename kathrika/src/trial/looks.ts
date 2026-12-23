@@ -1,6 +1,6 @@
 /**
  * Draws every look of the app small: effects, transitions, filters, animations, stickers, words and what can be done to a clip. What a phone's graphics chip makes of them can then be
- * compared with how they should be, which is kept in looks.json. The browser tests open looks.html; the tests on the phones put this file into the app's own web view (see looks.mjs).
+ * compared with how they should be, which is kept in looks.json (made by KEEP=1 npm run e2e -- looks).
  */
 import * as D from '@/data';
 import { TITLES } from '@/data/titles';
@@ -29,24 +29,27 @@ function drawn(w: number, h: number, sky: [string, string], shirt: string, groun
   x.fillStyle = '#1b1512'; x.beginPath(); x.arc(5.4, 8.9, 1.5, 3.3, 6.1); x.fill();
   return c;
 }
-const PICS = {
+const paint = () => ({
   a: drawn(540, 960, ['#2b6cb0', '#f6ad55'], '#c53030'), b: drawn(540, 960, ['#1a202c', '#6b46c1'], '#d69e2e', '#1f5f6b'),
   small: drawn(90, 160, ['#2b6cb0', '#f6ad55'], '#c53030'), photo: drawn(1440, 2560, ['#2b6cb0', '#f6ad55'], '#c53030'), wide: drawn(640, 360, ['#2b6cb0', '#f6ad55'], '#c53030'), key: drawn(540, 960, ['#10c040', '#10c040'], '#c53030', '#10c040'),
-};
+});
+let painted: ReturnType<typeof paint> | undefined;
+/** They are made when they are first needed, and go again with `end`. */
+const pics = () => (painted ??= paint());
 const grounds = new Map<string, HTMLCanvasElement>();
 function ground(c: string): HTMLCanvasElement { let e = grounds.get(c); if (!e) { e = document.createElement('canvas'); e.width = e.height = 4; const x = e.getContext('2d')!; x.fillStyle = c; x.fillRect(0, 0, 4, 4); grounds.set(c, e); } return e; }
 /** What stays when somebody is cut out: the person, with a soft edge. */
 const person = (() => { const w = 36, h = 64, v = new Uint8Array(w * h); for (let i = 0; i < v.length; i++) { const x = ((i % w) + 0.5) / 4 - 5.4, y = (Math.floor(i / w) + 0.5) / 4, d = Math.min(Math.hypot(x, y - 9.4) - 1.7, Math.max(Math.abs(x) - 1.8, 11 - y)); v[i] = Math.max(0, Math.min(255, 128 - d * 400)); } return { w, h, v, ver: '1' }; })();
 /** What else the app may know about the picture of a clip. */
-const MORE: Record<string, Partial<FrameIn>> = {
-  still: { still: true }, steady: { stab: [0.03, -0.02, 0.05, 1.1] }, gain: { gain: 1.4 }, slow: { mix: 0.4, then: { key: 'then', src: PICS.b, ver: 1 } }, side: { rot: 1 }, cut: { cut: person },
-};
+const more = (what: string): Partial<FrameIn> | undefined => ({
+  still: { still: true }, steady: { stab: [0.03, -0.02, 0.05, 1.1] }, gain: { gain: 1.4 }, slow: { mix: 0.4, then: { key: 'then', src: pics().b, ver: 1 } }, side: { rot: 1 }, cut: { cut: person },
+} as Record<string, Partial<FrameIn>>)[what];
 const frames: FrameProvider = (m, t, p) => {
   if (m.sub) return { key: m.asset, w: m.sub.w, h: m.sub.h, sub: { p: inner(m), t } };
   if (m.asset.startsWith('scene:')) return { key: m.asset, w: p.w, h: p.h, scene: { id: m.asset.slice(6), t, seed: 1 } };
   if (m.asset.startsWith('color:')) return { key: m.asset, w: p.w, h: p.h, src: ground(m.asset.slice(6)), ver: 1 };
-  const [name, more] = m.asset.split('?'), src = PICS[name as keyof typeof PICS];
-  return { key: m.asset, w: src.width, h: src.height, src, ver: 1, ...MORE[more] };
+  const [name, how] = m.asset.split('?'), src = pics()[name as keyof ReturnType<typeof paint>];
+  return { key: m.asset, w: src.width, h: src.height, src, ver: 1, ...more(how) };
 };
 
 /* ---------------------------------------------------------------- the looks */
@@ -123,10 +126,10 @@ const W = 144, H = 256, X = 5, Y = 8;
 let list: Look[] | undefined, comp: Compositor | undefined;
 
 /** The names of all looks, in their order. */
-const names = () => (list ??= all()).map((l) => l[0]);
+export const names = () => (list ??= all()).map((l) => l[0]);
 
 /** Draws `n` looks from number `from` on. For each: the middle colour of 5 × 8 fields as red, green and blue, in base64; or, after a "!", what went wrong. */
-async function draw(from: number, n: number): Promise<Record<string, string>> {
+export async function draw(from: number, n: number): Promise<Record<string, string>> {
   const out: Record<string, string> = {}, some = (list ??= all()).slice(from, from + n).map(([id, make, t, o]) => ({ id, p: make(), t, o })), need = [...STICKER_FONTS];
   for (const { p } of some) for (const x of [p, ...p.main.flatMap((m) => m.sub ?? [])]) for (const l of x.layers) if (l.kind === 'text') need.push({ id: l.style.font, weight: l.style.weight }, ...(l.marks ?? []).map((m) => ({ id: m.font ?? l.style.font, weight: m.weight ?? l.style.weight })));
   await loadFonts(need.map((f) => ({ ...f, text: WORDS + 'كيرالا' })));
@@ -150,6 +153,8 @@ async function draw(from: number, n: number): Promise<Record<string, string>> {
   return out;
 }
 /** Lets the memory go. */
-const end = () => { comp?.dispose(); comp = undefined; };
-
-Object.assign(window, { looks: { names, draw, end } });
+export function end() {
+  comp?.dispose(); comp = undefined; list = undefined;
+  for (const c of [...Object.values(painted ?? {}), ...grounds.values()]) c.width = 0;
+  painted = undefined; grounds.clear();
+}

@@ -841,6 +841,55 @@ FLOWS.closed = async () => {
 };
 
 /* ---- photo editor, collage, beat video, slideshow */
+/** "Test this phone": the app draws all it can, makes a film and reads it back, and says what it found. */
+FLOWS.trial = async () => {
+  const u = await phone('trial'), { page, check } = u;
+  // an Android phone that tells how warm it is, and gets a little warmer
+  await page.addInitScript(() => {
+    const none = async () => ({}); let asked = 0;
+    window.told = [];
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x, Plugins: { Kathrika: {
+      tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: none, ends: async () => ({ ends: [] }), working: async (o) => { window.told.push(o); return {}; },
+      condition: async () => ({ battery: 31 + Math.min(6, asked++ * 2), heat: asked > 3 ? 1 : 0, level: 80 - Math.min(3, asked), plugged: false, free: 2.1e9, memory: 6e9 }),
+    } } };
+  });
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('kathrika.trial') ?? 'null')), rows = () => page.locator('.trl li').evaluateAll((l) => l.map((e) => `${e.className ? 'WRONG ' : ''}${e.innerText.replace(/\s+/g, ' ')}`));
+  await u.home(); await u.press('Settings'); await page.locator('.li', { hasText: 'Test this phone' }).click(); await page.waitForSelector('.trl-b .btn'); await u.shot('before');
+  check(await page.locator('.trl-b .btn').allInnerTexts().then((l) => l.join()) === 'Short test,With a 10-minute video' && await u.count('.trl li', 0), 'there is a short test and one with a long video');
+  // begun and stopped: nothing counts
+  await page.locator('.trl-b .btn').first().click(); await page.waitForSelector('.trl-n'); await u.wait(1500); await u.shot('going');
+  check(/^Drawing every effect\s*\d+%/.test(await page.locator('.trl-n').innerText()) && (await kept())?.took === undefined, 'it says what it is doing', await page.locator('.trl-n').innerText());
+  await u.press('Stop'); await page.waitForSelector('.trl-b .btn');
+  check(await kept() === null && await u.count('.trl li, .trl-r', 0), 'stopped, it leaves nothing behind');
+  // all of it
+  const t0 = Date.now();
+  await page.locator('.trl-b .btn').first().click(); await page.waitForSelector('.trl-n');
+  await page.waitForSelector('.trl-n >> text=Making the test video', { timeout: 300000 });
+  check(await page.evaluate(() => window.told.some((o) => o.on && o.title === 'Making the test video')), 'the phone is told that a film is being made, so that it lets the app go on', JSON.stringify(await page.evaluate(() => window.told.slice(0, 2))));
+  await page.waitForSelector('.trl-r', { timeout: 420000 }); await u.shot('after');
+  const x = await kept(), l = await rows(), by = (id) => x.parts.find((p) => p.id === id), text = await page.locator('.rep pre').innerText();
+  check(await page.locator('.trl-r').innerText() === 'Everything that was tested is right.' && l.length === 5 && !l.some((r) => r.startsWith('WRONG')), 'at the end it says that all is right', `${l.join(' | ')} (${Math.round((Date.now() - t0) / 1000)} s)`);
+  check(by('looks').n.all > 1500 && by('looks').n.close === by('looks').n.all && /^Effects, filters and text that are right \d+ \/ \d+$/.test(l[0]), 'every look was drawn, and is as it should be', by('looks').more);
+  check(by('film').ok && /^A video of 00:16 was made in \d\d:\d\d$/.test(l[1]) && by('film').n.bytes > 3e6, 'a film was made, with the time it took', by('film').more);
+  check(by('pictures').n.there === 480 && by('pictures').n.looked === 8 && by('pictures').n.right === 8 && by('pictures').n.colours < 16, 'its pictures are the ones that belong there, in their colours', by('pictures').more);
+  check(by('sound').n.found === by('sound').n.beeps && by('sound').n.beeps >= 12 && by('sound').n.off < 10 && Math.abs(by('sound').n.long - 16) < 0.05, 'and its sound is where its pictures are', by('sound').more);
+  check(l[4] === 'Warmth of the phone 31° → 37°' && /battery 31\.0° before, at most 37\.0°; the phone calls its warmth fine before, light at most; battery 79 % full, then 77 %; 2\.1 GB of 6\.0 GB memory free/.test(by('heat').more), 'it says how warm the phone became', by('heat').more);
+  check(/^Test of this phone, 20\d\d-.*\n {2}ok {5}looks: .*\n {2}ok {5}film: .*\n {2}ok {5}pictures: .*\n {2}ok {5}sound: .*\n {2}ok {5}heat: .*\n {2}all of it took \d+ s$/m.test(text), 'all of that stands in the report', text.slice(text.indexOf('Test of this phone')).slice(0, 300));
+  check(await page.evaluate(() => window.told.at(-1).on === false) && await page.evaluate(async () => { const a = await import('/src/engine/media/assets.ts'), f = await import('/src/engine/export/filmFile.ts'); return a.assets.value.size + (await f.clearFilms(0) ?? 0); }) === 0, 'nothing of the test stays on the phone');
+  // iPhones before iOS 26 cannot decode sound piece by piece: there every stretch is decoded as a small file of its own
+  const heard = await page.evaluate(async () => {
+    const T = await import('/src/trial/trial.ts'), clip = await (await fetch('data/trial.mp4')).blob(), A = window.AudioDecoder, out = [];
+    for (const old of [false, true]) { if (old) delete window.AudioDecoder; try { out.push(await T.beepsAt(clip, [1, 2, 3, 4, 5, 6, 7, 7.5])); } finally { window.AudioDecoder = A; } }
+    return out;
+  });
+  check(heard.every((x) => x.late.length === 7 && x.none.join() === '7.5' && x.late.every((v) => Math.abs(v) < 3)), 'a phone that cannot decode sound piece by piece finds the beeps just as well', JSON.stringify(heard.map((x) => x.late.map((v) => +v.toFixed(2)))));
+  // a phone that closes the app in the middle of it
+  await page.evaluate(() => localStorage.setItem('kathrika.trial', JSON.stringify({ at: Date.now(), secs: 600, step: 'film', done: 0.42, parts: [JSON.parse(localStorage.getItem('kathrika.trial')).parts[0]] })));
+  await u.home(); await u.press('Settings'); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); await u.shot('closed');
+  check(await page.locator('.trl-r.bad').innerText() === 'The app was closed during the last test. The report says where.' && await u.count('.trl li', 1) && /WRONG {2}the app was closed at 42 % of the film of 600 s/.test(await page.locator('.rep pre').innerText()), 'when the app was closed during a test, it says where', await page.locator('.rep pre').innerText().then((t) => t.slice(t.indexOf('Test of this phone')).slice(0, 400)));
+  return u;
+};
+
 FLOWS.photo = async () => {
   const u = await phone('photo', 'iPhone 14'), { page, check } = u, size = (f) => { const { width, height } = JSON.parse(probe(f, '-show_streams')).streams[0]; return `${width}x${height}`; };
   await u.home(); await u.files(['photo.jpg'], () => u.press('Photo editor')); await page.waitForSelector('.ed.photo'); await u.wait(700);

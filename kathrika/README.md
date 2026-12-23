@@ -61,7 +61,8 @@ npm run build        # the finished web page, in dist/
 npx vite build --mode page    # the same for a claude.ai page, in dist-page/
 ```
 
-When something is meant to look different from now on, or there is something new to choose from: `KEEP=1 npm run e2e -- looks` takes the looks of today as the new measure.
+When something is meant to look different from now on, or there is something new to choose from: `KEEP=1 npm run e2e -- looks` takes the looks of today as the new measure
+(`src/trial/looks.json`). The difference in that file shows what has changed: only what was meant to may be in it.
 
 The browser tests need [Playwright](https://playwright.dev) with Chromium, and ffmpeg. Phones only allow the camera and the microphone on pages with https.
 
@@ -75,8 +76,9 @@ The Android app runs in the web view of the phone, which is often an older Chrom
 | `src/data` | Everything to choose from: templates, effects, transitions, filters, animations, stickers, sounds, music, fonts, languages. `scripts.json` says which letters each writing needs |
 | `src/ui` | The screens. All words in English and Malayalam are in `i18n.ts` |
 | `src/platform` | What differs between a phone app, a web page and a claude.ai page |
+| `src/trial` | "Test this phone": every look drawn small (`looks.ts`) beside how it should be (`looks.json`), and a film whose pictures and sound are read back (`film.ts`, `trial.ts`) |
 | `android`, `ios` | The two apps around the web page |
-| `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens. `phones` does the same with the finished apps, on an Android phone or a simulated one and on a simulated iPhone, see [PACKAGING.md](docs/PACKAGING.md). `looks` knows how every effect, transition, filter, sticker and so on should look; browser and phones are compared with it |
+| `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens. `phones` does the same with the finished apps, on an Android phone or a simulated one and on a simulated iPhone, see [PACKAGING.md](docs/PACKAGING.md). The last step on the phones is the app's own "Test this phone" |
 | `tools` | Helpers, below |
 
 A project is plain data: every editing step takes one and returns a new one. The preview, the small pictures and the export draw it with the same code, so
@@ -87,6 +89,7 @@ what you see is what you get.
 | `node tools/sheet.mjs template out.png` | A picture of many templates at once, to look at. Also for `fx`, `trans`, `anim`, `textanim`, `filter`, `sticker`, `scene`, `textpreset`, `title` |
 | `node tools/sound-lengths.mjs` | Measures the sound effects. Run it after adding or changing one |
 | `node tools/icons.mjs` | Draws the app icons and start pictures |
+| `node tools/trial-clip.mjs` | Makes `public/data/trial.mp4`, the clip that "Test this phone" cuts its film from: its pictures say which ones they are, and it beeps every second. Needs ffmpeg |
 | `node tools/sounds.mjs <SFX Kit> <earshot>` | Packs the recorded sound effects into `public/sounds`. Their names in both languages are in `tools/sounds/names.txt`: run it after changing them. Where the two folders come from is written in the tool |
 | `node tools/music-list.mjs <incompetech.json>` | Writes the list of the online music. Where that file comes from is written in the tool |
 | `python3 -I tools/nets.py <folder> public/nets` | Turns the networks that find people and things in a picture into the small files the app reads. Where they come from is written in the tool |
@@ -107,6 +110,7 @@ The Python tools say at their top which packages they need.
 - A phone may close the app at any time. What is open is written down after every change (`src/ui/left.ts`), so the next start offers to go on at the same place, or to make a video again that was cut short. What went wrong lately stays on the phone (`src/lib/notes.ts`) and is shown under "Report a problem" (`src/ui/report.tsx`).
 - On a phone without room left a browser breaks off in the middle of writing, and a web view may clear everything that a page has stored. So the storage (`src/lib/db.ts`) leaves the last of the room alone, keeps in memory what does not fit until it does, and the app says so as long as that lasts (`src/ui/room.tsx`). The Android app also has its projects marked as to be kept, which a page cannot do there, and puts 16 MB aside for the last changes (`Keep.java`, `reserve` in `KathrikaPlugin.java`).
 - Long films, small copies and long recordings are written into a file of the page while they are made (`src/engine/export/filmFile.ts`): what a page keeps in the ordinary way lies in memory on an iPhone, and on a simulated Android phone more than 168 MB could not be read back. Whoever holds such a film calls `letGo` when it is stored somewhere else or not needed any more. Where a browser has no such files, or when one breaks, the film is made in the ordinary way.
+- Every phone has a graphics chip, a video encoder and a sound encoder of its own, and each of them can do something differently. "Test this phone" (Settings, or "Report a problem") finds that out on the phone itself: it draws all 1,521 looks and compares them with `src/trial/looks.json`, makes a film of 16 seconds or of 10 minutes, counts its pictures, reads the number that stands in each one it looks at, measures how far the beeps are from their pictures, and notes the time and how warm the phone became. The result goes into the report, nothing into the gallery.
 - The preview is smaller than the film (`QUALITY` in `src/engine/player.ts`). "Auto" finds out while it plays how large the phone can draw it. The pictures in the timeline are made once and kept (`Strip` in `src/engine/media/assets.ts`), and sounds that the open project does not need give their memory back (`hold` in `src/engine/audio/pcm.ts`).
 - Making a video uses the phone's own encoder. Every size can be chosen on every phone. Where its encoder does not write 2K or 4K as MP4, the video becomes a WebM, and the export screen says so beforehand (`src/engine/export/ways.ts`).
 
