@@ -19,7 +19,7 @@ const none = signal(false);
 /** How it went, in the words of the phone's side. */
 let small = '', big = '';
 /** One line for "Report a problem". Empty in an app without ads. */
-export const adFacts = () => { const s = adState.peek(); return !adBridge() || s?.has === false ? '' : [awake.peek() ? 'on' : `not started${s?.why ? ` (${s.why})` : ''}`, small && `small ones: ${small}`, big && `after a film: ${big}`].filter(Boolean).join('; '); };
+export const adFacts = () => { const s = adState.peek(); return !adBridge() || s?.has === false ? '' : [awake.peek() ? 'on' : `not started${s?.why ? ` (${s.why})` : ''}`, s?.small === false ? `small ones: no number in this build${small && `, ${small}`}` : small && `small ones: ${small}`, big && `after a film: ${big}`].filter(Boolean).join('; '); };
 
 const MINUTE = 60000, why = (e: unknown) => (e as Error | null)?.message || String(e);
 const soon = <T,>(job: Promise<T>) => Promise.race([job, new Promise<never>((_, no) => { setTimeout(() => no(new Error('no answer')), 20000); })]);
@@ -90,9 +90,10 @@ function lay(box: HTMLElement, a: AdBridge): () => void {
   };
 }
 
-/** The room for the small ad. One for both pages, so that the same ad stays when somebody goes from one to the other. */
+/** The room for the small ad. One for both pages, so that the same ad stays when somebody goes from one to the other. A build that has the number of the
+ *  full-screen ad only never gets a small one. The phone's side says so, and then no room is kept: it would stay empty for good. */
 export function AdStrip() {
-  const box = useRef<HTMLDivElement>(null), on = awake.value && !none.value, h = on ? room.value.h : 0;
+  const box = useRef<HTMLDivElement>(null), on = awake.value && !none.value && adState.value?.small !== false, h = on ? room.value.h : 0;
   useEffect(() => {
     const go = () => {
       if (navigator.onLine === false || performance.now() - tried < MINUTE) return;

@@ -716,8 +716,8 @@ FLOWS.behind = async () => {
 FLOWS.ads = async () => {
   const u = await phone('ads'), { page, check } = u;
   await page.addInitScript(() => {
-    const none = async () => ({}), log = (window.log = []), google = (window.google = { ask: true, full: true, w: 0 }), say = (what, o) => { log.push({ what, ...o, at: performance.now() }); };
-    const state = () => ({ has: true, ask: google.ask, may: !google.ask, choices: true });
+    const none = async () => ({}), log = (window.log = []), google = (window.google = { ask: true, full: true, small: true, w: 0 }), say = (what, o) => { log.push({ what, ...o, at: performance.now() }); };
+    const state = () => ({ has: true, small: google.small, ask: google.ask, may: !google.ask, choices: true });
     let hear = () => {};
     const draw = (id, style, words) => { document.getElementById(id)?.remove(); if (!style) return; const d = document.createElement('div'); d.id = id; d.textContent = words; d.style.cssText = `position:fixed;z-index:9999;pointer-events:none;background:#fff;color:#111;display:grid;place-items:center;font:600 15px sans-serif;${style}`; document.documentElement.append(d); };
     google.refuse = () => { google.w = 0; draw('small'); hear({ here: false, why: 'No fill.' }); };
@@ -730,6 +730,7 @@ FLOWS.ads = async () => {
         size: async ({ w }) => { say('size', { w }); return { h: w > 500 ? 50 : 64 }; },
         banner: async (o) => {
           say('banner', o);
+          if (!google.small) return {}; // a build without the number of the small ad fetches none and says nothing, whatever it is asked
           if (!o.on || (o.seen && o.w !== google.w)) { google.w = 0; draw('small'); }
           if (o.on && o.seen && !google.w) { google.w = o.w; say('fetch'); setTimeout(() => { if (google.w) hear({ here: true }); }, 200); }
           if (o.on) draw('small', o.seen ? `left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px` : '', 'Test ad');
@@ -787,6 +788,13 @@ FLOWS.ads = async () => {
   // the settings, and the report
   await page.locator('.quick button', { hasText: 'Settings' }).click(); await page.locator('.li', { hasText: 'Privacy choices for ads' }).click(); await u.shot('settings'); l = await log(); check(what(l.filter((x) => x.what !== 'banner')) === 'choices' && await page.locator('#small').count() === 0, 'the answers about privacy can be changed in the settings, which have no ad', what(l));
   await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); const text = await page.locator('.rep pre').textContent(); check(/^Ads: on; small ones: none, No fill\.; after a film: none/m.test(text), 'and the report says how it went with the ads', text.match(/^Ads.*$/m)?.[0]);
+  // a build with the number of the full-screen ad only: its phone says that it has no small one. Asked for one all the same, it would measure as ever, fetch nothing and say nothing
+  await page.addInitScript(() => { window.google.small = false; });
+  await u.home(); await page.waitForFunction(() => window.log.some((x) => x.what === 'begin')); await u.wait(600); await u.shot('no-small'); l = await log(); p = await places();
+  check(what(l) === 'look ask begin' && l[1].home && await page.locator('.adr').count() === 0 && near(p.page.bottom, p.h, 1), 'a build without the number of the small ad keeps no room for one, and asks the person as ever', `${what(l)} ${JSON.stringify(p)}`);
+  await page.locator('.home .tx', { hasText: 'See all' }).click(); await page.waitForSelector('.tgrid'); await u.wait(600); p = await places(); check(!(await log()).length && await page.locator('.adr').count() === 0 && near(p.page.bottom, p.h, 1), 'nor does its list of templates', JSON.stringify(p));
+  await page.goBack(); await page.waitForSelector('.hero'); await page.locator('.quick button', { hasText: 'Settings' }).click(); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled');
+  const told = await page.locator('.rep pre').textContent(); check(/^Ads: on; small ones: no number in this build$/m.test(told), 'and the report says that there is none in this build', told.match(/^Ads.*$/m)?.[0]);
   return u;
 };
 

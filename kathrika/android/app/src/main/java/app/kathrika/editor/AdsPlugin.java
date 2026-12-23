@@ -92,6 +92,7 @@ public class AdsPlugin extends Plugin {
         ConsentInformation rights = rights();
         JSObject says = new JSObject()
             .put("has", true)
+            .put("small", !number(BANNER).isEmpty()) // without its number there is no small ad, and the page keeps no room for one
             .put("ask", rights.getConsentStatus() == ConsentInformation.ConsentStatus.REQUIRED && rights.isConsentFormAvailable())
             .put("may", rights.canRequestAds())
             .put("choices", rights.getPrivacyOptionsRequirementStatus() == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED);

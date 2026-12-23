@@ -32,7 +32,8 @@ describe('what the two apps are built with', () => {
   test('Android: test builds have test ads, the finished app has those from ads.xcconfig', () => {
     const [debug, release] = [block(gradle, 'debug {', '}'), block(gradle, 'release {', '}')];
     expect(found(debug)).toHaveLength(2); expect(debug).toContain('adsApp: googlesApp'); expect(debug).not.toContain('getProperty');
-    expect(found(release)).toEqual([]); for (const n of NAMES.slice(0, 3)) expect(release).toContain(`ads.getProperty('${n}'`);
+    expect(found(release)).toEqual([]); for (const n of NAMES.slice(0, 3)) expect(release).toContain(`ads.getProperty('${n}', '').trim()`); // a space behind a number must not reach the manifest
+    expect(gradle).toContain("throw new GradleException('ads.xcconfig:"); // an ad without the number of its app stops the build
     for (const n of ['adsApp', 'adsBanner', 'adsFull']) expect(manifest).toContain(`android:value="\${${n}}"`);
   });
   test('iPhone: the same', () => {
@@ -42,5 +43,17 @@ describe('what the two apps are built with', () => {
     expect(debug.map(maker)).toEqual([GOOGLES, GOOGLES, GOOGLES]);
     expect(release).toEqual([`$(IPHONE_APP:default=${debug[0]})`, '$(IPHONE_BANNER)', '$(IPHONE_FULL)']); // Google's part does not start without any number at all
     for (const n of ['ADS_APP', 'ADS_BANNER', 'ADS_FULL']) expect(plist).toContain(`<string>$(${n})</string>`);
+  });
+  test('Android: a store build without ad numbers does not ask for the advertising ID', () => {
+    expect(read('android/app/src/noads/AndroidManifest.xml')).toContain('<uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />');
+    expect(gradle).toMatch(/if \(!ads\.getProperty\('ANDROID_BANNER', ''\)\.trim\(\) && !ads\.getProperty\('ANDROID_FULL', ''\)\.trim\(\)\) android\.sourceSets\.release\.manifest\.srcFile 'src\/noads\/AndroidManifest\.xml'/);
+    expect(manifest).not.toContain('AD_ID'); // with numbers it comes from Google's library by itself
+  });
+  test('the numbers are written in plain letters: a space of another kind, as copying from a web page brings, would stay in a number', () => {
+    expect(read('ads.xcconfig')).toMatch(/^[\n\x20-\x7e]*$/);
+  });
+  test('the number of the small ad may be left out: both phones tell the page, which keeps no room for one then', () => {
+    expect(read('android/app/src/main/java/app/kathrika/editor/AdsPlugin.java')).toContain('.put("small", !number(BANNER).isEmpty())');
+    expect(read('ios/App/App/AdsPlugin.swift')).toContain('"small": !number(Self.bannerKey).isEmpty');
   });
 });

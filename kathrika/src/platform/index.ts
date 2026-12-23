@@ -230,8 +230,9 @@ export async function copyText(s: string): Promise<boolean> {
 
 export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 
-/** What Google says about ads: whether this app `has` any, whether the person must be asked something first, whether ads `may` be fetched, and whether the answers can be changed later. */
-export interface AdState { has: boolean; ask?: boolean; may?: boolean; choices?: boolean; why?: string }
+/** What Google says about ads: whether this app `has` any, whether the person must be asked something first, whether ads `may` be fetched, and whether the answers can be changed later.
+ *  `small` is about the build, not from Google: false when it has the number of the full-screen ad only, so that no room is kept for a small one. */
+export interface AdState { has: boolean; small?: boolean; ask?: boolean; may?: boolean; choices?: boolean; why?: string }
 /** The phone's side of the ads: AdsPlugin.java and AdsPlugin.swift. All places and sizes in whole points of the page. */
 export interface AdBridge {
   look(): Promise<AdState>; ask(): Promise<AdState>; choices(): Promise<AdState>; begin(): Promise<unknown>;

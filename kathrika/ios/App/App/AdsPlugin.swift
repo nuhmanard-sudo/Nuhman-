@@ -82,6 +82,7 @@ public class AdsPlugin: CAPPlugin, CAPBridgedPlugin {
         let rights = ConsentInformation.shared
         return [
             "has": true,
+            "small": !number(Self.bannerKey).isEmpty, // without its number there is no small ad, and the page keeps no room for one
             "ask": rights.consentStatus == ConsentStatus.required && rights.formStatus == FormStatus.available,
             "may": rights.canRequestAds,
             "choices": rights.privacyOptionsRequirementStatus == PrivacyOptionsRequirementStatus.required,
