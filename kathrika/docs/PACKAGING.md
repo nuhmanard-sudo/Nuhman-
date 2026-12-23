@@ -18,6 +18,10 @@ If Android says "App not installed", an older test app with a different key is i
 in the app**, so open the old app first and choose **Settings → Back up everything**. That puts one file into the phone's folder
 Download/Kathrika. Then uninstall the old app, install the new one, and bring everything back with **Settings → Open project file**.
 
+The app from Google Play is in the same case: it carries another signature than a test app, so the Play Store cannot put it over one. On a phone
+that has a test app, back everything up as above, uninstall the test app, and only then install from Play. (Above 4 GB the app says that it does
+not fit into one file: save the projects one by one then.) People who are to test the Play version should never get the test app from GitHub.
+
 **Actions → Kathrika for iPhone** makes **Kathrika-simulator.zip**, the iPhone app for the simulator on a Mac. It does not run on a real
 iPhone. Apple only allows that for signed apps, see below.
 
@@ -80,11 +84,35 @@ folder `android` (on Windows `.\gradlew assembleDebug`) makes the same test app:
 2. Keep the key file and its passwords in two safe places. Every update must be signed with the same key.
 3. Choose **release** and finish. The result is an `.aab` file. Android Studio shows where it is.
 
-To hand the app to someone directly, choose **APK** instead of **Android App Bundle**.
+To hand the app to someone directly, choose **APK** instead of **Android App Bundle**. Such an app carries your key and the one from Play
+carries Google's, so whoever has yours cannot update from Play later without uninstalling it first.
 
-**Publish.** Open a [Google Play developer account](https://play.google.com/console) (paid once). Create the app, fill in the forms, and upload the
-`.aab` file under **Testing → Internal testing** first. When that works on your phone, send it on to **Production**. Google asks new
-personal accounts to run a test with a group of people first; the Play Console says how many and for how long.
+GitHub makes this very build after every change as well, and uses it on a simulated phone: in **Actions → Kathrika apps**, the job **Use the store
+build of the Android app on a simulated phone**. It is signed with the key of test apps there, so it is a trial of the build and nothing to hand out.
+
+**Publish.** Open a [Google Play developer account](https://play.google.com/console) (paid once). Create the app, fill in the forms (the list is
+[below](#what-the-play-console-asks)), and upload the `.aab` file under **Testing → Internal testing** first. When that works on your phone, it goes on.
+
+A personal account that was opened after 13 November 2023 gets **Production** only after a **closed test**: at least 12 people who have joined it
+and stayed in for 14 days without a break. The internal test does not count for this, so start the closed one at once: **Testing → Closed testing**,
+take the release that is already in the internal test, add the people by their Google addresses and send them the link to join. After the 14 days,
+apply for production on the **Dashboard**. An account of an organisation does not need this test.
+
+### What the Play Console asks
+
+Under **Monitor and improve → App content**, every page has to be answered before a release can go to review. For the app as it is built here:
+
+| Page | Answer |
+| --- | --- |
+| **Privacy policy** | The address of your page, see [below](#the-privacy-policy). The same text is inside the app, under **Settings → Privacy policy** |
+| **Ads** | No, as long as `ads.xcconfig` is empty. Yes from the first build with numbers |
+| **Advertising ID** | No, as long as `ads.xcconfig` is empty: such a build does not carry the permission for it. With numbers: yes, for advertising |
+| **Data safety** | Without ads see [the privacy policy](#the-privacy-policy), with ads see [Ads](#ads) |
+| **App access** | Everything can be used without a login |
+| **Target audience** | 13 and older. Apps for children have rules of their own |
+| **Foreground services** | See [Exports behind other apps](#exports-behind-other-apps) |
+| **Photo and video permissions** | Nothing to declare: the app asks for no permission to read the phone's photos and videos |
+| **Content rating**, **News**, **Government**, **Financial features**, **Health** | The questionnaire for the rating; none of the others applies |
 
 ## iPhone and iPad
 
@@ -147,7 +175,11 @@ holds no names, words or pictures from projects.
 
 ## The privacy policy
 
-Because of the camera and the microphone, both stores want a **privacy policy**: a public web page of your own. As the app is now, this is true and can go into it:
+Because of the camera and the microphone, both stores want a **privacy policy**: a public web page of your own, and Google Play wants the policy
+inside the app as well, with somebody to ask. The app has it under **Settings → Privacy policy**, in both languages (the words `privacy` and
+`pp_…` in `src/ui/i18n.ts`). Before you build for a store, write your name, an e-mail address for questions and the address of your page into
+`src/data/maker.ts`: the app then names them under the policy. If you change what the app does with people's data, change the page and these
+words together. As the app is now, this is true and can go into the page:
 
 - Videos, photos and recordings are edited on the phone and stay there. The app has no accounts, and sends nothing to its makers.
 - Someone who looks for online music sends the words to Openverse and Wikimedia Commons, and gets the pieces from the sites that keep them. Nothing else goes along.
@@ -179,7 +211,8 @@ The web page has none. As long as `ads.xcconfig` is empty, the finished apps hav
 1. Open an account at [AdMob](https://admob.google.com). Under **Apps**, add Kathrika twice, for Android and for iOS.
 2. In each of them make two **ad units**: a **Banner**, and an **Interstitial** (that is the one over the whole screen).
 3. Copy the six numbers into `kathrika/ads.xcconfig`: the number of each app (with a `~`) and of each ad (with a `/`). They are no secrets, everybody who has the
-   app can read them. If one is left out, that kind of ad is left out. `npm test` finds a mixed-up number.
+   app can read them. If one is left out, that kind of ad is left out. `npm test` finds a mixed-up number, and `npm run android` and
+   `npm run ios` look at the numbers before they build. An ad needs the number of its app as well: without it the Android build stops and says so.
 4. Build as above. Only finished builds show your ads: a **signed bundle** or **APK** in *release* on Android, an **Archive** in Xcode. Test builds always have Google's
    test ads, with the words "Test Ad" on them: `Kathrika-test.apk` from GitHub is such a build. Google wants test ads gone from what is published, and they are:
    a finished build never asks for one. Never tap on your own ads, Google closes accounts for that.

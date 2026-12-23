@@ -13,6 +13,10 @@ const config: CapacitorConfig = {
     // Light icons on the dark app, which reaches under both bars and keeps clear of them itself (env(safe-area-inset-*)).
     SystemBars: { style: 'DARK', initialViewportFitValueHint: 'cover' },
   },
+  // The phone test looks into the page through the web view's debugging door. A test build has it open, a build for a store keeps it shut.
+  // KATHRIKA_TRIAL=1 opens it in a store build too, so that the test can use that build on a simulated phone (.github/workflows/kathrika-apps.yml).
+  // Never set it for a build that goes to a store.
+  ...(process.env.KATHRIKA_TRIAL === '1' ? { android: { webContentsDebuggingEnabled: true } } : {}),
 };
 
 export default config;

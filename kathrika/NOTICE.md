@@ -26,6 +26,11 @@ These parts come from others. Their licences are in [public/licenses.txt](public
 | [free-music-library-mcp](https://pypi.org/project/free-music-library-mcp/) by Surendran B | MIT | The list of the music on incompetech.com, `public/data/incompetech.txt` |
 | 312 font families, the Malayalam ones from Kalkandam, the others from [Google Fonts](https://fonts.google.com) | SIL OFL 1.1, Apache 2.0 | Listed with their licences in [public/fonts/LICENSES.txt](public/fonts/LICENSES.txt) |
 
+FFmpeg's encoder comes under the LGPL, which wants people to be able to put a changed encoder into the app that they got. The package
+`@mediabunny/aac-encoder` says how the encoder is built, and this folder holds everything else that the apps are built from. Two things belong to
+that, and they are for the owner to settle before the apps go to a store: this repository has to stay readable for everybody (or the files have
+to be offered in another way), and the licence that is still to be chosen for the editor has to let people build the app for their own use.
+
 The two phone apps also contain Google's [Mobile Ads SDK](https://developers.google.com/admob) and
 [User Messaging Platform](https://developers.google.com/admob/ump), which show [ads](docs/PACKAGING.md#ads) and ask about privacy. They are not open source: Google
 gives them out under its own terms, and whoever publishes the apps accepts those in AdMob. The web page does not have them.
