@@ -52,6 +52,8 @@ for (const t of [0.02, 0.5, 1.234, 1.9, 0.7]) {
   seeks.push([t, got, want]);
 }
 check(seeks.every(([, got, want]) => Math.abs(got - want) <= 1), 'paused preview shows the right source frame', JSON.stringify(seeks));
+const anew = await page.evaluate(() => [301, 302, 303].map((n) => { const { player } = K, { px } = player.comp.pixels(P, player.time.value, player.frames.provider, {}, n); let l = 0; for (let i = 0; i < px.length; i += 4) l += px[i]; return Math.round((l * 4) / px.length); }));
+check(anew.every((l) => l > 40), 'what is drawn first in a new size is there', anew.join(' ')); // Chrome 133 forgot it
 const run = await page.evaluate(async () => {
   const { player } = K; player.seek(0); await player.play(0);
   const w0 = performance.now(), t0 = player.time.value, log = [];

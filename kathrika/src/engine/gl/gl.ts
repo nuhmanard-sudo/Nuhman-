@@ -4,7 +4,7 @@
  * to the canvas instead of being copied there, and nothing is drawn at all when it would look like the last one.
  */
 
-export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer | null; w: number; h: number; id: number }
+export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer | null; w: number; h: number; id: number; /** Something was drawn into it before. */ used?: boolean }
 export interface Tex { tex: WebGLTexture; w: number; h: number; ver: number | string; mip?: boolean; used: number; /** What it takes on the graphics chip, for clips and photos. */ bytes?: number }
 export type Uniform = number | boolean | readonly number[] | Float32Array | WebGLTexture | null | undefined;
 type Setter = (v: Uniform, unit: { n: number }) => void;
@@ -227,14 +227,16 @@ export class Gl {
   }
 
   private step({ prog, to, u, c, over }: Step) {
-    const { gl } = this;
+    const { gl } = this, { used } = to;
+    to.used = true;
     gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
     if (!prog) { gl.clearColor(c![0], c![1], c![2], c![3]); gl.clear(gl.COLOR_BUFFER_BIT); return; }
     gl.viewport(0, 0, to.w, to.h);
     if (over) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else {
       gl.disable(gl.BLEND);
-      // phones draw in small tiles and would first fetch what is there, only to have it painted over
-      if (prog.full) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [to.fbo ? gl.COLOR_ATTACHMENT0 : gl.COLOR]);
+      // Phones draw in small tiles and would first fetch what is there, only to have it painted over. A new target has nothing to fetch, and must not be told so: Chrome 133 then
+      // forgets what is drawn into it first, and one picture of the film was black.
+      if (prog.full && used) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [to.fbo ? gl.COLOR_ATTACHMENT0 : gl.COLOR]);
     }
     gl.useProgram(prog.p);
     const unit = { n: 0 };
@@ -247,6 +249,7 @@ export class Gl {
   /** Puts a finished picture on the canvas. With `lazy` nothing is done when the canvas shows just that already; the answer is then false. */
   show(pic: Target, lazy = false): boolean {
     const on = this.screen;
+    if (on.w !== this.canvas.width || on.h !== this.canvas.height) on.used = false;
     on.w = this.canvas.width; on.h = this.canvas.height;
     if (!this.straight(pic, on)) this.copy(pic, on);
     const now = this.torn ? null : this.listed(), was = this.shown;
@@ -256,7 +259,7 @@ export class Gl {
     return true;
   }
   /** The canvas was emptied. */
-  forget() { this.shown = null; }
+  forget() { this.shown = null; this.screen.used = false; }
 
   /** Lets everything that makes up this picture be drawn on the canvas itself. Not possible when one of the steps looks at what the others left. */
   private straight(pic: Target, on: Target): boolean {
