@@ -257,6 +257,7 @@ public class AdsPlugin extends Plugin {
                     call.resolve(new JSObject().put("shown", false).put("why", error.getMessage()));
                 }
             });
+            ad.setImmersiveMode(false); // else Android lays a message about leaving the full screen over the first one, and nobody finds the way out
             ad.show(getActivity());
         });
     }

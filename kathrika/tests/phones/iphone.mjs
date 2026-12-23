@@ -72,7 +72,7 @@ async function until(f, a, ms = 20000) {
 /** Does something with the phone itself instead of the page. */
 async function outside(f) { await context('NATIVE_APP'); try { return await f(); } finally { await context(view).catch(() => {}); } }
 /** Buttons, pictures and words of the phone itself. One look takes a slow Mac half a minute, so the words and the places of all of them come with the same answer (see the settings below). */
-const native = (where) => outside(async () => (await ask('POST', '/elements', { using: '-ios predicate string', value: where })).slice(0, 60).map((e) => {
+const native = (where, most = 60) => outside(async () => (await ask('POST', '/elements', { using: '-ios predicate string', value: where })).slice(0, most).map((e) => {
   const at = `/element/${e['element-6066-11e4-a52e-4f735466cecf'] ?? e.ELEMENT}`, r = e.rect;
   return { at: r && [r.x, r.y, r.width, r.height].map(Math.round), says: e.label ?? '', kind: String(e.type ?? '').replace('XCUIElementType', ''), tap: () => (r?.width ? mobile('tap', { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }) : outside(() => ask('POST', `${at}/click`, {}))), type: (text) => outside(() => ask('POST', `${at}/value`, { text })) };
 }));
@@ -101,14 +101,26 @@ const u = {
     const there = () => run(() => !!document.querySelector('.ed')), t0 = Date.now(), done = [];
     // A phone that was only just switched on can take minutes to open its picker. So each look takes in all that can be there by then, and the furthest is tapped.
     const YES = ['Add', 'Done', 'Choose', 'Select'], ITEM = "(type IN {'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND (label CONTAINS[c] 'video' OR name == 'PXGGridLayout-Info'))";
-    let all = '', clip = false, idle = 0;
+    let all = '', clip = false, idle = 0, open = 0;
     for (; Date.now() - t0 < 720000 && !await there(); await sleep(2000)) {
-      const l = await native(`visible == 1 AND ((type == 'XCUIElementTypeButton' AND enabled == 1 AND label IN {'Photo Library', ${YES.map((n) => `'${n}'`).join(', ')}}) OR ${ITEM})`), items = l.filter((x) => x.kind !== 'Button');
+      const l = await native(`visible == 1 AND ((type == 'XCUIElementTypeButton' AND ((enabled == 1 AND label IN {'Photo Library', ${YES.map((n) => `'${n}'`).join(', ')}}) OR label == 'Cancel')) OR ${ITEM})`), items = l.filter((x) => x.kind !== 'Button');
       const now = l.map((x) => `${x.kind} ${x.says}`).join(' | ');
       if (now !== all) log('the phone shows:', (all = now).slice(0, 600) || 'nothing of its own');
-      const yes = clip && l.find((x) => x.kind === 'Button' && YES.includes(x.says)), film = !clip && (items.find((x) => /video/i.test(x.says)) ?? items[0]), menu = !items.length && l.find((x) => x.says === 'Photo Library');
+      const cancel = l.findIndex((x) => x.says === 'Cancel'), yes = clip && l.find((x, i) => x.kind === 'Button' && YES.includes(x.says) && i > cancel), film = !clip && (items.find((x) => /video/i.test(x.says)) ?? items[0]), menu = !items.length && cancel < 0 && l.find((x) => x.says === 'Photo Library');
       const next = yes || film || menu;
-      if (!next) { if (clip && items.length && ++idle > 2) { clip = false; idle = 0; } continue; } // the tap on the clip had no effect
+      if (!next) {
+        if (clip && ++idle > 2) { clip = false; idle = 0; } // the tap on the clip had no effect
+        // Every iOS has other names for what can be chosen. It is always a row of squares, so without a name some of these places are tapped
+        else if (!clip && cancel >= 0 && ++open > 1) {
+          const in_ = await native("type IN {'XCUIElementTypeButton', 'XCUIElementTypeImage', 'XCUIElementTypeCell', 'XCUIElementTypeStaticText', 'XCUIElementTypeOther'}", 400), k = in_.findIndex((x) => x.says === 'Cancel'), own = in_.slice(k + 1).filter((x) => x.at);
+          const tiles = own.filter(({ kind, at: [, y, w, h] }) => kind !== 'StaticText' && w > 80 && w < 215 && Math.abs(w - h) < 50 && y > 90);
+          log(`what the picker shows, ${tiles.length} squares:`, own.map((x) => `${x.kind} ${x.says.slice(0, 40)} ${x.at}`).join(' | ').slice(0, 2500));
+          const [w, h] = await run(() => [innerWidth, innerHeight]), at = tiles.length ? tiles.slice(-2).map((x) => [x.at[0] + x.at[2] / 2, x.at[1] + x.at[3] / 2]) : [[w / 6, h * 0.4], [w / 2, h * 0.55]];
+          for (const [x, y] of at) { log('taps at', Math.round(x), Math.round(y)); await mobile('tap', { x: Math.round(x), y: Math.round(y) }); done.push('a square'); await sleep(1500); }
+          clip = true; await u.shot('picked');
+        }
+        continue;
+      }
       log('taps', next.says || next.kind); await next.tap(); done.push(next.says);
       if (film) { clip = true; await sleep(1500); await u.shot('picked'); } else if (menu) { await sleep(4000); await u.shot('picker'); }
     }

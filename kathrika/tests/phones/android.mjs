@@ -179,9 +179,11 @@ const u = {
     while (!there()) { if (Date.now() - t0 > 15000) return { there: false, says: `in front is ${front().slice(0, 160)}` }; await sleep(500); }
     const what = front().match(/\/([\w.]+)/)?.[1]; await sleep(3000); await u.shot('large-ad');
     const says = screen().map((n) => n.says).filter(Boolean).join(' | ').slice(0, 300), t1 = Date.now();
+    // the ad's own button comes first, as for a person, and the back button only when there is none
     for (let i = 0; there() && Date.now() - t1 < 60000; i++) {
-      const x = i % 3 === 2 && screen().find((n) => /\b(close|dismiss|skip)\b/i.test(n.says) && n.w < 400);
-      if (x) { console.log('     taps', x.says); touch(x.x, x.y); } else await u.back();
+      const l = screen(), x = l.find((n) => /^got it$/i.test(n.says)) ?? l.find((n) => /\b(close|dismiss|skip)\b/i.test(n.says) && n.w < 400);
+      if (i < 3 && !x) console.log('     the ad shows:', l.filter((n) => n.says).map((n) => `${n.says} (${n.x},${n.y})`).join(' | ').slice(0, 400) || 'nothing to read');
+      if (x) { console.log('     taps', x.says); touch(x.x, x.y); } else if (i > 2) await u.back();
       await sleep(1500);
     }
     return { there: true, says: `${what}: ${says}, ${there() ? 'still there' : 'closed'} after ${Math.round((Date.now() - t0) / 1000)} s` };

@@ -43,13 +43,14 @@ const HEAR = () => {
   if (!window.warned) { const w = console.warn.bind(console), l = (window.warned = []); console.warn = (...a) => { l.push(a.map(String).join(' ').slice(0, 300)); w(...a); }; }
   return window.warned.splice(0);
 };
-/** In the page: how many pictures a second are drawn while it plays, and whether the clock runs. */
-const PLAYING = async (ms) => {
-  const clock = () => document.querySelector('.tm b').textContent, from = clock(), t0 = performance.now();
-  let n = 0;
-  await new Promise((r) => { const f = () => { n++; if (performance.now() - t0 < ms) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
-  return { from, to: clock(), pictures: Math.round((n * 1000) / (performance.now() - t0)) };
+/** In the page: keeps from now on what the clock shows while it plays. On a slow machine the tap itself can take longer than the film, so this begins before it. */
+const TIMEKEEPER = () => {
+  const l = (window.clockwork = []), t0 = performance.now();
+  const f = () => { if (document.querySelector('.tp .play[aria-label="pause"]')) l.push([performance.now(), document.querySelector('.tm b').textContent]); if (performance.now() - t0 < 120000) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
 };
+/** In the page: how many pictures a second were drawn while it played, and whether the clock ran. */
+const PLAYED = () => { const l = window.clockwork, a = l[0], b = l.at(-1); return { from: a?.[1] ?? 'nothing', to: b?.[1] ?? 'nothing', pictures: l.length > 1 ? Math.round(((l.length - 1) * 1000) / (b[0] - a[0])) : 0 }; };
 /** In the page: how long the phone's decoder needs for one picture, asked in each way that an app can ask it. `frame` is that picture, in H.264. */
 const DECODES = async (frame) => {
   const data = Uint8Array.from(atob(frame), (c) => c.charCodeAt(0)), out = {};
@@ -200,8 +201,9 @@ export async function use(u) {
     if (!ad?.says?.ready) { if (ad) console.log('     Google has no ad for after the film:', JSON.stringify(ad.says)); return void await u.until(gone, undefined, 6000); }
     const seen = await u.closeAd();
     check(seen.there, 'one ad over the whole screen comes when the finished video is left', seen.says);
-    const back = await u.until(gone, undefined, 15000).catch(() => false), now = await size();
-    await sleep(800); await u.shot('after-the-ad'); await google.note();
+    const back = await u.until(gone, undefined, 15000).catch(() => false);
+    await sleep(1500); await u.shot('after-the-ad'); await google.note();
+    const now = await size();
     check(back && await u.run(there, '.ed') && now === was, 'it can be closed, and then the project is there again and fills the screen', `${now}${now === was ? '' : `, before it ${was}`}`);
     if (!back) await u.tap('.xp header .ib'); // pressed once more it leaves at once
   };
@@ -257,8 +259,8 @@ export async function use(u) {
   });
 
   await part('playing', editor, async () => {
-    await u.tap('.tp .play'); await sleep(400);
-    const play = await u.run(PLAYING, 2500);
+    await u.run(TIMEKEEPER); await u.tap('.tp .play'); await sleep(2900);
+    const play = await u.run(PLAYED);
     await u.shot('playing');
     check(play.from !== play.to, 'it plays', `${play.from} to ${play.to}, ${play.pictures} pictures a second`);
     if (await u.run(there, '.tp .play[aria-label="pause"]')) await u.tap('.tp .play');
