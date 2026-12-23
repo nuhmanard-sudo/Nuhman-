@@ -321,7 +321,7 @@ function Film({ i, w, h, x }: { i: MediaItem; w: number; h: number; x: number })
       const n = clamp(Math.floor(srcTime(i, clamp((q + 0.5) * tw / k, 0, i.dur)) / st.step), 0, st.frames.length - 1);
       let f = st.frames[n];
       for (let d = 1; !f && d < 8; d++) f = st.frames[n - d] ?? st.frames[n + d];
-      if (f) cover(f, f.width, f.height, q * tw, tw);
+      if (f) cover(f, st.aspect, 1, q * tw, tw);
     }
   }, [i.asset, i.in, i.dur, i.speed, i.curve, k, v]);
 }

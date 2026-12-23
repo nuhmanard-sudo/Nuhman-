@@ -16,6 +16,10 @@ import { moments, Pace, type Moment } from './ahead';
 /** Sound is mixed in pieces of this many samples: at once as far as `SOON` seconds from now, then a piece with every picture until `AHEAD` is reached. */
 const CHUNK = Math.round(SR * 0.15), SOON = 0.4, AHEAD = 1.3;
 
+export type Quality = 'auto' | 'low' | 'medium' | 'high';
+/** The most points on the short side of the preview, its share of what fits on the screen, and the points of the screen that count for one of CSS. */
+const QUALITY: Record<Quality, [number, number, number]> = { auto: [760, 1, 2.5], low: [360, 0.55, 2.5], medium: [540, 0.78, 2.5], high: [1440, 1, 4] };
+
 export class Player {
   readonly time = signal(0);
   readonly playing = signal(false);
@@ -44,6 +48,7 @@ export class Player {
   private list: ReturnType<typeof sounds> = [];
   private retry = 0;
   private pace = new Pace(); private drawn = 0;
+  private sharp: Quality = 'auto';
   /** What has been made ready for later, and when to look again if something was still missing. */
   private ready = new Map<Moment, number>();
   private resting = 0;
@@ -88,16 +93,22 @@ export class Player {
     if (!ok) void prepareSounds(p);
   }
 
+  /** How sharp the preview is. 'auto' measures what the phone can do while it plays. */
+  set quality(q: Quality) { this.sharp = q; this.resize(); this.redraw(); }
+  /** Share of the full size that the phone turned out to manage, to begin with it the next time. */
+  get speed() { return this.pace.k; }
+  set speed(k: number) { this.pace.k = Math.min(1, Math.max(0.5, k || 1)); }
+
   /** Size of the preview on screen, in CSS pixels. */
   setBox(w: number, h: number) { this.box = { w, h }; this.resize(); this.redraw(); }
   private resize() {
     const p = this.p;
     if (this.fixed.size) { this.frames.size = this.fixed.size; return this.comp.resize(...this.fixed.size); }
     if (!p) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const fit = Math.min(this.box.w / p.w, this.box.h / p.h) * dpr;
+    const [most, share, dots] = QUALITY[this.sharp];
+    const fit = Math.min(this.box.w / p.w, this.box.h / p.h) * Math.min(window.devicePixelRatio || 1, dots);
     const short = Math.min(p.w, p.h) * fit;
-    const full = fit * Math.min(1, 760 / short), k = full * (this.playing.peek() ? this.pace.k : 1), [w, h] = this.frames.size;
+    const full = fit * Math.min(share, most / short), k = full * (this.sharp === 'auto' && this.playing.peek() ? this.pace.k : 1), [w, h] = this.frames.size;
     if (Math.abs(w - p.w * full) > 1 || Math.abs(h - p.h * full) > 1) this.frames.size = [p.w * full, p.h * full];
     this.comp.resize(Math.max(64, p.w * k), Math.max(64, p.h * k));
   }
@@ -221,7 +232,7 @@ export class Player {
     this.drawn = now;
     this.time.value = t;
     this.feed();
-    if (this.pace.add(gap)) this.resize(); // before drawing, because it empties the canvas
+    if (this.sharp === 'auto' && this.pace.add(gap)) this.resize(); // before drawing, because it empties the canvas
     this.draw(t, true);
     this.prepare(t, 1.8);
   };

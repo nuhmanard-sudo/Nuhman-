@@ -13,6 +13,7 @@ import { Icon, Logo } from './icons';
 import { lang, setLang, t } from './i18n';
 import { tabs } from './langs';
 import { backup, clearUnused, restore, unusedFiles } from './projects';
+import { PreviewQuality } from './panels/arrange';
 import { reporting } from './report';
 import { busy, confirmBox, drafts, loadDrafts, prefs, say, sayKept, screen, setPref } from './state';
 import { IconBtn, Seg, Slider, Toggle } from './widgets';
@@ -67,6 +68,7 @@ export function SettingsPage() {
         <h2>{t('editing')}</h2>
         <Slider label={t('photo_len')} value={p.photo} min={0.5} max={10} step={0.5} def={3} unit="s" onInput={(photo) => setPref({ photo })} />
         <Toggle label={t('snap')} on={p.snap} onSet={(snap) => setPref({ snap })} />
+        <PreviewQuality />
         <Toggle label={t('light_on')} hint={`${t('light_hint')}${copies.value ? ` ${t('light_now')}: ${size(copies.value)}` : ''}`} on={p.light} onSet={(light) => { setPref({ light }); if (!light) copies.value = 0; }} />
         <button type="button" class="li" onClick={() => { screen.value = 'langs'; }}><Icon n="globe" s={21} /><span>{t('langs')}<small>{tabs.value.map((x) => x.name).join(' · ')}</small></span><Icon n="next" s={18} /></button>
         <button type="button" class="li" onClick={() => { screen.value = 'fonts'; }}><Icon n="font" s={21} /><span>{t('my_fonts')}<small>{myFonts.value.length ? `${myFonts.value.length} · ${size(letters)}` : t('fonts_hint')}</small></span><Icon n="next" s={18} /></button>

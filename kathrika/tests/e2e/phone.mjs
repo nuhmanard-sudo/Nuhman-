@@ -789,6 +789,14 @@ FLOWS.light = async () => {
   const runs = await u.S((S) => { const pl = S.thePlayer(), t = pl.time.value, r = pl.comp.pixels(S.project.value, t, pl.frames.provider, {}, 640); let n = 0; for (let b = 0; b < 8; b++) if (r.px[(Math.round((630 / 720) * r.h) * r.w + Math.round(((70 + b * 60) / 1280) * r.w)) * 4] > 128) n |= 1 << b; pl.pause(); return { t, n }; });
   check(near(runs.n / 30, runs.t, 0.2) && runs.t > 1.2, 'and it plays', `${runs.n} at ${runs.t.toFixed(2)} s`);
 
+  // as sharp as the person wants
+  await u.none(); await u.press('View and timing'); await page.waitForSelector('.sheet .seg');
+  const dots = {}, pick = async (q) => { await page.locator('.sheet .seg button', { hasText: new RegExp(`^${q}$`) }).click(); await u.wait(400); dots[q] = await u.S((S) => { const { width, height } = S.thePlayer().comp.g.gl.canvas; return Math.min(width, height); }); };
+  for (const q of ['Low', 'Medium', 'High']) await pick(q);
+  const sharp = await look(4.1); await u.shot('quality'); await pick('Auto');
+  check(dots.Low < dots.Medium && dots.Medium < dots.High && dots.High >= dots.Auto, 'the preview is as sharp as the person wants', JSON.stringify(dots));
+  const back = await look(4.1); check(near(sharp.n, 123, 1) && !sharp.light && near(back.n, 123, 1) && back.light, 'only for the sharpest it plays the file itself', told([[4.1, sharp], [4.1, back]]));
+
   await u.back(); await u.press('Settings'); await page.waitForSelector('.page.set'); await u.wait(400);
   const row = page.locator('.set .tg', { hasText: 'Smooth preview' }), says = await row.textContent();
   await u.shot('settings');
@@ -798,6 +806,17 @@ FLOWS.light = async () => {
   check(left === 0 && !/Copies/.test(await row.textContent()), 'switched off, they are gone', left);
   await page.locator('.page.set .top .ib').first().click(); await page.waitForSelector('.hero'); await page.locator('.draft, .dr, .card').first().click(); await page.waitForSelector('.ed .it.m'); await u.wait(500);
   const again = await look(3.3); check(near(again.n, 99, 1) && !again.light, 'and the preview plays the file itself again', told([[3.3, again]]));
+
+  // the pictures in the timeline come from the phone's memory the next time: here the file itself is gone
+  const strip = (id) => u.S(async (S, id) => {
+    const { stripOf } = await import('/src/engine/media/assets.ts'), s = stripOf(id), read = (f) => { const d = f.getContext('2d').getImageData(0, 0, f.width, f.height).data; let n = 0; for (let b = 0; b < 8; b++) if (d[(Math.round((630 / 720) * f.height) * f.width + Math.round(((70 + b * 60) / 1280) * f.width)) * 4] > 128) n |= 1 << b; return n; };
+    return s.frames.map((f, i) => (f ? Math.abs(read(f) - (((i + 0.3) * s.step * 30) & 255)) : 99));
+  }, id);
+  const made = await strip(id);
+  await u.S(async (S, id) => { const { db } = await import('/src/lib/db.ts'); await db.del('blobs', id); }, id);
+  await page.reload(); await page.waitForSelector('.draft'); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); await u.wait(600); await u.shot('kept-pictures');
+  const kept = await strip(id); check(made.length > 5 && made.every((d) => d <= 2) && kept.length === made.length && kept.every((d) => d <= 2), 'the pictures in the timeline are kept, each in its place', `off by ${made.join(' ')} when made, ${kept.join(' ')} afterwards`);
+  u.errors.splice(0, u.errors.length, ...u.errors.filter((e) => !/file|blob|missing|gone/i.test(e)));
   return u;
 };
 

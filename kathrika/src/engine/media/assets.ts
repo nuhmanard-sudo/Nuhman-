@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { db } from '@/lib/db';
 import { uid, type Id, type MediaItem } from '../model';
-import { within } from '../stop';
+import { onDuty, within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
@@ -171,7 +171,7 @@ export async function deleteAsset(id: Id) {
   const u = urls.get(id);
   if (u) URL.revokeObjectURL(u);
   for (const c of [urls, blobs, pics, gone, luts, loops, strips]) c.delete(id);
-  await Promise.all([db.del('assets', id), db.del('blobs', id), db.del('blobs', 'light:' + id), db.keys('kv').then((l) => Promise.all(l.filter((k) => k === 'watch:' + id || k.startsWith(`cut:${id}:`)).map((k) => db.del('kv', k))))]).catch(() => {});
+  await Promise.all([db.del('assets', id), db.del('blobs', id), db.del('blobs', 'light:' + id), db.keys('kv').then((l) => Promise.all(l.filter((k) => k === 'watch:' + id || k === 'strip:' + id || k.startsWith(`cut:${id}:`)).map((k) => db.del('kv', k))))]).catch(() => {});
 }
 
 const MAX_SIDE = 4096;
@@ -381,6 +381,12 @@ export async function addLut(name: string, l: LutData): Promise<Asset> {
 /* ------------------------------------------------------------------ timeline thumbnails */
 
 export interface Strip { step: number; frames: (HTMLCanvasElement | undefined)[]; aspect: number }
+/** The pictures of a strip as they are kept on the phone: `n` in all, 48 to a sheet, each `w` wide. */
+interface Kept { n: number; w: number; sheets: Blob[] }
+/** Height of a picture, and how many stand beside and below each other on a sheet. */
+const TALL = 112, COLS = 8, SHEET = COLS * 6;
+/** Whole blocks of a JPEG, so that no picture runs over into the next. */
+const wide = (aspect: number) => Math.max(1, Math.round((TALL * aspect) / 16)) * 16;
 const strips = new Map<Id, Strip>();
 export const stripVersion = signal(0);
 const queue: (() => Promise<void>)[] = [];
@@ -392,7 +398,7 @@ async function pump() {
   busy = false;
 }
 
-/** Evenly spaced small frames of a video. Starts loading on first use. */
+/** Evenly spaced small frames of a video. Starts loading on first use, from the phone's memory when they were made before. */
 export function stripOf(id: Id): Strip | undefined {
   const old = strips.get(id);
   if (old) return old;
@@ -401,37 +407,78 @@ export function stripOf(id: Id): Strip | undefined {
   const n = Math.min(240, Math.max(3, Math.ceil(a.dur / 0.75)));
   const s: Strip = { step: a.dur / n, frames: new Array(n), aspect: a.w / a.h };
   strips.set(id, s);
-  queue.push(() => fillStrip(a, s));
-  void pump();
+  void recall(id, s).then((there) => { if (there || strips.get(id) !== s) return; queue.push(() => fillStrip(a, s)); void pump(); });
   return s;
 }
 
+/** Forgets the pictures of all other clips. They come back from the phone's memory. */
+export function keepStrips(ids: ReadonlySet<Id>) { for (const id of strips.keys()) if (!ids.has(id)) strips.delete(id); }
+
+/** Takes the pictures that were made before. */
+async function recall(id: Id, s: Strip): Promise<boolean> {
+  const n = s.frames.length, W = wide(s.aspect);
+  try {
+    const k = await db.get<Kept>('kv', 'strip:' + id);
+    if (k?.n !== n || k.w !== W) return false;
+    for (let i = 0; i < n; i += SHEET) {
+      const b = await createImageBitmap(k.sheets[i / SHEET]);
+      for (let q = 0; q < SHEET && i + q < n; q++) { const [c, g] = small(W); g.drawImage(b, (q % COLS) * W, Math.floor(q / COLS) * TALL, W, TALL, 0, 0, W, TALL); s.frames[i + q] = c; }
+      b.close();
+      stripVersion.value++;
+    }
+    return true;
+  } catch { return false; }
+}
+async function keepStrip(id: Id, s: Strip) {
+  const n = s.frames.length, W = wide(s.aspect), sheets: Blob[] = [];
+  for (let i = 0; i < n; i += SHEET) {
+    const m = Math.min(n - i, SHEET), [c, g] = small(W * COLS, TALL * Math.ceil(m / COLS));
+    for (let q = 0; q < m; q++) { const f = s.frames[i + q] ?? s.frames[i + q - 1] ?? s.frames[i + q + 1]; if (f) g.drawImage(f, (q % COLS) * W, Math.floor(q / COLS) * TALL); }
+    const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.78));
+    c.width = c.height = 0;
+    if (!b) return;
+    sheets.push(b);
+  }
+  if (assets.peek().has(id) && !assets.peek().get(id)!.temp) await db.put('kv', 'strip:' + id, { n, w: W, sheets } satisfies Kept);
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const small = (w: number, h = TALL): [HTMLCanvasElement, CanvasRenderingContext2D] => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!]; };
+
 async function fillStrip(a: Asset, s: Strip) {
-  const H = 112, W = Math.max(8, Math.round(H * s.aspect));
+  const W = wide(s.aspect), n = s.frames.length;
   let tick = 0;
   const put = (i: number, src: CanvasImageSource) => {
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    c.getContext('2d')!.drawImage(src, 0, 0, W, H);
+    const [c, g] = small(W);
+    g.drawImage(src, 0, 0, W, TALL);
     s.frames[i] = c;
     if (++tick % 6 === 1) stripVersion.value++;
   };
-  const times = s.frames.length;
+  // the one that the cover shows, and a few all over a long clip first, so that the timeline soon has something everywhere
+  const all = Array.from({ length: n }, (_, k) => k), few = n > 24 ? [1, ...all.filter((k) => k % 8 === 4)] : [], order = [...few, ...all.filter((k) => !few.includes(k))];
+  /** Rests while the phone has something more important to do, once there is a first picture. */
+  const free = async () => { while (tick && onDuty()) await sleep(200); };
   try {
     const v = await videoIn(openInput(await blobOf(a.id)));
     if (v && (await v.canDecode())) {
       const first = await v.getFirstTimestamp();
-      let i = 0;
-      for await (const c of new CanvasSink(v, { width: W, height: H, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(Array.from({ length: times }, (_, k) => Math.max(first, (k + 0.3) * s.step)))) {
-        if (c) put(i, c.canvas);
-        i++;
+      while (order.length) {
+        await free();
+        for await (const c of new CanvasSink(v, { width: W, height: TALL, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(order.map((k) => Math.max(first, (k + 0.3) * s.step)))) {
+          const k = order.shift()!;
+          if (c) put(k, c.canvas);
+          while (onDuty() === 'wait') await sleep(150);
+          if (strips.get(a.id) !== s) return;
+          if (tick && onDuty()) break; // lets go of the decoder, and goes on afterwards with a new one
+        }
       }
       stripVersion.value++;
+      if (tick > n * 0.8) await keepStrip(a.id, s);
       return;
     }
   } catch { /* use the element below */ }
   const el = await videoElement(a.id);
-  for (let i = 0; i < times; i++) { await seekTo(el, (i + 0.3) * s.step); put(i, el); }
+  for (const i of order) { await free(); await seekTo(el, (i + 0.3) * s.step); put(i, el); }
   el.removeAttribute('src'); el.load();
   stripVersion.value++;
+  await keepStrip(a.id, s);
 }

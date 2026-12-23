@@ -1,10 +1,11 @@
 /** What the app is showing and the project being edited. */
 import { computed, effect, signal } from '@preact/signals';
 import { db } from '@/lib/db';
-import { covers, duration, type AnyItem, type Id, type Project } from '@/engine/model';
+import { covers, duration, every, type AnyItem, type Id, type Project } from '@/engine/model';
 import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
-import { Player } from '@/engine/player';
+import { Player, type Quality } from '@/engine/player';
+import { keepStrips } from '@/engine/media/assets';
 import type { SaveResult } from '@/platform';
 import { t, type Str } from './i18n';
 import type { OwnLang } from './langs';
@@ -54,10 +55,12 @@ export interface Prefs {
   photo: number;
   /** Small copies of heavy videos for the preview. */
   light: boolean;
+  /** How sharp the preview is. */
+  preview: Quality;
   /** Languages whose fonts stand beside Malayalam, English and Arabic, and those the person described. */
   langs: string[]; ownLangs: OwnLang[];
 }
-const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, light: true, langs: [], ownLangs: [] };
+const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, light: true, preview: 'auto', langs: [], ownLangs: [] };
 export const prefs = signal<Prefs>((() => { try { return { ...PREFS, ...JSON.parse(localStorage.getItem('kathrika.prefs') ?? '{}') }; } catch { return PREFS; } })());
 export function setPref(d: Partial<Prefs>) { prefs.value = { ...prefs.peek(), ...d }; try { localStorage.setItem('kathrika.prefs', JSON.stringify(prefs.peek())); } catch { /* only for now, then */ } }
 
@@ -77,6 +80,11 @@ export function thePlayer(): Player | null {
     try {
       made = new Player(document.createElement('canvas'));
       effect(() => { made!.setProject(view.value ?? project.value); });
+      const quality = computed(() => prefs.value.preview);
+      effect(() => { made!.quality = quality.value; });
+      // a slow phone begins at the size that it managed the last time
+      try { made.speed = Number(localStorage.getItem('kathrika.speed')); } catch { /* it finds out again */ }
+      effect(() => { if (!made!.playing.value) try { localStorage.setItem('kathrika.speed', String(made!.speed)); } catch { /* it finds out again */ } });
     } catch (e) { console.error(e); glError.value = true; }
   }
   return made;
@@ -152,7 +160,9 @@ export function leave() {
   thePlayer()?.seek(l.at);
 }
 
+const filesOf = (p: Project) => { const ids = new Set<Id>(); every(p, (i) => { if ('asset' in i) ids.add(i.asset); }); return ids; };
 export function openProject(p: Project, at = 0) {
+  keepStrips(filesOf(p));
   levels.value = [];
   past.length = future.length = 0; tag = ''; flags();
   chooseNone(); panel.value = null; view.value = null;

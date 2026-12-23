@@ -30,6 +30,19 @@ export function ToolsPanel() {
   );
 }
 
+const QUALITIES: [Prefs['preview'], Str, Str][] = [['auto', 'auto', 'pv_auto'], ['low', 'low', 'pv_low'], ['medium', 'medium', 'pv_medium'], ['high', 'high', 'pv_high']];
+/** How sharp the preview is while editing. */
+export function PreviewQuality() {
+  const q = prefs.value.preview;
+  return (
+    <>
+      <div class="fl"><span>{t('pv')}</span></div>
+      <Seg opts={QUALITIES.map(([v, l]) => [v, t(l)] as const)} value={q} onPick={(preview) => setPref({ preview })} />
+      <p class="hint">{t(QUALITIES.find(([v]) => v === q)![2])} {t('pv_full')}</p>
+    </>
+  );
+}
+
 const GUIDES: [Prefs['guide'], Str][] = [['off', 'off'], ['thirds', 'g_thirds'], ['grid', 'g_grid'], ['safe', 'g_safe']];
 export function ViewPanel() {
   const p = project.value!, o = prefs.value;
@@ -43,6 +56,7 @@ export function ViewPanel() {
       <div class="fl"><span>{t('guides')}</span></div>
       <Seg opts={GUIDES.map(([v, l]) => [v, t(l)] as const)} value={o.guide} onPick={(guide) => setPref({ guide })} />
       {o.guide === 'safe' && <p class="hint">{t(tall(p) ? 'g_safe_hint' : 'g_edge_hint')}</p>}
+      <PreviewQuality />
       <Toggle label={t('snap')} on={o.snap} onSet={(snap) => setPref({ snap })} />
       <Toggle label={t('link')} on={p.link} onSet={(link) => { edit((q) => ({ ...q, link })); say(link ? 'link_on' : 'link_off'); }} />
       <Slider label={t('photo_len')} value={o.photo} min={0.5} max={10} step={0.5} def={3} unit="s" onInput={(photo) => setPref({ photo })} />

@@ -6,7 +6,7 @@ import { signal } from '@preact/signals';
 import { EncodedPacketSink } from 'mediabunny';
 import { db } from '@/lib/db';
 import { clamp, every, type Id, type Project } from '../model';
-import { Cancelled } from '../stop';
+import { Cancelled, onDuty } from '../stop';
 import { assets, blobOf, openInput, urlOf, type Asset } from './assets';
 import { remake } from './remake';
 
@@ -25,14 +25,9 @@ export const lightening = signal<{ id: Id; share: number } | null>(null);
 const copies = new Map<Id, Promise<string | null>>();
 /** Videos that need no copy, or cannot get one here. */
 const without = new Set<Id>();
-let on = true;
-/** What the phone is doing now: 'wait' when it plays, 'stop' when it needs its video chip for a film of its own. */
-let duty: () => 'wait' | 'stop' | '' = () => '';
+let on = true, plain = false;
 let touched = -1e9;
-export function lightRules(f: typeof duty) {
-  duty = f;
-  for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
-}
+for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) globalThis.addEventListener?.(e, () => { touched = performance.now(); }, { capture: true, passive: true });
 
 assets.subscribe((m) => { for (const [id, u] of copies) if (!m.has(id)) { copies.delete(id); void u.then((x) => x && URL.revokeObjectURL(x)); } });
 
@@ -43,7 +38,7 @@ function copyOf(id: Id): Promise<string | null> {
 }
 /** The address the preview plays a video from. */
 export async function playUrl(id: Id): Promise<{ url: string; light: boolean }> {
-  const c = on && assets.peek().has(id) ? await copyOf(id) : null;
+  const c = on && !plain && assets.peek().has(id) ? await copyOf(id) : null;
   return { url: c ?? (await urlOf(id)), light: !!c };
 }
 
@@ -65,7 +60,7 @@ async function make(a: Asset): Promise<Blob> {
   const stop = new AbortController(), size = sizeOf(a);
   let since = performance.now(), share = 0;
   const rest = async () => {
-    for (let d = duty(); d || performance.now() - touched < 500; d = duty()) {
+    for (let d = onDuty(); d || performance.now() - touched < 500; d = onDuty()) {
       if (d === 'stop' || !on || !assets.peek().has(a.id)) { stop.abort(); return; }
       const t = performance.now();
       await sleep(150);
@@ -94,7 +89,7 @@ export function lighten(p: Project | null) {
 async function work() {
   busy = true;
   for (let id = todo.shift(); id; id = todo.shift()) {
-    while (duty() || performance.now() - touched < 500) await sleep(200);
+    while (onDuty() || performance.now() - touched < 500) await sleep(200);
     const a = assets.peek().get(id);
     if (!a || without.has(id) || (await copyOf(id))) continue;
     try {
@@ -112,6 +107,12 @@ async function work() {
   busy = false;
 }
 
+/** Lets the preview play the files themselves for a while, although there are copies. */
+export function useFiles(yes: boolean) {
+  if (plain === yes) return;
+  plain = yes;
+  for (const [id, u] of copies) void u.then((x) => { if (x) lightened.value = { id }; });
+}
 /** Switches the copies on or off. Off takes their space back. */
 export async function useLight(yes: boolean) {
   on = yes;
