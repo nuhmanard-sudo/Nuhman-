@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MUSIC_CATS } from '@/data/audio/music';
@@ -68,10 +69,12 @@ describe('a file that the phone\'s own downloader fetches', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it('is put together from its pieces, every byte once', async () => {
-    const asked = phone((o) => piece(o)), told: number[] = [];
-    expect(await come(undefined, (part) => told.push(part))).toBe('the file, application/octet-stream');
+    const asked = phone((o) => piece(o)), told: number[] = [], stop = new AbortController();
+    expect(await come(stop, (part) => told.push(part))).toBe('the file, application/octet-stream');
     expect(asked).toEqual([0, 1, 2, 3, 4].map((i) => `bytes=${i * 65536}-${i * 65536 + STEP - 1}`));
     expect(told.at(-1)).toBe(1);
+    // nothing of it stays on the stop signal: what stays there keeps every answer of the downloader in memory, as long as the signal lives
+    expect(getEventListeners(stop.signal, 'abort').length).toBe(0);
   });
   it('is the whole file when a site sends that, also after pieces of it', async () => {
     phone(whole); expect(await come()).toBe('the file, audio/mpeg');
