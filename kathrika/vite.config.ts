@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { fileURLToPath } from 'node:url';
+
+const FONTS = fileURLToPath(new URL('./public/fonts', import.meta.url));
+const families = (file = fileURLToPath(new URL('./src/data/fonts.gen.json', import.meta.url))) => JSON.parse(readFileSync(file, 'utf8')) as { id: string; files: Record<string, string> }[];
 
 /** Writes into sw.js which files make up this build, so that the web version can keep them for use without a network. */
 const offline: Plugin = {
@@ -21,11 +24,30 @@ const offline: Plugin = {
   },
 };
 
-/** For a claude.ai page (mode "page"). It hands files of kinds it does not know only to people who may edit the page, so the networks become text there; and it has no service workers. */
+/**
+ * For a claude.ai page (mode "page"). It holds at most 512 files, so the weights of a font share one ("name.woff2#from-to"). It hands files of
+ * kinds it does not know only to people who may edit the page, so the networks become text. And it has no service workers.
+ */
 const page: Plugin = {
   name: 'page',
+  enforce: 'pre',
   apply: (_, { command, mode }) => command === 'build' && mode === 'page',
+  load(id) {
+    if (!id.endsWith('/src/data/fonts.gen.json')) return null;
+    return JSON.stringify(families(id).map((f) => {
+      let at = 0;
+      const files = Object.entries(f.files);
+      return files.length < 2 ? f : { ...f, files: Object.fromEntries(files.map(([w, file]) => [w, `${f.id}.woff2#${at}-${(at += statSync(join(FONTS, file)).size)}`])) };
+    }));
+  },
   writeBundle({ dir = 'dist' }) {
+    for (const { id, files } of families()) {
+      const list = Object.values(files);
+      if (list.length < 2) continue;
+      const parts = list.map((f) => readFileSync(join(dir, 'fonts', f)));
+      list.forEach((f) => rmSync(join(dir, 'fonts', f)));
+      writeFileSync(join(dir, 'fonts', `${id}.woff2`), Buffer.concat(parts));
+    }
     const nets = join(dir, 'nets');
     for (const f of readdirSync(nets).filter((f) => f.endsWith('.net'))) {
       writeFileSync(join(nets, f.replace(/net$/, 'json')), JSON.stringify({ base64: readFileSync(join(nets, f)).toString('base64') }));

@@ -73,15 +73,22 @@ export function requestFont(id: string, weight: number): boolean {
   if (!def.files[key]) return true; // custom faces are registered when they are added, and the phone has its own
   // a font of a single weight says that it has them all: made bold by the browser, its letters would run together
   const alone = def.script !== 'ml' && Object.keys(def.files).length === 1;
-  const face = new FontFace(`k-${id}`, `url("${new URL(`fonts/${def.files[key]}`, document.baseURI).href}")`, { weight: alone ? '100 900' : key });
-  track(k, face);
+  const { href, hash } = new URL(`fonts/${def.files[key]}`, document.baseURI), face = (from: string | ArrayBuffer) => new FontFace(`k-${id}`, from, { weight: alone ? '100 900' : key });
+  track(k, hash ? part(href, hash).then(face) : face(`url("${href}")`));
   return false;
 }
 
-function track(k: string, face: FontFace): Promise<void> {
+/** In a build for a claude.ai page the weights of a font share one file, see vite.config.ts. `hash`: "#from-to". */
+async function part(href: string, hash: string): Promise<ArrayBuffer> {
+  const r = await fetch(href), [from, to] = hash.slice(1).split('-').map(Number);
+  if (!r.ok) throw new Error('no font');
+  return (await r.arrayBuffer()).slice(from, to);
+}
+
+function track(k: string, font: FontFace | Promise<FontFace>): Promise<void> {
   const entry = { state: 'loading' as 'loading' | 'ready' | 'failed', done: Promise.resolve() };
-  entry.done = face.load().then(
-    () => { document.fonts.add(face); entry.state = 'ready'; fontVersion.value++; },
+  entry.done = Promise.resolve(font).then((f) => f.load()).then(
+    (face) => { document.fonts.add(face); entry.state = 'ready'; fontVersion.value++; },
     () => { entry.state = 'failed'; setTimeout(() => faces.delete(k), 15000); }, // asked for again when it is next drawn, perhaps with a connection
   );
   faces.set(k, entry);

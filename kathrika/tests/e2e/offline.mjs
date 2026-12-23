@@ -136,6 +136,18 @@ check(!Object.values(await kept(page)).flat().some((f) => f.includes('clip')), '
 await build({ root, mode: 'page', logLevel: 'error', build: { outDir: at('page'), emptyOutDir: true } });
 const nets = readdirSync(join(root, 'public/nets')).filter((f) => f.endsWith('.net')), text = (f) => Buffer.from(JSON.parse(readFileSync(at(`page/nets/${f.replace(/net$/, 'json')}`), 'utf8')).base64, 'base64');
 check(nets.length === 3 && nets.every((f) => text(f).equals(readFileSync(join(root, 'public/nets', f)))) && !readdirSync(at('page/nets')).some((f) => f.endsWith('.net')) && !existsSync(at('page/sw.js')), 'the build for a claude.ai page has the networks as text and no service worker');
+const all = readdirSync(at('page'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).length, mark = (b) => createHash('sha1').update(b).digest('hex');
+const code = readdirSync(at('page/assets')).filter((f) => /^index.*js$/.test(f)).map((f) => readFileSync(at(`page/assets/${f}`), 'utf8')).join(''), fonts = readdirSync(join(root, 'public/fonts')).filter((f) => f.endsWith('.woff2'));
+const parts = new Set([...code.matchAll(/([\w-]+\.woff2)(?:#(\d+)-(\d+))?/g)].map(([, f, from = 0, to]) => mark(readFileSync(at(`page/fonts/${f}`)).subarray(+from, to && +to))));
+check(all <= 512 && fonts.every((f) => parts.has(mark(readFileSync(join(root, 'public/fonts', f))))), 'and no more files than such a page may hold, with every font', `${all} files, ${fonts.length} fonts`);
+host.files = 'page';
+await context.close(); // with its worker, which knows the other builds
+const plain = await browser.newPage({ viewport: { width: 400, height: 860 } });
+await plain.goto(url);
+await started(plain);
+await plain.waitForTimeout(2500);
+const drawn = await plain.evaluate(() => [...document.fonts].filter((f) => f.family.includes('k-')).map((f) => `${f.family} ${f.weight} ${f.status}`));
+check(drawn.length > 1 && drawn.every((f) => f.endsWith('loaded')) && drawn.some((f) => / 700 /.test(f)), 'its fonts are read from there', drawn.join(', '));
 
 await browser.close();
 await stop();
