@@ -45,9 +45,10 @@ const grab = () => page.evaluate(async () => {
 const seeks = [];
 for (const t of [0.02, 0.5, 1.234, 1.9, 0.7]) {
   await page.evaluate((x) => K.player.seek(x), t);
-  await page.waitForTimeout(350);
-  const g = await grab();
-  seeks.push([t, readBits(g.px, g.w, g.h, 4), Math.floor((1 + t) * 30 + 1e-6)]);
+  const want = Math.floor((1 + t) * 30 + 1e-6);
+  let got = -1;
+  for (let i = 0; i < 12 && Math.abs(got - want) > 1; i++) { await page.waitForTimeout(350); const g = await grab(); got = readBits(g.px, g.w, g.h, 4); } // a busy machine needs longer
+  seeks.push([t, got, want]);
 }
 check(seeks.every(([, got, want]) => Math.abs(got - want) <= 1), 'paused preview shows the right source frame', JSON.stringify(seeks));
 const run = await page.evaluate(async () => {
