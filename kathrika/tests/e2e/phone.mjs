@@ -133,7 +133,10 @@ FLOWS.edit = async () => {
   const told = await u.S((S) => { const i = document.querySelector('.it.k-text'), r = i.querySelector('.rmp.l'); return { long: r?.getBoundingClientRect().width, scale: S.pps.value, signs: i.querySelector('.sg')?.getAttribute('aria-label'), tool: !!document.querySelector('.tool:has(svg + i)') && [...document.querySelectorAll('.tool')].find((x) => x.textContent === 'Animation').querySelector('i') !== null }; });
   check(Math.abs(told.long - text.anim.in.dur * told.scale) < 1.5 && /Animation/.test(told.signs) && told.tool, 'which its layer shows on the timeline for as long as it runs, and its tool with a dot', JSON.stringify(told));
 
-  await u.none(); await u.clip(1); await u.tool('Filters'); await u.wait(900); await page.locator('.sheet .grid .cell').nth(4).click(); await u.wait(300); await u.shot('filters'); await u.done();
+  await u.none(); await u.clip(1); await u.tool('Filters'); await u.wait(900); await page.locator('.sheet .grid .cell').nth(4).click(); await u.wait(300); await u.shot('filters');
+  // the next time the panel opens where the chosen one is, not at its first page
+  await u.tab('Creative'); await u.press('Frost', page.locator('.sheet .grid')); await u.wait(200); await u.done(); await u.tool('Filters'); await u.wait(500);
+  check(await page.locator('.sheet .grid .cell.on', { hasText: 'Frost' }).isVisible() && (await page.locator('.sheet .chips .on').textContent()) === 'Creative', 'a panel opens at what is chosen'); await u.done();
   check(!!(await u.project()).main[1].filter?.id, 'a filter on one clip');
   const shows = await page.evaluate(() => [...document.querySelectorAll('.it.m')].filter((e) => /Filters/.test(e.querySelector('.sg')?.getAttribute('aria-label'))).map((e) => e.classList.contains('on')));
   check(shows.join() === 'true', 'and only that clip shows it', shows.join());

@@ -97,8 +97,8 @@ export function CoverPanel() {
           <p class="hint">{t(c?.sub ? 'cover_own' : 'cover_hint')}</p>
           <Slider label={t('time')} value={Math.min(time, end)} min={0} max={Math.max(0.1, end)} step={1 / p.fps} onInput={(v) => { pl?.pause(); pl?.seek(Math.min(v, end - 0.01)); }} fmt={(v) => clock(v, true, p.fps)} />
           <Strip class="row acts">
-            <button type="button" class={`pill ${c ? '' : 'pri'}`} onClick={() => { haptic(10); edit((q) => ({ ...q, cover: { t: now() } })); }}><Icon n="image" s={17} />{t('use_frame')}</button>
-            <button type="button" class="pill" onClick={() => { panel.value = { id: 'media', tab: 'cover' }; }}><Icon n="download" s={17} />{t('cover_pic')}</button>
+            <button type="button" class={`pill ${c ? '' : 'pri'}`} onClick={() => { haptic(10); edit((q) => ({ ...q, cover: { t: now() } })); }}><Icon n="film" s={17} />{t('use_frame')}</button>
+            <button type="button" class="pill" onClick={() => { panel.value = { id: 'media', tab: 'cover' }; }}><Icon n="image" s={17} />{t('cover_pic')}</button>
             <button type="button" class="pill" onClick={() => void openCover()}><Icon n="text" s={17} />{t('cover_edit')}</button>
           </Strip>
         </div>

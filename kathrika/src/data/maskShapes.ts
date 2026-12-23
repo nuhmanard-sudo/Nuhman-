@@ -59,7 +59,7 @@ export const MASK_SHAPES: MaskShape[] = [
   s('hexagon', 'Hexagon', 'ഷഡ്ഭുജം', ngon(6), 0.87),
   s('octagon', 'Octagon', 'അഷ്ടഭുജം', ngon(8, 0, Math.PI / 8)),
   s('slant', 'Slant', 'ചരിവ്', 'M-26-50H50L26 50H-50Z', 1.4),
-  s('trapeze', 'Trapeze', 'ലംബകം', 'M-28-50H28L50 50H-50Z', 1.3),
+  s('trapeze', 'Trapezium', 'ലംബകം', 'M-28-50H28L50 50H-50Z', 1.3),
   s('sparkle', 'Sparkle', 'തിളക്കം', 'M0-50C5-14 14-5 50 0C14 5 5 14 0 50C-5 14-14 5-50 0C-14-5-5-14 0-50Z'),
   s('star6', 'Six-point star', 'ആറു മുന നക്ഷത്രം', ngon(6, 0.56), 0.87),
   s('star8', 'Eight-point star', 'എട്ടു മുന നക്ഷത്രം', ngon(8, 0.66)),

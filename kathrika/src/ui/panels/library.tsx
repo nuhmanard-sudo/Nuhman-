@@ -1,7 +1,7 @@
 /** Browsable libraries: filters, effects, animations, transitions and stickers. Every cell shows the real thing on the person's own clip. */
 import { useSignal } from '@preact/signals';
 import { useMemo } from 'preact/hooks';
-import { CLIP_ANIMS, clipAnimById, EFFECTS, FILTERS, fxById, STICKERS, stickerById, TEXT_ANIMS, textAnimById } from '@/data';
+import { CLIP_ANIMS, clipAnimById, EFFECTS, filterById, FILTERS, fxById, STICKERS, stickerById, TEXT_ANIMS, textAnimById } from '@/data';
 import { EFFECT_CATS } from '@/data/effects';
 import { FILTER_CATS } from '@/data/filters';
 import { STICKER_CATS } from '@/data/stickers';
@@ -32,8 +32,8 @@ export function useSnap(plain = true): string {
 /* ------------------------------------------------------------------ filters */
 
 export function FilterPanel() {
-  const i = selected.value, snap = useSnap(), shelf = useShelf('filter', FILTERS, FILTER_CATS, [['mine', t('my_looks')]], FILTER_CATS[0][0]);
-  const host = i && (i.kind === 'media' || i.kind === 'adjust') ? i : null, cur = host?.filter, clip = host?.kind === 'media';
+  const i = selected.value, snap = useSnap(), host = i && (i.kind === 'media' || i.kind === 'adjust') ? i : null, cur = host?.filter, clip = host?.kind === 'media';
+  const shelf = useShelf('filter', FILTERS, FILTER_CATS, [['mine', t('my_looks')]], (cur && filterById(cur.id)?.cat) ?? FILTER_CATS[0][0]);
   const demos = useMemo(() => new Map(FILTERS.map((f) => [f.id, demo(snap, { filter: { id: f.id, amt: 1 } })])), [snap]);
   const set = (id: string | null) => {
     if (!host) { if (id) addColorLayer({ filter: { id, amt: 0.9 } }); return; }
@@ -73,9 +73,8 @@ function MyColors({ host, snap }: { host: MediaItem | AdjustItem | null; snap: s
 /* ------------------------------------------------------------------ effects */
 
 export function FxPanel() {
-  const i = selected.value, snap = useSnap(), shelf = useShelf('fx', EFFECTS, EFFECT_CATS), at = useSignal(0);
-  const layer = i?.kind === 'fx' ? i : null, clip = i?.kind === 'media' ? i : null;
-  const list: FxRef[] = layer ? [layer.fx] : clip?.fx ?? [];
+  const i = selected.value, snap = useSnap(), at = useSignal(0), layer = i?.kind === 'fx' ? i : null, clip = i?.kind === 'media' ? i : null;
+  const list: FxRef[] = layer ? [layer.fx] : clip?.fx ?? [], shelf = useShelf('fx', EFFECTS, EFFECT_CATS, [], list[0] && fxById(list[0].id)?.cat);
   const n = Math.min(at.value, Math.max(0, list.length - 1)), cur = list[n], def = cur && fxById(cur.id);
   const demos = useMemo(() => new Map(EFFECTS.map((f) => [f.id, demo(snap, { fx: [{ id: f.id, amt: f.show ?? f.amt ?? 0.7, speed: 1 }] })])), [snap]);
   const write = (f: (l: FxRef[]) => FxRef[], tag = '') => edit((p) => (layer ? patch<FxItem>(p, layer.id, (x) => ({ ...x, fx: f([x.fx])[0] ?? x.fx })) : patch<MediaItem>(p, clip!.id, (x) => { const l = f(x.fx ?? []); return { ...x, fx: l.length ? l : undefined }; })), tag);
@@ -157,7 +156,8 @@ const EMOJI = '😀 😂 🥰 😍 😎 🤩 🥳 😭 😡 😱 🤔 🙄 😴 
 /** Stickers that read more than plain words out of their text. */
 const HINT: Record<string, Str> = { breaking: 'st_break', poll: 'st_poll', views: 'st_num', 'five-stars': 'st_num', 'percent-ring': 'st_num' };
 export function StickerPanel() {
-  const shelf = useShelf('sticker', STICKERS, STICKER_CATS, [['mine', t('mine')]], STICKER_CATS[0][0]), i = selected.value, own = i?.kind === 'sticker' ? i : null, d = own && stickerById(own.sticker), extra = useSignal('');
+  const i = selected.value, own = i?.kind === 'sticker' ? i : null, d = own && stickerById(own.sticker), extra = useSignal('');
+  const shelf = useShelf('sticker', STICKERS, STICKER_CATS, [['mine', t('mine')]], d?.cat ?? STICKER_CATS[0][0]);
   const edits = own && panel.value?.tab === 'edit';
   const put = (f: Partial<StickerItem>, tag = '') => edit((p) => patch<StickerItem>(p, own!.id, (x) => ({ ...x, ...f })), tag);
   if (edits && d) {
@@ -187,7 +187,7 @@ export function StickerPanel() {
           <div class="emo">{EMOJI.map((e) => <button type="button" key={e} onClick={() => tap('emoji', e)}>{e}</button>)}</div>
           <form class="fl" onSubmit={(e) => { e.preventDefault(); if (extra.value.trim()) { tap('emoji', extra.value.trim()); extra.value = ''; } }}><input class="in" placeholder="😊" value={extra.value} aria-label="emoji" onInput={(e) => { extra.value = e.currentTarget.value; }} /><button type="submit" class="btn" aria-label={t('add')}><Icon n="plus" s={18} /></button></form>
         </>
-      ) : <div class="grid">{shelf.items.filter((s) => s.id !== 'emoji').map((s) => <Item key={s.id} lib="sticker" d={s} onClick={() => tap(s.id, s.text)}><StickerThumb id={s.id} s={S} /></Item>)}</div>}
+      ) : <div class="grid">{shelf.items.filter((s) => s.id !== 'emoji').map((s) => <Item key={s.id} lib="sticker" d={s} on={panel.value?.tab === 'swap' && own?.sticker === s.id} onClick={() => tap(s.id, s.text)}><StickerThumb id={s.id} s={S} /></Item>)}</div>}
     </Sheet>
   );
 }

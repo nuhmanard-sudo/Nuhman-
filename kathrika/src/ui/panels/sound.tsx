@@ -28,7 +28,7 @@ export function EqPanel() {
     <Sheet title={t('eq')} onReset={i.eq ? () => put([]) : undefined}>
       <Chips opts={TUNES.map((x) => [x.id, lang.value === 'ml' ? x.ml : x.en] as [string, string])} value={same} onPick={(id) => put(TUNES.find((x) => x.id === id)!.eq)} />
       {EQ_BANDS.map((f, k) => <Slider key={f} label={hz(f)} value={eq[k]} min={-12} max={12} step={0.5} unit=" dB" onInput={(v) => put(eq.map((o, n) => (n === k ? v : o)), 'eq' + k)} />)}
-      <Strip class="row acts"><button type="button" class="pill" onClick={() => { const pl = thePlayer(); if (!pl) return; if (pl.playing.peek()) pl.pause(); else { pl.until = i.start + Math.min(i.dur, 8); void pl.play(i.start + 0.001); } }}><Icon n={thePlayer()?.playing.value ? 'pause' : 'play'} s={16} />{t('sound')}</button></Strip>
+      <Strip class="row acts"><button type="button" class="pill" onClick={() => { const pl = thePlayer(); if (!pl) return; if (pl.playing.peek()) pl.pause(); else { pl.until = i.start + Math.min(i.dur, 8); void pl.play(i.start + 0.001); } }}><Icon n={thePlayer()?.playing.value ? 'pause' : 'play'} s={16} />{t('listen')}</button></Strip>
     </Sheet>
   );
 }

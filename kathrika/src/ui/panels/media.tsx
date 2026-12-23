@@ -72,11 +72,11 @@ export function BeatsPanel() {
   return (
     <Sheet title={t('beats')} onReset={beats.length ? () => set(undefined) : undefined}>
       <Strip class="row acts">
+        <button type="button" class="pill" aria-label={t('play')} onClick={() => thePlayer()?.toggle()}><Icon n={thePlayer()?.playing.value ? 'pause' : 'play'} s={16} /></button>
         <button type="button" class="pill" onClick={async () => { bpm.value = await findBeatsSel(); }}><Icon n="beat" s={18} />{t('find_beats')}</button>
         <button type="button" class="pill" onClick={() => { haptic(10); set(near !== undefined ? beats.filter((b) => b !== near) : [...beats, at].sort((a, b) => a - b)); }}><Icon n={near !== undefined ? 'minus' : 'plus'} s={18} />{near !== undefined ? t('del_beat') : t('add_beat')}</button>
-        <button type="button" class="pill" onClick={() => thePlayer()?.toggle()}><Icon n={thePlayer()?.playing.value ? 'pause' : 'play'} s={16} /></button>
       </Strip>
-      {!!bpm.value && <p class="hint">{Math.round(bpm.value)} {t('beats_found')}</p>}
+      {bpm.value ? <p class="hint">{Math.round(bpm.value)} {t('beats_found')}</p> : !beats.length && <p class="hint">{t('beat_hint')}</p>}
       {beats.length > 1 && project.value!.main.length > 1 && <><h3>{t('cut_to_beat')}</h3><Strip class="row acts">{([[1, 'every_beat'], [2, 'every_2'], [4, 'every_4']] as const).map(([n, k]) => <button type="button" key={n} class="pill" onClick={() => cutMainToBeats(n)}>{t(k)}</button>)}</Strip></>}
     </Sheet>
   );

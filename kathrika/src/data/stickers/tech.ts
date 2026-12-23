@@ -20,7 +20,7 @@ add('rec', 'Recording', 'റെക്കോർഡിംഗ്', cut(2.2, (p, t, 
   const on = 0.5 + 0.5 * cos(t * TAU), n = floor(t * 30), two = (v: number) => String(v).padStart(2, '0'); p.fill(box(0, 0, 252, 72, 20), p.down(-36, 36, '#3a3358', '#1f1a36'), '#0f0c1f', 2.6); p.dot(circle(-94, 0, 23), p.glow(-94, 0, 23, fade('#ff2b3e', 0.6 * on), 'rgba(255,43,62,0)')); p.dot(circle(-94, 0, 14), blend('#5a1c30', '#ff2b3e', 0.25 + 0.75 * on)); p.dot(oval(-98, -5, 5, 3.4, -0.6), `rgba(255,255,255,${0.2 + 0.5 * on})`); p.word(o.text, { x: -72, y: 1, side: -1, w: 78, h: 33, font: 'poppins', fill: '#ffffff' }); p.hair(line([18, -20], [18, 20]), 'rgba(255,255,255,.25)', 2);
   p.word(`${two(floor(n / 1800) % 60)}:${two(floor(n / 30) % 60)}:${two(n % 30)}`, { x: 30, y: 1, side: -1, w: 84, h: 21, font: 'poppins', fill: '#b9b2dc', as: '00:00:00' });
 }), { ar: 2.7, fit: 0.985, text: 'REC' });
-add('count-321', 'Countdown 3 2 1', 'കൗണ്ട്ഡൗൺ 3 2 1', cut(2.4, (p, t) => {
+add('count-321', 'Countdown 3 2 1', 'കൗണ്ട്ഡൗൺ 3 2 1', cut(2.4, (p, t) => {
   const n = 2 - (floor(t) % 3), u = frac(t), c = ['#ff3b4e', '#ffb81f', '#22b8a4'][n], k = 1 + 0.5 * Math.exp(-14 * u) - 0.02; p.fill(circle(0, 0, 43), dark(c, 0.68), dark(c, 0.8), 2.4); p.hair(circle(0, 0, 36.5), 'rgba(255,255,255,.16)', 7); p.hair(arc(0, 0, 36.5, -PI / 2, -PI / 2 + TAU * max(1 - u, 0.001)), c, 7); p.dot(circle(0, 0, 30), p.glow(-8, -10, 42, lite(c, 0.45), c, dark(c, 0.15))); p.at(0, 0, 0, min(k, 1.24), (q) => q.word(String(n + 1), { w: 44, h: 44, font: 'baloo', fill: '#ffffff', line: dark(c, 0.65), lw: 5, deep: 2.6 }));
 }), { fit: 0.98 });
 add('stopwatch', 'Stopwatch', 'സ്റ്റോപ്പ് വാച്ച്', cut(2.2, (p, t, o) => {

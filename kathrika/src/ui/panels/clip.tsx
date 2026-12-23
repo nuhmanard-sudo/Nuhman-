@@ -58,7 +58,7 @@ export function SpeedPanel() {
         </>
       )}
       {i.kind === 'media' && !still && (curve ? curve.some((x) => x[1] < 1) : i.speed < 1) && <Toggle label={t('smooth_slow')} hint={t('smooth_hint')} on={!!i.smooth} onSet={(on) => setClip({ smooth: on || undefined })} />}
-      <p class="hint">{!still && v !== 1 && `${(i.dur * v).toFixed(1)}s → `}{i.dur.toFixed(1)}s{i.speed > QUIET && !still && ` · ${t('speed_quiet')}`}</p>
+      <p class="hint">{t('duration')} {!still && v !== 1 && `${(i.dur * v).toFixed(1)}s → `}{i.dur.toFixed(1)}s{i.speed > QUIET && !still && ` · ${t('speed_quiet')}`}</p>
     </Sheet>
   );
 }
@@ -115,7 +115,7 @@ export function VoicePanel() {
 export function DenoisePanel() {
   const i = selected.value as (MediaItem | AudioItem) | null;
   if (!i || !('vol' in i)) return null;
-  return <Sheet title={t('denoise')}><Slider label={t('noise_amount')} value={i.denoise ?? 0} min={0} max={100} unit="%" onInput={(v) => setClip({ denoise: v || undefined }, 'dn')} /><Strip class="row acts"><button type="button" class="pill" onClick={() => hear(5)}><Icon n="play" s={16} />{t('sound')}</button></Strip></Sheet>;
+  return <Sheet title={t('denoise')}><Slider label={t('noise_amount')} value={i.denoise ?? 0} min={0} max={100} unit="%" onInput={(v) => setClip({ denoise: v || undefined }, 'dn')} /><Strip class="row acts"><button type="button" class="pill" onClick={() => hear(5)}><Icon n="play" s={16} />{t('listen')}</button></Strip></Sheet>;
 }
 
 /* ------------------------------------------------------------------ crop */
