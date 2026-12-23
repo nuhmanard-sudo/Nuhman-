@@ -141,6 +141,7 @@ Because of the camera and the microphone, both stores want a **privacy policy**:
 
 - Videos, photos and recordings are edited on the phone and stay there. The app has no accounts, and sends nothing to its makers.
 - Someone who looks for online music sends the words to Openverse and Wikimedia Commons, and gets the pieces from the sites that keep them. Nothing else goes along.
+- Captions from speech are written on the phone. The app fetches the model for that once from huggingface.co, as any download. What is said in a video goes nowhere.
 - The camera and the microphone are only used while you record in the app.
 - A problem report goes only to the person you send it to yourself.
 - The same is true of templates. A template that is sent on holds only those pictures and sounds of its maker that the page before sending lists.

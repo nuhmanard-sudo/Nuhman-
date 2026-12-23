@@ -20,7 +20,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts. The 
 | **Colour** | 20 adjustments, HSL, curves, colour wheels, LUT files (.cube), match the colour of another clip, auto, scopes, 104 filters, also for one area only |
 | **Animation** | Keyframes for place, volume, strength and masks with ready or own easing, 117 clip animations, 158 transitions and a maker for your own, 194 effects |
 | **Text** | 131 looks, 115 animations, 54 titles, karaoke, vertical and curved text, a look per word, stickers, speech bubbles, drawing by hand, your own stickers |
-| **Captions** | By typing, tapping along or from a file (SRT, VTT, LRC, ASS); split, join and move lines, find and replace words; saved as SRT |
+| **Captions** | From the speech in the video (Malayalam, also mixed with English, and English), by typing, tapping along or from a file (SRT, VTT, LRC, ASS); split, join and move lines, find and replace words; saved as SRT |
 | **Sound** | 1,544 sound effects in 34 groups (1,242 recorded ones with an open licence, 302 made by the app itself), 46 pieces of music made by the app, 1,442 more by Kevin MacLeod to load from the internet, search for free sounds on Wikimedia Commons and Openverse, the words to name their makers with, voice recording, 21 voices, pitch, equaliser, even loudness, noise reduction (one way for voices, one for music and nature), fades, ducking, beat finding |
 | **Quick ways** | 141 templates, beat video, slideshow, lyric video, collage (80 layouts), split screen, photo editor, camera with takes, timer, live filters and teleprompter. In the phone's gallery, *Share* opens videos and photos straight in the app |
 | **Timeline** | Every layer shows what it has on it: how long it animates in and out, keyframes, effects, filters, highlights, speed. Sound shows its waves, the beat can be marked |
@@ -29,7 +29,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts. The 
 | **Keeping** | Drafts save themselves, recently deleted, own templates and looks, a backup of everything in one file |
 | **Own templates** | Any project becomes a template with its maker's name on it, and can be sent to others as one file. The maker decides which pictures stay in it, such as a logo or a frame. All others are taken out, and so are the place and other details that phones write into photos and videos. Whoever gets the file opens it with Kathrika, by *Share* or *Open with* on the phone, or under *My templates* |
 
-Left out on purpose: automatic captions, text to speech and retouching, which need large AI models or a server, and a library of licensed songs.
+Left out on purpose: text to speech and retouching, which need large AI models or a server, and a library of licensed songs.
 
 ### Malayalam
 
@@ -61,6 +61,10 @@ npm run build        # the finished web page, in dist/
 npx vite build --mode page    # the same for a claude.ai page, in dist-page/
 ```
 
+`phone:speech` tries captions from speech without the models, which are not in this repository. With them it lets both listen to a recording:
+`SPEECH=<folder> npm run e2e -- phone:speech`, where the folder holds `koyal/` and `shruti/` with the files that `src/engine/recognise/models.ts` names, a recording
+`sample.wav` (16 kHz, mono) and what is said in it as `sample.txt`.
+
 When something is meant to look different from now on, or there is something new to choose from: `KEEP=1 npm run e2e -- looks` takes the looks of today as the new measure
 (`src/trial/looks.json`). The difference in that file shows what has changed: only what was meant to may be in it.
 
@@ -76,6 +80,7 @@ The Android app runs in the web view of the phone, which is often an older Chrom
 | `src/data` | Everything to choose from: templates, effects, transitions, filters, animations, stickers, sounds, music, fonts, languages. `scripts.json` says which letters each writing needs |
 | `src/ui` | The screens. All words in English and Malayalam are in `i18n.ts` |
 | `src/platform` | What differs between a phone app, a web page and a claude.ai page |
+| `src/engine/recognise` | Captions from speech: the two models and where they come from (`models.ts`), the sound as they want it and the words as lines (`hear.ts`), the worker that runs them (`worker.ts`) |
 | `src/trial` | "Test this phone": every look drawn small (`looks.ts`) beside how it should be (`looks.json`), and a film whose pictures and sound are read back (`film.ts`, `trial.ts`) |
 | `android`, `ios` | The two apps around the web page |
 | `tests` | `unit` runs in Node, `e2e` in a real browser. `phone.mjs` uses the app like a person, on phone screens. `phones` does the same with the finished apps, on an Android phone or a simulated one and on a simulated iPhone, see [PACKAGING.md](docs/PACKAGING.md). The last step on the phones is the app's own "Test this phone" |
@@ -111,6 +116,7 @@ The Python tools say at their top which packages they need.
 - On a phone without room left a browser breaks off in the middle of writing, and a web view may clear everything that a page has stored. So the storage (`src/lib/db.ts`) leaves the last of the room alone, keeps in memory what does not fit until it does, and the app says so as long as that lasts (`src/ui/room.tsx`). The Android app also has its projects marked as to be kept, which a page cannot do there, and puts 16 MB aside for the last changes (`Keep.java`, `reserve` in `KathrikaPlugin.java`).
 - Long films, small copies and long recordings are written into a file of the page while they are made (`src/engine/export/filmFile.ts`): what a page keeps in the ordinary way lies in memory on an iPhone, and on a simulated Android phone more than 168 MB could not be read back. Whoever holds such a film calls `letGo` when it is stored somewhere else or not needed any more. Where a browser has no such files, or when one breaks, the film is made in the ordinary way.
 - Every phone has a graphics chip, a video encoder and a sound encoder of its own, and each of them can do something differently. "Test this phone" (Settings, or "Report a problem") finds that out on the phone itself: it draws all 1,521 looks and compares them with `src/trial/looks.json`, makes a film of 16 seconds or of 10 minutes, counts its pictures, reads the number that stands in each one it looks at, measures how far the beeps are from their pictures, and notes the time and how warm the phone became. The result goes into the report, nothing into the gallery.
+- Captions from speech (`src/engine/recognise`, `src/ui/speech.ts`) are written on the phone, by one of two models that are fetched once from Hugging Face and kept: Koyal (Adalat AI, CC BY 4.0, 201 MB) for Malayalam, and Shruti (Udgam Labs, Apache 2.0, 53 MB) for phones with less memory, for Malayalam mixed with English, and for English. On the 400 Malayalam test recordings of FLEURS, marks left out, Koyal got 17 % of the words and 4 % of the letters wrong, Shruti 35 % and 16 %; Whisper, which most apps use, is far worse in Malayalam. ONNX Runtime runs them in WebAssembly on one thread: on one core of a server a minute of speech took Koyal about 16 seconds and Shruti about 5, with 0.8 and 0.4 GB of memory. The speech is cut at pauses into pieces of at most 8 seconds, because the memory grows with the length of a piece. Each file is compared with its SHA-256 before it is kept. `HUB` in `models.ts` is the one place to change when the files move to a server of your own; on a phone, `localStorage['kathrika.speech.at']` names another place for a trial. A claude.ai page may fetch nothing from other sites, so there it says that this works in the app.
 - Shaders reckon in float only. With whole numbers (tables of `int`, `%`, `>>`, `&`) and with `textureSize` the chip of the simulated Android phone gave other results than every computer, and real phones are known for the same. What needs whole numbers goes through `idiv` and `imod` (`src/engine/gl/shaders.ts`), and a picture's size comes in as a uniform. `tests/unit/shaders.test.ts` keeps it that way.
 - The preview is smaller than the film (`QUALITY` in `src/engine/player.ts`). "Auto" finds out while it plays how large the phone can draw it. The pictures in the timeline are made once and kept (`Strip` in `src/engine/media/assets.ts`), and sounds that the open project does not need give their memory back (`hold` in `src/engine/audio/pcm.ts`).
 - Making a video uses the phone's own encoder. Every size can be chosen on every phone. Where its encoder does not write 2K or 4K as MP4, the video becomes a WebM, and the export screen says so beforehand (`src/engine/export/ways.ts`).
