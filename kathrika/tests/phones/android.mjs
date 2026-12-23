@@ -127,6 +127,8 @@ const u = {
     console.log('     ' + sh(`am start -a android.intent.action.SEND -d ${uri} -t video/mp4 --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity 2>&1`).split('\n').slice(0, 3).join(' ').slice(0, 300));
   },
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
+  /** Whether the phone itself does not answer any more. */
+  gone() { try { return execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } },
   films: true,
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong. */
   why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
@@ -145,7 +147,10 @@ console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.v
 adb('install', '-r', apk);
 sh('logcat -c');
 await start();
-try { await use(u); } catch (e) { check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front()); }
+try { await use(u); } catch (e) {
+  if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
+  check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());
+}
 const crash = sh("logcat -d -b crash | head -60 || true"), ends = sh(`dumpsys activity exit-info ${APP} 2> /dev/null | grep -E 'reason=|description=|pss=|timestamp=' | head -24 || true`);
 if (ends) console.log('     how the app ended each time:\n' + ends);
 check(!crash, 'the app never crashed', crash.slice(0, 3000));

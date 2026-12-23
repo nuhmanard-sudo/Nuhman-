@@ -96,7 +96,9 @@ export async function use(u) {
   const part = async (what, from, f) => {
     const t = Date.now();
     try { await from(); await f(); } catch (e) {
-      check(false, what, e.message.slice(0, 300)); await Promise.resolve(u.shot('stuck')).catch(() => {});
+      check(false, what, e.message.slice(0, 300));
+      if (u.gone?.()) throw e;
+      await Promise.resolve(u.shot('stuck')).catch(() => {});
       if (u.why) console.log(u.why());
       if (/page is gone/.test(e.message)) await u.restart(); else await seen('on the screen'); // the rest can be tried all the same
     }
