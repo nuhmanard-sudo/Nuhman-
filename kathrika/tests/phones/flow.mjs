@@ -501,7 +501,8 @@ export async function use(u) {
     if (await u.run(() => !!window.Capacitor?.isNativePlatform?.())) check(/\b(?!0\.0 GB)\d+\.\d GB of \d+\.\d GB free on the phone/.test(room), 'and how much room there is', room);
     // Chrome once took it for 4 GB when a film's file had gone, and stored nothing any more
     check(/^Storage 0\.\d GB/.test(room) && !/no room/.test(room), 'the browser does not believe that more is stored than there is', room);
-    if (ads) check(/^Ads: on; small ones: (shown|none)/m.test(text), 'and how it went with the ads');
+    // on a slow network Google has not answered yet at times: the report says that then, and not nothing
+    if (ads) check(/^Ads: on; small ones: (shown|none|asked for, no answer yet)/m.test(text), 'and how it went with the ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
     if (u.elsewhere) check(u.ownGallery ? new RegExp(`^Photos and videos: ${u.ownGallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
   });
 

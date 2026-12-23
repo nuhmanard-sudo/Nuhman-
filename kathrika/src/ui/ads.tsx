@@ -55,7 +55,13 @@ let gone: ReturnType<typeof setTimeout> | undefined;
 /** Keeps Google's ad where the page has made room for it. It is no part of the page, so nothing of the page can cover it: while something would, it is hidden. */
 function lay(box: HTMLElement, a: AdBridge): () => void {
   let here = true, sent = '', frame = 0, calm: ReturnType<typeof setTimeout> | undefined;
-  const tell = (o: Parameters<AdBridge['banner']>[0]) => { const s = JSON.stringify(o); if (s !== sent) { sent = s; a.banner(o).catch((e) => nothing(why(e))); } };
+  const tell = (o: Parameters<AdBridge['banner']>[0]) => {
+    const s = JSON.stringify(o);
+    if (s === sent) return;
+    sent = s;
+    if (o.on) small ||= 'asked for, no answer yet'; // Google takes its time on a slow network: until it says yes or no, the report says so
+    a.banner(o).catch((e) => nothing(why(e)));
+  };
   const measure = async () => {
     const w = Math.round(box.getBoundingClientRect().width), h = w && (await soon(a.size({ w }))).h;
     if (here && h) { room.value = { w, h }; look(); }
