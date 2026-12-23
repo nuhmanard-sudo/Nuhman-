@@ -501,8 +501,10 @@ select.in{width:auto;padding-right:6px}
 .cues>div{display:grid;grid-template-columns:52px minmax(0,1fr);gap:6px;align-items:center;padding:3px 0}
 .cues>div.on .in{background:var(--s3)}
 .cues .in{resize:none;field-sizing:content}
-.cues>div>button{min-height:44px;color:var(--tx3);font-size:12px;font-variant-numeric:tabular-nums}
-.cues .wrap{grid-column:1/-1;justify-content:flex-end;padding-bottom:6px}
+.cues>div>button{min-height:44px;color:var(--tx2);font-size:12px;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.cue-t{grid-column:1/-1;display:flex;gap:2px;padding-bottom:4px}
+.cue-t .sa{flex:1 1 0;min-width:0;min-height:52px;padding:6px 2px}
+.cue-t span{white-space:normal;text-wrap:balance;text-align:center;line-height:1.2}
 .cue-m{padding:6px 0;color:var(--tx2);font-size:14px}.cue-m span{margin-right:auto}
 .cue-f{padding-top:6px}.cue-f .in{flex:1;min-width:0}
 .tap{display:flex;flex-direction:column;gap:10px;height:100%}

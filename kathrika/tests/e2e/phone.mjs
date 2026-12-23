@@ -308,6 +308,14 @@ FLOWS.sound = async () => {
   await page.locator('.cues textarea').nth(2).click(); await u.press('Join with next'); await u.press('+0.1 s'); await u.press('+0.1 s');
   cut = await lines();
   check(cut.length === 3 && cut[2].text === cues[2].text && cut.every((l, k) => near(l.start, cues[k].start + 0.2, 0.001)), 'joined again, and all lines move together', cut.map((l) => l.start.toFixed(2)).join(' '));
+  // one line is heard alone; a new one starts empty after another, and goes again when nothing is written in it
+  await page.locator('.cues>div>button').nth(1).click(); await u.until((S) => S.thePlayer().playing.value); await u.until((S) => !S.thePlayer().playing.value, undefined, 8000);
+  const heard = await u.S((S) => S.thePlayer().time.value), end = cut[1].start + cut[1].dur;
+  check(heard > cut[1].start && Math.abs(heard - end) < 0.12, 'one line is played alone', `${cut[1].start.toFixed(2)}-${end.toFixed(2)}: ${heard.toFixed(2)}`);
+  await page.locator('.cues textarea').nth(1).click(); await u.press('Add a line'); await u.wait(150); await page.keyboard.type('പുതിയത്'); await u.press('Add a line'); await u.wait(150);
+  const more = (await lines()).map((l) => l.text); await page.locator('.cues textarea').nth(2).click(); await u.wait(150);
+  const less = (await lines()).map((l) => l.text); await u.press('Delete'); await u.wait(150);
+  check(more.length === 5 && more[2] === 'പുതിയത്' && more[3] === '' && less.length === 4 && less[2] === 'പുതിയത്' && (await lines()).length === 3, 'lines are added and taken away', `${more.length} ${less.length}`);
   await u.press('Find and replace'); await page.locator('.cue-f input').first().fill('വരി'); await page.locator('.cue-f input').last().fill('പാദം'); await page.locator('.cue-f button').click(); await u.wait(200);
   check((await lines()).every((l) => l.text.endsWith('പാദം')), 'words are replaced in every line');
   await u.press('Undo');

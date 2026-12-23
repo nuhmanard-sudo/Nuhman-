@@ -1,7 +1,7 @@
 /** Lyrics and captions: paste the lines, tap along with the song, mend them in a list. Reads SRT, VTT, LRC and ASS, writes SRT. */
-import { useSignal } from '@preact/signals';
+import { useComputed, useSignal, useSignalEffect, type ReadonlySignal, type Signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { captionsOf, countWords, joinLines, replaceWords, splitLine } from '@/engine/captions';
+import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine } from '@/engine/captions';
 import { duration, type Id, type TextItem } from '@/engine/model';
 import { moveAll, patch, remove } from '@/engine/ops';
 import { parseCues, toSrt, type Cue } from '@/lib/cues';
@@ -74,32 +74,43 @@ function Finder({ list }: { list: TextItem[] }) {
   );
 }
 
+/** What the rows share. It stays the same object, so that a row is only drawn anew when something of its own changed. */
+interface Rows { cur: ReadonlySignal<Id>; open: Signal<Id>; heard: Signal<Id>; cut(c: TextItem): void; join(c: TextItem, n: TextItem): void; more(c: TextItem): void; hear(c: TextItem): void }
+
 function CueList({ list }: { list: TextItem[] }) {
-  const open = useSignal<Id>(''), next = useRef<{ id: Id; at: number } | null>(null); // the line with tools under it, and where the cursor goes after one was used
-  const time = thePlayer()?.time.value ?? 0, box = useRef<HTMLDivElement>(null), cur = list.find((c) => time >= c.start && time < c.start + c.dur)?.id;
-  useEffect(() => { if (cur && !box.current?.contains(document.activeElement)) box.current?.querySelector(`[data-c="${cur}"]`)?.scrollIntoView({ block: 'nearest' }); }, [cur]);
+  const open = useSignal<Id>(''), heard = useSignal<Id>(''), next = useRef<{ id: Id; at: number } | null>(null); // the line with tools under it, the one that is played alone, and where the cursor goes after a tool was used
+  const box = useRef<HTMLDivElement>(null), cur = useComputed(() => { const at = thePlayer()?.time.value ?? 0; return captionsOf(project.value!).find((c) => at >= c.start && at < c.start + c.dur)?.id ?? ''; });
   const words = (id: Id) => box.current?.querySelector<HTMLTextAreaElement>(`[data-c="${id}"] textarea`);
+  useSignalEffect(() => { const id = cur.value; if (id && !box.current?.contains(document.activeElement)) box.current?.querySelector(`[data-c="${id}"]`)?.scrollIntoView({ block: 'nearest' }); });
   useEffect(() => { const w = next.current, el = w && words(w.id); if (!el) return; next.current = null; el.focus(); el.setSelectionRange(w.at, w.at); });
-  const cut = (c: TextItem) => { const s = splitLine(project.peek()!, c.id, words(c.id)?.selectionStart ?? 0); if (!s) return say('cap_split_hint'); seal(); edit(s.p); next.current = { id: s.right, at: 0 }; };
-  const join = (c: TextItem, n: TextItem) => { seal(); edit((p) => joinLines(p, c.id, n.id)); next.current = { id: c.id, at: c.text.trim().length }; };
+  const rows = useRef<Rows>({
+    cur, open, heard,
+    cut(c) { const s = splitLine(project.peek()!, c.id, words(c.id)?.selectionStart ?? 0); if (!s) return say('cap_split_hint'); seal(); edit(s.p); next.current = { id: s.right, at: 0 }; },
+    join(c, n) { seal(); edit((p) => joinLines(p, c.id, n.id)); next.current = { id: c.id, at: c.text.trim().length }; },
+    more(c) { const s = lineAfter(project.peek()!, c.id); if (!s) return; seal(); edit(s.p); next.current = { id: s.id, at: 0 }; },
+    hear(c) { const pl = thePlayer(), on = heard.peek() === c.id && pl?.playing.peek(); if (!pl) return; pl.pause(); if (on) return; heard.value = c.id; pl.until = c.start + c.dur - 0.02; void pl.play(c.start + 0.001); },
+  });
+  return <div class="cues" ref={box}>{list.map((c, k) => <CueRow key={c.id} c={c} n={list[k + 1]} r={rows.current} />)}</div>;
+}
+
+function CueRow({ c, n, r }: { c: TextItem; n?: TextItem; r: Rows }) {
+  const on = useComputed(() => r.cur.value === c.id), open = useComputed(() => r.open.value === c.id), plays = useComputed(() => r.heard.value === c.id && !!thePlayer()?.playing.value);
   return (
-    <div class="cues" ref={box}>
-      {list.map((c, k) => (
-        <div key={c.id} data-c={c.id} class={c.id === cur ? 'on' : ''}>
-          <button type="button" onClick={() => thePlayer()?.seek(c.start + 0.02)}>{tenths(c.start)}</button>
-          <textarea class="in" dir={wayOf(c.text)} rows={c.text.split('\n').length} value={c.text} aria-label={t('text')} onBlur={seal}
-            onFocus={(e) => { const row = e.currentTarget.parentElement; open.value = c.id; thePlayer()?.seek(c.start + 0.02); setTimeout(() => row?.scrollIntoView({ block: 'nearest' }), 350); /* once the keyboard is up */ }}
-            onInput={(e) => { const v = e.currentTarget.value; edit((p) => patch<TextItem>(p, c.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) })), 'cue' + c.id); }} />
-          {/* the words keep the keyboard while these are touched */}
-          {open.value === c.id && (
-            <div class="wrap" onMouseDown={(e) => e.preventDefault()}>
-              <button type="button" class="pill" onClick={() => cut(c)}><Icon n="split" s={17} />{t('cap_split')}</button>
-              {list[k + 1] && <button type="button" class="pill" onClick={() => join(c, list[k + 1])}><Icon n="combine" s={17} />{t('cap_join')}</button>}
-              <button type="button" class="pill" aria-label={t('delete')} onClick={() => { seal(); edit((p) => remove(p, [c.id])); }}><Icon n="trash" s={17} /></button>
-            </div>
-          )}
+    <div data-c={c.id} class={on.value ? 'on' : ''}>
+      <button type="button" aria-label={`${t('listen')} ${tenths(c.start)}`} onMouseDown={(e) => { if (open.peek()) e.preventDefault(); }} onClick={() => r.hear(c)}><Icon n={plays.value ? 'pause' : 'play'} s={15} />{tenths(c.start)}</button>
+      <textarea class="in" dir={wayOf(c.text)} rows={c.text.split('\n').length} value={c.text} aria-label={t('text')}
+        onFocus={(e) => { const row = e.currentTarget.parentElement, pl = thePlayer(); r.open.value = c.id; if (!plays.peek()) pl?.seek(c.start + 0.02); setTimeout(() => row?.scrollIntoView({ block: 'nearest' }), 350); /* once the keyboard is up */ }}
+        onBlur={(e) => { seal(); if (!e.currentTarget.value.trim()) edit((p) => remove(p, [c.id])); }}
+        onInput={(e) => { const v = e.currentTarget.value; edit((p) => patch<TextItem>(p, c.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) })), 'cue' + c.id); }} />
+      {/* the words keep the keyboard while these are touched */}
+      {open.value && (
+        <div class="cue-t" onMouseDown={(e) => e.preventDefault()}>
+          <Act n="split" label={t('cap_split')} onClick={() => r.cut(c)} />
+          {n && <Act n="combine" label={t('cap_join')} onClick={() => r.join(c, n)} />}
+          <Act n="plus" label={t('cap_more')} onClick={() => r.more(c)} />
+          <Act n="trash" label={t('delete')} onClick={() => { seal(); edit((p) => remove(p, [c.id])); }} />
         </div>
-      ))}
+      )}
     </div>
   );
 }

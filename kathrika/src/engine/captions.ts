@@ -1,6 +1,6 @@
 /** Caption lines as a list: cut in two, joined, and words changed in all of them at once. */
-import { clamp, MIN_DUR, type Id, type Mark, type Project, type TextItem } from './model';
-import { find, move, patch, remove, split } from './ops';
+import { clamp, duration, MIN_DUR, uid, type Id, type Mark, type Project, type TextItem } from './model';
+import { addLayer, find, move, patch, remove, split } from './ops';
 import { keepMarks, wordsOf } from './text/layout';
 
 export const captionsOf = (p: Project): TextItem[] => p.layers.filter((l): l is TextItem => l.kind === 'text' && !!l.cap).sort((a, b) => a.start - b.start);
@@ -31,6 +31,16 @@ export function joinLines(p: Project, a: Id, b: Id): Project {
   const n = wordsOf(x.text).length, marks = [...(x.marks ?? []), ...(y.marks ?? []).map((m) => ({ ...m, a: m.a + n, b: m.b + n }))];
   const q = patch<TextItem>(remove(p, [b]), a, (i) => ({ ...i, text: `${x.text.trim()} ${y.text.trim()}`.trim(), marks: marks.length ? marks : undefined, dur: Math.max(i.start + i.dur, y.start + y.dur) - i.start }));
   return move(q, a, x.start); // another text may stand where it is longer now
+}
+
+/** An empty line with the same look after another one: in the pause that follows, or, where there is none, in the second half of its time. */
+export function lineAfter(p: Project, id: Id): { p: Project; id: Id } | null {
+  const i = find(p, id)?.item;
+  if (i?.kind !== 'text') return null;
+  const end = i.start + i.dur, till = captionsOf(p).find((c) => c.id !== id && c.start > i.start + 0.001)?.start ?? Math.max(duration(p), end), free = till - end, half = i.dur / 2;
+  if (free < 0.5 && half < MIN_DUR) return null;
+  const [start, dur] = free < 0.5 ? [end - half, half] : [end, Math.min(free, 2.5)], line: TextItem = { ...structuredClone(i), id: uid('t'), text: '', marks: undefined, start, dur };
+  return { p: addLayer(free < 0.5 ? patch<TextItem>(p, id, (x) => ({ ...x, dur: half })) : p, line), id: line.id };
 }
 
 const wanted = (s: string) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');

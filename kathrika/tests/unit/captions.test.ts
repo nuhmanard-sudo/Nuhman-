@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionsOf, countWords, joinLines, replaceWords, splitLine } from '@/engine/captions';
+import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine } from '@/engine/captions';
 import { newProject, newText, type Project, type TextItem } from '@/engine/model';
 import { addLayer } from '@/engine/ops';
 
@@ -34,6 +34,15 @@ describe('caption lines', () => {
     const p = addLayer(with3(), newText('between', 7.1, 0.5, { id: 'b' })), q = joinLines(p, 't1', 't2'), at = (id: string) => q.layers.find((l) => l.id === id)!;
     expect(at('t1').dur).toBeCloseTo(4);
     expect(at('t1').lane).not.toBe(at('b').lane);
+  });
+  it('get a new one after them: in the pause, or in the second half of their time', () => {
+    const p = with3(), after = (id: string) => lines(lineAfter(p, id)!.p);
+    expect(after('t1')).toEqual([['one two three four', 1, 4], ['അഞ്ച് ആറ്', 5, 2], ['', 7, 1], ['um', 8, 1]]);
+    expect(after('t0').slice(0, 3)).toEqual([['one two three four', 1, 2], ['', 3, 2], ['അഞ്ച് ആറ്', 5, 2]]);
+    expect(after('t2').slice(2)).toEqual([['um', 8, 0.5], ['', 8.5, 0.5]]);
+    const q = lineAfter(p, 't1')!, [a, b] = [captionsOf(q.p)[1], captionsOf(q.p)[2]];
+    expect([b.id, b.cap, b.style, b.lane]).toEqual([q.id, true, a.style, a.lane]);
+    expect(new Set(captionsOf(q.p).map((l) => l.id)).size).toBe(4);
   });
   it('have words replaced in all of them; empty lines go', () => {
     const p = with3(), all = captionsOf(p), ids = all.map((l) => l.id);
