@@ -289,7 +289,7 @@ export async function use(u) {
     await open('.page.set', '.quick button', 'Settings'); await open('.rep .btn.pri:not([disabled])', '.li', 'Report a problem'); await u.shot('report');
     const text = await u.run(() => document.querySelector('.rep pre').textContent);
     console.log(text.replace(/^/gm, '     | '));
-    check(/^Kathrika \d/.test(text) && /480p \d+, \d+ s long, made in/.test(text) && (!u.closings || /Closed by the phone\n {2}\d.*by the person/.test(text)), 'a report of a problem says what the app and the phone know');
+    check(/^Kathrika \d/.test(text) && /480p \d+, \d+ s long, made in/.test(text) && (!u.closings || /Closed by the phone\n( {2}.*\n)*? {2}\d.*by the person/.test(text)), 'a report of a problem says what the app and the phone know');
   });
 
   // everything that moves in it has to be drawn

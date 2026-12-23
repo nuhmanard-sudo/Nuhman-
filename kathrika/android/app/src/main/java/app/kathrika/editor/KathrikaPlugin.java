@@ -117,9 +117,13 @@ public class KathrikaPlugin extends Plugin {
         if (lost > 0) list.put(new JSObject().put("at", lost).put("why", lostInCrash ? "crash" : WHY[3]).put("part", "the page"));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ActivityManager phone = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
-            for (ApplicationExitInfo end : phone.getHistoricalProcessExitReasons(null, 0, 6)) {
+            int told = 0;
+            for (ApplicationExitInfo end : phone.getHistoricalProcessExitReasons(null, 0, 24)) {
                 int why = end.getReason();
                 String part = end.getProcessName().contains(":") ? end.getProcessName().replaceAll("^[^:]*:|:.*", "") : "", words = end.getDescription();
+                // the parts that draw the page come and go. Only what went wrong with them is worth telling
+                if (!part.isEmpty() && (why < ApplicationExitInfo.REASON_SIGNALED || why > ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE)) continue;
+                if (++told > 6) break;
                 list.put(new JSObject().put("at", end.getTimestamp()).put("why", why >= 0 && why < WHY.length ? WHY[why] : "reason " + why).put("mb", end.getRss() / 1024).put("part", part).put("text", words == null ? "" : words));
             }
         }

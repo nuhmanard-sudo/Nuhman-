@@ -203,7 +203,9 @@ try { await use(u); } catch (e) {
   if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
   check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());
 }
-const crash = sh("logcat -d -b crash | head -60 || true"), ends = sh(`dumpsys activity exit-info ${APP} 2> /dev/null | grep -E 'reason=|description=|pss=|timestamp=' | head -24 || true`);
+// the program that reads the screen for this test ends badly at times, when the app is closed under it. That is no crash of the app
+const told = sh("logcat -d -b crash | head -400 || true").split('\n').filter((l) => l && !l.startsWith('---------')), pid = (l) => l.match(/^\S+ +\S+ +(\d+)/)?.[1], reader = new Set(told.filter((l) => l.includes('FATAL EXCEPTION: UiAutomation')).map(pid));
+const crash = told.filter((l) => !reader.has(pid(l))).slice(0, 60).join('\n'), ends = sh(`dumpsys activity exit-info ${APP} 2> /dev/null | grep -E 'reason=|description=|pss=|timestamp=' | head -24 || true`);
 if (ends) console.log('     how the app ended each time:\n' + ends);
 check(!crash, 'the app never crashed', crash.slice(0, 3000));
 check(!errors.length, 'the page reported no errors', errors.slice(0, 6).join(' || ').slice(0, 1500));
