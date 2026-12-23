@@ -33,14 +33,32 @@ final class Gallery {
 
     private Gallery() {}
 
+    /** Which screens of which apps answer a request, as the phone tells it. */
+    interface Phone {
+        List<ResolveInfo> answers(Intent to);
+    }
+
+    private static Phone phone(Context context) {
+        PackageManager apps = context.getPackageManager();
+        return (to) -> apps.queryIntentActivities(to, PackageManager.MATCH_DEFAULT_ONLY);
+    }
+
     /** The request for the phone's gallery, or null when this phone has none to ask. */
     static Intent request(Context context, boolean images, boolean videos) {
-        return find(context, images, videos).to;
+        return request(phone(context), images, videos);
+    }
+
+    static Intent request(Phone phone, boolean images, boolean videos) {
+        return find(phone, images, videos).to;
     }
 
     /** Where photos and videos come from on this phone, in words, for the report of a problem. */
     static String describe(Context context) {
-        return find(context, true, true).says + trouble;
+        return describe(phone(context));
+    }
+
+    static String describe(Phone phone) {
+        return find(phone, true, true).says + trouble;
     }
 
     /** A gallery that answered and did not let itself be opened after all. Android's picker opened in its place. */
@@ -66,15 +84,20 @@ final class Gallery {
         }
     }
 
-    private static Found find(Context context, boolean images, boolean videos) {
+    private static Found find(Phone apps, boolean images, boolean videos) {
         // "image/* video/*" is no kind that Android knows, but galleries do: they show both, and Android takes it to whoever shows pictures
         String kind = images && videos ? "image/* video/*" : videos ? "video/*" : "image/*";
         Intent pick = new Intent(Intent.ACTION_PICK).setType(kind).putExtra(Intent.EXTRA_LOCAL_ONLY, true);
-        PackageManager apps = context.getPackageManager();
         // an app that answers with two of its screens is one app all the same
         Map<String, Boolean> answers = new LinkedHashMap<>();
         for (ResolveInfo one : open(apps, pick)) {
             answers.put(one.activityInfo.packageName, (one.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
+        }
+        boolean pickable = galleries(answers.keySet().toArray(new String[0])) > 0;
+        // some galleries only answer when they are asked for files, as many other apps do: of those, only the galleries count
+        for (ResolveInfo one : open(apps, new Intent(Intent.ACTION_GET_CONTENT).setType(images ? "image/*" : "video/*"))) {
+            String name = one.activityInfo.packageName;
+            if (isGallery(name) && !answers.containsKey(name)) answers.put(name, (one.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
         }
         String[] names = answers.keySet().toArray(new String[0]);
         boolean[] cameWithPhone = new boolean[names.length];
@@ -82,21 +105,34 @@ final class Gallery {
         String own = choose(names, cameWithPhone), answer = String.join(", ", names);
         if (galleries(names) == 0) return new Found(null, "no gallery of its own on this phone" + (names.length == 0 ? "" : " (only " + answer + ")") + ", so Android's picker");
         // several, and none is the phone's own: Android asks, or takes the one that the person has chosen for good
-        if (own == null) return new Found(pick, "whichever Android takes of " + answer);
+        if (own == null) return pickable ? new Found(pick, "whichever Android takes of " + answer) : new Found(null, "several galleries and none of them the phone's own (" + answer + "), so Android's picker");
         // the usual way to ask for several files at once, which galleries know best
         Intent get = new Intent(Intent.ACTION_GET_CONTENT).setType(images && videos ? "*/*" : kind).putExtra(Intent.EXTRA_LOCAL_ONLY, true).setPackage(own);
         List<ResolveInfo> forFiles = open(apps, get), toPick = open(apps, pick.setPackage(own));
         boolean usual = !forFiles.isEmpty();
         Intent to = usual ? get : pick;
         // straight to its screen for this: a gallery that has two of them would ask which, and nobody could tell
-        to.setClassName(own, (usual ? forFiles : toPick).get(0).activityInfo.name);
+        String screen = (usual ? forFiles : toPick).get(0).activityInfo.name;
+        if (usual && images && videos) {
+            // "every kind" is also answered by a screen that shows photos alone: the one that shows both is wanted
+            List<ResolveInfo> forVideos = open(apps, new Intent(Intent.ACTION_GET_CONTENT).setType("video/*").setPackage(own));
+            search:
+            for (ResolveInfo photos : open(apps, new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").setPackage(own))) {
+                for (ResolveInfo both : forVideos) {
+                    if (!both.activityInfo.name.equals(photos.activityInfo.name)) continue;
+                    screen = both.activityInfo.name;
+                    break search;
+                }
+            }
+        }
+        to.setClassName(own, screen);
         return new Found(to, own + (usual ? ", asked for files" : ", asked to pick") + (names.length > 1 ? "; of " + answer : ""));
     }
 
     /** The screens that answer, of those that another app may open. */
-    private static List<ResolveInfo> open(PackageManager apps, Intent to) {
+    private static List<ResolveInfo> open(Phone apps, Intent to) {
         List<ResolveInfo> open = new ArrayList<>();
-        for (ResolveInfo one : apps.queryIntentActivities(to, PackageManager.MATCH_DEFAULT_ONLY)) {
+        for (ResolveInfo one : apps.answers(to)) {
             if (one.activityInfo != null && one.activityInfo.exported && one.activityInfo.permission == null) open.add(one);
         }
         return open;

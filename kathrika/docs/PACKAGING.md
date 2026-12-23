@@ -243,6 +243,7 @@ without internet, and it updates itself the next time it is opened with a connec
 | The test apps on GitHub | `../.github/workflows/kathrika-apps.yml` (Android), `../.github/workflows/kathrika-iphone.yml` |
 | Using the finished Android app on a phone, step by step | `node tests/phones/android.mjs <app.apk> <folder for pictures> [gallery.apk]` |
 | A gallery for a simulated phone, which has none of a phone maker's: the app is to find it and ask it for photos and videos | `sh tests/phones/gallery/build.sh <gallery.apk>` (needs `ANDROID_HOME` and a JDK, no Gradle) |
+| The app's search for the phone's gallery, on played phones of many makers (Samsung, Xiaomi, Oppo, a phone with Google Photos alone …) | `sh tests/android/run.sh <android-all.jar>` (needs a JDK; the jar is `org.robolectric:android-all` from Maven) |
 | The same on a simulated iPhone, on a Mac | `node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures>` |
 
 `icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. `android.mjs` needs `adb` and `ffmpeg`,

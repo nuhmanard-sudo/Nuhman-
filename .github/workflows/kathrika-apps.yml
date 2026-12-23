@@ -81,6 +81,13 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: kathrika-test-key
+      # Which app is a phone's gallery, and how it wants to be asked, differs from maker to maker. The app's search for it is tried on played phones,
+      # by Android's own rules for which app answers what. The jar is Android as it runs on a computer.
+      - name: The gallery on phones of many makers
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/android-all.jar" https://repo1.maven.org/maven2/org/robolectric/android-all/16-robolectric-13921718/android-all-16-robolectric-13921718.jar
+          echo "8b74a0a137330658d2f33f0dc715d42734f74ba8b2d7014fc2e95aa40d3f682d  $RUNNER_TEMP/android-all.jar" | sha256sum -c -
+          sh tests/android/run.sh "$RUNNER_TEMP/android-all.jar"
       - run: npm ci
       - uses: actions/download-artifact@v8
         with:
