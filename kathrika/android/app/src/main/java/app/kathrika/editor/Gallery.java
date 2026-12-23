@@ -13,7 +13,8 @@ import java.util.Locale;
  *
  * A page that asks for pictures gets Android's own photo picker. It looks like Google Photos and shows only a few of the phone's folders, so that clips
  * from WhatsApp or from another app are hard to find there. People look for their clips in the gallery that came with the phone, so the app asks that
- * one. Where a phone has none, Android's own way stays, and where it has several and none can be told to be the phone's own, Android asks which.
+ * one. Where a phone has none (those with Google Photos alone, for one), Android's own way stays: its picker is lighter than Google's app, and never
+ * asks anybody to sign in first. Where a phone has several galleries and none can be told to be its own, Android asks which.
  * "Files" is the other door: Android's file browser, with every folder of the phone. And who likes Android's picker better says so in the settings.
  */
 final class Gallery {
@@ -46,12 +47,12 @@ final class Gallery {
             cameWithPhone[i] = (all.get(i).activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
         }
         String own = choose(names, cameWithPhone), answer = String.join(", ", names);
-        if (names.length == 0) {
-            last = "no gallery on this phone, Android's picker";
+        if (galleries(names) == 0) {
+            last = "no gallery of its own on this phone" + (names.length == 0 ? "" : " (only " + answer + ")") + ", so Android's picker";
             return null;
         }
         if (own == null) {
-            // Android opens the only one, or the one that the person has chosen for good, or asks
+            // several, and none is the phone's own: Android asks, or takes the one that the person has chosen for good
             last = "whichever Android takes of " + answer;
             return pick;
         }
@@ -86,6 +87,13 @@ final class Gallery {
             }
         }
         return owns == 1 ? own : all == 1 ? any : null;
+    }
+
+    /** How many of the apps that answer are galleries. */
+    static int galleries(String[] names) {
+        int n = 0;
+        for (String name : names) if (isGallery(name)) n++;
+        return n;
     }
 
     private static boolean isGallery(String name) {
