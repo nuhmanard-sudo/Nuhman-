@@ -235,7 +235,7 @@ export class Gl {
     if (over) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else {
       gl.disable(gl.BLEND);
       // Phones draw in small tiles and would first fetch what is there, only to have it painted over. A new target has nothing to fetch, and must not be told so: Chrome 133 then
-      // forgets what is drawn into it first, and one picture of the film was black.
+      // forgets what is drawn into it first, and what is read back is black.
       if (prog.full && used) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [to.fbo ? gl.COLOR_ATTACHMENT0 : gl.COLOR]);
     }
     gl.useProgram(prog.p);
