@@ -210,6 +210,35 @@ const u = {
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong. */
   why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
 };
+/** The web view's own list of what pages have stored, and which of it is to be kept. Android lets a test app be looked into. */
+async function stored() {
+  try {
+    const file = join(out, 'stored.db'), { DatabaseSync } = await import('node:sqlite');
+    writeFileSync(file, execFileSync('adb', ['exec-out', 'run-as', APP, 'cat', 'app_webview/Default/WebStorage/QuotaManager'], { maxBuffer: 1 << 26 }));
+    const db = new DatabaseSync(file, { readOnly: true }), [{ value }] = db.prepare("select value from meta where key = 'version'").all();
+    return { version: value, pages: db.prepare('select storage_key, name, persistent from buckets').all().map((b) => `${b.storage_key} ${b.name}, ${b.persistent ? 'to be kept' : 'may be cleared'}`) };
+  } catch (e) { return `cannot be read: ${String(e.message).slice(0, 200)}, there is ${sh(`run-as ${APP} find app_webview -name 'QuotaManager*' 2>&1 || true`).slice(0, 300)}`; }
+}
+/**
+ * A phone that is nearly full. When less than 2 GB or a tenth of it is free, a web view clears what pages have stored: all of it, and even while the app is open.
+ * It looks for the first time five minutes after the start, so this takes a while.
+ */
+async function full() {
+  const room = () => { const [, all, , free] = sh('df -k /data | tail -1').match(/\s(\d+)\s+(\d+)\s+(\d+)\s+\d+%/).map((n) => (n * 1024) / 1e6); return { all, free }; }, mb = (n) => `${Math.round(n)} MB`;
+  const drafts = async () => { await u.restart(); await until(() => !!document.querySelector('.hero'), undefined, 40000); await until(() => !!document.querySelector('.draft'), undefined, 8000).catch(() => {}); return run(() => document.querySelectorAll('.draft').length); };
+  // much is needed for this to happen: clearing it has to help
+  await run(async (n) => { const db = await new Promise((ok, no) => { const r = indexedDB.open('ballast', 1); r.onupgradeneeded = () => r.result.createObjectStore('b'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); for (let i = 0; i < n; i++) await new Promise((ok, no) => { const t = db.transaction('b', 'readwrite'); t.objectStore('b').put(new Blob([crypto.getRandomValues(new Uint8Array(60000)), new Uint8Array(20e6)]), i); t.oncomplete = ok; t.onabort = () => no(t.error); }); db.close(); }, 8);
+  const low = Math.min(2147, room().all / 10), had = await drafts();
+  sh(`fallocate -l ${Math.round((room().free - low + 80) * 1e6)} /data/local/tmp/full`);
+  const { all, free } = room(), t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
+  console.log(`     the phone has ${mb(free)} of ${mb(all)} left, less than the ${mb(low)} that web views want to see free. Stored are`, await stored());
+  let cleared = ''; const was = await drafts();
+  while (Date.now() - t0 < 400000 && !cleared) { await sleep(10000); if (room().free > free + 100) cleared = since(); }
+  const says = await run(async () => (await window.Capacitor.Plugins.Kathrika.room?.()) ?? null), left = await drafts(), how = `${had} projects before, ${was} on the full phone, ${left} after ${since()}, ${cleared ? `cleared after ${cleared}` : 'nothing was cleared'}${says ? `, the app says ${JSON.stringify(says)}` : ''}`;
+  console.log('     stored are now', await stored()); await u.shot('full');
+  sh('rm -f /data/local/tmp/full'); await run(() => void indexedDB.deleteDatabase('ballast'));
+  if (says) check(had > 0 && was === had && left === had && !cleared, 'a nearly full phone keeps the projects', how); else console.log(`     a nearly full phone: ${how}`);
+}
 async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); await aim(); }
 
 const clip = join(out, 'clip.mp4');
@@ -226,7 +255,7 @@ sh('logcat -c');
 await calm();
 await start();
 await calm(60000);
-try { await use(u); } catch (e) {
+try { await use(u); await full(); } catch (e) {
   if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
   check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());
 }
