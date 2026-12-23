@@ -37,4 +37,6 @@ const bitsFor = (x: Way, bitrate: number, fps: number) => Math.round(x.untold ? 
 /** The words to start an encoder with. */
 export const asked = (x: Way, bitrate: number, fps: number) => ({ codec: x.codec, bitrate: bitsFor(x, bitrate, fps), keyFrameInterval: 1, latencyMode: 'quality' as const, ...x.more });
 export const track = (x: Way, fps: number) => (x.untold ? {} : { frameRate: fps });
+/** For the report of a problem. */
+export const named = (x: Way) => `${x.more.fullCodecString ?? x.codec}${x.more.bitrateMode ? ' (constant)' : ''}${x.untold ? ' (slowly)' : ''}`;
 export const inMp4 = (x: Way) => x.codec === 'avc' || x.codec === 'hevc';

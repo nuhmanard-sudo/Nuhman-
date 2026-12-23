@@ -16,8 +16,9 @@ import { sure } from './blobTarget';
 import { FileLost, sinkFor } from './filmFile';
 import { GifWriter } from './gif';
 import { soundIn, writeSound, type Song } from './sound';
+import { Wrong } from './proof';
 import { Reel, Unlike } from './reel';
-import { inMp4, track, waysFor, type Way } from './ways';
+import { inMp4, named, track, waysFor, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
@@ -101,6 +102,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     return c;
   };
   let comp = drawer(), heard: Song | null = null;
+  const failed: string[] = []; // what became of the encoders that were tried before
   const gone = () => comp.g.lost || comp.g.gl.isContextLost();
   const frames = new ExportFrames(p, o.fps, from, to, [w, h]);
   const n = Math.max(1, Math.round(len * o.fps));
@@ -138,7 +140,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing.keys()], uncut: [...frames.uncut] };
     }
 
-    let why: unknown = new Error('no-encoder');
+    let why: unknown = new Error('no-encoder'), doubted: Way | null = null;
     const silent = new Map<string, number>();
     for (const way of ways) {
       // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance
@@ -147,21 +149,25 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
         if (e instanceof Cancelled || e instanceof Dead || e instanceof NoRoom || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
         console.warn('this encoder did not finish the film', JSON.stringify(way), String(e));
         why = e;
+        if (e instanceof Wrong) doubted ??= way;
+        failed.push(`${named(way)}: ${e instanceof Error ? e.message : e}`);
         frames.rewind(); front?.rewind();
         if (e instanceof NoAnswer) silent.set(way.codec, (silent.get(way.codec) ?? 0) + 1);
         if (!(e instanceof Unlike || e instanceof FileLost)) break;
       }
     }
+    // Every encoder seems to be wrong? Then this phone rather has trouble with reading pictures back.
+    if (doubted) return await write(doubted, false);
     throw why;
   } finally { frames.close(); front?.close(); comp.dispose(); }
 
   /** Writes the film with one encoder. Fails when that one gives up at once although it had said yes, as some phones' do, or again and again. */
-  async function write(way: Way): Promise<Result> {
+  async function write(way: Way, prove = true): Promise<Result> {
     const mp4 = inMp4(way);
     heard = await sing(mp4, (done) => on({ stage: 'sound', done: 0.5 + done / 2 }), heard);
     const sink = await sinkFor((len * bitrate) / 8), buffer = sink ? null : new BufferTarget();
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: sink ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
-    const reel = new Reel(way, bitrate, o.fps, () => (mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat()));
+    const reel = new Reel(way, bitrate, o.fps, () => (mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat()), prove);
     output.addVideoTrack(reel.film, { ...track(way, o.fps), maximumPacketCount: n + 4 });
     const feed = soundIn(output, heard);
     output.setMetadataTags({ title: p.name || undefined, comment: 'Made with Kathrika' });
@@ -177,6 +183,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
           // where nothing has changed the same picture is handed over once more, without reading it from the graphics chip again
           if (pic && !comp.fresh) { pic.setTimestamp(when.timestamp); pic.setDuration(when.duration); } else { pic?.close(); pic = new VideoSample(comp.canvas as HTMLCanvasElement, when); }
           if (gone()) throw new Error('gpu');
+          reel.note(i, comp.canvas as HTMLCanvasElement, i === n - 1);
           await within(i < 12 ? 20000 : 40000, reel.add(pic), 'the video encoder');
           await feed(i / o.fps + 1);
           await report(i + 1);
@@ -185,7 +192,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
         break;
       } catch (e) {
         // A new encoder takes over behind the last finished second. One that fails right at the start is no use, unless the app was away just then or the graphics chip was the reason.
-        if (stop.aborted || e instanceof Cancelled || e instanceof NoRoom || e instanceof FileLost || e instanceof Unlike || ((i <= 12 || e instanceof Dead) && was === timesAway() && !gone())) throw e;
+        if (stop.aborted || e instanceof Cancelled || e instanceof NoRoom || e instanceof FileLost || e instanceof Unlike || e instanceof Wrong || ((i <= 12 || e instanceof Dead) && was === timesAway() && !gone())) throw e;
         if (reel.next > got || was !== timesAway()) { got = reel.next; tries = 0; }
         if (++tries > 3) throw e;
         anew++;
@@ -210,7 +217,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       throw e;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm';
-    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${way.more.fullCodecString ?? way.codec}${way.more.bitrateMode ? ' (constant)' : ''}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
+    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
   }
 }
 

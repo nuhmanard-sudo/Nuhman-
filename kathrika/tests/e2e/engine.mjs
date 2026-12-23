@@ -125,7 +125,7 @@ const under = async (name, bad, o = {}, prep = () => {}) => {
     const t = performance.now();
     try {
       const r = await K.exp.exportProject(P, { kind: 'video', short: 720, fps: 30, quality: 'normal', ...o }, () => {}, new AbortController().signal);
-      return { b: await K.b64(r.blob), ext: r.ext, n: S.n, encoders: S.encoders, decoders: S.decoders.length, shown: S.shown, missing: r.missing, ms: performance.now() - t };
+      return { b: await K.b64(r.blob), ext: r.ext, n: S.n, encoders: S.encoders, decoders: S.decoders.length, shown: S.shown, missing: r.missing, way: r.way, ms: performance.now() - t };
     } catch (e) { return { error: String(e?.message ?? e), n: S.n, encoders: S.encoders }; } finally { window.VideoEncoder = V; window.VideoDecoder = D; HTMLCanvasElement.prototype.getContext = G; delete document.hidden; }
   }, o);
   if (r.error) return r;
@@ -150,6 +150,30 @@ const left = await under('left', '(n) => { if (n === 40) X.go(900); }', {}, () =
 check(whole(left, same.worst - 6) && left.shown <= 5 && left.ms > 900, 'where only the app on the screen may draw, the film waits and goes on when it is back', `${tell(left)}, ${left.shown} pictures meanwhile`);
 const free = await under('free', '(n) => { if (n === 40) X.go(900); }', {}, () => K.stop.needsScreen(false));
 check(whole(free, same.worst - 6) && free.shown > 5, 'elsewhere it goes on behind other apps', `${tell(free)}, ${free.shown} pictures meanwhile`);
+
+/** Encoders that write something else than they were given, without a word. `how`: black, standing or mixed colours; `which` of them do it, and from which second on. */
+const wrongly = async (name, how, which, o = {}, late = 0) => {
+  await page.evaluate(([how, which, late]) => {
+    const E = VideoEncoder.prototype, { encode, configure } = E, is = new RegExp(which); let kept = null;
+    window.RIGHT = () => { Object.assign(E, { encode, configure }); kept?.close(); };
+    E.configure = function (c) { this.bad = is.test(c.codec); return configure.call(this, c); };
+    E.encode = function (f, opts) {
+      if (!this.bad || f.timestamp < late * 1e6) return encode.call(this, f, opts);
+      const w = f.displayWidth, h = f.displayHeight, x = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+      if (how === 'black') x.fillRect(0, 0, w, h);
+      else if (how === 'standing') { if (opts?.keyFrame || !kept) { kept?.close(); kept = f.clone(); } x.drawImage(kept, 0, 0); }
+      else { x.drawImage(f, 0, 0); const d = x.getImageData(0, 0, w, h); for (let i = 0; i < d.data.length; i += 4) [d.data[i], d.data[i + 2]] = [d.data[i + 2], d.data[i]]; x.putImageData(d, 0, 0); }
+      const g = new VideoFrame(x.canvas, { timestamp: f.timestamp, duration: f.duration ?? undefined }); encode.call(this, g, opts); g.close();
+    };
+  }, [how, which, late]);
+  try { return await under(name, '() => {}', o); } finally { await page.evaluate(() => window.RIGHT()); }
+};
+for (const [how, says] of [['black', 'empty pictures'], ['standing', 'standing pictures'], ['mixed', 'other colours']]) {
+  const r = await wrongly(how, how, '^avc1.64');
+  check(whole(r, same.worst - 6) && r.way.includes(says) && !/^avc1\.64/.test(r.way), `an encoder that writes ${how === 'mixed' ? 'mixed up colours' : `${how} pictures`} is found out, and the next one makes the film`, `${tell(r)}, ${r.way}`);
+}
+const none = await wrongly('none', 'black', '.');
+check(!none.error && none.n === 180 && /look wrong/.test(none.way), 'when all of them seem to be wrong there is a film nevertheless', `${none.error ?? none.way}`);
 
 /* ---- templates from other people that are damaged, or made to do harm: the same ones each time */
 const hurt = await page.evaluate(async () => {
