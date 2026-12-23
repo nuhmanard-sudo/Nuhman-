@@ -876,6 +876,12 @@ FLOWS.templates = async () => {
   await u.home(); await u.wait(600); await u.shot('home');
   await page.locator('section h2 .tx').first().click(); await page.waitForSelector('.tgrid .tcard'); const t0 = Date.now(); await u.wait(700); await u.shot('gallery');
   await u.hold(page.locator('.tgrid .tcard').nth(1)); check(await page.locator('.tgrid .tcard').nth(1).locator('.cell-s').count() === 1, 'press and hold keeps a template as favourite');
+  { // a phone that is busy when the finger comes down
+    const b = await page.locator('.tgrid .tcard').nth(2).boundingBox(), stars = () => page.locator('.tgrid .tcard').nth(2).locator('.cell-s').count(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.evaluate(() => { setTimeout(() => { for (const t = performance.now(); performance.now() - t < 550;); }, 20); }); await u.wait(60);
+    const down = page.mouse.down(); await u.wait(620); await Promise.all([down, page.mouse.up()]); await u.wait(400);
+    check(await stars() === 1 && await page.locator('.tgrid').count() === 1, 'also when the phone was busy just then'); if (await stars()) { await u.hold(page.locator('.tgrid .tcard').nth(2)); }
+  }
   await page.locator('.page .shf .chips button').first().click(); await u.wait(400); check(await page.locator('.tgrid .tcard').count() === 1, 'favourites have their own list');
   await page.locator('.tgrid .tcard').first().click(); await page.waitForSelector('.tview'); await u.wait(1500); await u.shot('preview');
   const play = await u.S((S) => S.thePlayer().time.value);

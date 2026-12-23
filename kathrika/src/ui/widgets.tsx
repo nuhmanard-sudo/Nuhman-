@@ -96,18 +96,21 @@ export function Toggle({ label, on, onSet, hint }: { label: string; on: boolean;
   return <label class="tg"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={(e) => { haptic(6); onSet(e.currentTarget.checked); }} /><i /></label>;
 }
 
+const HOLD = 480;
 /** Press and hold, also where the browser has no such event of its own. The tap that ends it does nothing. */
 export function useHold(hold: (() => void) | undefined, tap: () => void) {
-  const timer = useRef(0), held = useRef(false), at = useRef([0, 0]);
-  const end = () => clearTimeout(timer.current), fire = () => { end(); if (held.current) return; held.current = true; hold!(); };
+  const timer = useRef(0), held = useRef(false), from = useRef({ x: 0, y: 0, t: Infinity });
+  const end = () => { clearTimeout(timer.current); from.current.t = Infinity; }, fire = () => { end(); if (held.current) return; held.current = true; hold!(); };
   useEffect(() => end, []);
   const onClick = () => { if (held.current) { held.current = false; return; } tap(); };
   if (!hold) return { onClick };
   return {
     onClick,
-    onPointerDown: (e: PointerEvent) => { end(); held.current = false; at.current = [e.clientX, e.clientY]; if (e.button === 0) timer.current = window.setTimeout(fire, 480); },
-    onPointerMove: (e: PointerEvent) => { if (Math.hypot(e.clientX - at.current[0], e.clientY - at.current[1]) > 9) end(); },
-    onPointerUp: end, onPointerCancel: end, onPointerLeave: end,
+    onPointerDown: (e: PointerEvent) => { end(); held.current = false; if (e.button === 0) { from.current = { x: e.clientX, y: e.clientY, t: e.timeStamp }; timer.current = window.setTimeout(fire, HOLD); } },
+    onPointerMove: (e: PointerEvent) => { if (Math.hypot(e.clientX - from.current.x, e.clientY - from.current.y) > 9) end(); },
+    // a phone that was busy hears of the finger late, but knows when it came
+    onPointerUp: (e: PointerEvent) => { if (e.timeStamp - from.current.t >= HOLD) fire(); else end(); },
+    onPointerCancel: end, onPointerLeave: end,
     onContextMenu: (e: MouseEvent) => { e.preventDefault(); fire(); },
   };
 }
