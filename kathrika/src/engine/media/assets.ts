@@ -202,7 +202,7 @@ async function probeImage(id: Id, file: Blob, name: string): Promise<Partial<Ass
   try { b = await decodeImage(file); } catch { throw new ImportError(/\.hei[cf]$/i.test(name) || /hei[cf]/.test(file.type) ? 'heic' : 'unreadable', name); }
   const [w, h] = sizeOf(b), l = await readLoop(file), thumb = cover(b, w, h);
   if (l) loops.set(id, l);
-  keepPic(id, LIVE_SIDE, 'close' in b ? await smaller(b, LIVE_SIDE) : b);
+  keepPic(id, LIVE_SIDE, 'close' in b ? await smaller(b, LIVE_SIDE) : b, 1500);
   return { w, h, thumb, loop: l?.dur };
 }
 
@@ -314,10 +314,11 @@ export const held = new Set<Id>();
 /** Sizes of photos that had to make room. The graphics chip may still have them. */
 const gone = new Map<Id, { w: number; h: number }>();
 
-function keepPic(id: Id, side: number, src: Pic['src']) {
+/** `idle`: how long nobody has asked for it. A photo that was only just added is not on the screen yet. */
+function keepPic(id: Id, side: number, src: Pic['src'], idle = 0) {
   const now = performance.now(), [w, h] = sizeOf(src), of = pics.get(id) ?? new Map<number, Pic>();
   if (Math.max(w, h) < side) side = MAX_SIDE; // all there is
-  pics.set(id, of.set(side, { src, w, h, used: now }));
+  pics.set(id, of.set(side, { src, w, h, used: now - idle }));
   let sum = 0;
   const all = [...pics].flatMap(([i, m]) => [...m].map(([s, p]) => { sum += p.w * p.h * 4; return { i, s, p }; })).sort((a, b) => a.p.used - b.p.used);
   for (const { i, s, p } of all) {
