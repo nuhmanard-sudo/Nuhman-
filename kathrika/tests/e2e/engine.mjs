@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Imports real files, plays them, exports a video and inspects the result with ffprobe/ffmpeg. Run: node tests/e2e/engine.mjs */
 import { execFileSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { check, chromium, clips, finish, heavy, pcm, probe, rgb, serve } from './lib.mjs';
 
 const c = clips(), s = await serve();
@@ -281,14 +282,29 @@ const filmed = (hit) => own.evaluate(async ([f, hit]) => {
   for (let i = 0; i < all.byteLength; i += 1.7e6) { r.add(new Blob([all.slice(i, i + 1.7e6)])); await new Promise((ok) => setTimeout(ok, 40)); }
   const b = await r.end('video/mp4'), was = pieces, got = new Uint8Array(await b.arrayBuffer()), want = new Uint8Array(all), same = got.length === want.length && got.every((x, i) => x === want[i]), own = F.inFile(b), during = (await films()).length;
   window.hit = null;
-  const whole = await C.mend(b), then = (await films()).length, a = await A.importFile(whole, 'take.mp4'); await A.settled(a.id);
-  for (let i = 0; i < 20 && (await films()).length; i++) await new Promise((ok) => setTimeout(ok, 100));
+  const fewer = async (n) => { for (let i = 0; i < 20 && (await films()).length > n; i++) await new Promise((ok) => setTimeout(ok, 100)); return (await films()).length; }; // a file goes a moment after it was let go
+  const whole = await C.mend(b), then = await fewer(1), a = await A.importFile(whole, 'take.mp4'); await A.settled(a.id); await fewer(0);
   return { size: all.byteLength, pieces: was, same, own, during, new: whole !== b, then, dur: a.dur, full, kept: (await A.blobOf(a.id)).size === whole.size, left: (await films()).length };
 }, [c.b64('own.mp4'), hit]);
 const takes = [await filmed(null), await filmed({ full: true }), await filmed({ err: 'NotReadableError' })], [fine, noRoom, torn2] = takes;
 check(takes.every((r) => r.same && r.own && r.during === 1 && r.new && Math.abs(r.dur - 3) < 0.05 && r.kept && r.left === 0), 'a long recording of the camera goes into such a file, and nothing of it is lost', JSON.stringify(takes));
 check(fine.pieces > 5 && !fine.full && fine.then === 1 && noRoom.full === 1 && noRoom.pieces === 3 && !torn2.full && torn2.pieces === 3, 'the camera hears when the room runs out', JSON.stringify(takes.map((r) => [r.pieces, r.full])));
-await disk.close(); rmSync(room, { recursive: true, force: true });
+await disk.close();
+/* Chrome has a list of how much a page has stored, and does not count everything that goes into these files. The list must not say less than nothing: Chrome 133 reads that as 4 GB,
+   and then stores nothing more on a small phone. What happens to it is only seen after a new start: a film that was made and let go, one that was left behind, and one that the browser has counted. */
+const list = () => { const d = join(room, 'Default/File System'), l = readdirSync(d).map((x) => join(d, x, 't/.usage')).filter((x) => existsSync(x)); return { file: l[0], n: l.length === 1 && readFileSync(l[0]).length > 23 ? Number(readFileSync(l[0]).readBigInt64LE(16)) : NaN }; };
+const again = async (what) => { const d = await chromium.launchPersistentContext(room), p = await d.newPage(); await p.goto(`${s.url}/tests/e2e/engine.html`); await p.waitForFunction(() => window.K, null, { timeout: 60000 }); const r = await p.evaluate(what); await d.close(); return [r, list().n].join(' '); };
+const nine = async () => { const F = await import('/src/engine/export/filmFile.ts'), f = await F.filmFile(); await f.write(new Uint8Array(9e6), 0); return { F, f }; };
+const over = [
+  await again(`(${nine})().then(async ({ F, f }) => { await F.letGo(await f.blob('video/mp4')); return 'let go'; })`),
+  await again(`(${nine})().then(async ({ f }) => { await f.blob('video/mp4'); return 'left'; })`),
+  await again(async () => { const F = await import('/src/engine/export/filmFile.ts'); return `cleared ${await F.clearFilms()}`; }),
+  await again(`(${nine})().then(async ({ f }) => { await f.blob('video/mp4'); return 'left'; })`),
+];
+rmSync(list().file);
+over.push(await again(async () => { const F = await import('/src/engine/export/filmFile.ts'); return `counted, cleared ${await F.clearFilms()}`; }));
+check(over.length === 5 && over.every((x) => { const n = +x.split(' ').pop(); return n >= 0 && n < 1e4; }) && over.filter((x) => /cleared 1/.test(x)).length === 2, "the browser's own count of what is stored stays right", over.join(' | '));
+rmSync(room, { recursive: true, force: true });
 
 /* ---- other formats */
 const gif = await save((await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'gif', short: 240, fps: 10, quality: 'normal', from: 0.5, to: 2 }, () => {}, new AbortController().signal); return K.b64(r.blob); })), 'out.gif');

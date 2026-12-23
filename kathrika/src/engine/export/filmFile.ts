@@ -28,10 +28,37 @@ export const rules = { from: 8e6, most: 110e6 };
 let works = true, count = 0;
 const folder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
 const pause = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
-/** A browser lets go of a file a moment after its writer has ended. */
-async function remove(name: string) {
-  for (let i = 1; i < 6; i++) try { await (await folder()).removeEntry(name); break; } catch (e) { if ((e as Error).name === 'NotFoundError') break; await pause(i * 100); }
-  mine.delete(name);
+/** A worker for one file, and a way to ask it for something. */
+function hand() {
+  let w: Worker | undefined, asked = 0;
+  try { w = new Worker(new URL('./filmFile.worker.ts', import.meta.url), { type: 'module' }); } catch { /* not allowed on this page */ }
+  return {
+    ask: (m: Order, pass: Transferable[] = []) => new Promise<Answer>((ok) => {
+      const n = ++asked;
+      if (!w) return ok({ n, err: 'no worker' });
+      w.onmessage = (e: MessageEvent<Answer>) => { if (e.data.n === n) ok(e.data); };
+      w.onerror = (e) => ok({ n, err: e.message || 'the worker did not start' });
+      w.postMessage({ ...m, n }, pass);
+    }),
+    end: () => w?.terminate(),
+  };
+}
+/** Tries a few times: a browser lets go of a file a moment after its writer has ended. */
+const insist = async (job: () => Promise<boolean>, times = 5): Promise<boolean> => {
+  for (let i = 1; i <= times; i++) { if (await job()) return true; if (i < times) await pause(i * 100); }
+  return false;
+};
+/** How much the browser believes that the page has in files. Only Chrome tells. */
+const listed = async (): Promise<number> => ((await navigator.storage.estimate()) as { usageDetails?: { fileSystem?: number } }).usageDetails?.fileSystem ?? 0;
+/**
+ * Takes a film's file away, and says whether it is gone. It is emptied first, in the same way as it was filled. Chrome has a list of how much a page has stored, and what is written
+ * by a worker does not get into it, but a file that is deleted is taken off with its full size. The list then says less than nothing, and older versions (133, for one) read that as
+ * 4 GB: on a phone with little storage nothing at all could be stored any more after the first long film.
+ */
+async function remove(name: string, times?: number): Promise<boolean> {
+  const h = hand(), gone = await insist(async () => { const a = await Promise.race([h.ask({ op: 'remove', folder: FOLDER, name }), pause(4000)]); return !!a && (!a.err || !!a.none); }, times);
+  h.end(); mine.delete(name);
+  return gone;
 }
 
 let stays: boolean | undefined;
@@ -41,17 +68,18 @@ let stays: boolean | undefined;
  */
 async function lasting(): Promise<boolean> {
   if (stays !== undefined) return stays;
-  const name = `${Date.now()}-0`, key = 'film-try';
+  const name = `${Date.now()}-0`, key = 'film-try', away = () => insist(async () => (await folder()).removeEntry(name).then(() => true, (e: Error) => e.name === 'NotFoundError')).then(() => { mine.delete(name); }); // this way of writing gets into Chrome's list
   mine.add(name);
   try {
+    await listed(); // if it has not counted yet it does so now, before there is a film
     const f = await (await folder()).getFileHandle(name, { create: true });
     if (!f.createWritable) return (stays = true); // Safari, where private windows have no such files
     const w = await f.createWritable();
     await w.write('1'); await w.close();
     await db.spare('kv', key, await f.getFile());
-    await remove(name);
+    await away();
     return (stays = await (await db.get<Blob>('kv', key))!.text().then((x) => x === '1', () => false));
-  } catch { return false; } finally { void remove(name); void db.del('kv', key).catch(() => {}); }
+  } catch { return false; } finally { void away().catch(() => {}); void db.del('kv', key).catch(() => {}); }
 }
 
 /** The files behind films that are finished. */
@@ -72,14 +100,8 @@ export const twice = <T,>(make: () => Promise<T>): Promise<T> => make().catch((e
 export async function filmFile({ small = 0, again = false } = {}): Promise<FilmFile | null> {
   if (!works || typeof Worker === 'undefined' || !navigator.storage?.getDirectory) return null;
   if ((small && ((await freeBytes()) ?? Infinity) < small * 2 + LEAVE) || !(await lasting())) return null;
-  const name = `${Date.now()}-${++count}`, w = new Worker(new URL('./filmFile.worker.ts', import.meta.url), { type: 'module' });
-  let line: Promise<unknown> = Promise.resolve(), looked = 0, open = true, asked = 0;
-  const ask = (m: Order, pass: Transferable[]) => new Promise<Answer>((ok) => {
-    const n = ++asked;
-    w.onmessage = (e: MessageEvent<Answer>) => { if (e.data.n === n) ok(e.data); };
-    w.onerror = (e) => ok({ n, err: e.message || 'the worker did not start' });
-    w.postMessage({ ...m, n }, pass);
-  });
+  const name = `${Date.now()}-${++count}`, { ask, end: leave } = hand();
+  let line: Promise<unknown> = Promise.resolve(), looked = 0, open = true;
   /** One after the other. */
   const order = (m: Order, pass: Transferable[] = [], ms = 60000): Promise<void> => {
     const job = line.then(async () => {
@@ -92,11 +114,11 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
   };
   const lost = (e: unknown) => { if (e instanceof NoRoom) return e; works = false; console.warn('no file for a film', String(e)); return e instanceof FileLost ? e : new FileLost(String(e)); };
   const drop = async () => {
-    if (open) { open = false; await Promise.race([ask({ op: 'close' }, []), pause(2000)]); w.terminate(); }
+    if (open) { open = false; await Promise.race([ask({ op: 'close' }), pause(2000)]); leave(); }
     await remove(name);
   };
   mine.add(name);
-  try { await order({ op: 'open', folder: FOLDER, name }, [], 8000); } catch (e) { lost(e); open = false; w.terminate(); void remove(name); return null; }
+  try { await order({ op: 'open', folder: FOLDER, name }, [], 8000); } catch (e) { lost(e); open = false; leave(); void remove(name); return null; }
   const write = async (data: Uint8Array<ArrayBuffer>, at: number) => {
     const end = at + data.length;
     if (end >= looked) { looked = end + LOOK; if (((await freeBytes()) ?? Infinity) < LEAVE + (again ? end : 0)) throw new NoRoom(); }
@@ -109,7 +131,7 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
     async blob(type) {
       try {
         await order({ op: 'close' });
-        open = false; w.terminate();
+        open = false; leave();
         const f = await (await (await folder()).getFileHandle(name)).getFile(), b = f.slice(0, f.size, type);
         await b.slice(Math.max(0, b.size - 1)).arrayBuffer();
         behind.set(b, drop);
@@ -125,8 +147,14 @@ export async function clearFilms(age = 0): Promise<number> {
   let n = 0;
   try {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER), old: string[] = [];
-    for await (const x of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) if (!mine.has(x) && !(Date.now() - parseInt(x) < age)) old.push(x);
-    for (const x of old) await dir.removeEntry(x).then(() => { n++; }, () => {}); // another window may be writing it
+    let all = 0;
+    for await (const [x, f] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) {
+      all += (await f.getFile()).size;
+      if (!mine.has(x) && !(Date.now() - parseInt(x) < age)) old.push(x);
+    }
+    // when the browser has counted anew with these files, which it does now and then at a start, they are in its list and are taken off as a whole
+    const known = old.length > 0 && (await listed()) >= all;
+    for (const x of old) if (known ? await dir.removeEntry(x).then(() => true, () => false) : await remove(x, 1)) n++; // another window may be writing it
   } catch { /* there is no such folder, or there are no such files at all */ }
   return n;
 }
