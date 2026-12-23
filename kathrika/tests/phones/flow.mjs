@@ -147,7 +147,9 @@ export async function use(u) {
 
   await part('a new video', home, async () => {
     await u.run(WATCH);
-    await u.pick('.hero', 'clip.mp4');
+    let chosen = await u.pick('.hero', 'clip.mp4');
+    if (!chosen) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
+    check(chosen, "a clip can be chosen in the phone's own picker");
     const came = Date.now();
     if (!check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) {
       await u.shot('not-opened');
@@ -181,20 +183,65 @@ export async function use(u) {
     if (await u.run(there, '.tp .play[aria-label="pause"]')) await u.tap('.tp .play');
   });
 
+  /** How long a film from the phone's gallery is, in seconds. */
+  const lasts = (file) => +(/duration=(\d+)/.exec(file)?.[1] / 1000 || /([\d.]+) s,/.exec(file)?.[1] || 0);
+  let long = 0, took = '';
   await part("a finished video in the phone's gallery", editor, async () => {
     await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {}); await u.shot('export');
     const t0 = Date.now();
-    await u.tap('.xp-f .btn.pri'); await sleep(3000); await u.shot('exporting');
+    await u.tap('.xp-f .btn.pri');
+    if (u.behind) await u.allow('.xp-a', 9000); // the first time Android asks whether the app may show messages
+    else await sleep(3000);
+    await u.shot('exporting');
     for (let i = 0; i < 16 && !await u.until(there, '.xp-a', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
     const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : ''));
-    if (!check(!!made, 'the video is made', `${made}, ${Math.round((Date.now() - t0) / 1000)} s`)) return;
+    took = `${Math.round((Date.now() - t0) / 1000)} s`;
+    if (!check(!!made, 'the video is made', `${made}, ${took}`)) return;
     await sleep(1200); await u.shot('exported');
     await u.tap('.xp-a .btn.pri'); await u.allow?.();
     check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved');
     await sleep(800); await u.shot('saved');
     const file = await u.gallery();
+    long = lasts(file);
     check(!!file, 'and the phone has it', file);
     if (u.shared) { await u.tap('.xp-a .btn', 'Share'); await sleep(2500); await u.shot('share'); check(await u.shared(), 'the list of apps to share with opens'); }
+    await u.tap('.xp header .ib'); await sleep(500);
+  });
+
+  if (u.behind) await part('an export behind another app', editor, async () => {
+    const b = u.behind, had = (await b.films()).length, t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
+    await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {});
+    await u.tap('.xp-f .btn.pri'); await u.until(there, '.xp-r, .xp-a'); await sleep(1000);
+    const from = await u.run(() => document.querySelector('.xp-r > b')?.textContent ?? 'ready');
+    await b.leave(); await sleep(1500);
+    let now = await b.said();
+    const first = JSON.stringify(now), steps = [];
+    await u.shot('behind');
+    check(await b.left() && now.works && now.messages.some((m) => m.title === 'Making your video'), 'while another app is open the phone shows what this one does', `${from} when it was left, then ${first}`);
+    const ready = () => now.messages.find((m) => m.title === 'Your video is ready');
+    for (; !ready() && Date.now() - t0 < 300000; now = await b.said()) { const d = now.messages[0]?.done; if (d >= 0 && d !== steps.at(-1)) steps.push(d); await sleep(1200); }
+    check(!!ready() && (steps.length > 1 || Date.now() - t0 < 12000) && steps.every((d, i) => !i || d > steps[i - 1]), 'it goes on there, and the phone says when it is ready', `${since()}, with the app on the screen it took ${took}: ${steps.join(' ')} % ${JSON.stringify(now)}`);
+    const l = await b.films();
+    check(l.length === had + 1 && long > 0 && Math.abs(lasts(l[0]) - long) < 0.2, 'the whole film is in the gallery by then', l[0]);
+    await b.open('Your video is ready');
+    check(!await b.left() && await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 20000).catch(() => false), 'a tap on that message leads back to it');
+    await u.shot('back'); now = await b.said();
+    check(!now.works && !now.messages.length, 'and nothing is left of the messages', JSON.stringify(now));
+    await u.tap('.xp header .ib'); await sleep(500);
+  });
+
+  if (u.away) await part('an export with another app in between', editor, async () => {
+    const at = () => u.run(() => document.querySelector('.xp-r > b')?.textContent ?? 'ready'), t0 = Date.now();
+    await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {});
+    await u.tap('.xp-f .btn.pri'); await u.until(there, '.xp-r, .xp-a'); await sleep(1500);
+    const was = await at(); await u.away(8); const then = await at();
+    await u.shot('back');
+    for (let i = 0; i < 10 && !await u.until(there, '.xp-a, .xp-e', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
+    const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : document.querySelector('.xp-e')?.textContent ?? ''));
+    if (!check(await u.run(there, '.xp-a'), 'an export goes on when the app is back', `${was} when it was left, ${then} after 8 s in another app, ${made}, ${Math.round((Date.now() - t0) / 1000)} s`)) return;
+    await u.tap('.xp-a .btn.pri'); await u.allow?.(); await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => {}); await sleep(800);
+    const file = await u.gallery();
+    check(long > 0 && Math.abs(lasts(file) - long) < 0.2, 'and nothing is missing in the film', file);
     await u.tap('.xp header .ib'); await sleep(500);
   });
 

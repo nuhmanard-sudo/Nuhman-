@@ -89,11 +89,19 @@ jobs:
           npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/appium" appium@4
           echo "APPIUM_HOME=$RUNNER_TEMP/appium-home" >> "$GITHUB_ENV"
           APPIUM_HOME="$RUNNER_TEMP/appium-home" "$RUNNER_TEMP/appium/node_modules/.bin/appium" driver install --source=npm appium-xcuitest-driver@13
+      # The part of Appium that touches the phone from the inside. It is compiled here, while the phone is still off: next to it, this Mac needs more than ten minutes.
+      - name: Compile its helper
+        run: |
+          xcodebuild build-for-testing -quiet \
+            -project "$(find "$APPIUM_HOME" -maxdepth 8 -name WebDriverAgent.xcodeproj | head -1)" -scheme WebDriverAgentRunner \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/helper" \
+            ARCHS="$(uname -m)" GCC_TREAT_WARNINGS_AS_ERRORS=0 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
+          echo "HELPER=$RUNNER_TEMP/helper" >> "$GITHUB_ENV"
       - name: Edit, export, save, share
         timeout-minutes: 80
         run: |
           mkdir -p phone
-          nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &
+          nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --keep-alive-timeout 3600 --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &
           until curl -sf http://127.0.0.1:4723/status > /dev/null; do [ $SECONDS -lt 120 ] || { tail -n 60 phone/appium.txt; exit 1; }; sleep 2; done
           node tests/phones/iphone.mjs "$PWD/ios/App/build/Build/Products/Debug-iphonesimulator/App.app" film/clip.mp4 phone || { echo '--- the last words of Appium'; tail -n 80 phone/appium.txt | cut -c1-400; exit 1; }
       - uses: actions/upload-artifact@v7

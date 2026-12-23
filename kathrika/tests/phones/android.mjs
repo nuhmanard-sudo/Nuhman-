@@ -64,11 +64,20 @@ const touch = (x, y) => sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
 /** Android asks what to do with an app that does not answer for a while, and a simulated phone on a busy machine has such moments. It is told to wait, as somebody would,
  *  and what the app was doing is written down. */
 async function patience() {
-  const wait = screen().find((n) => n['resource-id'] === 'android:id/aerr_wait');
+  const l = screen(), wait = l.find((n) => n['resource-id'] === 'android:id/aerr_wait');
   if (!wait) return;
-  console.log("     the phone says that the app isn't responding, and is told to wait. It says why:");
-  console.log(sh("dumpsys activity lastanr 2> /dev/null | grep -E 'Reason|ANR in|Load:' | head -5; dumpsys activity lastanr-traces 2> /dev/null | grep -A 24 -m1 '^\"main\"' || true").replace(/^/gm, '       ').slice(0, 3000));
+  const why = sh("dumpsys activity lastanr 2> /dev/null | grep -E 'Reason|ANR in|Load:' | head -5; dumpsys activity lastanr-traces 2> /dev/null | grep -A 24 -m1 '^\"main\"' || true");
+  console.log(`     the phone says: ${l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200)}. It is told to wait.`);
+  if (why && why !== patience.why) console.log(why.replace(/^/gm, '       ').slice(0, 3000)); // it only ever remembers the first one
+  patience.why = why;
   touch(wait.x, wait.y); await sleep(2500);
+}
+/** A phone that was only just switched on, or got a new app, has a lot to do behind the scenes. Its own screens then take so long that it complains about itself. */
+async function calm(ms = 150000) {
+  const read = () => { const n = sh('head -1 /proc/stat').split(/\s+/).slice(1, 9).map(Number); return [n[3] + n[4], n.reduce((a, b) => a + b, 0)]; }, t0 = Date.now();
+  let free = 0;
+  for (let good = 0; good < 2 && Date.now() - t0 < ms;) { const [a, b] = read(); await sleep(3000); const [c, d] = read(); free = (c - a) / Math.max(1, d - b); good = free > 0.5 ? good + 1 : 0; }
+  console.log(`     the phone is ${Math.round(free * 100)} % idle after ${Math.round((Date.now() - t0) / 1000)} s`);
 }
 const asks = () => sh('dumpsys window 2> /dev/null | grep mCurrentFocus || true').includes('Not Responding');
 /** Where the page starts on the screen: with older web views it is below the clock and not behind it. */
@@ -83,6 +92,8 @@ async function aim() {
 }
 /** What is in front. */
 const front = () => sh("dumpsys activity activities 2> /dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
+/** The films that the app has put into the gallery, the newest first. */
+const films = () => sh('content query --uri content://media/external/video/media --projection _id:_display_name:_size:duration:width:height:relative_path --sort "_id DESC"').split('\n').filter((x) => /Kathrika/.test(x) && !/clip\.mp4/.test(x)).map((x) => x.replace(/^Row: \d+ /, ''));
 
 const u = {
   run, until,
@@ -98,13 +109,14 @@ const u = {
   },
   async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
   async back() { sh('input keyevent 4'); },
-  /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. */
+  /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. True when the app is back with it. */
   async pick(sel, name) {
     // a slow phone takes its time to open the picker; until then the app itself is in front, as it is again after a clip was chosen
     for (let k = 0; k < 2 && front().includes(APP + '/'); k++) { await u.tap(sel); for (const t0 = Date.now(); Date.now() - t0 < 25000 && front().includes(APP + '/');) await sleep(700); }
     await sleep(1800);
     let chosen = false, before = '';
     for (let i = 0; i < 20 && !front().includes(APP + '/'); i++) {
+      if (asks()) await patience();
       const l = screen(), wide = Math.max(1, ...l.map((n) => n.w)), all = l.map((n) => n.says).filter(Boolean).join(' | ');
       if (i === 0) await u.shot('picker');
       if (all && all !== before) console.log('     in the picker:', (before = all).slice(0, 500));
@@ -117,11 +129,11 @@ const u = {
       await sleep(1800);
       if (go === clip && chosen) await u.shot('picked');
     }
-    if (!check(chosen && front().includes(APP + '/'), "a clip can be chosen in the phone's own picker", front().slice(0, 160))) {
-      await u.shot('picker-stuck');
-      for (const n of screen().slice(0, 60)) console.log('       ', [n.class?.split('.').pop(), n.says, n['resource-id'], n.clickable === 'true' ? 'can be tapped' : '', n.bounds].filter(Boolean).join(' '));
-      await u.back();
-    }
+    if (chosen && front().includes(APP + '/')) return true;
+    await u.shot('picker-stuck'); console.log('     the picker is stuck:', front().slice(0, 160));
+    for (const n of screen().slice(0, 60)) console.log('       ', [n.class?.split('.').pop(), n.says, n['resource-id'], n.clickable === 'true' ? 'can be tapped' : '', n.bounds].filter(Boolean).join(' '));
+    for (let i = 0; i < 4 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); await u.back(); await sleep(1500); }
+    return false;
   },
   /** Says yes to whatever the phone asks, until `next` is on the page. A slow phone takes its time to ask, and it asks about the camera and the microphone one after the other. */
   async allow(next, ms = 6000) {
@@ -133,9 +145,27 @@ const u = {
     }
   },
   async gallery() {
-    const row = sh("content query --uri content://media/external/video/media --projection _display_name:_size:duration:width:height:relative_path").split('\n').find((x) => /Kathrika/.test(x) && !/clip\.mp4/.test(x));
     try { adb('pull', '/sdcard/Movies/Kathrika/.', out); } catch (e) { console.log('     ' + String(e.message).slice(0, 200)); }
-    return row?.replace(/^Row: \d+ /, '');
+    return films()[0];
+  },
+  /** Another app in front, and what the phone says about this one meanwhile. */
+  behind: {
+    films,
+    leave() { sh('input keyevent 3'); },
+    left: () => !front().includes(APP + '/'),
+    /** Whether the phone knows that the app is at work, and the app's messages. */
+    said() {
+      const l = sh('dumpsys notification --noredact 2> /dev/null || true').split('NotificationRecord(').slice(1).filter((x) => x.includes(`pkg=${APP} `)), of = (x, what) => new RegExp(`android\\.${what}=\\w+ \\((.*)\\)`).exec(x)?.[1] ?? '';
+      return { works: /isForeground=true/.test(sh(`dumpsys activity services ${APP}/.ExportService 2> /dev/null || true`)), messages: l.map((x) => ({ title: of(x, 'title'), text: of(x, 'text'), done: +(of(x, 'progress') || NaN) })) };
+    },
+    /** Pulls the messages down and taps one. */
+    async open(title) {
+      sh('cmd statusbar expand-notifications'); await sleep(2500); await u.shot('message');
+      const n = screen().find((x) => x.says === title);
+      if (n) touch(n.x, n.y); else { console.log('     in the messages:', screen().map((x) => x.says).filter(Boolean).join(' | ').slice(0, 500)); sh('cmd statusbar collapse'); sh(`am start -n ${APP}/.MainActivity`); }
+      await sleep(2500);
+      return !!n;
+    },
   },
   async shared() { const f = front(), ok = /chooser|resolver|intentresolver/i.test(f); await u.back(); await sleep(900); return ok; },
   /** Does what the gallery does for "Share": lends the app one of its files. */
@@ -164,7 +194,9 @@ for (let i = 0, was = ''; i < 40; i++) { const now = listed(); if (now && now ==
 console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.version.release')} (${sh('getprop ro.build.version.sdk')}), web view ${sh("dumpsys webviewupdate | grep -m1 'Current WebView package' || true").replace(/.*: /, '')}, app ${(statSync(apk).size / 1e6).toFixed(1)} MB`);
 adb('install', '-r', apk);
 sh('logcat -c');
+await calm();
 await start();
+await calm(60000);
 try { await use(u); } catch (e) {
   if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
   check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());

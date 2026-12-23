@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { request } from 'node:http';
-import { homedir } from 'node:os';
+import { cpus, homedir, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
 import { check, failures, FIND, sleep, use } from './flow.mjs';
@@ -24,6 +24,9 @@ const all = Object.entries(JSON.parse(simctl('list', 'devices', 'available', '--
 const phone = all.filter((d) => /^iPhone \d+$/.test(d.name)).pop() ?? all.filter((d) => /^iPhone/.test(d.name)).pop();
 if (phone.state !== 'Booted') simctl('bootstatus', phone.udid, '-b');
 log(phone.name, 'is on');
+// right after its first start it is so busy that nothing else on this Mac gets on
+for (const t0 = Date.now(); loadavg()[0] > cpus().length * 1.5 && Date.now() - t0 < 300000;) await sleep(5000);
+log(`work waiting on this Mac: ${loadavg()[0].toFixed(1)} on ${cpus().length} cores`);
 simctl('addmedia', phone.udid, clip);
 const photos = join(homedir(), 'Library/Developer/CoreSimulator/Devices', phone.udid, 'data/Media/DCIM');
 const films = () => (existsSync(photos) ? readdirSync(photos, { recursive: true }).filter((f) => /\.(mp4|mov)$/i.test(f)).map((f) => join(photos, f)) : []);
@@ -89,7 +92,7 @@ const u = {
     if (!field) throw new Error('no field to type in');
     await field.type(words); await sleep(800);
   },
-  /** The menu of a file field, then Photos: the clip, and the button that says yes. */
+  /** The menu of a file field, then Photos: the clip, and the button that says yes. True when the editor opens. */
   async pick(sel) {
     await u.tap(sel); await sleep(2500); await u.shot('menu');
     const there = () => run(() => !!document.querySelector('.ed'));
@@ -104,8 +107,14 @@ const u = {
       } else { const yes = await native("type == 'XCUIElementTypeButton' AND label IN {'Add', 'Done', 'Choose', 'Select'} AND visible == 1"); if (yes.length) await yes[0].tap(); }
       await sleep(2500);
     }
-    if (!check(await there(), "a clip can be chosen in the phone's own picker")) await u.shot('picker-stuck');
+    if (await there()) return true;
+    await u.shot('picker-stuck');
+    for (const no of (await native("type == 'XCUIElementTypeButton' AND label IN {'Cancel', 'Close'} AND visible == 1")).slice(0, 1)) await no.tap();
+    await sleep(2000);
+    return false;
   },
+  /** Some seconds in another app. */
+  away: (seconds) => mobile('backgroundApp', { seconds }),
   /** Says yes if the phone asks for something. */
   async allow() {
     for (let i = 0; i < 6; i++) { const l = await question(), yes = l.find((x) => /^(allow|ok|allow full access|allow while using app)$/i.test(x)); if (yes) { log('the phone asks:', l.join(' | ')); await u.shot('question'); await mobile('alert', { action: 'accept', buttonLabel: yes }); return; } await sleep(1500); }
@@ -137,11 +146,14 @@ const u = {
 
 const had = new Set(films());
 session = '';
-const { sessionId, capabilities: c } = await ask('POST', '/session', { capabilities: { alwaysMatch: {
+const start = (more) => ask('POST', '/session', { capabilities: { alwaysMatch: {
   platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:udid': phone.udid, 'appium:app': app, 'appium:bundleId': APP, 'appium:isHeadless': true, 'appium:newCommandTimeout': 1200,
   'appium:wdaLaunchTimeout': 1200000, 'appium:wdaConnectionTimeout': 1200000, 'appium:simulatorStartupTimeout': 900000, 'appium:webviewConnectTimeout': 120000, 'appium:webviewAtomWaitTimeout': 600000,
-  'appium:waitForIdleTimeout': 0, 'appium:connectHardwareKeyboard': false, 'appium:forceSimulatorSoftwareKeyboardPresence': true, 'appium:skipLogCapture': true, 'appium:showSafariConsoleLog': false,
+  'appium:waitForIdleTimeout': 0, 'appium:connectHardwareKeyboard': false, 'appium:forceSimulatorSoftwareKeyboardPresence': true, 'appium:skipLogCapture': true, 'appium:showSafariConsoleLog': false, ...more,
 } } });
+// the helper on the phone that does the touching. It may have been compiled already: next to a running phone that takes this Mac more than ten minutes
+const ready = process.env.HELPER && { 'appium:derivedDataPath': process.env.HELPER, 'appium:usePrebuiltWDA': true };
+const { sessionId, capabilities: c } = await start(ready || {}).catch((e) => { if (!ready) throw e; log('the helper that was compiled before does not start:', e.message); return start({}); });
 session = sessionId;
 await ask('POST', '/timeouts', { script: 600000 });
 log(`iOS ${c?.platformVersion ?? c?.['appium:platformVersion'] ?? ''}, the app is open`);
