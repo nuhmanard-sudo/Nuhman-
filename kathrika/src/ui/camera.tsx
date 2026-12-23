@@ -86,7 +86,7 @@ export function CameraScreen() {
     if (!c) return;
     haptic(18);
     if (mode.peek() === 'photo') { flash.value = true; setTimeout(() => { flash.value = false; }, 140); void keep(snap(c, video.current!), 'photo'); return; }
-    try { rec.current = film(c, () => { say('cam_full', undefined, 9000); void stop(); }); sec.value = 0; from.value = performance.now(); } catch (e) { console.error(e); say('cam_failed'); }
+    try { rec.current = film(c, (why) => { say(why === 'full' ? 'cam_full' : 'cam_cut', undefined, 9000); void stop(); }); sec.value = 0; from.value = performance.now(); } catch (e) { console.error(e); say('cam_failed'); }
   };
   const press = () => {
     if (rec.current) return void stop();

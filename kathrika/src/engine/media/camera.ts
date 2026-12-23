@@ -36,7 +36,7 @@ export async function openCamera(front: boolean, short: number): Promise<Camera>
   }
   const track = stream.getVideoTracks()[0], caps = (track.getCapabilities?.() ?? {}) as Caps, z = caps.zoom;
   const c: Camera = { stream, sound, front: track.getSettings().facingMode ? track.getSettings().facingMode === 'user' : front, torch: !!caps.torch, zoom: z && z.max > z.min ? { min: z.min, max: Math.min(z.max, 10), step: z.step || 0.1 } : undefined, kinds: await kindsFor(stream) };
-  if (!/Apple/.test(navigator.vendor)) void prove(c); // iPhones do what they say
+  void tryKinds(c);
   return c;
 }
 export function closeCamera(c: Camera | null) {
@@ -51,8 +51,13 @@ const KINDS: readonly { type: string; avc?: string }[] = [
   { type: 'video/mp4;codecs=avc1.640028,mp4a.40.2', avc: '6400' }, { type: 'video/mp4;codecs=avc1.4D0028,mp4a.40.2', avc: '4d00' }, { type: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', avc: '42e0' },
   { type: 'video/mp4;codecs=avc1.42E01E,opus', avc: '42e0' }, { type: 'video/mp4' }, { type: 'video/webm;codecs=h264,opus', avc: '42e0' }, { type: 'video/webm;codecs=vp9,opus' }, { type: 'video/webm;codecs=vp8,opus' }, { type: 'video/webm' },
 ];
-/** The kind that has written a film on this phone before. */
-let proven = '';
+/** iPhones write what they say they can write. */
+const apple = () => /Apple/.test(navigator.vendor);
+/** The kind that has written a film on this phone before, for each size of the picture. */
+const PROVEN = 'kathrika.film', good: Record<string, string> = (() => { try { return JSON.parse(localStorage.getItem(PROVEN) ?? '{}') as Record<string, string>; } catch { return {}; } })();
+const sizeOf = (s: MediaStream) => String(Math.min(...measure(s).slice(0, 2)));
+const proven = (s: MediaStream) => good[sizeOf(s)] ?? '';
+function prove(s: MediaStream, type: string) { if (proven(s) === type) return; good[sizeOf(s)] = type; try { localStorage.setItem(PROVEN, JSON.stringify(good)); } catch { /* then it is tried again next time */ } }
 
 /** The size of the picture and the bits a second for it. */
 function measure(stream: MediaStream): [w: number, h: number, bits: number] {
@@ -65,13 +70,14 @@ const recorder = (stream: MediaStream, mimeType: string) => new MediaRecorder(st
 async function kindsFor(stream: MediaStream): Promise<string[]> {
   const list = KINDS.filter((k) => MediaRecorder.isTypeSupported(k.type)), [width, height, bitrate] = measure(stream), level = levelOf(width, height, 30, bitrate);
   const no = typeof VideoEncoder === 'undefined' ? [] : await Promise.all(list.map((k) => !!k.avc && within(5000, VideoEncoder.isConfigSupported({ codec: `avc1.${k.avc}${level}`, width, height, bitrate, framerate: 30 })).then((r) => !r.supported, () => true)));
-  return [...list.filter((_, i) => !no[i]), ...list.filter((_, i) => no[i])].map((k) => k.type).sort((x, y) => +(y === proven) - +(x === proven));
+  return [...list.filter((_, i) => !no[i]), ...list.filter((_, i) => no[i])].map((k) => k.type).sort((x, y) => +(y === proven(stream)) - +(x === proven(stream)));
 }
 /** Films a moment that nobody sees until something has been written, so that the first real recording is not the one that fails. */
-async function prove(c: Camera) {
-  while (c.kinds.length > 1 && c.kinds[0] !== proven && !c.filming) {
+async function tryKinds(c: Camera) {
+  if (apple()) return;
+  while (c.kinds.length > 1 && c.kinds[0] !== proven(c.stream) && !c.filming && c.stream.active) {
     const type = c.kinds[0];
-    const good = await new Promise<boolean>((say) => {
+    const wrote = await new Promise<boolean>((say) => {
       let r: MediaRecorder;
       try { r = recorder(c.stream, type); } catch { return say(false); }
       const end = (v: boolean) => { clearTimeout(late); c.endTrial = undefined; r.ondataavailable = r.onerror = null; try { r.stop(); } catch { /* it has stopped by itself */ } say(v); };
@@ -81,7 +87,7 @@ async function prove(c: Camera) {
       c.endTrial = () => end(false);
       try { r.start(400); } catch { end(false); }
     });
-    if (good) proven = type;
+    if (wrote) prove(c.stream, type);
     else if (!c.filming && c.stream.active) c.kinds = c.kinds.slice(1);
     else return;
   }
@@ -111,40 +117,51 @@ export class Roll {
   drop() { void this.line.then(() => this.file?.drop()); }
 }
 
-/** Starts filming. `stop` gives the finished file. When nothing at all comes from the recorder, the next kind of film takes over. `full` is called when there is no room for more. */
-export function film(c: Camera, full?: () => void): { stop(): Promise<Blob>; drop(): void } {
-  let rec: MediaRecorder | undefined, roll = new Roll(), watch = 0, ended: (() => void) | undefined;
+interface Take { type: string; r: MediaRecorder; roll: Roll; over: Promise<void> }
+
+/** Starts filming. `stop` gives the finished file. Until this phone has written a film of this kind, a second recorder runs along that writes a plainer one: so nothing is lost when
+ *  nothing comes from the first. `halt` is called when it cannot go on: the phone is full, or the recorder has broken off. What is there by then stays, and `stop` gives it. */
+export function film(c: Camera, halt: (why: 'full' | 'cut') => void = () => {}): { stop(): Promise<Blob>; drop(): void } {
+  let main!: Take, spare: Take | undefined, watch = 0, done = false;
+  const away = (t?: Take) => { if (!t) return; t.r.ondataavailable = t.r.onerror = null; try { t.r.stop(); } catch { /* it has stopped by itself */ } t.roll.drop(); };
+  const alone = () => { away(spare); spare = undefined; }, without = (t: Take) => { if (c.kinds.length > 1) c.kinds = c.kinds.filter((k) => k !== t.type); };
+  const begin = (type: string): Take => {
+    const r = recorder(c.stream, type), roll = new Roll(() => halt('full')), t: Take = { type, r, roll, over: new Promise((ok) => { r.onstop = () => { ok(); if (t === main && !done) { if (roll.empty) next(); else halt('cut'); } }; }) };
+    r.ondataavailable = (e) => { if (e.data.size) { roll.add(e.data); if (t === main) alone(); } };
+    r.onerror = () => { if (t === main) next(); else if (t === spare) alone(); };
+    r.start(1000);
+    return t;
+  };
+  const wait = () => { clearTimeout(watch); watch = window.setTimeout(next, 3500); };
   const start = () => {
-    clearTimeout(watch);
-    for (;;) {
-      const type = c.kinds[0], mine = new Roll(full);
-      try {
-        const r = recorder(c.stream, type), next = () => { if (r !== rec || !mine.empty || ended || c.kinds.length < 2) return; console.warn('nothing was filmed as', type); c.kinds = c.kinds.slice(1); r.onstop = null; try { r.stop(); } catch { /* it has stopped by itself */ } start(); };
-        r.ondataavailable = (e) => { if (e.data.size) mine.add(e.data); };
-        r.onerror = next;
-        r.onstop = () => { if (r === rec) ended?.(); };
-        r.start(1000);
-        rec = r; roll = mine; watch = window.setTimeout(next, 3500);
-        return;
-      } catch (e) { if (c.kinds.length < 2) throw e; c.kinds = c.kinds.slice(1); }
-    }
+    for (;;) try { main = begin(c.kinds[0]); break; } catch (e) { if (c.kinds.length < 2) throw e; c.kinds = c.kinds.slice(1); }
+    const plain = main.type === proven(c.stream) || apple() ? undefined : (c.kinds.find((k, i) => i && /vp8/.test(k)) ?? c.kinds[1]);
+    if (plain && !spare) try { spare = begin(plain); } catch { /* then without one */ }
+    wait();
+  };
+  /** Nothing has come from the first recorder. */
+  const next = () => {
+    if (!main.roll.empty || done || c.kinds.length < 2) return;
+    console.warn('nothing was filmed as', main.type);
+    without(main); away(main);
+    if (spare) { main = spare; spare = undefined; wait(); } else start();
   };
   c.filming = true;
   c.endTrial?.();
   start();
   return {
-    stop: () => new Promise((ok, no) => {
-      ended = () => {
-        c.filming = false;
-        const type = rec!.mimeType || c.kinds[0];
-        if (!roll.empty) { proven = c.kinds[0]; void roll.end(type.split(';')[0]).then(mend).then(ok, no); return; }
-        if (c.kinds.length > 1) c.kinds = c.kinds.slice(1); // the next recording is not lost as well
-        no(new Error(`nothing was filmed as ${type}`));
-      };
-      clearTimeout(watch);
-      if (rec!.state === 'inactive') ended(); else rec!.stop();
-    }),
-    drop: () => { c.filming = false; clearTimeout(watch); rec!.onstop = null; try { rec!.stop(); } catch { /* already stopped */ } roll.drop(); },
+    async stop() {
+      done = true; clearTimeout(watch);
+      const all = spare ? [main, spare] : [main];
+      await Promise.all(all.map((t) => { const on = t.r.state !== 'inactive'; if (on) t.r.stop(); return within(on ? 8000 : 1000, t.over).catch(() => {}); }));
+      c.filming = false;
+      const take = all.find((t) => !t.roll.empty);
+      for (const t of all) if (t !== take) away(t);
+      if (!take) { without(main); throw new Error(`nothing was filmed as ${main.type}`); } // the next recording is not lost as well
+      if (take.type === c.kinds[0]) prove(c.stream, take.type); else void tryKinds(c);
+      return mend(await take.roll.end((take.r.mimeType || take.type).split(';')[0]));
+    },
+    drop() { done = true; c.filming = false; clearTimeout(watch); away(main); alone(); },
   };
 }
 

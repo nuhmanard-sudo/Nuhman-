@@ -196,18 +196,22 @@ FLOWS.camera = async () => {
   // a phone that says yes to kinds of film and then cannot write them: one gives an error, the next one nothing at all
   await u.home();
   await page.evaluate(() => {
-    const Real = MediaRecorder; window.asked = [];
+    const Real = MediaRecorder; window.asked = []; window.recs = [];
     window.MediaRecorder = class extends Real {
-      constructor(s, o) { super(s, o); if (!window.asked.includes(o.mimeType)) window.asked.push(o.mimeType); this.turn = window.asked.indexOf(o.mimeType); }
+      constructor(s, o) { super(s, o); window.recs.push(this); if (!window.asked.includes(o.mimeType)) window.asked.push(o.mimeType); this.turn = window.asked.indexOf(o.mimeType); }
       set ondataavailable(f) { super.ondataavailable = this.turn < 2 ? null : f; }
       set onerror(f) { super.onerror = f; if (!this.turn && f) setTimeout(() => f(new Event('error')), 60); }
     };
   });
   await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])');
-  await page.locator('.cam-go').click(); await u.wait(6200); await page.locator('.cam-go').click();
-  await page.waitForSelector('.cam-ok:not([disabled])', { timeout: 30000 }); await page.locator('.cam-ok').click(); await page.waitForSelector('.ed .it.m');
-  const third = (await u.project()).main[0], kinds = await page.evaluate(() => window.asked);
-  check(kinds.length === 3 && third.dur > 1, 'a recorder that writes nothing is replaced while filming', `${third.dur.toFixed(1)} s, ${kinds.join(' > ')}`);
+  const takes = (n) => u.until((_, n) => document.querySelector('.cam-ok:not([disabled])') && document.querySelector('.cam-b .cam-s:nth-child(2) small')?.textContent.startsWith(n), n);
+  await page.locator('.cam-go').click(); await u.wait(1700); await page.locator('.cam-go').click(); await takes('1'); // stopped before anybody could know that nothing comes
+  await page.locator('.cam-go').click(); await u.wait(6200); await page.locator('.cam-go').click(); await takes('2');
+  await page.locator('.cam-go').click(); await u.wait(2500); await page.evaluate(() => { for (const r of window.recs) if (r.state !== 'inactive') r.stop(); }); await takes('3'); // the phone takes the camera away
+  check(/camera has stopped/.test(await page.locator('.toast').textContent()) && !await page.locator('.cam-go.live').count(), 'a recording that breaks off is kept, and the app says so');
+  await page.locator('.cam-ok').click(); await page.waitForSelector('.ed .it.m');
+  const [short, long, cut] = (await u.project()).main, kinds = await page.evaluate(() => window.asked);
+  check(kinds.length > 2 && short.dur > 0.9 && long.dur > 5.2 && cut.dur > 1.5, 'nothing is lost when a recorder writes nothing', `${[short, long, cut].map((m) => m.dur.toFixed(1)).join(' s, ')} s, ${kinds.join(' > ')}`);
   return u;
 };
 
