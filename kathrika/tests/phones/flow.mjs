@@ -281,9 +281,9 @@ export async function use(u) {
     await u.run(WATCH);
     let chosen = await u.pick('.hero', 'clip.mp4');
     if (!chosen && !u.late) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
-    check(chosen, u.gallery ? "a clip can be chosen in the phone's gallery" : "a clip can be chosen in the phone's own picker");
+    check(chosen, u.ownGallery ? "a clip can be chosen in the phone's gallery" : "a clip can be chosen in the phone's own picker");
     // the gallery that came with the phone is asked in the way galleries know best: for files, several at once, photos and videos
-    if (u.gallery) check(/^android\.intent\.action\.GET_CONTENT, kind \*\/\*, several true, kinds \[image\/\*, video\/\*\]$/.test(u.asked()), 'the app finds the gallery that came with the phone, and asks it for several photos and videos', u.asked() || 'the gallery was not asked');
+    if (u.ownGallery) check(/^android\.intent\.action\.GET_CONTENT, kind \*\/\*, several true, kinds \[image\/\*, video\/\*\]$/.test(u.asked()), 'the app finds the gallery that came with the phone, and asks it for several photos and videos', u.asked() || 'the gallery was not asked');
     const came = Date.now(), here = await u.until(there, '.ed .it.m', 60000).catch(() => false);
     if (check(here, 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) { console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message))); return true; }
     await u.shot('not-opened');
@@ -502,7 +502,7 @@ export async function use(u) {
     // Chrome once took it for 4 GB when a film's file had gone, and stored nothing any more
     check(/^Storage 0\.\d GB/.test(room) && !/no room/.test(room), 'the browser does not believe that more is stored than there is', room);
     if (ads) check(/^Ads: on; small ones: (shown|none)/m.test(text), 'and how it went with the ads');
-    if (u.elsewhere) check(u.gallery ? new RegExp(`^Photos and videos: ${u.gallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
+    if (u.elsewhere) check(u.ownGallery ? new RegExp(`^Photos and videos: ${u.ownGallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
   });
 
   // everything that moves in it has to be drawn
@@ -535,13 +535,13 @@ export async function use(u) {
   });
 
   // who likes Android's own picker better says so in the settings, and gets it
-  if (u.gallery) await part("Android's own picker, for whoever chooses it", home, async () => {
+  if (u.ownGallery) await part("Android's own picker, for whoever chooses it", home, async () => {
     await open('.page.set', '.quick button', 'Settings'); await u.tap('.seg button', "Android's picker"); await sleep(500); await u.shot('setting');
     await home();
     let where = '';
     const seen = setInterval(() => { const f = u.front(); if (f && !f.startsWith('app.kathrika.editor/')) where = f; }, 700);
     const chosen = await u.pick('.hero', 'clip.mp4').finally(() => clearInterval(seen));
-    check(chosen && !where.startsWith(u.gallery) && /picker|documentsui/i.test(where), "then Android's picker opens, and not the gallery", where || 'nothing came to the front');
+    check(chosen && !where.startsWith(u.ownGallery) && /picker|documentsui/i.test(where), "then Android's picker opens, and not the gallery", where || 'nothing came to the front');
     check(await u.until(count, '.ed .it', 30000).catch(() => 0) > 0, 'and a clip from it opens in the editor');
   });
 

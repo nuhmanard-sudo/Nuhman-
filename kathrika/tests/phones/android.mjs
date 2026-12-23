@@ -112,7 +112,7 @@ const u = {
   async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
   async back() { sh('input keyevent 4'); },
   /** The gallery that stands in for a phone maker's (tests/phones/gallery), where the test has one. */
-  gallery: gallery ? GALLERY : '',
+  ownGallery: gallery ? GALLERY : '',
   /** How that gallery was asked the last time. */
   asked: () => sh("logcat -d -s KathrikaGallery:I | grep 'asked with' | tail -n 1 || true").replace(/^.*?asked with /, ''),
   /** Which app is in front. */
