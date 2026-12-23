@@ -7,6 +7,7 @@ import { LanguagesPage } from './languages';
 import { Home } from './home';
 import { Report, reporting } from './report';
 import { lang, t } from './i18n';
+import { shut, Shut } from './room';
 import { SettingsPage } from './settings';
 import { Sharing } from './share';
 import { panel, saveNow, screen } from './state';
@@ -18,6 +19,7 @@ export function App() {
   // a fault in one screen must not leave the person in front of an empty page: the draft is saved and they can go on
   const [fault, again] = useErrorBoundary((e) => { console.error(e); void saveNow(); });
   useEffect(() => { document.documentElement.lang = lang.value; }, [lang.value]);
+  if (shut.value) return <Shut />;
   if (fault) return reporting.value ? <><Report /><Overlays /></> : <div class="page oops"><p>{t('fault')}</p><button type="button" class="btn pri" onClick={() => { panel.value = null; again(); }}>{t('go_on')}</button><button type="button" class="tx" onClick={() => { panel.value = null; filming.value = null; screen.value = 'home'; again(); }}>{t('to_home')}</button><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>;
   return (
     <>

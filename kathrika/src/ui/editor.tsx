@@ -11,6 +11,7 @@ import { Icon } from './icons';
 import { t } from './i18n';
 import { Layers } from './layers';
 import { Preview, swapping } from './preview';
+import { Unkept } from './room';
 import { canRedo, canUndo, chooseNone, closeProject, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
@@ -91,6 +92,7 @@ export function Editor() {
         <IconBtn n="undo" label={t('undo')} off={!canUndo.value} onClick={undo} />
         <IconBtn n="redo" label={t('redo')} off={!canRedo.value} onClick={redo} />
         {inside ? <b class="title lv">{t(inside.what)}</b> : <button type="button" class="title" onClick={async () => { const v = await promptBox(t('name'), p.name, t('save')); if (v !== null) edit((q) => ({ ...q, name: v.trim() })); }}>{p.name || t('untitled')}</button>}
+        <Unkept />
         {inside ? <button type="button" class="btn acc" onClick={leave}>{t('done')}</button> : <button type="button" class="btn pri" onClick={() => { pl.pause(); if (!duration(p)) return say('nothing_export'); panel.value = null; exporting.value = true; }}>{t('export')}</button>}
       </header>
       <Preview />

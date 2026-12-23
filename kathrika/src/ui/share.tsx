@@ -3,6 +3,7 @@ import { signal, useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import type { Asset } from '@/engine/media/assets';
 import { uid, type Id, type Project } from '@/engine/model';
+import { NoRoom } from '@/engine/stop';
 import { db } from '@/lib/db';
 import { canShare, saveFile, shareFile } from '@/platform';
 import { size } from './clock';
@@ -54,8 +55,7 @@ export async function openFile(f: Blob, sent = false) {
     say(got.templates.length ? 'tpl_got' : 'tpl_had');
   } catch (e) {
     console.error(e); busy.value = null;
-    const full = (e as Error).name === 'QuotaExceededError';
-    say(e instanceof Foreign ? (e.newer ? 'newer' : 'backup_bad') : full ? 'no_space' : 'backup_bad', undefined, 5000);
+    say(e instanceof Foreign && e.newer ? 'newer' : e instanceof NoRoom ? 'no_space' : 'backup_bad', undefined, 5000);
   }
 }
 

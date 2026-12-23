@@ -571,6 +571,9 @@ body.kb .adr{display:none}
 .home h2,.set h2{font-size:18px;font-weight:650;display:flex;justify-content:space-between;align-items:center;min-height:40px}
 .brand{display:flex;align-items:center;gap:10px;padding:calc(var(--sat) + 14px) 0 14px}
 .brand h1{font-size:27px;font-weight:700;flex:1;letter-spacing:-.01em;line-height:1.1;padding-top:3px}
+.unk{color:#ff9a86}
+.unk-c{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#3a1f1a;color:#ffc9bd;border-radius:16px;padding:12px 14px;margin-bottom:12px}.unk-c:active{background:#47261f}.unk-c>svg{flex:none}
+.unk-c span{flex:1;min-width:0;display:grid;gap:3px}.unk-c b{font-weight:650;font-size:15.5px;line-height:1.3}.unk-c small{font-size:13px;line-height:1.4;text-wrap:pretty}
 .back{display:flex;align-items:center;background:var(--s1);border-radius:16px;margin-bottom:12px;padding-right:4px}.back>.ib{flex:none;color:var(--tx3)}
 .bk-o{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;padding:8px;border-radius:16px;min-height:72px}.bk-o:active{background:var(--s2)}
 .bk-o .dr-t{width:64px;flex:none;border-radius:10px}.bk-o>svg{flex:none;color:var(--tx2)}
@@ -692,7 +695,7 @@ body.kb .adr{display:none}
 .toast button{color:#b32d15;font-weight:700;min-height:32px;white-space:nowrap}
 .veil{position:absolute;inset:0;background:#000a;z-index:50;display:grid;place-items:center;padding:20px}
 .box{background:var(--s2);border-radius:18px;padding:20px;width:min(340px,86vw);display:flex;flex-direction:column;gap:16px}
-.box p{font-size:16px;line-height:1.45}
+.box p{font-size:16px;line-height:1.45;white-space:pre-line}
 .box p small{display:block;color:var(--tx2);font-size:13.5px;padding-top:6px}
 .box-b{display:flex;gap:10px}.box-b .btn{flex:1}
 .box .in{background:var(--s1)}

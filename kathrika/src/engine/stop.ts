@@ -21,6 +21,8 @@ let away = 0;
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) away++; });
 /** How often the app has left the screen until now. What fails after that may be worth another try. */
 export const timesAway = () => away;
+/** The phone is too full for it. */
+export class NoRoom extends Error { constructor() { super('no room'); } }
 /** Something in the phone never answered: a chip that hangs, or a program of the phone that is gone. */
 export class NoAnswer extends Error { constructor(who = '') { super(`no answer${who && ` from ${who}`}`); } }
 /** The same, and nothing else that could be tried would get any further. */

@@ -66,7 +66,7 @@ export async function measure(id: Id, from: number, to: number, move: boolean, j
   await look(id, lo, hi, move ? 320 : 160, () => { m = new Meter(move); return (d, t) => m.add(greyOf(d.data, d.width, d.height), t); }, job);
   const k: Seen = { ...m.done(lo, hi), moved: move }, rest = l.filter((o) => !fits(k, o.from, o.to, o.moved));
   seen.set(id, [...rest, k]);
-  void db.put('kv', 'watch:' + id, [...rest, k]).catch(() => {});
+  void db.spare('kv', 'watch:' + id, [...rest, k]).catch(() => {});
   watched.value++;
   return k;
 }

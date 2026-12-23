@@ -1,7 +1,7 @@
 /** Media library: imported files, plus built-in scenes, colours, sounds and music addressed by id. */
 import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
-import { db } from '@/lib/db';
+import { db, renewed } from '@/lib/db';
 import { uid, type Id, type MediaItem } from '../model';
 import { onDuty, steadily, within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
@@ -78,13 +78,24 @@ const opens = (b: Blob) => b.slice(0, 1).arrayBuffer().then(() => true, () => fa
 function exchange(id: Id, b: Blob) {
   const u = urls.get(id);
   blobs.set(id, b); urls.delete(id);
+  for (const k of loading.keys()) if (k === id || k === 'loop:' + id || k.startsWith(id + '|')) loading.delete(k); // whoever waits for the old one may wait for ever
   moved.value = { id };
   if (u) setTimeout(() => URL.revokeObjectURL(u), 20000);
 }
+// the storage had broken: files that were read from it are lost for this page, but they are still there
+renewed.subscribe((n) => {
+  if (n) void (async () => {
+    for (const [id, b] of [...blobs]) {
+      if (await opens(b)) continue;
+      const mine = await db.get<Blob>('blobs', id).catch(() => undefined);
+      if (mine && blobs.get(id) === b && (await opens(mine))) exchange(id, mine);
+    }
+  })();
+});
 
 export async function blobOf(id: Id): Promise<Blob> {
   let b = blobs.get(id);
-  if (b && lent.has(id) && !(await opens(b))) { await lent.get(id); b = blobs.get(id); }
+  if (b && lent.has(id) && !(await opens(b))) { if (!db.waits('blobs', id)) await lent.get(id); b = blobs.get(id); }
   if (!b) {
     b = await db.get<Blob>('blobs', id);
     if (!b) throw new Error('missing-file');
@@ -146,7 +157,9 @@ export async function importFile(file: Blob, name = (file as File).name ?? 'file
 async function store(a: Asset, file: Blob): Promise<void> {
   try {
     await db.put('blobs', a.id, file);
+    if (!assets.peek().has(a.id)) return void db.del('blobs', a.id).catch(() => {}); // deleted in the meantime
     await db.put('assets', a.id, a);
+    await db.stored('blobs', a.id);
   } catch {
     const other = await lost(file);
     if (!other) return setAsset({ ...a, temp: true });
@@ -448,7 +461,7 @@ async function keepStrip(id: Id, s: Strip) {
     if (!b) return;
     sheets.push(b);
   }
-  if (assets.peek().has(id) && !assets.peek().get(id)!.temp) await db.put('kv', 'strip:' + id, { n, w: W, sheets } satisfies Kept);
+  if (assets.peek().has(id) && !assets.peek().get(id)!.temp) await db.spare('kv', 'strip:' + id, { n, w: W, sheets } satisfies Kept);
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const small = (w: number, h = TALL): [HTMLCanvasElement, CanvasRenderingContext2D] => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!]; };

@@ -3,12 +3,13 @@ import { signal, useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { version } from '../../package.json';
 import { duration, every, type Project } from '@/engine/model';
+import { cutFacts } from '@/engine/cut/cut';
 import { assetOf, assets } from '@/engine/media/assets';
 import { bitrateFor, sizeFor } from '@/engine/export/export';
 import { waysFor } from '@/engine/export/ways';
-import { db, durable } from '@/lib/db';
+import { db, durable, waiting } from '@/lib/db';
 import { notes, type Note } from '@/lib/notes';
-import { canShare, copyText, ends, hosted, native, saveFile, shareFile } from '@/platform';
+import { canShare, copyText, ends, hosted, native, room, saveFile, shareFile } from '@/platform';
 import { adFacts } from './ads';
 import { Icon } from './icons';
 import { lang, t } from './i18n';
@@ -45,7 +46,7 @@ const lines = (l: readonly Note[]) => [...l].reverse().map((x) => `  ${when(x.at
 async function facts(): Promise<string> {
   const gl = thePlayer()?.comp.g.gl, more = gl?.getExtension('WEBGL_debug_renderer_info'), nav = navigator as Navigator & { deviceMemory?: number };
   const films = async () => { const l: string[] = []; for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) { const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), way = (await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal')))[0]; l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}` : 'no'}`); } return l.join(', '); };
-  const [room, kept, writes, closed, all] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(films(), 6000), soon(ends()), db.all<Project>('projects').catch(() => [])]);
+  const [stored, kept, phone, writes, closed, all] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), soon(films(), 6000), soon(ends()), db.all<Project>('projects').catch(() => [])]);
   const p = whole() ?? [...all].sort((a, b) => b.updated - a.updated)[0], faults = notes('fault'), made = notes('film'), starts = notes('start');
   const out = [
     `Kathrika ${version}, ${native() ? `${native() === 'ios' ? 'iPhone' : 'Android'} app` : hosted() ? 'claude.ai page' : 'web page'}, ${when(Date.now())}`,
@@ -53,7 +54,8 @@ async function facts(): Promise<string> {
     `Screen ${innerWidth} x ${innerHeight} (${devicePixelRatio.toFixed(2)}), ${nav.hardwareConcurrency ?? '?'} cores${nav.deviceMemory ? `, ${nav.deviceMemory} GB of memory` : ''}, language ${lang.peek()}`,
     gl ? `Graphics ${String(gl.getParameter(more?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER))}, up to ${gl.getParameter(gl.MAX_TEXTURE_SIZE)}` : 'Graphics: none',
     `Films: ${writes ?? 'no answer'}`,
-    `Storage ${room?.quota ? `${gb(room.usage)} of ${gb(room.quota)}` : 'unknown'}, ${durable ? kept ? 'kept' : 'may be cleared by the browser' : 'not kept'}`,
+    `Storage ${stored?.quota ? phone ? `${gb(stored.usage)}, ${gb(phone.free)} of ${gb(phone.all)} free on the phone` : `${gb(stored.usage)} of ${gb(stored.quota)}` : 'unknown'}, ${!durable ? 'not kept' : phone ? `${phone.kept ? 'safe' : 'may be cleared when the phone is full'} (${phone.how})` : kept ? 'kept' : 'may be cleared by the browser'}${waiting.peek() ? ', no room for the latest changes' : ''}`,
+    ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     `Projects: ${all.length}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),

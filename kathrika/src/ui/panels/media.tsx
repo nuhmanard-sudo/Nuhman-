@@ -4,15 +4,15 @@ import { useMemo } from 'preact/hooks';
 import { SCENES } from '@/data';
 import { SCENE_CATS } from '@/data/scenes';
 import { assetOf, assets, deleteAsset, type Asset } from '@/engine/media/assets';
-import type { AudioItem, Project } from '@/engine/model';
-import { assetIds, patch } from '@/engine/ops';
-import { db } from '@/lib/db';
+import type { AudioItem } from '@/engine/model';
+import { patch } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { addMain, addOver, cutMainToBeats, findBeatsSel, importAll, PICTURES, replaceWith } from '../actions';
 import { startFilming } from '../camera';
 import { Icon } from '../icons';
 import { t } from '../i18n';
-import { confirmBox, edit, now, panel, project, selected, thePlayer, whole } from '../state';
+import { inUse } from '../projects';
+import { confirmBox, edit, now, panel, project, selected, thePlayer } from '../state';
 import { Item, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
 import { clock } from '../timeline';
@@ -38,8 +38,7 @@ export function MediaPanel() {
   const open = async () => use((await importAll(await chooseFiles(to === 'bg' || to === 'cover' ? 'image/*' : PICTURES, many))).filter((a) => a.kind === 'video' || a.kind === 'image'));
   const tap = (id: string) => { if (!many) return use([assetOf(id)!]); picked.value = picked.value.includes(id) ? picked.value.filter((x) => x !== id) : [...picked.value, id]; };
   const drop = async (a: Asset) => {
-    const used = (await db.all<Project>('projects').catch(() => [])).some((p) => assetIds(p).has(a.id)) || (whole() && assetIds(whole()!).has(a.id));
-    if (!used && (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true))) await deleteAsset(a.id);
+    if (!(await inUse(a.id)) && (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true))) await deleteAsset(a.id);
   };
   const scenes = useMemo(() => new Map(SCENES.map((s) => [s.id, demo('scene:' + s.id, {}, 6)])), []);
   return (

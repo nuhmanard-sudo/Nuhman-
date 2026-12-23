@@ -1,11 +1,12 @@
 /** Files that carry work from one phone to another: backups with everything in them, and templates for other people. */
 import { among, count, flag, goodAsset, goodPicture, goodProject, key, list, LOOKS, must, num, textStyle, thing, words, type Check, type Table } from '@/engine/check';
-import { assetOf, assets, blobOf, putAsset, type Asset } from '@/engine/media/assets';
+import { assetOf, assets, blobOf, deleteAsset, putAsset, type Asset } from '@/engine/media/assets';
 import { plainCopy, soundOf } from '@/engine/media/plain';
 import { every, uid, type Id, type Project } from '@/engine/model';
 import { assetIds, mapItems, mediaIn } from '@/engine/ops';
+import { NoRoom } from '@/engine/stop';
 import type { ScriptId } from '@/engine/text/scripts';
-import { db } from '@/lib/db';
+import { db, freeBytes } from '@/lib/db';
 import { openZip, packZip, type ZipEntry } from '@/lib/zip';
 import { loadMyFonts, myFonts, type MyFont } from './fontstore';
 import { addLooks, myLooks, myStickers, setStickers, storeLooks, type ColorLook, type Looks, type TextLook, type TransLook } from './mine';
@@ -131,15 +132,21 @@ export async function openParcel(file: Blob): Promise<Opened> {
 }
 
 export interface Taken { projects: number; /** New here. */ templates: OwnTemplate[]; /** Were here already. */ had: OwnTemplate[] }
-/** Takes everything in a parcel over to this phone. Nothing that is here already is replaced: a project that was changed since comes back as a second one. */
+/** Takes everything in a parcel over to this phone, or nothing at all when there is no room for it. Nothing that is here already is replaced: a project that was
+ *  changed since comes back as a second one. */
 export async function takeIn({ b, zip }: Opened, on: (share: number) => void): Promise<Taken> {
   const mine = ownTemplates.peek(), had = mine.filter((x) => b.templates?.some((y) => y.id === x.id)), fresh = (b.templates ?? []).filter((x, i, l) => !had.some((y) => y.id === x.id) && l.findIndex((y) => y.id === x.id) === i);
   // of a file for other people, only what its new templates use
   const need = b.shared && new Set(fresh.flatMap((x) => { const p = goodProject(x.p); return p ? [...assetIds(p)] : []; })), list_ = b.assets.filter((a) => made(a.id) && !assets.peek().has(a.id) && (!need || need.has(a.id)));
+  const total = [...list_.map((a) => `files/${a.id}`), ...b.fonts.map((f) => `fonts/${f.id}`)].reduce((s, n) => s + (zip.get(n)?.size ?? 0), 0);
+  if (((await freeBytes()) ?? Infinity) < total + 50e6) throw new NoRoom();
   for (const [n, a] of list_.entries()) {
     const data = zip.get(`files/${a.id}`);
     on(n / (list_.length + 1));
-    if (data) await putAsset(b.shared ? { ...a, created: Date.now() } : a, new Blob([await data.arrayBuffer()], { type: a.mime }));
+    if (!data) continue;
+    await putAsset(b.shared ? { ...a, created: Date.now() } : a, new Blob([await data.arrayBuffer()], { type: a.mime }));
+    // where nobody knows how much is free, this shows when it is not enough
+    if (db.waits('blobs', a.id)) { for (const x of list_.slice(0, n + 1)) await deleteAsset(x.id); throw new NoRoom(); }
   }
   for (const f of b.fonts) {
     const data = zip.get(`fonts/${f.id}`), raw = zip.get(`fonts/${f.id}.raw`);
@@ -156,7 +163,7 @@ export async function takeIn({ b, zip }: Opened, on: (share: number) => void): P
     if (old && old.updated === p.updated) { if (old.trash) await unbin([p.id]); continue; }
     const to = old ? uid('p') : p.id, { trash: _, ...q } = p, thumb = b.thumbs[p.id];
     await db.put('projects', to, { ...q, id: to });
-    if (thumb) await db.put('kv', 'thumb:' + to, thumb).catch(() => {});
+    if (thumb) await db.spare('kv', 'thumb:' + to, thumb).catch(() => {});
   }
   const more = fresh.flatMap((x) => { const p = goodProject(x.p); return p ? [{ ...x, p, ...(b.shared && { got: true }) }] : []; });
   if (more.length) await keepTemplates(b.shared ? [...more, ...mine] : [...mine, ...more]);

@@ -70,7 +70,7 @@ export function setPref(d: Partial<Prefs>) { prefs.value = { ...prefs.peek(), ..
 /** Copied items. Kept on the phone, so they can be put into another project. */
 export const clipboard = signal<Copied | null>(null);
 void db.get<Copied>('kv', 'clipboard').then((c) => { if (c && !clipboard.peek()) clipboard.value = c; }).catch(() => {});
-export function setClipboard(c: Copied) { clipboard.value = c; void db.put('kv', 'clipboard', c).catch(() => {}); }
+export function setClipboard(c: Copied) { clipboard.value = c; void db.spare('kv', 'clipboard', c).catch(() => {}); }
 /** The item whose look was copied. */
 export const lookFrom = signal<AnyItem | null>(null);
 
@@ -217,10 +217,9 @@ export async function saveNow(): Promise<void> {
   dirty = false;
   if (!p.main.length && !p.layers.length && !p.audio.length) return;
   keepPlace();
-  try {
-    await db.put('projects', p.id, p);
-    await keepCover(p);
-  } catch { dirty = true; }
+  // on a full phone this waits in memory until there is room, and room.tsx says so
+  try { await db.put('projects', p.id, p); } catch (e) { console.error(e); dirty = true; return; }
+  await keepCover(p).catch(() => {});
 }
 let coverTimer = 0;
 /** The small picture for the home screen. While a clip is still being opened this tries again: half a picture must not take the place of a good one. */
@@ -229,7 +228,7 @@ async function keepCover(p: Project, tries = 0) {
   const c = coverOf?.(p);
   if (!c) return;
   if (!c.whole && tries < 5) { coverTimer = window.setTimeout(() => { const now = whole(); keepCover(now?.id === p.id ? now : p, tries + 1).catch(() => {}); }, 700); return; }
-  await db.put('kv', 'thumb:' + p.id, c.url);
+  await db.spare('kv', 'thumb:' + p.id, c.url);
   if (tries && screen.peek() === 'home') await loadDrafts();
 }
 /** Set by the thumbnail renderer. `whole` is false while something in the picture is still being opened. */
@@ -237,7 +236,8 @@ export let coverOf: ((p: Project) => { url: string; whole: boolean } | null) | n
 export const setCoverMaker = (f: typeof coverOf) => { coverOf = f; };
 
 export async function loadDrafts() {
-  const list = await db.all<Project>('projects').catch(() => []);
+  const list = await db.all<Project>('projects').catch(() => null);
+  if (!list) { listed.value = true; return; } // cannot be read at the moment: what was there before stays on the page
   const thumbs = await Promise.all(list.map((p) => db.get<string>('kv', 'thumb:' + p.id).catch(() => undefined)));
   const every = list.map((p, i): Draft => ({ id: p.id, name: p.name, updated: p.updated, dur: duration(p), w: p.w, h: p.h, thumb: thumbs[i], photo: p.photo, trash: p.trash })).sort((a, b) => b.updated - a.updated);
   drafts.value = every.filter((d) => !d.trash); binned.value = every.filter((d) => d.trash).sort((a, b) => b.trash! - a.trash!); listed.value = true;

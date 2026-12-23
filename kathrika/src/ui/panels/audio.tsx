@@ -6,17 +6,16 @@ import { commonsUrl, mustName, openverseUrl, readCommons, readOpenverse, type Co
 import { ensurePcm, soundLibrary, type SoundInfo, type SoundLibrary } from '@/engine/audio/pcm';
 import { assets, deleteAsset, type Asset, importFile } from '@/engine/media/assets';
 import { startRecording } from '@/engine/media/tools';
-import { duration, type Project } from '@/engine/model';
-import { assetIds } from '@/engine/ops';
-import { db } from '@/lib/db';
+import { duration } from '@/engine/model';
 import { canRecord, fetchJson, haptic } from '@/platform';
 import { addSound, importAll, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, nameOf, t, type Str } from '../i18n';
 import { heard, hearFrom, hearing, hearLen, hearWait, hush, listen, soundError } from '../listen';
 import { have, loadSongs, songs, stuck, take } from '../online';
+import { inUse } from '../projects';
 import { Long, star, starred, used, useShelf } from '../shelf';
-import { confirmBox, now, panel, project, say, thePlayer, whole } from '../state';
+import { confirmBox, now, panel, project, say, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Chips, chooseFiles, Sheet, Strip } from '../widgets';
 
@@ -95,7 +94,7 @@ function WorkRow({ w, use, fav }: { w: Work; use(): void; fav?: boolean }) {
 function Mine({ open, use }: { open(accept: string): void; use(a: Asset): void }) {
   const mine = [...assets.value.values()].filter((a) => a.kind === 'audio').sort((a, b) => b.created - a.created);
   const drop = async (a: Asset) => {
-    if ((await db.all<Project>('projects').catch(() => [])).some((p) => assetIds(p).has(a.id)) || (whole() && assetIds(whole()!).has(a.id))) return say('sound_used');
+    if (await inUse(a.id)) return say('sound_used');
     if (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true)) { if (hearing.peek() === a.id) hush(); await deleteAsset(a.id); }
   };
   return (

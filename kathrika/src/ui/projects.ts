@@ -7,7 +7,7 @@ import { assetIds, mapItems, mediaIn } from '@/engine/ops';
 import { db } from '@/lib/db';
 import { myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
-import { myLooks, myStickers } from './mine';
+import { myLooks, myStickers, type Looks } from './mine';
 import { loadDrafts, promptBox, whole } from './state';
 
 /** Days a deleted project can still be brought back. */
@@ -18,18 +18,27 @@ export const allProjects = () => db.all<Project>('projects').catch(() => [] as P
 
 /* ------------------------------------------------------------------ files that are still needed */
 
+/** Fails when it cannot be told, so that nothing is deleted that somebody still needs. */
 async function needed(): Promise<Set<Id>> {
   const s = new Set<Id>(), add = (p: Project | null) => { if (p) for (const id of assetIds(p)) s.add(id); };
-  for (const p of await allProjects()) add(p);
+  // also what is stored: it may not have been read into memory yet
+  const [all, templates, looks, stickers] = await Promise.all([db.all<Project>('projects'), db.get<OwnTemplate[]>('kv', 'templates'), db.get<Partial<Looks>>('kv', 'looks'), db.get<Id[]>('kv', 'stickers')]);
+  for (const p of all) add(p);
   add(whole());
-  for (const x of ownTemplates.peek()) add(x.p);
-  for (const l of myLooks.peek().color) if (l.lut) s.add(l.lut.asset);
-  for (const id of myStickers.peek()) s.add(id);
+  for (const x of [...ownTemplates.peek(), ...(templates ?? [])]) add(x.p);
+  for (const l of [...myLooks.peek().color, ...(looks?.color ?? [])]) if (l.lut) s.add(l.lut.asset);
+  for (const id of [...myStickers.peek(), ...(stickers ?? [])]) s.add(id);
   return s;
+}
+/** Whether a project uses this file. When that cannot be told, it does. */
+export async function inUse(id: Id): Promise<boolean> {
+  const now = whole();
+  return (!!now && assetIds(now).has(id)) || db.all<Project>('projects').then((l) => l.some((p) => assetIds(p).has(id)), () => true);
 }
 /** Deletes those of the given files that nothing uses any more. */
 async function sweep(ids: Iterable<Id>) {
-  const keep = await needed();
+  const keep = await needed().catch(() => null);
+  if (!keep) return;
   for (const id of new Set(ids)) if (made(id) && !keep.has(id)) await deleteAsset(id);
 }
 export async function unusedFiles(): Promise<Asset[]> { const keep = await needed(); return [...assets.peek().values()].filter((a) => made(a.id) && !keep.has(a.id)); }
@@ -46,7 +55,7 @@ export async function copyProject(id: Id) {
   if (!p) return;
   const n = uid('p'), now = Date.now(), thumb = await db.get<string>('kv', 'thumb:' + id).catch(() => undefined);
   await db.put('projects', n, { ...p, id: n, created: now, updated: now, name: `${p.name || t('untitled')} – ${t('copy_word')}` });
-  if (thumb) await db.put('kv', 'thumb:' + n, thumb).catch(() => {});
+  if (thumb) await db.spare('kv', 'thumb:' + n, thumb).catch(() => {});
   await loadDrafts();
 }
 export async function deleteForever(ids: Id[]) {

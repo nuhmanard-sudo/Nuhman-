@@ -4,7 +4,7 @@
  */
 import { signal } from '@preact/signals';
 import { EncodedPacketSink } from 'mediabunny';
-import { db } from '@/lib/db';
+import { db, freeBytes, renewed } from '@/lib/db';
 import { clamp, every, type Id, type Project } from '../model';
 import { Cancelled, onDuty } from '../stop';
 import { assets, blobOf, openInput, urlOf, type Asset } from './assets';
@@ -14,6 +14,8 @@ import { remake } from './remake';
 const SHORT = 720, EVERY = 0.4;
 /** Points a second that a phone can handle several times at once: a little more than 1080p with 30 pictures. */
 const EASY = 1920 * 1088 * 40;
+/** What has to stay free on the phone next to a copy. */
+const SPARE = 1.5e9;
 const keyOf = (id: Id) => 'light:' + id;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -25,11 +27,12 @@ export const lightening = signal<{ id: Id; share: number } | null>(null);
 const copies = new Map<Id, Promise<string | null>>();
 /** Videos that need no copy, or cannot get one here. */
 const without = new Set<Id>();
-let on = true, plain = false;
+let on = true, plain = false, full = false;
 let touched = -1e9;
 for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) globalThis.addEventListener?.(e, () => { touched = performance.now(); }, { capture: true, passive: true });
 
 assets.subscribe((m) => { for (const [id, u] of copies) if (!m.has(id)) { copies.delete(id); void u.then((x) => x && URL.revokeObjectURL(x)); } });
+renewed.subscribe((n) => { if (n) for (const [id, u] of copies) { copies.delete(id); void u.then((x) => { if (x) { URL.revokeObjectURL(x); lightened.value = { id }; } }); } });
 
 function copyOf(id: Id): Promise<string | null> {
   let c = copies.get(id);
@@ -78,7 +81,7 @@ let timer: ReturnType<typeof setTimeout> | undefined, todo: Id[] = [], busy = fa
 export function lighten(p: Project | null) {
   clearTimeout(timer);
   todo = [];
-  if (!on || !p) return;
+  if (!on || full || !p) return;
   timer = setTimeout(() => {
     const ids = new Set<Id>();
     every(p, (i) => { if (i.kind === 'media' && assets.peek().get(i.asset)?.kind === 'video' && !without.has(i.asset)) ids.add(i.asset); });
@@ -94,10 +97,10 @@ async function work() {
     if (!a || without.has(id) || (await copyOf(id))) continue;
     try {
       const { bitrate } = sizeOf(a), need = (a.dur * bitrate) / 8, e = await navigator.storage?.estimate?.().catch(() => undefined);
-      if (!(await heavy(a)) || a.dur > 3600 || (e?.quota && e.quota - (e.usage ?? 0) < need * 3 + 200e6)) { without.add(id); continue; }
+      if (!(await heavy(a)) || a.dur > 3600 || (e?.quota && e.quota - (e.usage ?? 0) < need * 3 + 200e6) || ((await freeBytes()) ?? Infinity) < need + SPARE) { without.add(id); continue; }
       const b = await make(a);
-      if (!on || !assets.peek().has(id)) continue;
-      await db.put('blobs', keyOf(id), b);
+      if (!on || full || !assets.peek().has(id)) continue;
+      await db.spare('blobs', keyOf(id), b);
       copies.set(id, Promise.resolve(URL.createObjectURL(b)));
       lightened.value = { id };
     } catch (e) {
@@ -116,7 +119,16 @@ export function useFiles(yes: boolean) {
 /** Switches the copies on or off. Off takes their space back. */
 export async function useLight(yes: boolean) {
   on = yes;
-  if (yes) return;
+  if (!yes) await clear();
+}
+/** There is no room left on the phone. All copies go, and no more are made until the app starts anew. Says whether there were any. */
+export async function dropCopies(): Promise<boolean> {
+  full = true;
+  const any = (await db.keys('blobs')).some((k) => k.startsWith('light:'));
+  if (any) await clear();
+  return any;
+}
+async function clear() {
   todo = [];
   for (const [id, u] of copies) { copies.delete(id); const x = await u; if (x) { lightened.value = { id }; setTimeout(() => URL.revokeObjectURL(x), 20000); } }
   for (const k of await db.keys('blobs')) if (k.startsWith('light:')) await db.del('blobs', k);

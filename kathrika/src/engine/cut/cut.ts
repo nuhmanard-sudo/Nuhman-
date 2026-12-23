@@ -74,7 +74,7 @@ const WAYS = 8;
 async function keep(key: string, asset: Id, l: Stretch[]) {
   known.set(key, l);
   cutVersion.value++;
-  await db.put('kv', key, l).catch(() => {}); // no room: they are worked out again next time
+  await db.spare('kv', key, l).catch(() => {}); // no room: they are worked out again next time
   const all = (await db.keys('kv').catch(() => [])).filter((k) => k.startsWith(`cut:${asset}:`));
   if (all.length <= WAYS) return;
   const made = await Promise.all(all.map(async (k) => ({ k, at: Math.max(0, ...((await db.get<Stretch[]>('kv', k)) ?? []).map((s) => s.made)) })));

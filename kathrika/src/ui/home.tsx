@@ -8,6 +8,7 @@ import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, 
 import { Icon, Logo, type IconName } from './icons';
 import { appName, lang, setLang, t } from './i18n';
 import { BIN_DAYS, binProjects, copyProject, deleteForever, renameProject, unbin } from './projects';
+import { UnkeptCard } from './room';
 import { exporting } from './export';
 import { cutShort, isOpen, left } from './left';
 import { openSaved, saveBackup, toTemplate } from './share';
@@ -35,6 +36,7 @@ export function Home() {
   return (
     <div class="page home">
       <header class="brand"><Logo s={34} /><h1>{appName()}</h1><div class="seg sm"><button type="button" class={lang.value === 'ml' ? 'on' : ''} lang="ml" onClick={() => setLang('ml')}>മലയാളം</button><button type="button" class={lang.value === 'en' ? 'on' : ''} lang="en" onClick={() => setLang('en')}>English</button></div></header>
+      <UnkeptCard />
       <Back />
       <button type="button" class="hero" onClick={async () => { const f = await chooseFiles(PICTURES); if (f.length) void newFromFiles(f); }}>
         <span class="cutline"><Icon n="cut" s={22} w={1.8} /></span><b>{t('new_project')}</b><small>{t('new_hint')}</small><i><Icon n="plus" s={26} w={2.2} /></i>
@@ -76,8 +78,8 @@ function Back() {
   const l = left.value, d = drafts.value.find((x) => x.id === l?.id);
   if (!l || (listed.value && !d)) return null;
   const go = async () => {
-    const p = await db.get<Project>('projects', l.id).catch(() => undefined);
-    if (!p) return isOpen(null);
+    const p = await db.get<Project>('projects', l.id).catch(() => null);
+    if (!p) return p === undefined ? isOpen(null) : undefined; // null: only not now
     openProject(p, l.at);
     if (l.film && !p.photo) { cutShort.value = l.film; exporting.value = true; }
   };
