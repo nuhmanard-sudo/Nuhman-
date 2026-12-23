@@ -4,7 +4,7 @@
  * Run: node tests/phones/android.mjs <app.apk> <folder for pictures and films>     Needs adb and ffmpeg. The phone's screen must be on and unlocked.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, failures, FIND, sleep, use } from './flow.mjs';
 
@@ -150,6 +150,16 @@ const u = {
     try { adb('pull', '/sdcard/Movies/Kathrika/.', out); } catch (e) { console.log('     ' + String(e.message).slice(0, 200)); }
     return films()[0];
   },
+  /** What this computer finds in the newest film of the gallery. Sizes are in KB, and brightness goes from 16, black, to 235. */
+  look() {
+    try {
+      const name = /_display_name=([^,]+)/.exec(films()[0])[1], here = join(out, name); if (!existsSync(here)) adb('pull', `/sdcard/Movies/Kathrika/${name}`, here);
+      const { streams, packets } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,profile,level,width,height,bit_rate,nb_frames:packet=codec_type,size,flags', '-of', 'json', here], { maxBuffer: 1 << 26 }));
+      const v = streams.find((s) => s.codec_type === 'video'), l = packets.filter((p) => p.codec_type === 'video').map((p) => ({ key: p.flags.includes('K'), kb: Math.round(p.size / 102.4) / 10 })), rest = l.filter((p) => !p.key).map((p) => p.kb).sort((a, b) => a - b);
+      const bright = execFileSync('ffmpeg', ['-v', 'error', '-i', here, '-vf', 'fps=1,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8' }).match(/YAVG=[\d.]+/g)?.map((x) => Math.round(x.slice(5)));
+      return { name, film: `${v.profile} ${v.level}, ${v.width}x${v.height}, ${v.nb_frames} pictures, ${Math.round(v.bit_rate / 1000)} kbit/s`, key: l.filter((p) => p.key).map((p) => p.kb), others: `${rest[0]} to ${rest.at(-1)}, mostly ${rest[rest.length >> 1]}`, bright };
+    } catch (e) { return `cannot be looked at: ${String(e.message).slice(0, 200)}`; }
+  },
   /** Another app in front, and what the phone says about this one meanwhile. */
   behind: {
     films,
@@ -221,29 +231,18 @@ async function stored() {
     return { version: value, pages: db.prepare('select storage_key, name, persistent from buckets').all().map((b) => `${b.storage_key} ${b.name}, ${b.persistent ? 'to be kept' : 'may be cleared'}`) };
   } catch (e) { return `cannot be read: ${String(e.message).slice(0, 200)}, there is ${sh(`run-as ${APP} find app_webview -name 'QuotaManager*' 2>&1 || true`).slice(0, 300)}`; }
 }
-/** In the page: up to how many MB a file that is put together from pieces, as a long film is, can be read back. The browser keeps the pieces itself, they go into the storage first, or into a file of the page. */
+/** In the page: whether a file of its own takes as much as a very long film needs, and can be read back. As in src/engine/export/filmFile.ts it is emptied before it goes. */
 const LARGE = async (most) => {
-  const a = new Uint8Array(8 << 20), reads = (b) => b.slice(b.size - 1).arrayBuffer().then(() => true, () => false), out = {};
-  for (let i = 0; i < a.length; i += 65536) crypto.getRandomValues(a.subarray(i, i + 65536));
-  const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }), open = indexedDB.open('large', 1);
-  open.onupgradeneeded = () => open.result.createObjectStore('b');
-  const db = await ask(open), store = (mode) => db.transaction('b', mode).objectStore('b');
-  for (const [way, piece] of [['stored', async (n) => { await ask(store('readwrite').put(new Blob([a]), n)); return ask(store('readonly').get(n)); }], ['alone', async () => a], ['alone, slowly', async () => { await new Promise((ok) => setTimeout(ok, 400)); return a; }]]) {
-    let film = new Blob([]), why = 'as large as wanted'; const t = performance.now();
-    try { while (film.size < most * 2 ** 20) { const next = new Blob([film, await piece(film.size)]); if (!(await reads(next))) { why = 'then it cannot be read'; break; } film = next; } } catch (e) { why = String(e).slice(0, 150); }
-    out[way] = `${film.size / 2 ** 20} MB in ${((performance.now() - t) / 1000).toFixed(1)} s, ${why}`;
-  }
-  db.close(); indexedDB.deleteDatabase('large');
-  const w = new Worker(URL.createObjectURL(new Blob([`onmessage = async ({ data: [a, most] }) => { let n = 0; try {
-    const h = await (await (await navigator.storage.getDirectory()).getFileHandle('large', { create: true })).createSyncAccessHandle();
-    for (let k = 1; n < most && k; n += k) k = h.write(a, { at: n }); h.flush(); h.close(); postMessage(n);
-  } catch (e) { postMessage(n + ', ' + e); } }`]))), t = performance.now();
-  try {
-    const n = await new Promise((ok) => { w.onmessage = (e) => ok(e.data); w.onerror = (e) => ok(e.message); w.postMessage([a, most * 2 ** 20]); }), dir = await navigator.storage.getDirectory(), f = await (await dir.getFileHandle('large')).getFile();
-    out.file = `${f.size / 2 ** 20} MB in ${((performance.now() - t) / 1000).toFixed(1)} s, ${n === f.size ? '' : `${n}, `}${await reads(f) ? 'and it can be read' : 'and it cannot be read'}`;
-    w.terminate(); await dir.removeEntry('large');
-  } catch (e) { out.file = String(e); }
-  return out;
+  const w = new Worker(URL.createObjectURL(new Blob([`onmessage = async ({ data: most }) => { let h, says = ''; const t = performance.now(), mb = (n) => Math.round(n / 1e6) + ' MB'; try {
+    const a = new Uint8Array(8 << 20).fill(7), dir = await navigator.storage.getDirectory(), f = await dir.getFileHandle('large', { create: true });
+    h = await f.createSyncAccessHandle(); let n = 0;
+    for (let k = 1; n < most && k > 0; n += k) k = h.write(a, { at: n });
+    h.flush(); h.close();
+    const b = await f.getFile(), end = new Uint8Array(await b.slice(b.size - 1).arrayBuffer())[0];
+    says = (n >= most && b.size === n && end === 7 ? 'fine: ' : 'wrong: ') + mb(n) + ' written, ' + mb(b.size) + ' there, the last byte is ' + end;
+    h = await f.createSyncAccessHandle(); h.truncate(0); h.close(); await dir.removeEntry('large');
+  } catch (e) { says = 'wrong: ' + e; try { h.close(); } catch {} } postMessage(says + ', ' + ((performance.now() - t) / 1000).toFixed(1) + ' s'); }`])));
+  try { return await new Promise((ok) => { w.onmessage = (e) => ok(e.data); w.onerror = (e) => ok(`wrong: ${e.message}`); setTimeout(() => ok('wrong: no answer'), 90000); w.postMessage(most); }); } finally { w.terminate(); }
 };
 /** In the page: what the storage really holds of the projects. */
 const NAMES = () => new Promise((ok) => { const r = indexedDB.open('kathrika', 1); r.onerror = () => ok(String(r.error)); r.onsuccess = () => { const q = r.result.transaction('projects').objectStore('projects').getAll(); q.onsuccess = () => { ok(q.result.map((p) => p.name).join(' | ')); r.result.close(); }; q.onerror = () => ok(String(q.error)); }; });
@@ -255,8 +254,8 @@ async function full() {
   const room = () => { const [, all, , free] = sh('df -k /data | tail -1').match(/\s(\d+)\s+(\d+)\s+(\d+)\s+\d+%/).map((n) => (n * 1024) / 1e6); return { all, free }; }, mb = (n) => `${Math.round(n)} MB`;
   const drafts = async () => { await u.restart(); await until(() => !!document.querySelector('.hero'), undefined, 40000); await until(() => !!document.querySelector('.draft'), undefined, 8000).catch(() => {}); return run(() => document.querySelectorAll('.draft').length); };
   const before = room();
-  console.log(`     the phone has ${mb(before.free)} of ${mb(before.all)} left. A long film can have`, JSON.stringify(await run(LARGE, Math.min(640, 8 * Math.floor(before.free / 20)))));
-  await u.restart(); // gives back what that took
+  const size = Math.min(640e6, before.free * 4e5), large = await run(LARGE, size);
+  check(large.startsWith('fine'), 'a file as large as a very long film can be written and read', `${mb(before.free)} of ${mb(before.all)} are free. ${large}`);
   // much is needed for this to happen: clearing it has to help
   await run(async (n) => { const db = await new Promise((ok, no) => { const r = indexedDB.open('ballast', 1); r.onupgradeneeded = () => r.result.createObjectStore('b'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); for (let i = 0; i < n; i++) await new Promise((ok, no) => { const t = db.transaction('b', 'readwrite'); t.objectStore('b').put(new Blob([crypto.getRandomValues(new Uint8Array(60000)), new Uint8Array(20e6)]), i); t.oncomplete = ok; t.onabort = () => no(t.error); }); db.close(); }, 8);
   const low = Math.min(2147, room().all / 10), had = await drafts();

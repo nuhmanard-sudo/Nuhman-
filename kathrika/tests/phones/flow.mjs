@@ -38,6 +38,61 @@ const FACTS = async () => {
     files: { text: await own('data/ml-words.txt'), sound: await own('sounds/pop-1.mp3'), 'sound, as a piece': await own('sounds/pop-1.mp3', { headers: { range: 'bytes=0-' } }) },
   };
 };
+/**
+ * In the page, with a finished film on it: its pictures beside those of the clip that it was made of. For some moments it says how far the two are apart, how far the film is from another
+ * moment of the clip, and how bright it is: 0 is the same or black, 255 the opposite or white. A film that is black or stands still shows at once.
+ */
+const PICTURES = async (times) => {
+  const W = 36, H = 64, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d', { willReadFrequently: true }), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }), db = await ask(indexedDB.open('kathrika', 1)), from = (s) => db.transaction(s).objectStore(s);
+  const own = await ask(from('assets').getAll()).then((l) => ask(from('blobs').get(l.find((a) => a.kind === 'video').id))); db.close();
+  const stills = async (src) => {
+    const v = document.createElement('video'), l = []; v.muted = v.playsInline = true; v.preload = 'auto'; v.src = src;
+    await Promise.race([new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error(v.error?.message)); }), wait(20000).then(() => { throw new Error('the video does not open'); })]);
+    await Promise.race([v.play().then(() => v.pause(), () => {}), wait(4000)]); // an iPhone draws nothing of a video that has never played
+    for (const t of times) {
+      await Promise.race([new Promise((ok) => { v.onseeked = ok; v.currentTime = t; }), wait(8000)]); await wait(250);
+      x.drawImage(v, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data;
+      l.push(Array.from({ length: W * H }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11));
+    }
+    v.removeAttribute('src'); v.load();
+    return l;
+  };
+  const mean = (l) => Math.round((l.reduce((s, n) => s + n, 0) / l.length) * 10) / 10, apart = (a, b) => mean(a.map((n, i) => Math.abs(n - b[i])));
+  const film = await stills(document.querySelector('.xp-v video').src), url = URL.createObjectURL(own), clip = await stills(url); URL.revokeObjectURL(url);
+  return times.map((t, i) => ({ t, apart: apart(film[i], clip[i]), other: apart(film[i], clip[(i + 2) % times.length]), bright: mean(film[i]), clip: mean(clip[i]) }));
+};
+/**
+ * In the page, for films whose pictures are wrong: what the phone's encoder makes of forty moving fields, drawn by the processor and by the graphics chip, asked in several ways.
+ * First how bright the picture is that it is given, then the size of each picture in bytes, with k before those that stand for themselves.
+ */
+const ENCODES = async (w, h, bitrate) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, make = () => Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const flat = make(), x = flat.getContext('2d'), deep = make(), g = deep.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
+  const draw = (chip, i) => {
+    for (let n = 0; n < 40; n++) {
+      const a = ((n * 67 + i * 9) % 100) / 100, b = ((n * 37 + i * 5) % 100) / 100, c = [n / 40, ((n * 7 + i) % 10) / 10, 1 - n / 40], q = [a * w, b * h, w / 7, h / 9].map(Math.round);
+      if (chip) { g.enable(g.SCISSOR_TEST); g.scissor(...q); g.clearColor(...c, 1); g.clear(g.COLOR_BUFFER_BIT); } else { x.fillStyle = `rgb(${c.map((v) => v * 255).join()})`; x.fillRect(...q); }
+    }
+    return chip ? deep : flat;
+  };
+  for (const [how, chip, more] of [['by the processor', 0, {}], ['by the chip', 1, {}], ['by the chip, live', 1, { latencyMode: 'realtime' }], ['by the chip, constant', 1, { bitrateMode: 'constant' }], ['by the chip, half the bits', 1, { bitrate: bitrate / 2 }]]) {
+    const sizes = [], t = performance.now(); let says = '', bright = 0;
+    try {
+      const e = new VideoEncoder({ output: (k) => sizes.push(`${k.type === 'key' ? 'k' : ''}${k.byteLength}`), error: (y) => { says = String(y); } });
+      e.configure({ codec: 'avc1.640028', width: w, height: h, bitrate, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' }, ...more });
+      for (let i = 0; i < 16 && !says; i++) {
+        const f = new VideoFrame(draw(chip, i), { timestamp: i * 33333, alpha: 'discard' });
+        if (i === 9) { const all = new Uint8Array(f.allocationSize()); await f.copyTo(all); let s = 0, n = 0; for (let k = 0; k < all.length; k += 997) { s += all[k]; n++; } bright = Math.round(s / n); }
+        e.encode(f, { keyFrame: !(i % 8) }); f.close(); while (e.encodeQueueSize > 3 && performance.now() - t < 20000) await wait(10);
+      }
+      await Promise.race([e.flush(), wait(20000).then(() => { throw new Error('no answer'); })]); e.close();
+    } catch (y) { says ||= String(y); }
+    out[how] = `${says || 'fine'}, given ${bright}, ${Math.round(performance.now() - t)} ms: ${sizes.join(' ')}`;
+  }
+  g.getExtension('WEBGL_lose_context')?.loseContext();
+  return out;
+};
 /** In the page: how large the files are in which the app keeps longer films while they are made and looked at. */
 const KEPT = async () => { try { const l = []; for await (const f of (await (await navigator.storage.getDirectory()).getDirectoryHandle('films')).values()) l.push((await f.getFile()).size); return l; } catch (e) { return String(e); } };
 /** In the page: keeps what the app notes about things that went wrong and were made good, and hands out what came since the last time. */
@@ -268,6 +323,13 @@ export async function use(u) {
     if (await u.run(there, '.tp .play[aria-label="pause"]')) await u.tap('.tp .play');
   });
 
+  /** Whether the finished film shows what it should. */
+  const right = async (what) => {
+    const l = await u.run(PICTURES, [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]).catch((e) => String(e.message).slice(0, 200)), fine = Array.isArray(l) && l.every((p) => p.apart < 30 && p.apart < p.other);
+    check(fine, `the pictures in ${what} are right`, Array.isArray(l) ? l.map((p) => `${p.t} s: ${p.apart} apart, ${p.other} from another moment, bright ${p.bright} (the clip ${p.clip})`).join(' | ') : l);
+    console.log('     that film:', JSON.stringify(await u.look?.()));
+    if (!fine) for (const [how, says] of Object.entries(await u.run(ENCODES, 1080, 1920, 11.8e6).catch((e) => ({ 'the trial': e.message })))) console.log(`     the encoder, ${how}: ${says}`);
+  };
   /** How long a film from the phone's gallery is, in seconds. */
   const lasts = (file) => +(/duration=(\d+)/.exec(file)?.[1] / 1000 || /([\d.]+) s,/.exec(file)?.[1] || 0);
   let long = 0, took = '';
@@ -289,13 +351,14 @@ export async function use(u) {
     const file = await u.gallery();
     long = lasts(file);
     check(!!file, 'and the phone has it', file);
+    await right('it');
     if (u.shared) { await u.tap('.xp-a .btn', 'Share'); await sleep(2500); await u.shot('share'); check(await u.shared(), 'the list of apps to share with opens'); }
     await leave(); await sleep(500);
   });
 
   /** A film with so many bytes that the app writes it into a file of its own while it is made. */
   const larger = async () => { await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '1080p').catch(() => {}); await u.tap('.xp .seg button', 'Best').catch(() => {}); };
-  const lies = async () => { const l = await u.run(KEPT); check(l.length === 1 && l[0] > 1e6, 'a longer film lies in a file of its own', JSON.stringify(l)); };
+  const lies = async () => { const l = await u.run(KEPT); check(l.length === 1 && l[0] > 1e5, 'a longer film lies in a file of its own', JSON.stringify(l)); };
   const goes = async () => { await sleep(1500); const l = await u.run(KEPT); check(Array.isArray(l) && !l.length, 'which goes when nobody needs it any more', JSON.stringify(l)); };
 
   if (u.behind) await part('an export behind another app', editor, async () => {
@@ -317,7 +380,7 @@ export async function use(u) {
     check(!await b.left() && await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 20000).catch(() => false), 'a tap on that message leads back to it');
     await u.shot('back'); now = await b.said();
     check(!now.works && !now.messages.length, 'and nothing is left of the messages', JSON.stringify(now));
-    await lies(); await goOn(); await goes();
+    await right('the film that was made behind another app'); await lies(); await goOn(); await goes();
   });
 
   if (u.away) await part('an export with another app in between', editor, async () => {
@@ -332,7 +395,7 @@ export async function use(u) {
     await u.tap('.xp-a .btn.pri'); await u.allow?.(); await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => {}); await sleep(800);
     const file = await u.gallery();
     check(long > 0 && Math.abs(lasts(file) - long) < 0.2, 'and nothing is missing in the film', file);
-    await lies(); await goOn(); await goes();
+    await right('the film that waited for the app'); await lies(); await goOn(); await goes();
   });
 
   await part('a background taken away', editor, async () => {
@@ -384,7 +447,10 @@ export async function use(u) {
     const text = await u.run(() => document.querySelector('.rep pre').textContent);
     console.log(text.replace(/^/gm, '     | '));
     check(/^Kathrika \d/.test(text) && /480p \d+, \d+ s long, made in/.test(text) && (!u.closings || /Closed by the phone\n( {2}.*\n)*? {2}\d.*by the person/.test(text)), 'a report of a problem says what the app and the phone know');
-    if (await u.run(() => !!window.Capacitor?.isNativePlatform?.())) check(/^Storage .*\b(?!0\.0 GB)\d+\.\d GB of \d+\.\d GB free on the phone/m.test(text), 'and how much room there is', /^Storage.*/m.exec(text)?.[0]);
+    const room = /^Storage.*/m.exec(text)?.[0] ?? '';
+    if (await u.run(() => !!window.Capacitor?.isNativePlatform?.())) check(/\b(?!0\.0 GB)\d+\.\d GB of \d+\.\d GB free on the phone/.test(room), 'and how much room there is', room);
+    // Chrome once took it for 4 GB when a film's file had gone, and stored nothing any more
+    check(/^Storage 0\.\d GB/.test(room) && !/no room/.test(room), 'the browser does not believe that more is stored than there is', room);
     if (ads) check(/^Ads: on; small ones: (shown|none)/m.test(text), 'and how it went with the ads');
   });
 

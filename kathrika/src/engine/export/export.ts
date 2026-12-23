@@ -210,7 +210,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       throw e;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm';
-    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${way.codec}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
+    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${way.more.fullCodecString ?? way.codec}${way.more.bitrateMode ? ' (constant)' : ''}${way.untold ? ' (slowly)' : ''}${anew ? `, begun anew ${anew} times` : ''}` };
   }
 }
 
