@@ -171,6 +171,13 @@ const BARE = new Set(['draw', 'track', 'cutout']);
 const norm = (a: number) => { a = ((a + 180) % 360 + 360) % 360 - 180; return a; };
 const tell = (n: { x?: boolean; y?: boolean; r?: boolean }) => { const o = guides.peek(); if ((n.x && !o.x) || (n.y && !o.y) || (n.r && !o.r)) haptic(8); if (n.x !== o.x || n.y !== o.y || n.r !== o.r) guides.value = n; };
 
+/** Where a text will be, with a caret that blinks. An endless animation in the styles would have everything over the picture drawn anew sixty times a second. */
+function Empty({ x, y }: { x: number; y: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => { const tick = setInterval(() => ref.current?.classList.toggle('off'), 500); return () => clearInterval(tick); }, []);
+  return <span class="ph" ref={ref} style={{ left: x, top: y }}>{t('type_here')}</span>;
+}
+
 function Handles({ k, mask }: { k: number; mask: boolean }) {
   const pl = thePlayer()!, i = selected.value, p = project.value!;
   if (pl.playing.value || pick.value) return null;
@@ -182,7 +189,7 @@ function Handles({ k, mask }: { k: number; mask: boolean }) {
   if (!b) return null;
   const main = p.main.includes(i as MediaItem);
   if (mask && i.kind === 'media' && i.mask) return <MaskHandles k={k} b={maskBox(p, i, Math.min(t0, i.start + i.dur - 1e-3))!} i={i} />;
-  if (i.kind === 'text' && !i.text.trim()) return <span class="ph" style={{ left: b.cx * k, top: b.cy * k }}>{t('type_here')}</span>;
+  if (i.kind === 'text' && !i.text.trim()) return <Empty x={b.cx * k} y={b.cy * k} />;
   const w = Math.abs(b.w * k), h = Math.abs(b.h * k), pad = i.kind === 'text' ? 8 : 0;
   // handles keep apart on small items and stay in view on large ones
   const W = p.w * k, H = p.h * k, gx = Math.max(0, (size.value.w - W) / 2) - 17, gy = Math.max(0, (size.value.h - H) / 2) - 17, ang = (b.rot * Math.PI) / 180;

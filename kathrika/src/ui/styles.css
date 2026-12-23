@@ -186,8 +186,8 @@ select.in{width:auto;padding-right:6px}
 .hs{width:8px;height:24px;border-radius:4px;background:#fff;right:-4px;top:50%;margin-top:-12px;box-shadow:0 1px 4px #0009}
 .hs.b{width:24px;height:8px;right:auto;left:50%;top:auto;bottom:-4px;margin:0 0 0 -12px}
 .hs.tw{right:auto;margin:-12px 0 0 -4px}
-.ph{position:absolute;transform:translate(-50%,-50%);color:#fff;font-size:22px;font-weight:600;opacity:.85;text-shadow:0 1px 6px #000;white-space:nowrap;border-right:2px solid var(--pri);padding:2px 6px;animation:car 1s steps(2,jump-none) infinite}
-@keyframes car{from{border-color:var(--pri)}to{border-color:transparent}}
+.ph{position:absolute;transform:translate(-50%,-50%);color:#fff;font-size:22px;font-weight:600;opacity:.85;text-shadow:0 1px 6px #000;white-space:nowrap;border-right:2px solid var(--pri);padding:2px 6px}
+.ph.off{border-color:transparent}
 .mk{border:1px dashed #fff6}
 .mk-b{position:absolute;border:1.5px solid var(--acc)}
 .mk-b.circle{border-radius:50%}
