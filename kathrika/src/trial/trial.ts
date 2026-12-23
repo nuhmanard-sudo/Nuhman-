@@ -47,10 +47,10 @@ async function looks(on: (done: number) => void, stop: AbortSignal): Promise<Par
     }
   } finally { end(); }
   const seen = measure(want.default, got), n = seen.length, bad = seen.filter(tooFar(8, 60)), at = (share: number) => seen[Math.min(n - 1, Math.floor(n * (1 - share)))]?.apart ?? 0;
-  const tell = (l: typeof seen) => l.map((x) => `${x.id} (${x.why})`).join('; '), off = seen.filter((x) => x.apart > 0.5 || x.most > 4).slice(0, 8);
+  const tell = (l: typeof seen) => l.map((x) => `${x.id} (${x.why})`).join('; '), off = seen.filter((x) => !bad.includes(x) && (x.apart > 0.5 || x.most > 4)).slice(0, 8);
   return {
     id: 'looks', ok: !bad.length && n === all.length, says: `${n - bad.length} / ${all.length}`,
-    more: `${n - bad.length} of ${all.length} looks are as they should be, drawn in ${secs1(performance.now() - t0)} s${n < all.length ? `, ${all.length - n} not tried` : ''}. Apart: ${at(0.5).toFixed(2)} in the middle, ${at(0.99).toFixed(2)} for 99 of a hundred${bad.length ? `. Wrong: ${tell(bad.slice(0, 40))}` : off.length ? `. The furthest: ${tell(off)}` : ''}`,
+    more: `${n - bad.length} of ${all.length} looks are as they should be, drawn in ${secs1(performance.now() - t0)} s${n < all.length ? `, ${all.length - n} not tried` : ''}. Apart: ${at(0.5).toFixed(2)} in the middle, ${at(0.99).toFixed(2)} for 99 of a hundred${bad.length ? `. Wrong: ${tell(bad.slice(0, 40))}` : ''}${off.length ? `. The furthest${bad.length ? ' of the others' : ''}: ${tell(off)}` : ''}`,
     n: { all: all.length, drawn: n, wrong: bad.length, close: n - seen.filter(tooFar(4, 20)).length, middle: at(0.5), most: seen[0]?.apart ?? 0, secs: (performance.now() - t0) / 1000 },
   };
 }
