@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { deflateSync, inflateSync } from 'fflate';
 import { db } from '@/lib/db';
 import { clamp, cutAnew, every, srcSpan, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '../model';
-import { breathe, Cancelled, within } from '../stop';
+import { breathe, Cancelled, timesAway, within } from '../stop';
 import { assetOf, bitmapOf, ensureBitmap, loopOf } from '../media/assets';
 import { picAt } from '../media/loops';
 import { look, type Job } from '../media/watch';
@@ -385,14 +385,21 @@ export async function cutClip(m: MediaItem, job: CutJob): Promise<{ what: What; 
   } finally { if (busyWith.get(key) === work) busyWith.delete(key); }
 }
 /** Everything that is still lacking, before a film is made. `failed` hears of clips that keep their background, because this device cannot do it. */
-export async function cutAll(clips: MediaItem[], { on, stop }: Job, failed: (m: MediaItem) => void): Promise<void> {
+export async function cutAll(clips: MediaItem[], { on, stop, rest }: Job, failed: (m: MediaItem) => void): Promise<void> {
   const l: MediaItem[] = [], long = (m: MediaItem) => (isFilm(m.asset) ? Math.max(0.5, srcSpan(m)) : 0.5);
   for (const m of clips) if (await lacksCut(m)) l.push(m);
   if (!l.length) return;
   const whole = l.reduce((s, m) => s + long(m), 0);
   let done = 0;
   for (const m of l) {
-    try { await cutClip(m, { on: (d) => on((done + d * long(m)) / whole), stop }); } catch (e) { if (e instanceof Cancelled || stop.aborted) throw e; console.error(e); failed(m); }
+    for (let was = -1; was !== timesAway();) {
+      was = timesAway();
+      try { await cutClip(m, { on: (d) => on((done + d * long(m)) / whole), stop, rest }); break; } catch (e) {
+        if (e instanceof Cancelled || stop.aborted) throw e;
+        console.error(e);
+        if (was === timesAway()) failed(m); else await rest?.(); // the phone took the chip away while another app was open
+      }
+    }
     done += long(m);
   }
   letGo(); // the film needs the memory

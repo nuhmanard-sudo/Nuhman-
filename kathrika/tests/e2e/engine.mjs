@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Imports real files, plays them, exports a video and inspects the result with ffprobe/ffmpeg. Run: node tests/e2e/engine.mjs */
+import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { check, chromium, clips, finish, pcm, probe, rgb, serve } from './lib.mjs';
 
@@ -98,6 +99,53 @@ await page.evaluate(() => { VideoEncoder.isConfigSupported = window.ASK; const V
 const second = await large(480, { fps: 25 });
 check(second.v.codec_name === 'h264' && !/High/.test(second.v.profile), 'when an encoder does not start after all, the next one writes the film', second.v.profile);
 await page.evaluate(() => { VideoEncoder.prototype.configure = window.START; });
+/* ---- another app takes the chips away, or this one is not on the screen for a while */
+/** How far two films are apart, picture by picture: the worst one in decibels (more is better), and how many there are. */
+const apart = (one, two) => { const l = execFileSync('ffmpeg', ['-v', 'error', '-i', one, '-i', two, '-lavfi', '[0:v][1:v]psnr=stats_file=-', '-f', 'null', '-'], { maxBuffer: 1e8 }).toString().trim().split('\n').map((x) => (/psnr_y:(\S+)/.exec(x)[1] === 'inf' ? 99 : +/psnr_y:(\S+)/.exec(x)[1])); return { n: l.length, worst: Math.min(...l), at: l.indexOf(Math.min(...l)) }; };
+/** Exports the film while `bad` breaks things. It gets the number of the picture on its way to the encoder. */
+const under = async (name, bad, o = {}, prep = () => {}) => {
+  await page.evaluate(`window.BAD = ${bad}; (${prep})()`);
+  const r = await page.evaluate(async (o) => {
+    const V = window.VideoEncoder, G = HTMLCanvasElement.prototype.getContext;
+    const S = (window.X = { n: 0, encoders: 0, decoders: [], gl: null, hidden: false, shown: 0 });
+    window.VideoEncoder = class extends V {
+      constructor(init) { super(init); S.encoders++; this.tell = init.error; }
+      encode(...a) { S.n++; if (window.BAD(S.n, this) !== 'gone') super.encode(...a); }
+      take() { this.close(); this.tell(new DOMException('taken away', 'EncodingError')); return 'gone'; }
+    };
+    const D = window.VideoDecoder;
+    window.VideoDecoder = class extends D { constructor(init) { super(init); S.decoders.push(this); this.tell = init.error; } take() { if (this.state !== 'closed') { this.close(); this.tell(new DOMException('taken away', 'EncodingError')); } } };
+    HTMLCanvasElement.prototype.getContext = function (...a) { const x = G.apply(this, a); if (a[0] === 'webgl2') S.gl = x; return x; };
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => S.hidden });
+    S.go = (ms) => { S.hidden = true; document.dispatchEvent(new Event('visibilitychange')); const n = S.n; setTimeout(() => { S.shown = S.n - n; S.hidden = false; document.dispatchEvent(new Event('visibilitychange')); }, ms); };
+    const t = performance.now();
+    try {
+      const r = await K.exp.exportProject(P, { kind: 'video', short: 720, fps: 30, quality: 'normal', ...o }, () => {}, new AbortController().signal);
+      return { b: await K.b64(r.blob), ext: r.ext, n: S.n, encoders: S.encoders, decoders: S.decoders.length, shown: S.shown, missing: r.missing, ms: performance.now() - t };
+    } catch (e) { return { error: String(e?.message ?? e), n: S.n, encoders: S.encoders }; } finally { window.VideoEncoder = V; window.VideoDecoder = D; HTMLCanvasElement.prototype.getContext = G; delete document.hidden; }
+  }, o);
+  if (r.error) return r;
+  const f = await save(r.b, `${name}.${r.ext}`), s = JSON.parse(probe(f, '-show_streams')).streams;
+  delete r.b;
+  return { ...r, f, ...apart(f, out), sound: +(s.find((x) => x.codec_type === 'audio')?.duration ?? JSON.parse(probe(f, '-show_format')).format.duration) };
+};
+const whole = (r, least = 30) => !r.error && r.n > 0 && r.worst > least && Math.abs(r.sound - 6) < 0.06 && !r.missing.length, tell = (r) => r.error ?? `${r.encoders} encoders, ${r.decoders} decoders, worst picture ${r.at} with ${r.worst.toFixed(1)} dB, sound ${r.sound.toFixed(2)} s, ${(r.ms / 1000).toFixed(1)} s`;
+const same = await under('same', '() => {}');
+check(whole(same) && same.encoders === 1, 'the same film once more, to compare with', tell(same));
+const torn = await under('torn', '(n, e) => (n === 45 || n === 60 ? e.take() : undefined)');
+check(whole(torn, same.worst - 6) && torn.encoders === 3, 'an encoder that is taken away twice is replaced, and no picture is missing, doubled or wrong', tell(torn));
+const dark = await under('dark', "(n) => { if (n === 70) X.gl.getExtension('WEBGL_lose_context').loseContext(); }");
+check(whole(dark, same.worst - 6), 'the same when the graphics chip is gone for a moment', tell(dark));
+const cdp = await browser.newBrowserCDPSession();
+await page.exposeFunction('crash', () => cdp.send('Browser.crashGpuProcess').catch((e) => String(e)));
+const crashed = await under('crashed', '(n) => { if (n === 65) void window.crash(); }');
+check(whole(crashed, same.worst - 6), 'and when the whole graphics process crashes', tell(crashed));
+const deaf = await under('deaf', '(n) => { if (n === 50) for (const d of X.decoders) d.take(); }');
+check(whole(deaf, same.worst - 6) && deaf.decoders > same.decoders, 'and when the video chip stops reading the clips', tell(deaf));
+const left = await under('left', '(n) => { if (n === 40) X.go(900); }', {}, () => K.stop.needsScreen(true));
+check(whole(left, same.worst - 6) && left.shown <= 5 && left.ms > 900, 'where only the app on the screen may draw, the film waits and goes on when it is back', `${tell(left)}, ${left.shown} pictures meanwhile`);
+const free = await under('free', '(n) => { if (n === 40) X.go(900); }', {}, () => K.stop.needsScreen(false));
+check(whole(free, same.worst - 6) && free.shown > 5, 'elsewhere it goes on behind other apps', `${tell(free)}, ${free.shown} pictures meanwhile`);
 
 /* ---- other formats */
 const gif = await save((await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'gif', short: 240, fps: 10, quality: 'normal', from: 0.5, to: 2 }, () => {}, new AbortController().signal); return K.b64(r.blob); })), 'out.gif');

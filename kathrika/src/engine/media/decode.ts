@@ -7,7 +7,7 @@ import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, s
 import { stillFrame } from './live';
 import { route, Sides } from './sides';
 import { needsWatching, readings, watchClip, type Job } from './watch';
-import { Cancelled, within } from '../stop';
+import { Cancelled, onScreen, within } from '../stop';
 
 /** Asked for a moment later than the frame begins, so rounding never picks the one before. */
 const SLIP = 2e-4;
@@ -17,7 +17,7 @@ const SOON = 0.7;
 /** Numbers every picture ever read, so a newly opened reader is never mistaken for an earlier one of the same clip. */
 let serial = 0;
 
-interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; /** Time in the file of the picture on show. */ at(): number; close(): void }
+interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; /** Time in the file of the picture on show. */ at(): number; close(): void; /** Reads with a player of the page, which stands still while the app is not on the screen. */ slow?: boolean }
 
 async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | null> {
   const track = await videoIn(openInput(await blobOf(m.asset)));
@@ -38,7 +38,7 @@ async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | nul
       return { key: 'x:' + m.id, w: cur.squarePixelWidth, h: cur.squarePixelHeight, src: pic as TexImageSource, ver, rot: ((cur.rotation / 90) % 4) as 0 | 1 | 2 | 3 };
     },
     at: () => cur?.timestamp ?? 0,
-    close() { drop(); void it.return(); },
+    close() { drop(); it.return().catch(() => {}); },
   };
 }
 
@@ -66,7 +66,7 @@ async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
       return f;
     },
     at: () => a?.s.timestamp ?? 0,
-    close() { drop(a); drop(b); a = b = null; void it.return(); },
+    close() { drop(a); drop(b); a = b = null; it.return().catch(() => {}); },
   };
 }
 
@@ -78,6 +78,7 @@ async function elementReader(m: MediaItem): Promise<Reader> {
     frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver }),
     at: () => el.currentTime,
     close() { el.removeAttribute('src'); el.load(); },
+    slow: true,
   };
 }
 
@@ -158,23 +159,22 @@ export class ExportFrames {
     for (const m of soon) void this.photo(m);
     for (const [id, r] of this.readers) if (!on.has(id)) { r.close(); this.readers.delete(id); }
     await Promise.all(vids.filter((s) => !this.failed.has(s.m.id)).map(async ({ m, at: local }) => {
-      let r = this.readers.get(m.id);
-      const at = srcTime(m, local);
-      try {
-        if (!r) {
-          const times: number[] = [], way = route(this.p, m.id)!;
-          for (let k = Math.round((t - this.from) * this.fps); ; k++) { const x = this.from + k / this.fps, s = x < this.to ? through(way, x) : null; if (s === null) break; times.push(s); }
-          r = (m.smooth ? await pairReader(m, at).catch(() => null) : null) ?? (await sampleReader(m, times.length ? times : [at]).catch(() => null)) ?? (await elementReader(m));
-          this.readers.set(m.id, r);
-        }
-        await within(20000, r.next(at));
-      } catch {
-        // one broken frame, or a decoder that never answers, must not end the whole export: try the slower reader once
-        r?.close();
-        try { r = await elementReader(m); this.readers.set(m.id, r); await r.next(at); }
-        catch { this.failed.add(m.id); this.missing.add(assetOf(m.asset)?.name ?? m.asset); }
+      const at = srcTime(m, local), had = this.readers.get(m.id), show = async (r: Reader) => { this.readers.set(m.id, r); if (r.slow) await onScreen(true); await within(20000, r.next(at)); };
+      const open = async () => {
+        const times: number[] = [], way = route(this.p, m.id)!;
+        for (let k = Math.round((t - this.from) * this.fps); ; k++) { const x = this.from + k / this.fps, s = x < this.to ? through(way, x) : null; if (s === null) break; times.push(s); }
+        return (m.smooth ? await pairReader(m, at).catch(() => null) : null) ?? (await sampleReader(m, times.length ? times : [at]).catch(() => null)) ?? (await elementReader(m));
+      };
+      // One broken frame, or a decoder that never answers, must not end the whole export. One that did its work until now was taken away by another app, and a new one goes on from here;
+      // what fails from the start is read the slower way.
+      const ways = [...(had ? [async () => had] : []), open, () => elementReader(m)];
+      for (const [k, way] of ways.entries()) try { return await show(await way()); } catch {
+        this.readers.get(m.id)?.close(); this.readers.delete(m.id);
+        if (k === ways.length - 1) { this.failed.add(m.id); this.missing.add(assetOf(m.asset)?.name ?? m.asset); }
       }
     }));
   }
+  /** The next picture may be an earlier one, and what failed gets another chance. */
+  rewind() { for (const r of this.readers.values()) r.close(); this.readers.clear(); this.failed.clear(); this.missing.clear(); }
   close() { for (const r of this.readers.values()) r.close(); this.readers.clear(); this.always = []; this.keep([]); }
 }
