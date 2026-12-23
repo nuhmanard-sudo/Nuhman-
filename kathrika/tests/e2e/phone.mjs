@@ -981,6 +981,67 @@ FLOWS.speech = async () => {
   return u;
 };
 
+/**
+ * A song of the online library in the phone apps. incompetech.com does not let pages read its files (it sends no permission for that, and calls them
+ * "application/octet-stream"), so there the phone's own downloader fetches them, piece by piece. This plays what Capacitor's downloader answers.
+ */
+FLOWS.fetched = async () => {
+  const u = await phone('fetched'), { page, check } = u, mp3 = readFileSync(c.at('song.mp3'));
+  await page.addInitScript((b64) => {
+    const none = async () => ({}), all = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)), asked = (window.asked = []);
+    window.net = { there: true };
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x, Plugins: {
+      Kathrika: { tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: none, working: none, ends: async () => ({ ends: [] }) },
+      // as HttpRequestHandler.java answers: the status, the headers, and the bytes in base64 with a line break every 76 letters. This site gives 64 KB at most at a time
+      CapacitorHttp: { get: async ({ url, headers, responseType }) => {
+        asked.push({ url, range: headers?.Range, responseType });
+        if (!window.net.there) throw new Error('Unable to resolve host');
+        if (!url.endsWith('Carefree.mp3')) return { status: 404, url, headers: { 'Content-Type': 'text/html' }, data: '' };
+        const m = /bytes=(\d+)-(\d+)/.exec(headers?.Range ?? ''), from = m ? +m[1] : 0, to = Math.min(m ? +m[2] : all.length - 1, from + 65535, all.length - 1), part = all.subarray(from, to + 1);
+        let s = ''; for (let i = 0; i < part.length; i += 8192) s += String.fromCharCode(...part.subarray(i, i + 8192));
+        return { status: m ? 206 : 200, url, headers: { 'Content-Type': 'application/octet-stream', 'Accept-Ranges': 'bytes', ...(m ? { 'Content-Range': `bytes ${from}-${to}/${all.length}` } : {}) }, data: btoa(s).replace(/(.{76})/g, '$1\n') };
+      } },
+    } };
+  }, mp3.toString('base64'));
+  // the page itself may not read the file, as on the real site: no permission, and not called sound
+  await page.route('https://incompetech.com/**', (r) => { const part = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range ?? ''), from = +(part?.[1] ?? 0), to = part?.[2] ? +part[2] : mp3.length - 1, body = mp3.subarray(from, to + 1); return r.fulfill({ status: part ? 206 : 200, contentType: 'application/octet-stream', headers: { 'access-control-allow-origin': 'https://example.com', 'accept-ranges': 'bytes', 'content-length': String(body.length), ...(part ? { 'content-range': `bytes ${from}-${to}/${mp3.length}` } : {}) }, body }); }); // without that header the test tool would add a permission by itself
+  const row = (name) => page.locator('.snd', { has: page.locator(`b:text-is("${name}")`) }), asked = () => page.evaluate(() => window.asked.splice(0));
+  await u.start(['count.mp4']); await u.tool('Sound'); await u.tab('Happy'); await row('Carefree').waitFor();
+  await row('Carefree').locator('.add').click(); await u.until((S) => S.project.value.audio.length === 1, undefined, 30000); await u.wait(300); await u.shot('added');
+  const p = await u.project(), a = await u.S(async (S, id) => { const A = await import('/src/engine/media/assets.ts'), x = A.assetOf(id), b = await A.blobOf(id); return { mime: x.mime, size: b.size, type: b.type, by: x.credit?.by, lic: x.credit?.lic }; }, p.audio[0].asset), l = await asked();
+  check(p.audio[0].name === 'Carefree' && near(p.audio[0].dur, 12, 0.1), 'a song that pages may not read comes through the phone\'s own downloader', `${p.audio[0].name}, ${p.audio[0].dur.toFixed(1)} s`);
+  check(a.size === mp3.length && l.length === Math.ceil(mp3.length / 65536) && l.every((x, i) => x.range === `bytes=${i * 65536}-${i * 65536 + (2 << 20) - 1}` && x.responseType === 'blob'), 'piece by piece, every byte of it once', `${a.size} of ${mp3.length} bytes in ${l.length} pieces`);
+  check(a.mime === 'audio/mpeg' && a.type === 'audio/mpeg' && a.by === 'Kevin MacLeod' && a.lic === 'CC BY 4.0', 'it is kept as sound, with the name of its maker', JSON.stringify(a));
+  // a second one that is not there, and one while the phone has no network
+  const again = async () => { for (let i = 0; i < 40 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } await u.none(); await u.tool('Sound'); await u.tab('Happy'); await row('Carefree').waitFor(); };
+  await again();
+  const name = await page.locator('.songs-n ~ .snd b').nth(1).innerText();
+  await row(name).locator('.add').click(); await page.waitForSelector('.toast');
+  check(/could not be loaded/.test(await page.locator('.toast').innerText()) && (await u.project()).audio.length === 1, 'a song that is not there any more is said so', `${name}: ${await page.locator('.toast').innerText()}`);
+  await again();
+  await page.evaluate(() => { window.net.there = false; }); await page.route('https://incompetech.com/**', (r) => r.abort('internetdisconnected'));
+  await row(name).locator('.add').click(); await page.waitForSelector('.toast');
+  check(/needs the internet/.test(await page.locator('.toast').innerText()) && (await u.project()).audio.length === 1, 'and without a network it says that it needs the internet', await page.locator('.toast').innerText());
+  for (let i = 0; i < 40 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); }
+  // Where photos and videos come from. The Android app takes them from the phone's gallery, and is told by a word after the kinds when somebody wants
+  // the file browser or Android's own picker (FilePicker.java)
+  const asks = async (act) => { const [f] = await Promise.all([page.waitForEvent('filechooser'), act()]), a = await f.element().evaluate((e) => `${e.accept}${e.multiple ? ' (several)' : ''}`); await f.setFiles([]); await u.wait(200); return a; };
+  await u.none(); await page.locator('.plus').first().click(); await page.waitForSelector('.sheet .from'); await u.shot('from');
+  const names = await page.locator('.sheet .from .btn').allInnerTexts(), fits = await page.locator('.sheet .from .btn').evaluateAll((l) => l.every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth));
+  check(names.join() === 'Gallery,Files,Camera' && fits, 'the Android app offers the gallery, the file browser and the camera', names.join());
+  const gallery = await asks(() => page.locator('.sheet .from .btn').nth(0).click()), files = await asks(() => page.locator('.sheet .from .btn').nth(1).click());
+  check(gallery === 'image/*,video/* (several)' && files === 'image/*,video/*,.files (several)', 'and tells the phone which of the two is wanted', `${gallery} | ${files}`);
+  await page.locator('.top .ib').first().click(); await page.waitForSelector('.hero'); await u.press('Settings'); await page.waitForSelector('.page.set');
+  await page.locator('.seg button', { hasText: 'Android\'s picker' }).click(); await u.wait(200); await u.shot('setting');
+  check(await page.locator('.seg', { hasText: 'Android\'s picker' }).locator('button').evaluateAll((l) => l.length === 2 && l.every((e) => e.scrollWidth <= e.clientWidth + 1)), 'both choices can be read in full');
+  await page.goBack(); await page.waitForSelector('.hero');
+  check(await asks(() => page.click('.hero')) === 'image/*,video/*,.picker (several)', 'who likes Android\'s own picker better gets it, after saying so in the settings');
+  await u.S((S) => S.setPref({ pick: 'gallery' }));
+  check(await asks(() => page.click('.hero')) === 'image/*,video/* (several)', 'and the gallery again afterwards');
+  u.errors = u.errors.filter((e) => !/CORS|ERR_FAILED|ERR_INTERNET|net::|NetError/.test(e)); // the refusals above
+  return u;
+};
+
 FLOWS.photo = async () => {
   const u = await phone('photo', 'iPhone 14'), { page, check } = u, size = (f) => { const { width, height } = JSON.parse(probe(f, '-show_streams')).streams[0]; return `${width}x${height}`; };
   await u.home(); await u.files(['photo.jpg'], () => u.press('Photo editor')); await page.waitForSelector('.ed.photo'); await u.wait(700);
@@ -1316,7 +1377,8 @@ FLOWS.online = async () => {
     const q = r.request(), part = /bytes=(\d+)-(\d*)/.exec(q.headers().range ?? ''), from = +(part?.[1] ?? 0), to = part?.[2] ? +part[2] : mp3.length - 1, body = mp3.subarray(from, to + 1);
     asked.push(q.url());
     if (!there) return r.abort('internetdisconnected');
-    return r.fulfill({ status: part ? 206 : 200, contentType: 'audio/mpeg', headers: { 'access-control-allow-origin': readable ? '*' : 'https://example.com', 'accept-ranges': 'bytes', 'content-length': String(body.length), ...(part ? { 'content-range': `bytes ${from}-${to}/${mp3.length}` } : {}) }, body: q.method() === 'HEAD' ? '' : body });
+    // incompetech.com calls its music "some file", as it really does
+    return r.fulfill({ status: part ? 206 : 200, contentType: new URL(q.url()).host === 'incompetech.com' ? 'application/octet-stream' : 'audio/mpeg', headers: { 'access-control-allow-origin': readable ? '*' : 'https://example.com', 'accept-ranges': 'bytes', 'content-length': String(body.length), ...(part ? { 'content-range': `bytes ${from}-${to}/${mp3.length}` } : {}) }, body: q.method() === 'HEAD' ? '' : body });
   };
   for (const site of ['incompetech.com', 'upload.wikimedia.org', 'cdn.freesound.org']) await page.route(`https://${site}/**`, file);
   const work = (index, name, License, over = {}) => ({ index, title: `File:${name}.ogg`, videoinfo: [{ url: `https://upload.wikimedia.org/${name}.ogg`, descriptionurl: `https://commons.wikimedia.org/wiki/File:${name.replace(/ /g, '_')}.ogg`, duration: 24, mime: 'application/ogg', derivatives: [{ src: `https://upload.wikimedia.org/${name}.ogg.mp3`, type: 'audio/mpeg' }], extmetadata: { License: { value: License }, LicenseShortName: { value: License === 'cc0' ? 'CC0' : 'CC BY 3.0' }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by/3.0' }, Artist: { value: '<a href="//x">Asha</a>' } }, ...over }] });

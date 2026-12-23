@@ -18,10 +18,11 @@ export const loadSongs = (): Promise<void> => (job ??= fetch(new URL('data/incom
 export const have = (w: Work): Asset | undefined => [...assets.value.values()].find((a) => a.credit?.src === w.url);
 
 const TYPES: [RegExp, string][] = [[/mpeg|mp3/, 'mp3'], [/ogg|opus|vorbis/, 'ogg'], [/wav/, 'wav'], [/flac/, 'flac'], [/mp4|m4a|aac/, 'm4a']];
-/** The file under the work's name, with an ending that says what it is. */
+const KINDS: Record<string, string> = { mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac' };
+/** The file under the work's name, with an ending that says what it is. incompetech.com sends its music as "some file", so where a site does not say that it is sound, the ending does. */
 function named(b: Blob, w: Work): [File, string] {
   const ext = TYPES.find(([re]) => re.test(b.type))?.[1] ?? /\.(mp3|ogg|oga|opus|wav|flac|m4a|aac)$/i.exec(w.url.split('?')[0])?.[1].toLowerCase() ?? 'mp3', name = `${w.name}.${ext}`;
-  return [new File([b], name, { type: b.type }), name];
+  return [new File([b], name, { type: /^(audio|video)\//.test(b.type) ? b.type : KINDS[ext] }), name];
 }
 /** A work whose file the browser may not read: the person saves it, and the app takes it from there. */
 export const stuck = signal<{ work: Work; done(a: Asset | null): void } | null>(null);

@@ -431,6 +431,32 @@ export async function use(u) {
     await u.shot('sound');
   });
 
+  // "Files" in the list for adding opens Android's file browser, where every folder of the phone is: the way that is there on every phone
+  if (u.elsewhere) await part('the file browser', editor, async () => {
+    await open('.sheet .from', '.plus');
+    const where = await u.elsewhere('.sheet .from .btn', 'Files');
+    check(/documentsui/i.test(where), 'Files opens the file browser of the phone', where);
+    check(await u.until(there, '.sheet .from', 8000).catch(() => false), 'and the way back leads to where it was');
+  });
+
+  // The music of the online library lies on a site that does not let pages read its files, so in the apps the phone's own downloader fetches it.
+  // No browser on a computer has that downloader. Whether the site can be reached from this machine has nothing to do with the app, so that alone is only noted
+  if (await u.run(() => !!window.Capacitor?.isNativePlatform?.())) await part('a song from the internet', editor, async () => {
+    await open('.sheet .snd', '.ed .tool', 'Sound'); await u.tap('.sheet .chips button', 'Music'); await u.tap('.sheet .chips button', 'Happy'); await u.until(there, '.sheet .snd .add[aria-label="Add: Carefree"]', 20000);
+    const before = await u.run(count, '.it.k-audio'), t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`;
+    await u.tap('.sheet .snd .add', 'Add: Carefree');
+    let said = '', added = false;
+    for (; Date.now() - t0 < 180000 && !added; await sleep(1000)) {
+      added = await u.run(count, '.it.k-audio') > before;
+      const now = await u.run(() => document.querySelector('.toast')?.textContent ?? '');
+      if (/needs the internet|could not be loaded|few requests|may not load|not enough/.test(now)) { said = now; break; }
+    }
+    await sleep(1500); await u.shot('song');
+    const kept = added ? await u.run(() => { const e = [...document.querySelectorAll('.it.k-audio')].at(-1); return `${e.textContent.trim().slice(0, 40)}, ${Math.round(e.getBoundingClientRect().width)} points wide`; }) : '';
+    if (!added && /needs the internet|could not be loaded|few requests/.test(said)) console.log(`     the song could not be fetched from here (${since()}): ${said}`);
+    else check(added, 'a song from the internet goes into the video', `${kept || said || 'nothing happened'} (${since()})`);
+  });
+
   // The small speech model is fetched from where it lives, and listens to the clip. Nobody talks in it: what counts here is that a phone gets that far.
   // Whether the site can be reached from this machine has nothing to do with the app, so that alone is only noted
   await part('captions from speech', editor, async () => {
@@ -473,6 +499,7 @@ export async function use(u) {
     // Chrome once took it for 4 GB when a film's file had gone, and stored nothing any more
     check(/^Storage 0\.\d GB/.test(room) && !/no room/.test(room), 'the browser does not believe that more is stored than there is', room);
     if (ads) check(/^Ads: on; small ones: (shown|none)/m.test(text), 'and how it went with the ads');
+    if (u.elsewhere) check(/^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
   });
 
   // everything that moves in it has to be drawn
