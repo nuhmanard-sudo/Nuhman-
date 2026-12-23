@@ -59,13 +59,16 @@ const list = (all, kind) => Object.entries(all).filter(([n]) => n.startsWith(`ka
 let page = await fresh();
 await page.goto(url);
 check((await started(page)) === 'one', 'the app opens on the first visit');
-await page.waitForTimeout(1500); // the home screen is drawing its templates with their fonts
+await page.waitForTimeout(400); // the home screen is still drawing its templates with their fonts while the worker gets ready
 await page.evaluate(async () => { await navigator.serviceWorker.register('./sw.js'); if (!navigator.serviceWorker.controller) await new Promise((ok) => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true })); });
-await page.waitForTimeout(1500);
+const settled = async (ms) => { for (let n = -1; n !== page.seen.length;) { n = page.seen.length; await page.waitForTimeout(ms); } }; // the home screen has everything it needs
+await settled(2000);
+const letters = () => page.seen.filter((r) => r.path.startsWith('fonts/')), missing = () => [...new Set(letters().map((r) => r.path))].filter((f) => !list(store, 'files')[0][1].includes(f));
 let store = await kept(page);
-const scripts = readdirSync(at('one/assets')).map((f) => `assets/${f}`), used = new Set(page.seen.filter((r) => r.path.startsWith('fonts/')).map((r) => r.path));
+for (let k = 0; k < 16 && missing().length; k++) { await page.waitForTimeout(500); store = await kept(page); }
+const scripts = readdirSync(at('one/assets')).map((f) => `assets/${f}`), used = new Set(letters().map((r) => r.path));
 check(list(store, 'build').length === 1 && scripts.every((f) => list(store, 'build')[0][1].includes(f)), 'every script of the build is kept', `${scripts.length} files`);
-check(used.size > 1 && [...used].every((f) => list(store, 'files')[0][1].includes(f)), 'fonts of the first visit are kept, also those from before the worker', `${used.size} fonts`);
+check(used.size > 1 && letters().some((r) => !r.worker) && !missing().length, 'fonts of the first visit are kept, also those from before the worker', `${used.size} fonts, ${letters().filter((r) => !r.worker).length} from before${missing().length ? `, missing: ${missing().join(' ')}` : ''}`);
 
 /* ---- no network */
 await stop();

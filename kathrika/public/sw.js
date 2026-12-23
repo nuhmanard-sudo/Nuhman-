@@ -5,27 +5,37 @@
  * - Fonts, recorded sounds, word lists, icons and what cuts out people and things are kept from their first use on.
  */
 const BUILD = 'kathrika-build', FILES = 'kathrika-files', SCRIPTS = [], KEPT = []; // vite.config.ts fills this in for every build
+let first = false; // nobody has been here before
 
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const page = await fetch('./', { cache: 'reload' }), html = await page.text();
   const named = Array.from(html.matchAll(/["'(]\.\/([\w./-]+)["')]/g), (m) => m[1]), scripts = named.filter((f) => f.startsWith('assets/'));
   // While a new version is being put online, the page and this file can be from different builds. The next visit tries again.
   if (!page.ok || !scripts.length || !scripts.every((f) => SCRIPTS.includes(f))) throw new Error('The page does not belong to this sw.js');
-  const build = await caches.open(BUILD), files = await caches.open(FILES), first = !self.registration.active;
+  const build = await caches.open(BUILD), files = await caches.open(FILES);
+  first = !self.registration.active;
   await build.addAll(SCRIPTS);
-  await Promise.all(KEPT.map(async (f) => {
-    if (await files.match(f)) return;
-    if (named.includes(f)) await files.add(new Request(f, { cache: 'no-cache' }));
-    // The very first visit begins without this worker: what it has fetched by now is taken from the browser's own cache, not the network.
-    else if (first) await fetch(f, { cache: 'only-if-cached', mode: 'same-origin' }).then((r) => (r.ok ? files.put(f, r) : 0)).catch(() => {});
-  }));
+  await Promise.all(KEPT.map(async (f) => { if (named.includes(f) && !(await files.match(f))) await files.add(new Request(f, { cache: 'no-cache' })); }));
+  if (first) await early();
   await build.put('./', new Response(html, page));
 })()));
 
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const c of await caches.keys()) if (/^kathrika-(build|files)/.test(c) && c !== BUILD && c !== FILES) await caches.delete(c);
   await self.clients.claim();
+  // What the page asked for while this worker got ready. Nothing waits for it, because the page's requests would have to wait as well.
+  if (first) for (const ms of [0, 4000]) setTimeout(() => early().catch(() => {}), ms);
 })()));
+
+/** The very first visit begins without this worker: what it has fetched by now is taken from the browser's own cache, not the network. */
+async function early() {
+  const files = await caches.open(FILES);
+  await Promise.all(KEPT.map(async (f) => {
+    if (await files.match(f)) return;
+    const r = await fetch(f, { cache: 'only-if-cached', mode: 'same-origin' }).catch(() => null);
+    if (r?.ok) await files.put(f, r).catch(() => {});
+  }));
+}
 
 self.addEventListener('fetch', (e) => {
   const r = e.request, home = self.registration.scope;
