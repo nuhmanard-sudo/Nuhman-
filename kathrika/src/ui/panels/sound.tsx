@@ -2,7 +2,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { EQ_BANDS } from '@/engine/audio/dsp';
-import { levels, spoken } from '@/engine/audio/match';
+import { loudest, spoken } from '@/engine/audio/match';
 import { ensurePcm, type Pcm } from '@/engine/audio/pcm';
 import { srcSpan, srcTime, type AudioItem, type MediaItem } from '@/engine/model';
 import { keepOnly, patch } from '@/engine/ops';
@@ -37,11 +37,13 @@ const STEP = 0.02;
 export function SilencePanel() {
   const i = selected.value as Sounding | null, pcm = useSignal<Pcm | null>(null), bad = useSignal(false), level = useSignal(30), min = useSignal(0.5), pad = useSignal(0.1), cv = useRef<HTMLCanvasElement>(null);
   useEffect(() => { let on = true; if (i) ensurePcm(i.asset).then((p) => { if (on) pcm.value = p; }, () => { if (on) bad.value = true; }); return () => { on = false; }; }, [i?.asset]);
-  const db = useMemo(() => (pcm.value && i ? levels(pcm.value.ch[0], pcm.value.sr, i.in, i.in + srcSpan(i), STEP) : null), [pcm.value, i?.asset, i?.in, i?.dur, i?.speed]);
+  // the louder side of every moment, or a voice on the right side alone would count as silence
+  const db = useMemo(() => (pcm.value && i ? loudest(pcm.value.ch, pcm.value.sr, i.in, i.in + srcSpan(i), STEP) : null), [pcm.value, i?.asset, i?.in, i?.dur, i?.speed]);
   // stretches to keep, in seconds from the start of the item as it plays
   const keep = useMemo(() => {
     if (!db || !i) return null;
-    const l = spoken(db, STEP, { level: level.value / 100, min: min.value, pad: pad.value }), at = (s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) - i.in < s) a = m; else b = m; } return (a + b) / 2; };
+    // `few`: a clip that is silent nearly all the way has its few words kept, and the rest taken out
+    const l = spoken(db, STEP, { level: level.value / 100, min: min.value, pad: pad.value, few: true }), at = (s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) - i.in < s) a = m; else b = m; } return (a + b) / 2; };
     return l.map(([a, b]) => [at(a), at(b)] as [number, number]);
   }, [db, level.value, min.value, pad.value]);
   const lost = keep && i ? i.dur - keep.reduce((s, [a, b]) => s + b - a, 0) : 0, gaps = keep && i ? keep.length + 1 - +(keep[0]?.[0] < 0.05) - +(keep[keep.length - 1]?.[1] > i.dur - 0.05) : 0, can = !!keep?.length && lost > 0.05;

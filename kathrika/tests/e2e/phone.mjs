@@ -926,7 +926,7 @@ FLOWS.trial = async () => {
 
 /**
  * Captions from speech. The models are not in the repository, so here only what happens around them: the choice, and what the app does with a file that
- * is not the one it knows. With SPEECH=<folder> (see the README) both models really listen to a recording.
+ * is not the one it knows, with a second tap, and on a phone without room. With SPEECH=<folder> (see the README) both models really listen to a recording.
  */
 FLOWS.speech = async () => {
   const u = await phone('speech'), { page, check } = u, KIT = process.env.SPEECH, asked = [];
@@ -937,17 +937,44 @@ FLOWS.speech = async () => {
   const kept = () => page.evaluate(async () => { const D = await import('/src/lib/db.ts'); return (await D.db.keys('blobs')).filter((k) => k.startsWith('speech:')).sort().join(); });
   const rows = () => page.locator('.hear .li').evaluateAll((l) => l.map((e) => `${e.getAttribute('aria-checked') === 'true' ? '> ' : ''}${e.innerText.replace(/\s+/g, ' ')}`));
   const said = async () => { await page.waitForSelector('.toast', { timeout: 60000 }); const s = await page.locator('.toast').innerText(); for (let i = 0; i < 40 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } return s; }; // a message can only be put away when it has been there for a moment
+  // what the app has written down as a fault of its own (src/lib/notes.ts)
+  const faults = () => page.evaluate(async () => (await import('/src/lib/notes.ts')).notes('fault').map((x) => `${x.n} x ${x.text}`));
   await u.start(['count.mp4']); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear'); await u.shot('choice');
   let l = await rows();
   check(l.length === 3 && /^> Malayalam The most accurate.* Downloads once: 201 MB\.$/.test(l[0]) && /^Malayalam, small .* Downloads once: 53 MB\.$/.test(l[1]) && /^English .* Downloads once: 53 MB\.$/.test(l[2]), 'three ways to choose from, each with what it downloads', l.join(' | '));
   check(await page.locator('.hear .btn.pri').innerText() === 'Download and write the lines' && await u.count('.hear .hint.bad', 0), 'on a phone with much memory the accurate one is offered first');
   await page.locator('.hear .li').nth(1).click(); await page.locator('.hear .btn.pri').click();
   check(/could not be loaded/.test(await said()) && await kept() === '' && asked.join() === '/shruti/shruti.json', 'a file that is not the one the app knows is not kept, and nothing more is fetched', asked.join());
+  const other = (await faults()).filter((x) => /speech model/.test(x)).join(' | ');
+  check(other === '1 x not the file of the speech model that was tested: shruti shruti.json 103823 bytes', 'and that such a file came is written down as a fault', other);
   there = false; asked.length = 0;
   await page.locator('.hear .btn.pri').click();
   const told = await said();
   check(/could not be loaded/.test(told) && asked.length === 1 && await u.count('.hear-n', 0), 'a place that has no such file is told as well', `${told} | ${asked.join()} | ${await page.locator('.sheet').innerText().then((x) => x.replace(/\s+/g, ' ').slice(0, 120))}`);
   check((await rows())[1].startsWith('> '), 'and the choice stays');
+  // two taps before the first one has taken effect, as on a page that was busy for a moment
+  asked.length = 0;
+  await page.locator('.hear .btn.pri').evaluate((b) => { b.click(); b.click(); });
+  check(/could not be loaded/.test(await said()) && asked.length === 1 && await u.count('.hear-n', 0), 'a second tap at the same moment starts nothing of its own', asked.join());
+  check(!(await faults()).some((x) => /gone|NetError/.test(x)), 'a file that cannot be fetched is trouble of the network, and is not written down as a fault of the app', (await faults()).join(' | '));
+  // a phone that has no room for a model
+  there = true; asked.length = 0;
+  await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => 150e6 }); });
+  await page.locator('.hear .btn.pri').click();
+  check(/not enough free space/.test(await said()) && !asked.length, 'a phone without the room for a model is told so before anything is fetched', asked.join());
+  await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => undefined }); });
+  // a browser that has no room left for a file, although the phone seemed to have it. For this the played file is the one that was tested, and the
+  // storage refuses it the way Chromium does: with a fault that has a name and no words
+  await page.evaluate(async () => {
+    const M = await import('/src/engine/recognise/models.ts'), { sha256Of } = await import('/src/lib/sha256.ts'), f = M.MODELS.shruti.files[0], was = f.sha256, put = IDBObjectStore.prototype.put;
+    f.sha256 = await sha256Of(new Blob([new Uint8Array(f.bytes).fill(32)]));
+    IDBObjectStore.prototype.put = function (v, k) { if (String(k).startsWith('speech:')) throw new DOMException('', 'QuotaExceededError'); return put.call(this, v, k); };
+    window.asBefore = () => { f.sha256 = was; IDBObjectStore.prototype.put = put; };
+  });
+  asked.length = 0; await page.locator('.hear .btn.pri').click();
+  const full = await said(), last = await page.evaluate(() => localStorage.getItem('kathrika.speech.last'));
+  check(/not enough free space/.test(full) && /shruti: failed after [\d.]+ s while get at \d+ %: QuotaExceededError$/.test(last) && asked.length === 1 && await kept() === '', 'a browser that has no room for a model is told as a full phone, and the report has its word for it', `${full} | ${last}`);
+  await page.evaluate(() => window.asBefore());
   // a phone with little memory
   await page.addInitScript(() => { Object.defineProperty(navigator, 'deviceMemory', { get: () => 3, configurable: true }); localStorage.removeItem('kathrika.speech'); });
   await u.home(); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear');
@@ -956,7 +983,7 @@ FLOWS.speech = async () => {
   await page.locator('.hear .li').first().click();
   check(/too little memory/.test(await page.locator('.hear .hint.bad').innerText()), 'and warned when the large one is chosen all the same');
   await u.shot('little-memory');
-  u.errors = u.errors.filter((e) => !/NetError: gone|status of 404/.test(e)); // the two refusals above
+  u.errors.splice(0, u.errors.length, ...u.errors.filter((e) => !/the speech model that was tested|status of 404|no room|QuotaExceededError/.test(e))); // the refusals above
   if (!KIT) return u;
 
   // the real thing: the models and a recording from a folder on this computer
@@ -981,10 +1008,29 @@ FLOWS.speech = async () => {
       check(got.length === files && await page.locator('.cues textarea').count() === lines.length, `${name} was fetched once, file by file, and the lines can be mended in the list`, got.join(' '));
       await u.done();
     }
-    // the second time nothing is fetched
+    // the start of the recording on the right side alone, a few words of it in a minute of silence, and all of it too fast to have sound
+    const usual = (await u.project()).audio;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', join(KIT, 'sample.wav'), '-af', 'atrim=0:8,pan=stereo|c0=0*c0|c1=c0', '-c:a', 'pcm_s16le', c.at('right.wav')]);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', join(KIT, 'sample.wav'), '-af', 'atrim=0:4,adelay=20000:all=1,apad=whole_dur=60', '-c:a', 'pcm_s16le', c.at('few.wav')]);
+    await page.evaluate(async ([files, whole]) => {
+      const A = await import('/src/engine/media/assets.ts'), S = await import('/src/ui/state.ts'), O = await import('/src/engine/model.ts'), l = [];
+      for (const [name, b64] of files) l.push(await A.importFile(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], name, { type: 'audio/wav' }), name));
+      S.edit((p) => ({ ...p, audio: [O.newAudio(l[0].id, 'right', 0.5, l[0].dur), O.newAudio(l[1].id, 'few', 10, l[1].dur), O.newAudio(whole.asset, 'fast', 80, whole.dur / 30, { speed: 30 })] }));
+    }, [[['right.wav', c.b64('right.wav')], ['few.wav', c.b64('few.wav')]], usual[0]]);
+    await u.none(); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear');
+    await page.locator('.hear .li').first().click(); await page.locator('.hear .btn.pri').click();
+    const heard = await said(), at = await u.S(async (S) => { const C = await import('/src/engine/captions.ts'); return C.captionsOf(S.project.value).map((x) => x.start); });
+    check(/^Lines added/.test(heard) && at.some((t) => t > 0.5 && t < 9) && at.some((t) => t > 30 && t < 35) && at.every((t) => t < 35.5), 'a voice on the right side alone and a few words in a long silence are written down, a clip too fast for sound is not', `${heard}, at ${at.map((t) => t.toFixed(1)).join(' ')}`);
+    await u.done(); await u.S((S, audio) => S.edit((p) => ({ ...p, audio })), usual);
+    // the second time nothing is fetched, and two taps at the same moment are one run
     await u.none(); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear');
     check((await rows()).filter((r) => r.includes('Is on this phone.')).length === 3 && await page.locator('.hear .btn.pri').innerText() === 'Write the lines', 'what is on the phone is not offered for download again', (await rows()).join(' | '));
-    got.length = 0; await page.locator('.hear .btn.pri').click(); check(/^Lines added/.test(await said()) && !got.length, 'and is not fetched again');
+    const models = () => page.workers().filter((w) => /recognise\/worker/.test(w.url())).length;
+    got.length = 0; await page.locator('.hear .btn.pri').evaluate((b) => { b.click(); b.click(); });
+    let most = 0; for (let k = 0; k < 2400 && !await page.locator('.toast').count(); k++) { most = Math.max(most, models()); await u.wait(50); }
+    check(/^Lines added/.test(await said()) && !got.length, 'and is not fetched again');
+    for (let k = 0; k < 30 && models(); k++) await u.wait(100);
+    check(most === 1 && !models(), 'two taps at the same moment are one run, and no model stays loaded behind it', `${most} at work at once, ${models()} still there`);
     await u.done();
     // in the settings a model can be deleted
     await page.locator('.top .ib').first().click(); await page.waitForSelector('.hero'); await u.press('Settings'); await page.waitForSelector('.page.set');

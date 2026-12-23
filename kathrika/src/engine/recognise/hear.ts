@@ -32,11 +32,14 @@ export type Piece = [from: number, to: number];
 /**
  * Where to cut the speech of a clip for the recogniser: at pauses, and never longer than `most` seconds, because the memory a model needs grows with
  * the length of what it hears at once. `db` is the loudness of every `step` seconds, as `levels` gives it. Where somebody talks on without a pause, the
- * cut falls on the quietest moment of the second half.
+ * cut falls on the quietest moment of the second half. A few words in a clip that is silent otherwise are pieces as well. A sound that is equally
+ * loud all the way is none: that is a tone or a hum, and a model that is made to listen to it writes words that nobody said.
  */
 export function pieces(db: ArrayLike<number>, step: number, most = 8): Piece[] {
-  const out: Piece[] = [];
-  for (const [a, b] of spoken(db, step, { level: 0.25, min: 0.28, pad: 0.12 })) {
+  const out: Piece[] = [], sorted = Float32Array.from(db).sort();
+  // speech goes up and down with every syllable and has its pauses; here the loudest moment is hardly louder than what all but a moment stays above
+  if (sorted.length && sorted[sorted.length - 1] - sorted[Math.floor((sorted.length - 1) * 0.02)] < 3) return out;
+  for (const [a, b] of spoken(db, step, { level: 0.25, min: 0.28, pad: 0.12, few: true })) {
     let from = a;
     while (b - from > most) {
       let at = from + most, low = Infinity;
@@ -72,6 +75,29 @@ export function spread(text: string, from: number, to: number): Word[] {
   const l = text.split(/\s+/).filter(Boolean), all = l.reduce((n, w) => n + w.length + 1, 0);
   let at = from;
   return l.map((w) => { const d = ((w.length + 1) / all) * (to - from), x = { text: w, from: at, to: at + d, sure: 1 }; at += d; return x; });
+}
+
+/**
+ * How many of `l` stay when the round at their end is taken down to one: up to eight of them that come again and again, at least `least` times and to
+ * the very end, where the last one may be cut short. All of them when there is no such round.
+ */
+function once(l: readonly string[], least: number): number {
+  for (let s = 0; s < l.length; s++) for (let k = 1; k <= 8 && (l.length - s) / k >= least - 0.5; k++) {
+    let same = true;
+    for (let i = s + k; i < l.length && same; i++) same = l[i] === l[i - k] || (i === l.length - 1 && l[i - k].startsWith(l[i]));
+    if (same) return s + k;
+  }
+  return l.length;
+}
+/**
+ * What a model wrote, without the round it got stuck in. Music and other sounds that are not speech make the small model write the same few words, or
+ * the same few letters as one endless word, until it has no room left, which can be in the middle of a letter. Such a round of `least` turns or more
+ * is taken down to one. Words that somebody says three times stay, and so does all that follows them: only what goes round to the very end is the
+ * model's own doing.
+ */
+export function unstuck(text: string, least = 4): string {
+  const w = text.replace(/\uFFFD+$/, '').split(/\s+/).filter(Boolean), words = w.slice(0, once(w, least)), last = [...(words.pop() ?? '')];
+  return [...words, last.slice(0, once(last, least)).join('')].join(' ');
 }
 
 const count = (s: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].length;

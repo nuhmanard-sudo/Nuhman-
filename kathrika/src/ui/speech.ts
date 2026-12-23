@@ -3,8 +3,8 @@ import { signal } from '@preact/signals';
 import { hearProject } from '@/engine/recognise/captions';
 import { Listener } from '@/engine/recognise/listener';
 import { bytesOf, modelFor, MODELS, placeOf, type ModelId, type Tongue } from '@/engine/recognise/models';
-import { Cancelled } from '@/engine/stop';
-import { db } from '@/lib/db';
+import { Cancelled, NoRoom } from '@/engine/stop';
+import { db, freeBytes } from '@/lib/db';
 import { ownFile } from '@/lib/own';
 import { sha256Of } from '@/lib/sha256';
 import { fetchFile, isIOS, NetError, stayAwake } from '@/platform';
@@ -52,12 +52,17 @@ export function stopHearing() { stop?.abort(); listener?.end(); }
 /** The files of a model: from the phone, or from the internet the first time. Each is compared with the one that was tested before it is kept. */
 async function filesOf(m: ModelId, tell: (done: number) => void, s: AbortSignal): Promise<Record<string, Blob>> {
   const model = MODELS[m], all = bytesOf(model), out: Record<string, Blob> = {};
+  // What is fetched has to be kept, and the storage keeps a big file only while 100 MB stay free behind it (`fit` in db.ts). A phone without that room
+  // is told so before anything is fetched: it would all come in vain, and again at every try
+  const kept = await Promise.all(model.files.map((f) => db.get<Blob>('blobs', key(m, f.name)).catch(() => undefined))), lack = model.files.filter((f, k) => kept[k]?.size !== f.bytes);
+  if (lack.some((f) => f.bytes > 4e6) && ((await freeBytes()) ?? Infinity) < lack.reduce((n, f) => n + f.bytes, 0) + 100e6) throw new NoRoom();
   let had = 0;
   for (const f of model.files) {
     let b = await db.get<Blob>('blobs', key(m, f.name)).catch(() => undefined);
     if (!b || b.size !== f.bytes) {
       const got = await fetchFile(placeOf(model) + f.name, (part) => tell((had + part * f.bytes) / all), s);
-      if (got.size !== f.bytes || (await sha256Of(got)) !== f.sha256) throw new NetError('gone');
+      // said aloud, unlike a network that fails: a place that sends another file than the one that was tested needs somebody to look at it
+      if (got.size !== f.bytes || (await sha256Of(got)) !== f.sha256) { console.error('not the file of the speech model that was tested:', m, f.name, got.size, 'bytes'); throw new NetError('gone'); }
       await db.spare('blobs', key(m, f.name), got);
       b = (await db.get<Blob>('blobs', key(m, f.name)).catch(() => undefined)) ?? got; // the copy in the storage does not lie in memory
     }
@@ -71,31 +76,36 @@ async function filesOf(m: ModelId, tell: (done: number) => void, s: AbortSignal)
 export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
   const p = project.peek();
   if (!p || hearing.peek()) return false;
-  const m = modelFor(t), sleep = await stayAwake(), s = (stop = new AbortController()).signal, t0 = performance.now(), since = () => ((performance.now() - t0) / 1000).toFixed(1);
-  let began = t0;
+  // before anything is waited for: a second tap that has come meanwhile must find this one at work, and Stop must find something to stop
+  hearing.value = { step: 'get', done: 0, lines: 0 };
+  const m = modelFor(t), own = (stop = new AbortController()), s = own.signal, t0 = performance.now(), since = () => ((performance.now() - t0) / 1000).toFixed(1);
+  let began = t0, sleep = () => {}, mine: Listener | null = null;
   thePlayer()?.pause();
   try { localStorage.setItem('kathrika.speech', t); } catch { /* then it is asked again the next time */ }
-  hearing.value = { step: 'get', done: 0, lines: 0 };
   try {
+    sleep = await stayAwake();
+    if (s.aborted) throw new Cancelled();
     const files = await filesOf(m, (done) => { hearing.value = { step: 'get', done, lines: 0 }; }, s);
     void lookForModels();
     hearing.value = { step: 'load', done: 0, lines: 0 };
-    listener = new Listener();
-    await listener.start(m, files, m === 'koyal' ? await ownFile('speech/nemo80.onnx') : undefined);
+    mine = listener = new Listener();
+    await mine.start(m, files, m === 'koyal' ? await ownFile('speech/nemo80.onnx') : undefined);
     if (s.aborted) throw new Cancelled();
     hearing.value = { step: 'hear', done: 0, lines: 0 };
     const ready = (performance.now() - began) / 1000;
     began = performance.now();
-    const { cues, secs } = await hearProject(p, listener, t === 'en', (done, lines) => { hearing.value = { step: 'hear', done, lines }; }, s);
+    const { cues, secs } = await hearProject(p, mine, t === 'en', (done, lines) => { hearing.value = { step: 'hear', done, lines }; }, s);
     noteRun(`${m}${t === 'en' ? ', English' : ''}: ready in ${ready.toFixed(1)} s, ${secs.toFixed(0)} s of speech heard in ${((performance.now() - began) / 1000).toFixed(1)} s, ${cues.length} lines`);
     if (!cues.length) { say('cap_silent'); return false; }
     setCaptions(cues);
     return true;
   } catch (e) {
     if (e instanceof Cancelled || s.aborted) return false;
-    console.error(e);
-    noteRun(`${m}: failed after ${since()} s while ${hearing.peek()?.step ?? '?'} at ${Math.round((hearing.peek()?.done ?? 0) * 100)} %: ${(e as Error).message}`);
-    say(e instanceof NetError ? soundError(e) : (e as Error).message === 'no room' ? 'no_space' : 'cap_failed', undefined, 7000);
+    // a network that fails is trouble of the world outside and no fault of the app: the person is told, the report keeps it, and that is all
+    if (!(e instanceof NetError)) console.error(e);
+    // with the name of the fault where it has one of its own: a browser that has no room for a file says nothing but that
+    noteRun(`${m}: failed after ${since()} s while ${hearing.peek()?.step ?? '?'} at ${Math.round((hearing.peek()?.done ?? 0) * 100)} %: ${String(e).replace(/^Error: /, '')}`);
+    say(e instanceof NetError ? soundError(e) : (e as Error).message === 'no room' || (e as Error).name === 'QuotaExceededError' ? 'no_space' : 'cap_failed', undefined, 7000);
     return false;
-  } finally { listener?.end(); listener = null; stop = null; hearing.value = null; sleep(); }
+  } finally { mine?.end(); if (listener === mine) listener = null; if (stop === own) stop = null; hearing.value = null; sleep(); }
 }

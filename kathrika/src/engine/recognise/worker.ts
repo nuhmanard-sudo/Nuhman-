@@ -6,7 +6,7 @@
 import * as ort from 'onnxruntime-web/wasm';
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import { createShruti, type Shruti } from 'shruti-onnx';
-import { RATE, spread, wordsOf, type Word } from './hear';
+import { RATE, spread, unstuck, wordsOf, type Word } from './hear';
 import type { ModelId } from './models';
 
 export type Ask =
@@ -38,7 +38,8 @@ async function start(r: Extract<Ask, { op: 'start' }>) {
 
 async function hear(wav: Float32Array, english: boolean): Promise<Word[]> {
   const secs = wav.length / RATE;
-  if (shruti) return spread((await shruti.transcribe(wav, { language: english ? 'en' : 'ml', beams: 1, loops: 'cut' })).text, 0, secs);
+  // the package's own way with a model that goes round takes away everything after a word that comes three times, also what was really said
+  if (shruti) return spread(unstuck((await shruti.transcribe(wav, { language: english ? 'en' : 'ml', beams: 1, loops: 'off' })).text), 0, secs);
   const m = koyal!;
   const f = await m.pre.run({ waveforms: new T('float32', wav, [1, wav.length]), waveforms_lens: new T('int64', BigInt64Array.from([BigInt(wav.length)]), [1]) });
   const e = await m.enc.run({ audio_signal: f.features, length: f.features_lens });

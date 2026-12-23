@@ -11,13 +11,23 @@ export function levels(ch: Int16Array, sr: number, from: number, to: number, ste
   return out;
 }
 
-export interface Quiet { /** 0..1: how loud something may be and still count as silence. */ level: number; /** Shortest pause to take out, seconds. */ min: number; /** Left standing around the words, seconds. */ pad: number }
+/** The same for a sound with two sides: the louder side of every moment, so that somebody who is on the right side alone is heard too. */
+export function loudest(chs: readonly Int16Array[], sr: number, from: number, to: number, step = 0.02): Float32Array {
+  const db = levels(chs[0], sr, from, to, step);
+  for (const c of chs.slice(1)) levels(c, sr, from, to, step).forEach((v, k) => { if (v > db[k]) db[k] = v; });
+  return db;
+}
+
+export interface Quiet { /** 0..1: how loud something may be and still count as silence. */ level: number; /** Shortest pause to take out, seconds. */ min: number; /** Left standing around the words, seconds. */ pad: number; /** Also finds the little that is said in a long silence. */ few?: boolean }
 /** The stretches that hold sound, in seconds from the start of the list. */
 export function spoken(db: ArrayLike<number>, step: number, o: Quiet): [number, number][] {
-  const sorted = Float32Array.from(db).sort(), at = (q: number) => sorted[Math.floor((sorted.length - 1) * q)], floor = at(0.08), loud = at(0.92);
+  const sorted = Float32Array.from(db).sort(), at = (q: number) => sorted[Math.floor((sorted.length - 1) * q)], floor = at(0.08), high = at(0.92);
+  // Silent nearly all the way: what most of it stays below is the silence then, not the words. With `few` their loudest moment says how loud they are,
+  // and only what is louder than silence counts, or a room that is never quite still would be taken for somebody talking
+  const few = !!o.few && high < -62, loud = few ? sorted[sorted.length - 1] : high;
   if (loud < -62) return [];
-  if (loud - floor < 7) return [[0, db.length * step]]; // equally loud all the way: nothing is a pause
-  const line = Math.max(floor + 3, floor + (loud - floor) * (0.12 + 0.6 * o.level));
+  if (loud - floor < 7) return few ? [] : [[0, db.length * step]]; // equally loud all the way: nothing is a pause, and in a silence nothing is said
+  const line = Math.max(floor + 3, floor + (loud - floor) * (0.12 + 0.6 * o.level), few ? -62 : -Infinity);
   const out: [number, number][] = [];
   for (let i = 0; i < db.length; i++) {
     if (db[i] < line) continue;

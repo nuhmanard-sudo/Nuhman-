@@ -1,8 +1,8 @@
 /** From the speech in a project to the lines of its captions. */
-import { levels } from '../audio/match';
+import { loudest } from '../audio/match';
 import { ensurePcm } from '../audio/pcm';
 import { assetOf } from '../media/assets';
-import { srcSpan, srcTime, type AudioItem, type MediaItem, type Project } from '../model';
+import { QUIET, srcSpan, srcTime, type AudioItem, type MediaItem, type Project } from '../model';
 import { Cancelled } from '../stop';
 import type { Cue } from '@/lib/cues';
 import { linesOf, pieces, to16k, type Word } from './hear';
@@ -10,9 +10,12 @@ import type { Listener } from './listener';
 
 const STEP = 0.02;
 type Speaker = MediaItem | AudioItem;
-/** What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the internet. */
+/**
+ * What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the
+ * internet. Nor what the film has no words of: a clip that is too fast to have sound in it, and one that was turned round, which says them backwards.
+ */
 export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filter((l): l is MediaItem => l.kind === 'media'), ...p.audio]
-  .filter((i) => !i.off && !i.muted && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit);
+  .filter((i) => !i.off && !i.muted && !(i.speed > QUIET) && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit && !assetOf(i.asset)?.rev);
 
 /**
  * Listens to everything that may be speech and writes it down in lines, each at the moment it is said in the film. `on` hears how far it is, and how many
@@ -23,7 +26,9 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
   for (const i of speakers(p)) {
     const pcm = await ensurePcm(i.asset).catch(() => null);
     if (stop.aborted) throw new Cancelled();
-    if (pcm) jobs.push({ i, pcm, ps: pieces(levels(pcm.ch[0], pcm.sr, i.in, i.in + srcSpan(i), STEP), STEP) });
+    if (!pcm) continue;
+    // the louder side of every moment: somebody whose microphone is on the right side alone is talking too
+    jobs.push({ i, pcm, ps: pieces(loudest(pcm.ch, pcm.sr, i.in, i.in + srcSpan(i), STEP), STEP) });
   }
   const all = jobs.reduce((n, j) => n + j.ps.reduce((s, [a, b]) => s + b - a, 0), 0), cues: Cue[] = [];
   let done = 0;

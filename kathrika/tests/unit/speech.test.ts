@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linesOf, pieces, RATE, spread, to16k, wordsOf } from '@/engine/recognise/hear';
+import { linesOf, pieces, RATE, spread, to16k, unstuck, wordsOf } from '@/engine/recognise/hear';
 import { bytesOf, modelFor, MODELS } from '@/engine/recognise/models';
 
 const tone = (hz: number, sr: number, secs: number, amp = 0.5) => Int16Array.from({ length: sr * secs }, (_, i) => Math.round(Math.sin((2 * Math.PI * hz * i) / sr) * amp * 32767));
@@ -38,6 +38,29 @@ describe('where the speech is cut', () => {
     expect(l.at(-1)![1]).toBeCloseTo(16.2, 0);
   });
   it('nowhere when nothing is said', () => { expect(pieces(db([[5, -80]]), STEP)).toEqual([]); });
+  it('nor in a tone or a hum, which is equally loud all the way', () => {
+    expect(pieces(db([[6, -20]]), STEP)).toEqual([]);
+    // a fan: never quite the same, but nothing stands out
+    expect(pieces(Float32Array.from({ length: 1500 }, (_, i) => -31 + 0.6 * Math.sin(i * 1.7) + 0.5 * Math.sin(i / 9)), STEP)).toEqual([]);
+    // somebody talking over that fan is heard
+    const talk = Float32Array.from({ length: 1500 }, (_, i) => (i >= 400 && i < 900 && i % 14 < 9 ? -14 : -31 + 0.6 * Math.sin(i * 1.7)));
+    expect(pieces(talk, STEP).length).toBeGreaterThan(0);
+  });
+  it('around the few words in a clip that is silent otherwise, or only hisses', () => {
+    for (const quiet of [-90, -77]) {
+      const l = pieces(db([[20, quiet], [4, -20], [36, quiet]]), STEP);
+      expect(l.length, `${quiet}`).toBe(1); expect(l[0][0], `${quiet}`).toBeCloseTo(19.9, 1); expect(l[0][1], `${quiet}`).toBeCloseTo(24.1, 1);
+    }
+    const hour = pieces(db([[1800, -90], [5, -24], [1795, -90]]), STEP);
+    expect(hour.length).toBe(1); expect(hour[0][0]).toBeCloseTo(1799.9, 1); expect(hour[0][1]).toBeCloseTo(1805.1, 1);
+  });
+  it('but not in a quiet room in which nothing is said', () => {
+    // a hiss that is a little louder for a while: nothing stands out of it
+    expect(pieces(db([[57, -64], [3, -61.5]]), STEP)).toEqual([]);
+    // a room that is never quite still, and something is put down in it twice: only that is listened to
+    const room = Float32Array.from({ length: 3000 }, (_, i) => ((i >= 600 && i < 610) || (i >= 2000 && i < 2010) ? -58 : -67.5 + 4.5 * Math.sin(i / 58)));
+    expect(pieces(room, STEP).reduce((n, [a, b]) => n + b - a, 0)).toBeLessThan(1);
+  });
 });
 
 describe('words and lines', () => {
@@ -50,6 +73,22 @@ describe('words and lines', () => {
     const w = spread('ഒരു നല്ല ദിവസം', 2, 5);
     expect(w.map((x) => x.text)).toEqual(['ഒരു', 'നല്ല', 'ദിവസം']); expect(w[0].from).toBe(2); expect(w.at(-1)!.to).toBeCloseTo(5); expect(w[2].to - w[2].from).toBeGreaterThan(w[0].to - w[0].from);
     expect(spread('  ', 0, 1)).toEqual([]);
+  });
+  it('what somebody says three times stays, with all that follows', () => {
+    for (const said of ['പറക്കാൻ വിമാനത്തെ അനുവദിക്കും അനുവദിക്കും അനുവദിക്കും കൂടാതെ ഓരോ വർഷവും', 'വേണ്ട വേണ്ട വേണ്ട', 'no no no, we go now', 'j f j j j', 'ഹഹഹ', '']) expect(unstuck(said)).toBe(said);
+  });
+  it('a round that the model got stuck in is taken down to one', () => {
+    // as the small model wrote them for a beat, for hummed notes and for a ringing phone, until it had no room left
+    expect(unstuck(`${'ഉം '.repeat(51)}ഉ`)).toBe('ഉം');
+    expect(unstuck(`വീവനാ${' രീതിയിലാ'.repeat(7)}`)).toBe('വീവനാ രീതിയിലാ');
+    expect(unstuck(`we have${' a nine'.repeat(11)}`)).toBe('we have a nine');
+    expect(unstuck(`so we need${' to be able'.repeat(17)} to be`)).toBe('so we need to be able');
+    expect(unstuck(`n${'air'.repeat(103)}`)).toBe('nair');
+    expect(unstuck(`${'ശിം'.repeat(34)}ശി`)).toBe('ശിം');
+    expect(unstuck(`${'പാപ്'.repeat(51)}പ\uFFFD`)).toBe('പാപ്');
+    expect(unstuck('ഇന്ന് നല്ല നേരേ നേരേ നേരേ നേരേ')).toBe('ഇന്ന് നല്ല നേരേ');
+    // and in the middle of somebody's sentence about Hong Kong, in one of 400 test recordings
+    expect(unstuck(`ഹോങ്ഗോങ് ദ്വീപ് ഹോങ്ഗോ${'ങ്'.repeat(170)}`)).toBe('ഹോങ്ഗോങ് ദ്വീപ് ഹോങ്ഗോങ്');
   });
   it('lines are short, break at pauses and after a sentence, and stay until the next one', () => {
     const word = (text: string, from: number, to: number) => ({ text, from, to, sure: 1 });

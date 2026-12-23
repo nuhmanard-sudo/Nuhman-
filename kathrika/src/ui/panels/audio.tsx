@@ -7,7 +7,7 @@ import { ensurePcm, soundLibrary, type SoundInfo, type SoundLibrary } from '@/en
 import { assets, deleteAsset, type Asset, importFile } from '@/engine/media/assets';
 import { startRecording } from '@/engine/media/tools';
 import { duration } from '@/engine/model';
-import { canRecord, fetchJson, haptic } from '@/platform';
+import { canRecord, fetchJson, haptic, NetError } from '@/platform';
 import { addSound, importAll, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, nameOf, t, type Str } from '../i18n';
@@ -135,7 +135,7 @@ async function search(q: string, where: 'commons' | 'ov', more = false) {
       from = next;
     }
     found.value = { ...f, works: add(got), commons: next, busy: false };
-  } catch (e) { if (mine === turn) { console.error(e); found.value = { ...f, busy: false, err: soundError(e) }; } }
+  } catch (e) { if (mine === turn) { if (!(e instanceof NetError)) console.error(e); found.value = { ...f, busy: false, err: soundError(e) }; } } // a network that fails is no fault of the app
 }
 
 function Online({ words, use, saved }: { words: string; use(w: Work): void; saved(): void }) {
