@@ -612,6 +612,8 @@ FLOWS.fits = async () => {
           const q = e.getBoundingClientRect(), [l, r] = [...e.querySelectorAll(':scope > .tk > .fd > b')].map((b) => b.getBoundingClientRect()), more = e.dataset.more;
           if (more.includes('l') && Math.abs(l.left - q.left) > 1 || more.includes('r') && Math.abs(r.right - q.right) > 1) { out.push(`the shade is not at the end (${more}, ${Math.round(l.left - q.left)}, ${Math.round(q.right - r.right)}): ` + name(e)); break; }
         }
+        // a word in a button of a row has no box of its own: that is what it looks like when it shares its name with something else
+        for (const e of sheet.querySelectorAll('.seg button *, .chips button *')) if (!/, 0\)$|^transparent$/.test(getComputedStyle(e).backgroundColor) && e.getBoundingClientRect().width > 12) { out.push('a box in a button: ' + name(e.closest('button'))); break; }
         for (const k of sheet.querySelectorAll('.kbd .k')) { const q = k.getBoundingClientRect(); if (q.bottom > H || q.right > W + 1 || q.left < -1) { out.push('a key is cut off: ' + name(k)); break; } }
         const field = sheet.querySelector('.wr .ta'); if (field && field.clientWidth < 120) out.push(`only ${field.clientWidth} px to write in`);
         const under = document.querySelector('.ed .tp')?.getBoundingClientRect(); if (under?.width) for (const e of document.querySelectorAll('.ed .tp button')) { const q = e.getBoundingClientRect(); if (q.width && (q.right > under.right + 1 || q.left < under.left - 1)) { out.push('under the picture, cut off: ' + name(e)); break; } }

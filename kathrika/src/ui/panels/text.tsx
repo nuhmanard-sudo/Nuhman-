@@ -113,7 +113,7 @@ export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: str
 }
 
 /** The name of a keyboard, and what stands for it where the phone is held sideways and the text needs the width. */
-const Two = ({ l, s }: { l: string; s: ComponentChildren }) => <><span class="lg">{l}</span><span class="sh">{s}</span></>;
+const Two = ({ l, s }: { l: string; s: ComponentChildren }) => <><span class="way-l">{l}</span><span class="way-s">{s}</span></>;
 
 /** One text of a title as a plain field. Pasted FML code is turned into Malayalam here too. */
 export function WordField({ i }: { i: TextItem }) {

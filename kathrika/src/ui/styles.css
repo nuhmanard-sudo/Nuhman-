@@ -516,7 +516,7 @@ select.in{width:auto;padding-right:6px}
 .wr{display:flex;flex-direction:column;gap:8px}
 .ta{resize:none;font-size:18px;min-height:64px;max-height:120px}
 .tallta{min-height:130px;max-height:40vh}
-.kbm .seg{flex:1}.kbm .sh{display:none}
+.kbm .seg{flex:1}.way-s{display:none}
 .fml{font-size:12px;letter-spacing:.02em;border:1.500px solid currentColor;border-radius:6px;padding:3px 5px;line-height:1}
 .kb-s{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-height:40px;align-items:center}
 .kb-s button{flex:none;min-height:38px;padding:0 12px;border-radius:9px;background:var(--s2);font-size:17px}
@@ -697,7 +697,7 @@ body.kb .ed .pv{min-height:60px}
   .wr:has(.kbd) .kbm{padding:0}
   .wr .kbd{grid-column:1/-1;gap:4px}
   .wr .kbd .k{height:clamp(24px,calc((var(--vh,100dvh) - 158px - var(--sab))/5),46px)}
-  .kbm .lg{display:none}.kbm .sh{display:grid;place-items:center}.kbm .seg button{min-width:44px}
+  .way-l{display:none}.way-s{display:grid;place-items:center}.kbm .seg button{min-width:44px}
   .kbd .kb-s{min-height:30px;height:30px}.kbd .kb-s button{min-height:30px;font-size:15px}
 }
 @media (max-height:520px) and (orientation:landscape) and (max-width:740px){.ed:not(.full) .tm span{display:none}}
