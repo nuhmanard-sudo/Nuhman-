@@ -4,7 +4,7 @@ import { hearProject } from '@/engine/recognise/captions';
 import { Listener } from '@/engine/recognise/listener';
 import { bytesOf, modelFor, MODELS, placeOf, type ModelId, type Tongue } from '@/engine/recognise/models';
 import { Cancelled, NoRoom } from '@/engine/stop';
-import { db, freeBytes } from '@/lib/db';
+import { db, roomFor } from '@/lib/db';
 import { ownFile } from '@/lib/own';
 import { sha256Of } from '@/lib/sha256';
 import { fetchFile, isIOS, NetError, stayAwake } from '@/platform';
@@ -52,10 +52,10 @@ export function stopHearing() { stop?.abort(); listener?.end(); }
 /** The files of a model: from the phone, or from the internet the first time. Each is compared with the one that was tested before it is kept. */
 async function filesOf(m: ModelId, tell: (done: number) => void, s: AbortSignal): Promise<Record<string, Blob>> {
   const model = MODELS[m], all = bytesOf(model), out: Record<string, Blob> = {};
-  // What is fetched has to be kept, and the storage keeps a big file only while 100 MB stay free behind it (`fit` in db.ts). A phone without that room
+  // What is fetched has to be kept, and the storage keeps a big file only while much room stays free behind it (`roomFor` in db.ts). A phone without that room
   // is told so before anything is fetched: it would all come in vain, and again at every try
   const kept = await Promise.all(model.files.map((f) => db.get<Blob>('blobs', key(m, f.name)).catch(() => undefined))), lack = model.files.filter((f, k) => kept[k]?.size !== f.bytes);
-  if (lack.some((f) => f.bytes > 4e6) && ((await freeBytes()) ?? Infinity) < lack.reduce((n, f) => n + f.bytes, 0) + 100e6) throw new NoRoom();
+  if (!(await roomFor(lack.map((f) => f.bytes)))) throw new NoRoom();
   let had = 0;
   for (const f of model.files) {
     let b = await db.get<Blob>('blobs', key(m, f.name)).catch(() => undefined);
@@ -80,9 +80,10 @@ export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
   hearing.value = { step: 'get', done: 0, lines: 0 };
   const m = modelFor(t), own = (stop = new AbortController()), s = own.signal, t0 = performance.now(), since = () => ((performance.now() - t0) / 1000).toFixed(1);
   let began = t0, sleep = () => {}, mine: Listener | null = null;
-  thePlayer()?.pause();
-  try { localStorage.setItem('kathrika.speech', t); } catch { /* then it is asked again the next time */ }
   try {
+    // inside, so that whatever goes wrong here takes the mark away again: with the mark left standing, no run could ever begin again
+    thePlayer()?.pause();
+    try { localStorage.setItem('kathrika.speech', t); } catch { /* then it is asked again the next time */ }
     sleep = await stayAwake();
     if (s.aborted) throw new Cancelled();
     const files = await filesOf(m, (done) => { hearing.value = { step: 'get', done, lines: 0 }; }, s);

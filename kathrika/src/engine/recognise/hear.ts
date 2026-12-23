@@ -78,11 +78,11 @@ export function spread(text: string, from: number, to: number): Word[] {
 }
 
 /**
- * How many of `l` stay when the round at their end is taken down to one: up to eight of them that come again and again, at least `least` times and to
- * the very end, where the last one may be cut short. All of them when there is no such round.
+ * How many of `l` stay when the round at their end is taken down to one: up to `most` of them that come again and again, at least `least` times and
+ * to the very end, where the last one may be cut short. All of them when there is no such round.
  */
-function once(l: readonly string[], least: number): number {
-  for (let s = 0; s < l.length; s++) for (let k = 1; k <= 8 && (l.length - s) / k >= least - 0.5; k++) {
+function once(l: readonly string[], least: number, most = 8): number {
+  for (let s = 0; s < l.length; s++) for (let k = 1; k <= most && (l.length - s) / k >= least - 0.5; k++) {
     let same = true;
     for (let i = s + k; i < l.length && same; i++) same = l[i] === l[i - k] || (i === l.length - 1 && l[i - k].startsWith(l[i]));
     if (same) return s + k;
@@ -97,7 +97,7 @@ function once(l: readonly string[], least: number): number {
  */
 export function unstuck(text: string, least = 4): string {
   const w = text.replace(/\uFFFD+$/, '').split(/\s+/).filter(Boolean), words = w.slice(0, once(w, least)), last = [...(words.pop() ?? '')];
-  return [...words, last.slice(0, once(last, least)).join('')].join(' ');
+  return [...words, last.slice(0, once(last, least, 32)).join('')].join(' '); // a round inside one word is a word of the round, which has more letters than a round has words
 }
 
 const count = (s: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].length;

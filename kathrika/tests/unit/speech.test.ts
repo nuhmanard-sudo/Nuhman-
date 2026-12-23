@@ -84,6 +84,7 @@ describe('words and lines', () => {
     expect(unstuck(`we have${' a nine'.repeat(11)}`)).toBe('we have a nine');
     expect(unstuck(`so we need${' to be able'.repeat(17)} to be`)).toBe('so we need to be able');
     expect(unstuck(`n${'air'.repeat(103)}`)).toBe('nair');
+    expect(unstuck(`ഇന്ന് ${'അനുവദിക്കും'.repeat(12)}`)).toBe('ഇന്ന് അനുവദിക്കും'); // a whole word that goes round inside one endless word
     expect(unstuck(`${'ശിം'.repeat(34)}ശി`)).toBe('ശിം');
     expect(unstuck(`${'പാപ്'.repeat(51)}പ\uFFFD`)).toBe('പാപ്');
     expect(unstuck('ഇന്ന് നല്ല നേരേ നേരേ നേരേ നേരേ')).toBe('ഇന്ന് നല്ല നേരേ');

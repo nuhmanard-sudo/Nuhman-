@@ -957,6 +957,11 @@ FLOWS.speech = async () => {
   await page.locator('.hear .btn.pri').evaluate((b) => { b.click(); b.click(); });
   check(/could not be loaded/.test(await said()) && asked.length === 1 && await u.count('.hear-n', 0), 'a second tap at the same moment starts nothing of its own', asked.join());
   check(!(await faults()).some((x) => /gone|NetError/.test(x)), 'a file that cannot be fetched is trouble of the network, and is not written down as a fault of the app', (await faults()).join(' | '));
+  // Stop while the phone is still being asked to keep its screen on: the run ends there, and nothing is fetched
+  await page.evaluate(() => { Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => new Promise((ok) => setTimeout(() => ok({ release: async () => {} }), 700)) } }); });
+  asked.length = 0; await page.locator('.hear .btn.pri').click(); await page.locator('.hear-n .btn').click(); await u.wait(1000);
+  check(!asked.length && await u.count('.hear-n', 0) && await page.locator('.hear .btn.pri').count() === 1 && !await page.locator('.toast').count(), 'Stop during the first wait ends the run before anything is fetched', asked.join());
+  await page.evaluate(() => { delete navigator.wakeLock; });
   // a phone that has no room for a model
   there = true; asked.length = 0;
   await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => 150e6 }); });

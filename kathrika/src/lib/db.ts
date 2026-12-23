@@ -104,6 +104,8 @@ export const roomRules = (r: Partial<RoomRules>) => { rules = { ...rules, ...r }
 const soonest = <T>(job: Promise<T>, none: T): Promise<T> => Promise.race([job.catch(() => none), pause(2000).then(() => none)]);
 /** Free bytes of the phone, where that is known. */
 export const freeBytes = () => soonest(rules.left(), undefined);
+/** Whether files of these sizes, stored one after the other, would all be let in. For whoever has to fetch them first. */
+export const roomFor = async (sizes: number[]) => !sizes.some((s) => s > BIG) || ((await freeBytes()) ?? Infinity) >= sizes.reduce((n, s) => n + s, 0) + MUCH;
 const useReserve = async () => { const had = await soonest(rules.reserve(), false); if (had) brim.value = true; return had; };
 
 const sizeOf = (v: unknown) => (v instanceof Blob ? v.size : 0);
