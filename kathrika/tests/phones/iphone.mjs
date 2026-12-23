@@ -96,21 +96,21 @@ const u = {
   /** The menu of a file field, then Photos: the clip, and the button that says yes. True when the editor opens. */
   async pick(sel) {
     await u.tap(sel); await sleep(2500); await u.shot('menu');
-    const there = () => run(() => !!document.querySelector('.ed'));
-    let chosen = false;
+    const there = () => run(() => !!document.querySelector('.ed')), button = (...names) => native(`type == 'XCUIElementTypeButton' AND label IN {${names.map((n) => `'${n}'`).join(', ')}} AND visible == 1`);
+    // every look at the phone's own screen takes a slow Mac half a minute, so each one looks for one thing only
+    let step = 0;
     for (let i = 0; i < 14 && !await there(); i++) {
-      const menu = await native("type == 'XCUIElementTypeButton' AND label IN {'Photo Library', 'Photos'} AND visible == 1");
-      if (menu.length) { await menu[0].tap(); await sleep(4000); await u.shot('picker'); continue; }
-      if (!chosen) {
+      if (step === 0) { const menu = await button('Photo Library'); if (menu.length) { await menu[0].tap(); step = 1; await sleep(4000); await u.shot('picker'); } }
+      else if (step === 1) {
         const l = await native("type IN {'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND label BEGINSWITH[c] 'video'");
-        if (l.length) { log('in the picker:', l.map((x) => x.says).join(' | ').slice(0, 300)); await l[l.length - 1].tap(); chosen = true; await sleep(1500); await u.shot('picked'); continue; }
-        log('on the screen:', (await native("type IN {'XCUIElementTypeButton', 'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND visible == 1")).map((x) => x.says).filter(Boolean).join(' | ').slice(0, 600));
-      } else { const yes = await native("type == 'XCUIElementTypeButton' AND label IN {'Add', 'Done', 'Choose', 'Select'} AND visible == 1"); if (yes.length) await yes[0].tap(); }
-      await sleep(2500);
+        if (l.length) { log('in the picker:', l.map((x) => x.says).join(' | ').slice(0, 300)); await l[l.length - 1].tap(); step = 2; await sleep(1500); await u.shot('picked'); }
+      } else { const yes = await button('Add', 'Done', 'Choose', 'Select'); if (yes.length) await yes[0].tap(); }
+      await sleep(2000);
     }
     if (await there()) return true;
     await u.shot('picker-stuck');
-    for (const no of (await native("type == 'XCUIElementTypeButton' AND label IN {'Cancel', 'Close'} AND visible == 1")).slice(0, 1)) await no.tap();
+    log(`got as far as step ${step}. On the screen:`, (await native("type IN {'XCUIElementTypeButton', 'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND visible == 1")).map((x) => x.says).filter(Boolean).join(' | ').slice(0, 900));
+    for (const no of (await button('Cancel', 'Close')).slice(0, 1)) await no.tap();
     await sleep(2000);
     return false;
   },
