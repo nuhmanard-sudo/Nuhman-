@@ -129,6 +129,9 @@ Without ads, you as the maker collect nothing. What is left to answer in Google'
 online music, whose words go to those two sites when somebody taps on it. Both forms explain when such a search has to be named. If the app ever
 starts to send more, these answers have to change first. That is so as soon as it has ads: see [below](#ads).
 
+Apple also wants to know why an app asks how much of the phone is free. The answers are in `ios/App/App/PrivacyInfo.xcprivacy`: to see whether a film fits, to say so,
+and for the problem report. If you ever compile in something else that Apple's upload names as missing there, this is the file.
+
 ## Ads
 
 The two phone apps can show ads from Google AdMob. There are two kinds, and no others:

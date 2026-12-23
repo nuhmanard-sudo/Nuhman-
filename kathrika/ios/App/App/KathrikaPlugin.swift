@@ -20,6 +20,8 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "saveToGallery", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "awake", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "room", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "reserve", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "given", returnType: CAPPluginReturnPromise)
     ]
 
@@ -214,6 +216,52 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
             UIApplication.shared.isIdleTimerDisabled = on
         }
         call.resolve()
+    }
+
+    /// How much of the phone is free, and how often a film is on it while it is being saved. Why the app asks for this stands in PrivacyInfo.xcprivacy.
+    @objc func room(_ call: CAPPluginCall) {
+        let (free, all) = Self.freeAndAll()
+        guard all > 0 else {
+            call.reject("The phone does not say how much room it has", "FAILED")
+            return
+        }
+        call.resolve(["free": free, "all": all, "copies": 2])
+    }
+
+    /// Puts some room aside while the phone has plenty. With `use` it goes, so that the last changes still fit on a phone that is full.
+    @objc func reserve(_ call: CAPPluginCall) {
+        work(call) {
+            let use = call.getBool("use") ?? false
+            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            var file = dir.appendingPathComponent("reserve", isDirectory: false)
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            var freed = false
+            if use {
+                freed = size > 0 && (try? FileManager.default.removeItem(at: file)) != nil
+            } else if size < Self.aside, Self.freeAndAll().free > Self.plenty {
+                var some = Data(count: Self.aside)
+                some.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) -> Void in // nothing that takes less room than it is long
+                    if let start = bytes.baseAddress { arc4random_buf(start, bytes.count) }
+                }
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try some.write(to: file)
+                var facts = URLResourceValues()
+                facts.isExcludedFromBackup = true
+                try file.setResourceValues(facts)
+            }
+            call.resolve(["freed": freed])
+        }
+    }
+
+    private static let aside = 16 << 20
+    private static let plenty = 1_000_000_000.0
+
+    /// The phone makes room by itself for what somebody wants to keep, by clearing what apps can fetch again. That counts as free, too.
+    private static func freeAndAll() -> (free: Double, all: Double) {
+        let here = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] // a new address each time: one that has been asked before remembers the answer
+        guard let facts = try? here.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey]) else { return (0, 0) }
+        let now = Double(facts.volumeAvailableCapacity ?? 0), cleared = Double(facts.volumeAvailableCapacityForImportantUsage ?? 0)
+        return (max(now, cleared), Double(facts.volumeTotalCapacity ?? 0))
     }
 
     private func work(_ call: CAPPluginCall, _ job: @escaping () throws -> Void) {

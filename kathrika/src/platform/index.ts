@@ -249,9 +249,9 @@ export async function stayAwake(): Promise<() => void> {
   try { const l = await navigator.wakeLock.request('screen'); return () => void l.release().catch(() => {}); } catch { return () => {}; }
 }
 
-/** Free bytes on the phone, and whether its web view leaves what is stored alone when they run out. */
-export interface Room { free: number; all: number; /** How often a film is on the phone while it is being saved. */ copies: number; kept: boolean; how: string }
-/** Only the Android app can tell. */
+/** Free bytes on the phone. Android's web view may clear what is stored when they run out: `kept` says whether it leaves the projects alone, and `how` how that came about. */
+export interface Room { free: number; all: number; /** How often a film is on the phone while it is being saved. */ copies: number; kept?: boolean; how?: string }
+/** Only the two phone apps can tell. */
 export const room = async (): Promise<Room | null> => { const k = cap()?.Plugins.Kathrika; return k?.room ? ((await k.room()) as Room) : null; };
 
 /** Some room that the app puts aside on the phone while there is plenty. `use` lets go of it, and says whether there was any. */

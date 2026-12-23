@@ -54,7 +54,7 @@ async function facts(): Promise<string> {
     `Screen ${innerWidth} x ${innerHeight} (${devicePixelRatio.toFixed(2)}), ${nav.hardwareConcurrency ?? '?'} cores${nav.deviceMemory ? `, ${nav.deviceMemory} GB of memory` : ''}, language ${lang.peek()}`,
     gl ? `Graphics ${String(gl.getParameter(more?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER))}, up to ${gl.getParameter(gl.MAX_TEXTURE_SIZE)}` : 'Graphics: none',
     `Films: ${writes ?? 'no answer'}`,
-    `Storage ${stored?.quota ? phone ? `${gb(stored.usage)}, ${gb(phone.free)} of ${gb(phone.all)} free on the phone` : `${gb(stored.usage)} of ${gb(stored.quota)}` : 'unknown'}, ${!durable ? 'not kept' : phone ? `${phone.kept ? 'safe' : 'may be cleared when the phone is full'} (${phone.how})` : kept ? 'kept' : 'may be cleared by the browser'}${waiting.peek() ? ', no room for the latest changes' : ''}`,
+    `Storage ${stored?.quota ? gb(stored.usage) + (phone?.how ? '' : ` of ${gb(stored.quota)}`) : 'unknown'}${phone ? `, ${gb(phone.free)} of ${gb(phone.all)} free on the phone` : ''}, ${!durable ? 'not kept' : phone?.how ? `${phone.kept ? 'safe' : 'may be cleared when the phone is full'} (${phone.how})` : kept ? 'kept' : 'may be cleared by the browser'}${waiting.peek() ? ', no room for the latest changes' : ''}`,
     ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     `Projects: ${all.length}${p ? `. The last one: ${shapeOf(p)}` : ''}`,

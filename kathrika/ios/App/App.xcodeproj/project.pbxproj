@@ -20,6 +20,7 @@
 		6B41A7D22F0C9E3100C5D8A1 /* KathrikaPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B41A7D12F0C9E3100C5D8A1 /* KathrikaPlugin.swift */; };
 		6B41A7D52F0C9E3100C5D8A1 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6B41A7D32F0C9E3100C5D8A1 /* InfoPlist.strings */; };
 		6B41A7D72F0C9E3100C5D8A1 /* AdsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B41A7D62F0C9E3100C5D8A1 /* AdsPlugin.swift */; };
+		6B41A7E02F0C9E3100C5D8A1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6B41A7DF2F0C9E3100C5D8A1 /* PrivacyInfo.xcprivacy */; };
 		6B41A7DD2F0C9E3100C5D8A1 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 6B41A7DB2F0C9E3100C5D8A1 /* GoogleMobileAds */; };
 		6B41A7DE2F0C9E3100C5D8A1 /* GoogleUserMessagingPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 6B41A7DC2F0C9E3100C5D8A1 /* GoogleUserMessagingPlatform */; };
 /* End PBXBuildFile section */
@@ -39,6 +40,7 @@
 		6B41A7D12F0C9E3100C5D8A1 /* KathrikaPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KathrikaPlugin.swift; sourceTree = "<group>"; };
 		6B41A7D42F0C9E3100C5D8A1 /* ml */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = ml; path = ml.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		6B41A7D62F0C9E3100C5D8A1 /* AdsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdsPlugin.swift; sourceTree = "<group>"; };
+		6B41A7DF2F0C9E3100C5D8A1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		6B41A7D82F0C9E3100C5D8A1 /* ads.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = ads.xcconfig; path = ../../ads.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -86,6 +88,7 @@
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
+				6B41A7DF2F0C9E3100C5D8A1 /* PrivacyInfo.xcprivacy */,
 				6B41A7D32F0C9E3100C5D8A1 /* InfoPlist.strings */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
@@ -165,6 +168,7 @@
 			files = (
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				6B41A7D52F0C9E3100C5D8A1 /* InfoPlist.strings in Resources */,
+				6B41A7E02F0C9E3100C5D8A1 /* PrivacyInfo.xcprivacy in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
