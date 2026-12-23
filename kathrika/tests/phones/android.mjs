@@ -61,9 +61,26 @@ function screen() {
   return [...xml.matchAll(/<node ([^>]*)>/g)].map((m) => { const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), [l, t, r, b] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number); return { ...a, says: a.text || a['content-desc'] || '', x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t }; });
 }
 const touch = (x, y) => sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
+/** Android asks what to do with an app that does not answer for a while, and a simulated phone on a busy machine has such moments. It is told to wait, as somebody would,
+ *  and what the app was doing is written down. */
+async function patience() {
+  const wait = screen().find((n) => n['resource-id'] === 'android:id/aerr_wait');
+  if (!wait) return;
+  console.log("     the phone says that the app isn't responding, and is told to wait. It says why:");
+  console.log(sh("dumpsys activity lastanr 2> /dev/null | grep -E 'Reason|ANR in|Load:' | head -5; dumpsys activity lastanr-traces 2> /dev/null | grep -A 24 -m1 '^\"main\"' || true").replace(/^/gm, '       ').slice(0, 3000));
+  touch(wait.x, wait.y); await sleep(2500);
+}
+const asks = () => sh('dumpsys window 2> /dev/null | grep mCurrentFocus || true').includes('Not Responding');
 /** Where the page starts on the screen: with older web views it is below the clock and not behind it. */
 let corner = [0, 0];
-function aim() { const n = screen().find((x) => x.class === 'android.webkit.WebView' && x.package === APP); if (n) corner = [n.x - n.w / 2, n.y - n.h / 2]; console.log(`     the page starts at ${corner} on the screen${n ? '' : ' (not seen, so this is a guess)'}`); }
+async function aim() {
+  for (let k = 0; k < 12; k++) {
+    const n = screen().find((x) => x.class === 'android.webkit.WebView' && x.package === APP);
+    if (n) { corner = [n.x - n.w / 2, n.y - n.h / 2]; return console.log(`     the page starts at ${corner} on the screen`); }
+    await patience(); await sleep(1500);
+  }
+  console.log(`     the page starts at ${corner} on the screen (not seen, so this is a guess)`);
+}
 /** What is in front. */
 const front = () => sh("dumpsys activity activities 2> /dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
 
@@ -74,6 +91,7 @@ const u = {
     let at = null;
     for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? '', true); if (!at) await sleep(250); }
     if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
+    if (asks()) await patience();
     await sleep(150); // it may have scrolled into view
     at = await run(FIND, sel, text ?? '', true) ?? at;
     touch(at[0] + corner[0], at[1] + corner[1]); await sleep(600);
@@ -133,13 +151,7 @@ const u = {
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong. */
   why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
 };
-const style = (css) => `() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.append(s); }`;
-/** For one run only: the same page with one thing taken out. */
-const TRIES = {
-  nomask: style('[data-more]{-webkit-mask-image:none!important;mask-image:none!important}'), noround: style('[data-more]{border-radius:0!important}'), nocontainer: style('*{container-type:normal!important}'),
-  noscroll: `() => { for (const f of ['scrollTo', 'scrollIntoView']) { const was = Element.prototype[f]; Element.prototype[f] = function (o) { return was.call(this, { ...o, behavior: 'instant' }); }; } }`,
-};
-async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); aim(); if (TRIES[process.env.TRY]) await run(TRIES[process.env.TRY]); }
+async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); await aim(); }
 
 const clip = join(out, 'clip.mp4');
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=720x1280:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=6:r=48000', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-shortest', clip]);
