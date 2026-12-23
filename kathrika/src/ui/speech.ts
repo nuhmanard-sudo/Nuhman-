@@ -88,10 +88,14 @@ export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
     const files = await filesOf(m, (done) => { hearing.value = { step: 'get', done, lines: 0 }; }, s);
     void lookForModels();
     hearing.value = { step: 'load', done: 0, lines: 0 };
+    // A model needs much memory, and a phone that runs short of it ends the page without a word. What stands here then is all that the report of a
+    // problem can say about it; a run that ends writes its own line over this one
+    noteRun(`${m}: not ended. The app was closed, or the phone closed it, while the model was being loaded`);
     mine = listener = new Listener();
     await mine.start(m, files, m === 'koyal' ? await ownFile('speech/nemo80.onnx') : undefined);
     if (s.aborted) throw new Cancelled();
     hearing.value = { step: 'hear', done: 0, lines: 0 };
+    noteRun(`${m}: not ended. The app was closed, or the phone closed it, while the model listened`);
     const ready = (performance.now() - began) / 1000;
     began = performance.now();
     const { cues, secs } = await hearProject(p, mine, t === 'en', (done, lines) => { hearing.value = { step: 'hear', done, lines }; }, s);

@@ -17,6 +17,7 @@ import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
 import { receive } from './ui/receive';
 import { reporting } from './ui/report';
+import { hearing } from './ui/speech';
 import { sharing } from './ui/share';
 import { ask, busy, chooseNone, closeProject, full, hush, leave, levels, multi, panel, prefs, project, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
@@ -82,9 +83,10 @@ void clearFilms(native() ? 0 : 864e5); // in a browser another window may be sho
 render(<App />, document.getElementById('app')!);
 
 const light = computed(() => prefs.value.light), sharp = computed(() => prefs.value.preview === 'high');
-dutyIs(() => (exporting.peek() || filming.peek() || busy.peek() ? 'stop' : cutting.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
+// a speech model takes most of the memory a page may have: nothing else is begun beside it
+dutyIs(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() ? 'stop' : cutting.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
 needsScreen(isIOS);
-cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || document.hidden ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
+cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() || document.hidden ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
 effect(() => { void screen.value; void exporting.value; void filming.value; void reporting.value; hush(); });
 effect(() => { void useLight(light.value); });
 effect(() => useFiles(sharp.value));
