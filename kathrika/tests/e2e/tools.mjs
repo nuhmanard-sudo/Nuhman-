@@ -259,6 +259,14 @@ for (const s of packs) {
   heard.push([s.id, +(off / all).toFixed(4), own.length - want.length]);
 }
 check(heard.length === 15 && heard.every(([, off, n]) => off < 0.02 && Math.abs(n) <= 24), 'recorded sounds are whole and begin at once', JSON.stringify(heard.sort((a, b) => b[1] - a[1]).slice(0, 3)));
+// inside an iPhone app a sound file only comes when a piece of it is asked for
+const piece = await page.evaluate(async () => {
+  const get = window.fetch, s = (await K.pcm.soundLibrary()).sfx.filter((x) => x.at)[1];
+  window.fetch = (what, how) => (/\/sounds\//.test(what) && !how?.headers?.range ? Promise.reject(new TypeError('Load failed')) : get(what, how));
+  const p = await K.pcm.ensurePcm('sfx:' + s.id).catch((e) => e.message); window.fetch = get;
+  return [s.dur, p.len ? p.len / p.sr : p];
+});
+check(Math.abs(piece[0] - piece[1]) < 0.01, 'they also come where only pieces of files can be had, as inside an iPhone app', piece.join(' '));
 
 /* ---- a nested project exports exactly, and plays */
 const ex = await page.evaluate(async () => { const r = await K.exp.exportProject(N, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), missing: r.missing }; });

@@ -104,12 +104,21 @@ async function load(id: Id): Promise<Pcm> {
 /** The packs used last. Sounds beside each other in the list share one, so trying them out in turn loads it once. */
 const packs = new Map<string, Promise<ArrayBuffer>>();
 function pack(file: string): Promise<ArrayBuffer> {
-  const p = packs.get(file) ?? fetch(new URL(`sounds/${file}.mp3`, document.baseURI)).catch(() => null).then((r) => { if (!r?.ok) throw new Error('no-net'); return r.arrayBuffer(); });
+  const p = packs.get(file) ?? fetchPack(file);
   packs.delete(file);
   packs.set(file, p);
   p.catch(() => packs.delete(file));
   if (packs.size > 4) packs.delete(packs.keys().next().value!);
   return p;
+}
+/** Inside an iPhone app a sound file that is asked for in the usual way comes without a word on whether all went well, and counts as failed.
+ *  Asked for as a piece it comes properly, so the second try is for the piece that is all of it. */
+async function fetchPack(file: string): Promise<ArrayBuffer> {
+  for (const ask of [undefined, { headers: { range: 'bytes=0-' } }]) {
+    const b = await fetch(new URL(`sounds/${file}.mp3`, document.baseURI), ask).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    if (b) return b;
+  }
+  throw new Error('no-net');
 }
 /** Silence that MP3 puts in front: 576 samples from the encoder, 529 from the decoder. Most browsers take it away themselves. */
 const MP3_LEAD = 1105;
