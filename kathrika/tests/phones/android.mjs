@@ -285,7 +285,9 @@ async function brim(drafts) {
   };
   await drafts(); await u.tap('.draft .dr-o'); await until(() => !!document.querySelector('.ed .title'));
   const a = await fill(1), one = await name('Into what was put aside'); await u.shot('brim');
-  check(!one.waits && /almost full/.test(one.says), 'without any room the last changes go into what was put aside', `${a} MB free, afterwards ${await free()} MB; the app says: ${one.says}`);
+  // Android may clear what apps can fetch again just then. Then the change fits without what was put aside, and nothing has to be said
+  const aside = /almost full/.test(one.says), there = one.says.split('stored are ')[1].includes('Into what was put aside');
+  check(!one.waits && (aside || there), aside ? 'without any room the last changes go into what was put aside' : 'the last changes are saved all the same, because the phone had made room by itself', `${a} MB free, afterwards ${await free()} MB; the app says: ${one.says}`);
   // the phone now clears what it can do without, so whatever becomes free is taken at once until the app has said something
   const taker = 'i=0; while [ -e /data/local/tmp/taking ]; do l=$(df -k /data | tail -1 | awk "{print \\$4}"); if [ "$l" -gt 1700 ]; then fallocate -l $(((l - 1500) * 1024)) /data/local/tmp/full-more-$i; i=$((i + 1)); fi; sleep 0.2; done';
   const b = await fill(2); sh(`touch /data/local/tmp/taking; nohup sh -c '${taker}' > /dev/null 2>&1 &`);
