@@ -28,13 +28,35 @@ final class Gallery {
     /** Galleries whose names do not say what they are: Huawei's, Honor's, and Google's small one on phones with little memory. */
     private static final String[] ALSO = { "com.huawei.photos", "com.hihonor.photos", "com.google.android.apps.photosgo" };
 
-    /** What request() did the last time, for the report of a problem. */
-    private static volatile String last = "";
-
     private Gallery() {}
 
-    /** The request for the phone's gallery, or null when no app on this phone answers it. */
+    /** The request for the phone's gallery, or null when this phone has none to ask. */
     static Intent request(Context context, boolean images, boolean videos) {
+        return find(context, images, videos).to;
+    }
+
+    /** Where photos and videos come from on this phone, in words, for the report of a problem. */
+    static String describe(Context context) {
+        return find(context, true, true).says;
+    }
+
+    /** The request for Android's file browser. */
+    static Intent files(boolean images, boolean videos) {
+        return new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(images && videos ? "*/*" : videos ? "video/*" : "image/*");
+    }
+
+    private static final class Found {
+
+        final Intent to;
+        final String says;
+
+        Found(Intent to, String says) {
+            this.to = to;
+            this.says = says;
+        }
+    }
+
+    private static Found find(Context context, boolean images, boolean videos) {
         // "image/* video/*" is no kind that Android knows, but galleries do: they show both, and Android takes it to whoever shows pictures
         String kind = images && videos ? "image/* video/*" : videos ? "video/*" : "image/*";
         Intent pick = new Intent(Intent.ACTION_PICK).setType(kind).putExtra(Intent.EXTRA_LOCAL_ONLY, true);
@@ -47,30 +69,13 @@ final class Gallery {
             cameWithPhone[i] = (all.get(i).activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
         }
         String own = choose(names, cameWithPhone), answer = String.join(", ", names);
-        if (galleries(names) == 0) {
-            last = "no gallery of its own on this phone" + (names.length == 0 ? "" : " (only " + answer + ")") + ", so Android's picker";
-            return null;
-        }
-        if (own == null) {
-            // several, and none is the phone's own: Android asks, or takes the one that the person has chosen for good
-            last = "whichever Android takes of " + answer;
-            return pick;
-        }
+        if (galleries(names) == 0) return new Found(null, "no gallery of its own on this phone" + (names.length == 0 ? "" : " (only " + answer + ")") + ", so Android's picker");
+        // several, and none is the phone's own: Android asks, or takes the one that the person has chosen for good
+        if (own == null) return new Found(pick, "whichever Android takes of " + answer);
         // the usual way to ask for several files at once, which galleries know best
         Intent get = new Intent(Intent.ACTION_GET_CONTENT).setType(images && videos ? "*/*" : kind).putExtra(Intent.EXTRA_LOCAL_ONLY, true).setPackage(own);
         boolean usual = !apps.queryIntentActivities(get, PackageManager.MATCH_DEFAULT_ONLY).isEmpty();
-        last = own + (usual ? ", asked for files" : ", asked to pick") + (names.length > 1 ? "; of " + answer : "");
-        return usual ? get : pick.setPackage(own);
-    }
-
-    /** The request for Android's file browser. */
-    static Intent files(boolean images, boolean videos) {
-        last = "the file browser";
-        return new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(images && videos ? "*/*" : videos ? "video/*" : "image/*");
-    }
-
-    static String last() {
-        return last;
+        return new Found(usual ? get : pick.setPackage(own), own + (usual ? ", asked for files" : ", asked to pick") + (names.length > 1 ? "; of " + answer : ""));
     }
 
     /** Which of the apps that answer is the phone's own gallery. null when that cannot be said. */

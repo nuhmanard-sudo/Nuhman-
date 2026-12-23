@@ -15,7 +15,7 @@ import { adFacts } from './ads';
 import { Icon } from './icons';
 import { lang, t } from './i18n';
 import { lookForModels, speechFacts } from './speech';
-import { say, sayKept, thePlayer, whole } from './state';
+import { prefs, say, sayKept, thePlayer, whole } from './state';
 import { Trial } from './trial';
 
 export const reporting = signal(false);
@@ -63,7 +63,7 @@ async function facts(): Promise<string> {
     ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     ...(speechFacts() ? [`Captions from speech: ${speechFacts()}`] : []),
-    ...(from ? [`Photos and videos: ${from}`] : []),
+    ...(from ? [`Photos and videos: ${prefs.peek().pick === 'android' ? "Android's picker, as chosen in the settings; otherwise " : ''}${from}`] : []),
     `Projects: ${all.length}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
     ...(trial.peek() ? ['', `Test of this phone, ${when(trial.peek()!.at)}`, ...trialFacts()] : []),
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),

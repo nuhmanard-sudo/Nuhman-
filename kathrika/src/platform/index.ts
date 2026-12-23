@@ -260,7 +260,7 @@ export const reserve = async (use = false): Promise<boolean> => { const k = cap(
 
 /** How the phone feels: its battery in degrees, what the phone itself says about its warmth (0 is fine; Android goes up to 6, an iPhone to 3), how full the battery is, and its memory. */
 export interface Condition { battery?: number; heat?: number; level?: number; plugged?: boolean; free?: number; memory?: number }
-/** Android: which app the phone's gallery is, as the app found out the last time it asked for photos or videos. */
+/** Android: which app the phone's gallery is, and how the app asks it for photos and videos. */
 export const pickedFrom = async (): Promise<string> => { const k = cap()?.Plugins.Kathrika; return k?.pictures ? String(((await k.pictures()) as { says?: string }).says ?? '') : ''; };
 export const condition = async (): Promise<Condition | null> => { const k = cap()?.Plugins.Kathrika; return k?.condition ? ((await k.condition()) as Condition) : null; };
 

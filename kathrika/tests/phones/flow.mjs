@@ -227,6 +227,7 @@ export async function use(u) {
   /** The video of this test, with nothing chosen and nothing open. */
   const editor = async () => {
     if (await u.run(there, '.xp')) await leave(); // something went wrong there
+    for (let i = 0; i < 4 && await u.run(there, '.sheet'); i++) await back(); // a list that the step before left open lies over the tools
     for (let i = 0; i < 8 && !await u.run(FIND, '.ed .tool', 'Text'); i++) if (await u.run(there, '.hero')) await open('.ed .it', '.draft .dr-o'); else await back();
   };
   const home = async () => { for (let i = 0; i < 10 && !await u.run(() => !!document.querySelector('.hero') && !document.querySelector('.ed, .cam')); i++) await back(); };
