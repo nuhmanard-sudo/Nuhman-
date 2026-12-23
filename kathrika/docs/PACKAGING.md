@@ -154,10 +154,11 @@ change that in the phone's settings, under **Apps → Kathrika**. Phones without
 - **Android:** a page that asks for pictures gets Android's own photo picker, which looks like Google Photos and shows only a few of the phone's folders. People
   look for their clips in the gallery that came with the phone, so the app asks that one (`Gallery.java`, `FilePicker.java`): Samsung's, Xiaomi's, Oppo's and so on.
   Where a phone has no gallery of its own, as those with Google Photos alone, Android's picker opens as before. It also opens when the gallery cannot be opened,
-  and for photos and videos together where several galleries are installed and none of them came with the phone: Android could only be asked for both with a
+  and for photos and videos together where a phone has several galleries and none of them can be told to be its own: Android could only be asked for both with a
   made-up kind, which some galleries take for photos alone. **Files** in the list for adding opens Android's file browser with every folder, and in the settings
-  somebody can go back to Android's picker. A gallery that hands over only one file a visit cannot fill a collage or a split screen: the app says so then, and
-  names these two ways to take several. "Report a problem" names the app that answered.
+  somebody can go back to Android's picker. A gallery that hands over only one file a visit cannot fill a collage or a split screen: when only one file
+  comes for one of them, the app says that two or more are needed, and that Android's picker in the settings takes several. "Report a problem" names the
+  app that answered.
   The app needs no permission for any of this, because it never looks into the phone's pictures itself: it gets only what somebody chooses. A gallery inside the
   app, as some editors have, would need the permission to read all photos and videos, which Google Play gives only after a declaration and a review.
 - **iPhone:** the phone's own list opens, with the photo library, the camera and Files.

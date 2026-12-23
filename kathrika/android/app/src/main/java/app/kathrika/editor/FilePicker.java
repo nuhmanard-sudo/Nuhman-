@@ -48,8 +48,10 @@ class FilePicker extends BridgeWebChromeClient {
     @Override
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> page, FileChooserParams asked) {
         ValueCallback<Uri[]> answer = (files) -> {
-            KathrikaPlugin.chose(files);
-            page.onReceiveValue(files);
+            // a list may hold an entry without an address, whoever read the answer: the page gets only what it can open
+            Uri[] real = usable(files);
+            KathrikaPlugin.chose(real);
+            page.onReceiveValue(real);
         };
         boolean images = false, videos = false, more = false, files = false, picker = false;
         for (String kind : asked.getAcceptTypes()) {
@@ -93,6 +95,14 @@ class FilePicker extends BridgeWebChromeClient {
         opener.launch(to);
         waiting = answer;
         return true;
+    }
+
+    /** A list without its empty entries, or null when nothing is left. */
+    private static Uri[] usable(Uri[] files) {
+        if (files == null) return null;
+        List<Uri> real = new ArrayList<>();
+        for (Uri one : files) if (one != null) real.add(one);
+        return real.isEmpty() ? null : real.toArray(new Uri[0]);
     }
 
     /** The files in an answer. null when nothing was chosen or nothing of it can be used: an answer may come without anything in it, and a list with an entry that has no address. */
