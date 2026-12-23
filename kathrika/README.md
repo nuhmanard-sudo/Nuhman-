@@ -63,6 +63,9 @@ npx vite build --mode page    # the same for a claude.ai page, in dist-page/
 
 The browser tests need [Playwright](https://playwright.dev) with Chromium, and ffmpeg. Phones only allow the camera and the microphone on pages with https.
 
+The Android app runs in the web view of the phone, which is often an older Chrome. `CHROME=<path to its program> npm run e2e` runs the browser tests in one: Google keeps every version at
+`https://storage.googleapis.com/chrome-for-testing-public/<version>/linux64/chrome-linux64.zip`. Version 133.0.6943.141, for one, showed two faults that newer ones do not have.
+
 | Folder | What is in it |
 | --- | --- |
 | `src/engine` | The project format (`model.ts`), all editing steps (`ops.ts`), drawing with WebGL2 (`gl/`), video and sound (`media/`, `audio/`), cutting out people and things (`cut/`), export |

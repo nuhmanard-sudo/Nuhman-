@@ -5,7 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-export const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const play = createRequire(import.meta.url)('playwright'), other = process.env.CHROME ? { executablePath: process.env.CHROME } : {};
+export const { devices } = play;
+/** The installed browser, or with CHROME=<path> another one: an old one, for example, as phones have it that get no updates. */
+export const chromium = { launch: (o) => play.chromium.launch({ ...other, ...o }), launchPersistentContext: (dir, o) => play.chromium.launchPersistentContext(dir, { ...other, ...o }) };
 export const root = new URL('../..', import.meta.url).pathname;
 
 /** `also`: more files that are looked through for packages at the start. Those that only a worker uses are found too late otherwise. */
