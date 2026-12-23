@@ -6,6 +6,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { request } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
@@ -29,9 +30,14 @@ const films = () => (existsSync(photos) ? readdirSync(photos, { recursive: true 
 
 /* ---- the messages to Appium */
 let session = '', view = '', shots = 0;
+/** `fetch` gives up when there is no answer within five minutes. A slow Mac needs longer to get the helper on the phone ready. */
+const post = (method, url, body) => new Promise((ok, no) => {
+  const q = request(url, { method, agent: false, timeout: 1500000, headers: { 'content-type': 'application/json', ...(body && { 'content-length': Buffer.byteLength(body) }) } }, (r) => { let s = ''; r.setEncoding('utf8').on('data', (d) => { s += d; }).on('end', () => ok([r.statusCode, s])).on('error', no); });
+  q.on('timeout', () => q.destroy(new Error('Appium gave no answer for 25 minutes'))).on('error', no).end(body);
+});
 async function ask(method, path, body) {
-  const r = await fetch(SERVER + (session ? `/session/${session}` : '') + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(1200000) }), { value } = await r.json();
-  if (!r.ok) throw new Error(`${value?.error ?? r.status}: ${String(value?.message ?? '').slice(0, 300)}`);
+  const [code, said] = await post(method, SERVER + (session ? `/session/${session}` : '') + path, body && JSON.stringify(body)), { value } = JSON.parse(said);
+  if (code >= 400) throw new Error(`${value?.error ?? code}: ${String(value?.message ?? '').slice(0, 300)}`);
   return value;
 }
 const mobile = (what, o = {}) => ask('POST', '/execute/sync', { script: `mobile: ${what}`, args: [o] });
@@ -115,6 +121,16 @@ const u = {
     const open = (await native("name == 'ActivityListView' OR label IN {'AirDrop', 'Save to Files', 'Copy'}")).length > 0, close = await native("type == 'XCUIElementTypeButton' AND (name == 'header.closeButton' OR label == 'Close') AND visible == 1");
     if (close.length) await close[0].tap(); else await mobile('dragFromToForDuration', { duration: 0.5, fromX: 195, fromY: 460, toX: 195, toY: 840 });
     await sleep(1500); return open;
+  },
+  /** Does what iOS does for "Copy to Kathrika" in another app: puts a copy into the app's own folder and asks the app to open it. */
+  async give(name) {
+    const inbox = join(simctl('get_app_container', phone.udid, APP, 'data'), 'Documents/Inbox'), file = join(inbox, name), url = `file://${file}`;
+    mkdirSync(inbox, { recursive: true }); copyFileSync(clip, file);
+    const way = await outside(async () => {
+      for (const [how, f] of [['the helper', () => mobile('deepLink', { url, bundleId: APP })], ['the simulator', async () => simctl('openurl', phone.udid, url)]]) try { await f(); return how; } catch (e) { log(`${how} cannot open a file:`, String(e.stderr || e.message).trim().slice(0, 300)); }
+    });
+    if (way) log(`${way} handed over the file`);
+    return !!way;
   },
   async restart() { await context('NATIVE_APP'); await mobile('terminateApp', { bundleId: APP }); await sleep(1000); await mobile('launchApp', { bundleId: APP }); await sleep(2000); await attach(); },
 };

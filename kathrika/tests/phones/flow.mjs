@@ -81,6 +81,17 @@ const FILMS = async () => {
   }
   return out;
 };
+/** In the page: rows that scroll and have more to see, whose end is not under its shade. */
+const UNSHADED = () => [...document.querySelectorAll('[data-more]')].flatMap((e) => {
+  const q = e.getBoundingClientRect(), [l, r] = [...e.querySelectorAll(':scope > .tk > .fd > b')].map((b) => b.getBoundingClientRect()), more = e.dataset.more;
+  return !q.width || e.closest('.cam') || !((more.includes('l') && Math.abs(l.left - q.left) > 1.5) || (more.includes('r') && Math.abs(r.right - q.right) > 1.5) || r.height < 10) ? [] : [`${e.className} ${more} ${Math.round(l.left - q.left)} ${Math.round(q.right - r.right)}`];
+});
+/** In the page: remembers all that the app says for a moment. */
+const LISTEN = () => {
+  window.said = [];
+  window.ears ??= new MutationObserver(() => { for (const e of document.querySelectorAll('.toast')) if (window.said.at(-1) !== e.textContent) window.said.push(e.textContent); });
+  window.ears.observe(document.body, { childList: true, subtree: true, characterData: true });
+};
 const count = (sel) => document.querySelectorAll(sel).length;
 const there = (sel) => !!document.querySelector(sel);
 /** In the page: what can be seen, in words, and how long the page takes to answer and to draw. */
@@ -187,6 +198,34 @@ export async function use(u) {
     await u.tap('.xp header .ib'); await sleep(500);
   });
 
+  await part('a background taken away', editor, async () => {
+    const shades = await u.run(UNSHADED), rows = await u.run(count, '[data-more]');
+    check(rows > 0 && !shades.length, 'rows of buttons fade where they go on', shades.join(' | ') || rows);
+    await u.tap('.ed .it.m'); await open('.sheet .five', '.ed .tool', 'Remove background'); await u.run(LISTEN);
+    const t0 = Date.now(), took = () => `${Math.round((Date.now() - t0) / 1000)} s`;
+    await u.tap('.sheet .five .cell', 'Object');
+    // it is in the project as soon as something was found, and goes on quietly from there
+    const found = await u.until(there, '.it.m .sg', 120000).catch(() => false);
+    check(found, 'the phone finds what stands out in a video', `${took()}${found ? '' : `, it says: ${await u.run(() => window.said.join(' | '))}`}`);
+    let told = Date.now();
+    for (; found && Date.now() - t0 < 420000; await sleep(1500)) {
+      const now = await u.run(() => document.querySelector('.cutp b')?.textContent ?? '');
+      if (!now) break;
+      if (Date.now() - told > 20000) { console.log(`     after ${took()}: ${now}`); told = Date.now(); }
+    }
+    const said = await u.run(() => window.said.join(' | '));
+    await u.shot('cut-out');
+    if (found) check(!await u.run(there, '.cutp') && !said, 'and takes away the background of all of it', `${took()}${said ? `, it says: ${said}` : ''}`);
+    await u.tap('.sheet header .ok');
+  });
+
+  await part('a recorded sound', editor, async () => {
+    await open('.sheet .snd', '.ed .tool', 'Sound'); await u.tap('.sheet .chips button', 'Sound effects'); await u.tap('.sheet .chips button', 'Nature'); await u.run(LISTEN); await sleep(800);
+    await u.tap('.sheet .snd .add', 'Add: Campfire');
+    check(await u.until(there, '.it.k-audio', 20000).catch(() => false), 'a recorded sound goes into the video', await u.run(() => window.said.join(' | ')));
+    await u.shot('sound');
+  });
+
   await part('the app closed and opened again', home, async () => {
     await sleep(800); await u.shot('drafts');
     const before = await u.run(count, '.draft');
@@ -200,7 +239,7 @@ export async function use(u) {
   await part('a ready template', home, async () => { await u.tap('.tstrip .tcard'); await sleep(4000); await u.shot('template'); await seen('the template'); });
 
   if (u.give) await part('"Share" in the gallery, with this app chosen', home, async () => {
-    await u.give('clip.mp4');
+    if (await u.give('clip.mp4') === false) return console.log('     (nothing here can hand over a file, so this was not tried)');
     check(await u.until(there, '.ed .it.m', 60000).catch(() => false), 'a video shared from the gallery opens in the app'); await sleep(1500); await u.shot('shared-in');
   });
 

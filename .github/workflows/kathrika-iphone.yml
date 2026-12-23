@@ -41,13 +41,10 @@ jobs:
   ios:
     name: iPhone app (for the simulator)
     needs: clip
-    # GitHub gives up when it has no free Mac of a kind within a quarter of an hour, which happens often. So two kinds are asked for, one with Apple's chip and one with Intel's.
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 75
+    # GitHub gives up when it has no free Mac of a kind within a quarter of an hour. With macos-26, which has Apple's chip, that happened twenty times in a row.
+    # This one has Intel's. It is slower, but was free at once.
+    runs-on: macos-26-intel
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: kathrika
@@ -75,10 +72,10 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath build
           CODE_SIGNING_ALLOWED=NO
-      - run: ditto -c -k --keepParent ios/App/build/Build/Products/Debug-iphonesimulator/App.app Kathrika-simulator-${{ matrix.mac }}.zip
+      - run: ditto -c -k --keepParent ios/App/build/Build/Products/Debug-iphonesimulator/App.app Kathrika-simulator.zip
       - uses: actions/upload-artifact@v7
         with:
-          path: kathrika/Kathrika-simulator-${{ matrix.mac }}.zip
+          path: kathrika/Kathrika-simulator.zip
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -93,7 +90,7 @@ jobs:
           echo "APPIUM_HOME=$RUNNER_TEMP/appium-home" >> "$GITHUB_ENV"
           APPIUM_HOME="$RUNNER_TEMP/appium-home" "$RUNNER_TEMP/appium/node_modules/.bin/appium" driver install --source=npm appium-xcuitest-driver@13
       - name: Edit, export, save, share
-        timeout-minutes: 50
+        timeout-minutes: 80
         run: |
           mkdir -p phone
           nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &
@@ -102,7 +99,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kathrika-iphone-phone-${{ matrix.mac }}
+          name: kathrika-iphone-phone
           path: kathrika/phone
           if-no-files-found: ignore
           retention-days: 14
