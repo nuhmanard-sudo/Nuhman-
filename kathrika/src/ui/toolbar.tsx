@@ -31,10 +31,12 @@ const root = (): Tool[] => [
   tool('cut', 'cut', 'edit', onClip(() => {})),
   open('add', 'music', 'sound', 'sound'),
   tool('add', 'text', 'text', () => { addText(); panel.value = { id: 'text' }; }), open('add', 'style', 'titles', 'titles'),
-  open('add', 'caption', 'captions', 'captions'), open('add', 'overlay', 'overlay', 'media', 'over'), open('add', 'sticker', 'sticker', 'sticker'), open('add', 'brush', 'draw', 'draw'),
-  open('add', 'fx', 'effects', 'fx'), open('add', 'filter', 'filters', 'filter'), open('add', 'adjust', 'adjust', 'adjust'), tool('add', 'area', 'hide_area', addArea),
-  ...(project.value?.collage ? [open('add', 'collage', 'collage', 'collage')] : when(!project.value?.photo, tool('add', 'collage', 'split_screen', async () => void addSplitScreen(await chooseFiles(PICTURES))))),
+  open('add', 'caption', 'captions', 'captions'), open('add', 'sticker', 'sticker', 'sticker'), open('add', 'overlay', 'overlay', 'media', 'over'),
+  open('add', 'fx', 'effects', 'fx'), open('add', 'filter', 'filters', 'filter'), open('add', 'adjust', 'adjust', 'adjust'),
   open('add', 'canvas', 'canvas', 'canvas'), open('add', 'bg', 'background', 'canvas', 'bg'),
+  // what fewer people need comes after what everybody needs
+  open('add', 'brush', 'draw', 'draw'), tool('add', 'area', 'hide_area', addArea),
+  ...(project.value?.collage ? [open('add', 'collage', 'collage', 'collage')] : when(!project.value?.photo, tool('add', 'collage', 'split_screen', async () => void addSplitScreen(await chooseFiles(PICTURES))))),
   tool('order', 'flag', 'marker', markHere, { on: marked.value }),
   tool('order', 'select', 'select_many', startChoosing),
   ...when(clipboard.value, tool('order', 'paste', 'paste', pasteItems)),
@@ -48,6 +50,10 @@ const common = (i: AnyItem): Tool[] => [
   ...when(i.kind !== 'audio', tool('order', i.off ? 'eye' : 'eyeoff', i.off ? 'show' : 'hide', () => flag('off'), { on: !!i.off })), tool('order', 'lock', 'lock', () => flag('lock')),
 ];
 
+/*
+ * The order of every row: first what everybody needs for every clip (cutting, deleting, speed, loudness), then how it looks, then where it lies, and what
+ * takes more care last. Delete is one of the first two or three, so that it is on the screen of the narrowest phone without a swipe.
+ */
 const tools = (i: AnyItem, main: boolean): Tool[] => { const has = new Set(signsOf(i).map((s) => s.w)); return toolsFor(i, main).map((x) => (has.has(x.label) ? { ...x, used: true } : x)); };
 function toolsFor(i: AnyItem, main: boolean): Tool[] {
   if (i.lock) return [tool('order', 'unlock', 'unlock', () => flag('lock'), { on: true }), tool('order', 'copy', 'duplicate', copySel), tool('order', 'copy', 'copy', copyItems), tool('order', 'roller', 'copy_look', copyLook), tool('order', i.off ? 'eye' : 'eyeoff', i.off ? 'show' : 'hide', () => flag('off'))];
@@ -62,33 +68,40 @@ function toolsFor(i: AnyItem, main: boolean): Tool[] {
     case 'media': {
       const a = assetOf(i.asset), video = a?.kind === 'video', file = video && !i.sub, sound = video && a.audio, k = project.value!.main.findIndex((m) => m.id === i.id), last = project.value!.main.length - 1, cutout = when(canCut(i), open('look', 'cutout', 'cutout', 'cutout'));
       if (i.cell !== undefined && project.value!.collage) return [
-        tool('order', 'replace', 'swap', () => { swapping.value = i.id; }, { on: swapping.value === i.id }), open('cut', 'image', 'replace', 'media', 'replace'), open('add', 'collage', 'layouts', 'collage'),
-        ...when(sound, open('sound', 'volume', 'volume', 'volume')), ...when(video, open('cut', 'speed', 'speed', 'speed')), open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), ...cutout, del,
-        open('shape', 'crop', 'crop', 'crop'), anim, open('look', 'chroma', 'chroma', 'chroma'), open('look', 'opacity', 'opacity', 'blend'), ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')), ...ends, ...common(i),
+        tool('order', 'replace', 'swap', () => { swapping.value = i.id; }, { on: swapping.value === i.id }), del, open('cut', 'image', 'replace', 'media', 'replace'), open('add', 'collage', 'layouts', 'collage'),
+        ...when(video, open('cut', 'speed', 'speed', 'speed')), ...when(sound, open('sound', 'volume', 'volume', 'volume')), ...ends, open('shape', 'crop', 'crop', 'crop'),
+        anim, open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), open('look', 'opacity', 'opacity', 'blend'), ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')),
+        ...cutout, open('look', 'chroma', 'chroma', 'chroma'), ...common(i),
       ];
       return [
-        split, ...when(i.sub, tool('order', 'edit', 'open_in', openCombined), tool('order', 'apart', 'uncombine', apartSel)),
+        // cutting, and what nearly every clip gets
+        split, del, ...when(i.sub, tool('order', 'edit', 'open_in', openCombined), tool('order', 'apart', 'uncombine', apartSel)),
         ...when(video || isLoop(i.asset), open('cut', 'speed', 'speed', 'speed')), ...when(sound, open('sound', 'volume', 'volume', 'volume')),
-        anim, open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), ...cutout, del, ...ends,
-        open('shape', 'crop', 'crop', 'crop'), open('shape', 'mask', 'mask', 'mask'), open('shape', 'border', 'border', 'edge'), open('look', 'chroma', 'chroma', 'chroma'), blend, open('look', 'opacity', 'opacity', 'blend'), place, ...kf,
+        ...ends, open('shape', 'crop', 'crop', 'crop'), open('cut', 'replace', 'replace', 'media', 'replace'), copy,
+        // how it looks
+        anim, open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('look', 'fx', 'effects', 'fx'), open('look', 'opacity', 'opacity', 'blend'),
         ...when(i.filter || i.adj || i.lut || i.fx?.length, open('look', 'strength', 'strength', 'strength')),
-        ...when(file, open('look', 'steady', 'steady', 'steady')), open('look', 'mblur', 'mblur', 'mblur'), ...when(!main, track),
-        ...when(sound, open('sound', 'voice', 'voice', 'voice'), open('sound', 'eq', 'eq', 'eq'), open('sound', 'denoise', 'denoise', 'denoise'), tool('sound', 'extract', 'extract', detachSel, { off: i.muted }), open('sound', 'silence', 'silence', 'silence')),
-        ...when(sound && !main, tool('sound', 'sync', 'sync', () => void syncSel())),
-        open('cut', 'replace', 'replace', 'media', 'replace'), tool('cut', 'freeze', 'freeze', () => void freezeSel()), ...when(file, tool('cut', 'reverse', 'reverse', () => void reverseSel(), { on: !!a?.rev }), open('cut', 'scenes', 'scenes', 'scenes')),
-        copy, tool('order', main ? 'overlay' : 'layers', main ? 'to_overlay' : 'to_main', toggleLayer),
+        // where it lies
         ...when(main && last > 0, tool('order', 'prev', 'move_l', () => shiftClip(-1), { off: k <= 0 }), tool('order', 'next', 'move_r', () => shiftClip(1), { off: k >= last })),
-        ...(main ? [] : stack), ...when(main, open('shape', 'bg', 'background', 'canvas', 'bg')), ...common(i),
+        tool('order', main ? 'overlay' : 'layers', main ? 'to_overlay' : 'to_main', toggleLayer), ...(main ? [] : stack), place, ...when(main, open('shape', 'bg', 'background', 'canvas', 'bg')),
+        // what takes more care
+        ...cutout, open('shape', 'mask', 'mask', 'mask'), open('shape', 'border', 'border', 'edge'), open('look', 'chroma', 'chroma', 'chroma'), blend,
+        tool('cut', 'freeze', 'freeze', () => void freezeSel()), ...when(file, tool('cut', 'reverse', 'reverse', () => void reverseSel(), { on: !!a?.rev }), open('cut', 'scenes', 'scenes', 'scenes')),
+        ...when(sound, tool('sound', 'extract', 'extract', detachSel, { off: i.muted }), open('sound', 'voice', 'voice', 'voice'), open('sound', 'eq', 'eq', 'eq'), open('sound', 'denoise', 'denoise', 'denoise'), open('sound', 'silence', 'silence', 'silence')),
+        ...when(sound && !main, tool('sound', 'sync', 'sync', () => void syncSel())),
+        ...kf, ...when(file, open('look', 'steady', 'steady', 'steady')), open('look', 'mblur', 'mblur', 'mblur'), ...when(!main, track),
+        ...common(i),
       ];
     }
-    case 'text': return [open('look', 'edit', 'edit', 'text', 'kb'), ...words, open('look', 'style', 'presets', 'text', 'look'), open('look', 'font', 'font', 'text', 'font'), open('look', 'adjust', 'style', 'text', 'style'), anim, split, del, ...ends, copy, open('look', 'caption', 'karaoke', 'text', 'hi'), track, blend, place, ...kf, ...stack, ...common(i)];
+    case 'text': return [open('look', 'edit', 'edit', 'text', 'kb'), del, ...words, open('look', 'style', 'presets', 'text', 'look'), open('look', 'font', 'font', 'text', 'font'), open('look', 'adjust', 'style', 'text', 'style'), anim, split, copy, ...ends, place, ...stack, open('look', 'caption', 'karaoke', 'text', 'hi'), blend, track, ...kf, ...common(i)];
     case 'sticker': {
       const d = stickerById(i.sticker), can = !!d?.color || d?.text !== undefined || i.sticker === 'emoji';
-      return [...words, ...(i.art ? [open('look', 'brush', 'edit', 'draw')] : [...when(can, open('look', 'edit', 'edit', 'sticker', 'edit')), open('look', 'replace', 'replace', 'sticker', 'swap')]), anim, split, del, ...ends, copy, track, blend, place, ...kf, ...stack, ...common(i)];
+      const own = i.art ? [open('look', 'brush', 'edit', 'draw')] : [...when(can, open('look', 'edit', 'edit', 'sticker', 'edit')), open('look', 'replace', 'replace', 'sticker', 'swap')];
+      return [own[0], del, ...own.slice(1), ...words, anim, split, copy, ...ends, place, ...stack, blend, track, ...kf, ...common(i)];
     }
-    case 'fx': return [open('look', 'fx', 'effects', 'fx'), open('shape', 'area', 'area', 'area'), open('look', 'strength', 'strength', 'strength'), ...when(i.mask, track), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
-    case 'adjust': return [open('look', 'filter', 'filters', 'filter'), open('look', 'adjust', 'adjust', 'adjust'), open('shape', 'area', 'area', 'area'), open('look', 'strength', 'strength', 'strength'), ...when(i.mask, track), ...kf, split, del, ...ends, copy, over(i.all), ...common(i)];
-    case 'audio': return [split, open('sound', 'volume', 'volume', 'volume'), open('sound', 'beat', 'beats', 'beats'), open('cut', 'speed', 'speed', 'speed'), del, ...ends, open('sound', 'voice', 'voice', 'voice'), open('sound', 'eq', 'eq', 'eq'), open('sound', 'denoise', 'denoise', 'denoise'), ...kf, open('sound', 'silence', 'silence', 'silence'), tool('sound', 'sync', 'sync', () => void syncSel()), copy, ...common(i)];
+    case 'fx': return [open('look', 'fx', 'effects', 'fx'), del, open('look', 'strength', 'strength', 'strength'), split, copy, ...ends, open('shape', 'area', 'area', 'area'), over(i.all), ...when(i.mask, track), ...kf, ...common(i)];
+    case 'adjust': return [open('look', 'filter', 'filters', 'filter'), del, open('look', 'adjust', 'adjust', 'adjust'), open('look', 'strength', 'strength', 'strength'), split, copy, ...ends, open('shape', 'area', 'area', 'area'), over(i.all), ...when(i.mask, track), ...kf, ...common(i)];
+    case 'audio': return [split, del, open('sound', 'volume', 'volume', 'volume'), open('cut', 'speed', 'speed', 'speed'), ...ends, copy, open('sound', 'beat', 'beats', 'beats'), open('sound', 'voice', 'voice', 'voice'), open('sound', 'eq', 'eq', 'eq'), open('sound', 'denoise', 'denoise', 'denoise'), open('sound', 'silence', 'silence', 'silence'), tool('sound', 'sync', 'sync', () => void syncSel()), ...kf, ...common(i)];
   }
 }
 

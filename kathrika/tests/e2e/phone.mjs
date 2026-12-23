@@ -1204,6 +1204,20 @@ FLOWS.fits = async () => {
       if (SHOTS && wrong.length) await u.shot(id.replace(':', '-'));
       for (const w of wrong) bad.push(`${id}: ${w}`);
     }
+    // Delete has to be on the screen as soon as something is chosen: nobody should have to swipe through the tools for it
+    const far = [];
+    for (const kind of ['clip', 'text', 'sticker', 'fx', 'adjust', 'sound', 'caption']) {
+      const at = await u.S(async (S, kind) => {
+        const p = S.project.value, i = { clip: p.main[0], text: p.layers.find((l) => l.kind === 'text' && !l.cap), caption: p.layers.find((l) => l.kind === 'text' && l.cap), sticker: p.layers.find((l) => l.kind === 'sticker'), fx: p.layers.find((l) => l.kind === 'fx'), adjust: p.layers.find((l) => l.kind === 'adjust'), sound: p.audio[0] }[kind];
+        if (!i) return kind === 'adjust' ? 'none' : 'nothing of this kind in the project';
+        S.panel.value = null; S.sel.value = null; await new Promise((r) => setTimeout(r, 60)); S.sel.value = i.id; await new Promise((r) => setTimeout(r, 250));
+        const row = document.querySelector('.bar-s'), all = [...row.querySelectorAll('.tool')], del = all.find((e) => e.classList.contains('warn')), q = del?.getBoundingClientRect(), r = row.getBoundingClientRect();
+        if (!q) return 'no Delete at all';
+        return row.scrollLeft === 0 && q.left >= r.left - 1 && q.right <= r.right + 1 ? '' : `number ${all.indexOf(del) + 1} in the row, from ${Math.round(q.left)} to ${Math.round(q.right)} in a row that ends at ${Math.round(r.right)}`;
+      }, kind);
+      if (at && at !== 'none') far.push(`${kind}: ${at}`);
+    }
+    note(!far.length, `fits: Delete is there without a swipe on ${device} (${lang})`, far.join(' | '));
     await u.none(); await page.locator('.top .btn.pri').click(); await u.wait(300);
     bad.push(...await page.evaluate(() => {
       const out = [], b = [...document.querySelectorAll('.xp .seg button')], go = document.querySelector('.xp-f .btn.pri')?.getBoundingClientRect(), flat = b.filter((e) => e.getBoundingClientRect().height < 26).length, cut = b.find((e) => e.scrollWidth > e.clientWidth + 2 || e.getBoundingClientRect().right > innerWidth);
