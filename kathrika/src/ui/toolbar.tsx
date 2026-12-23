@@ -133,7 +133,7 @@ export function Toolbar() {
   return (
     <nav class={`bar ${i || m ? 'sub' : ''}`}>
       {(i || m) && <button type="button" class="bar-x" aria-label={t('back')} onClick={chooseNone}><Icon n="down" s={22} /></button>}
-      {m && <span class="bar-n">{m.size ? <><b>{m.size}</b>{t('n_chosen')}</> : t('choose_more')}</span>}
+      {m && <span class="bar-n">{m.size ? <><b>{m.size}</b><i>{t('n_chosen')}</i></> : t('choose_more')}</span>}
       <Strip class="bar-s" home={m ? '*' : i?.id}>
         {current().map((x, n) => <ToolButton key={x.label + x.icon + n} x={x} run={x.run} />)}
       </Strip>
