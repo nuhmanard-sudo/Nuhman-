@@ -14,6 +14,7 @@ import { trial, trialFacts } from '@/trial/trial';
 import { adFacts } from './ads';
 import { Icon } from './icons';
 import { lang, t } from './i18n';
+import { lookForModels, speechFacts } from './speech';
 import { say, sayKept, thePlayer, whole } from './state';
 import { Trial } from './trial';
 
@@ -48,6 +49,7 @@ const lines = (l: readonly Note[]) => [...l].reverse().map((x) => `  ${when(x.at
 async function facts(): Promise<string> {
   const gl = thePlayer()?.comp.g.gl, more = gl?.getExtension('WEBGL_debug_renderer_info'), nav = navigator as Navigator & { deviceMemory?: number };
   const films = async () => { const l: string[] = []; for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) { const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), way = (await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal')))[0]; l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}` : 'no'}`); } return l.join(', '); };
+  await soon(lookForModels(), 2000);
   const [stored, kept, phone, writes, closed, all] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), soon(films(), 6000), soon(ends()), db.all<Project>('projects').catch(() => [])]);
   const p = whole() ?? [...all].sort((a, b) => b.updated - a.updated)[0], faults = notes('fault'), made = notes('film'), starts = notes('start');
   const out = [
@@ -59,6 +61,7 @@ async function facts(): Promise<string> {
     `Storage ${stored?.quota ? gb(stored.usage) + (phone?.how ? '' : ` of ${gb(stored.quota)}`) : 'unknown'}${phone ? `, ${gb(phone.free)} of ${gb(phone.all)} free on the phone` : ''}, ${!durable ? 'not kept' : phone?.how ? `${phone.kept ? 'safe' : 'may be cleared when the phone is full'} (${phone.how})` : kept ? 'kept' : 'may be cleared by the browser'}${waiting.peek() ? ', no room for the latest changes' : ''}`,
     ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
+    ...(speechFacts() ? [`Captions from speech: ${speechFacts()}`] : []),
     `Projects: ${all.length}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
     ...(trial.peek() ? ['', `Test of this phone, ${when(trial.peek()!.at)}`, ...trialFacts()] : []),
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),

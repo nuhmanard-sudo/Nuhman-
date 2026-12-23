@@ -184,7 +184,8 @@ export async function fetchJson<T>(url: string, stop?: AbortSignal): Promise<T> 
 /** Reads a file from another site. `tell` gets the part that has arrived, where the size is known. */
 export async function fetchFile(url: string, tell: (part: number) => void, stop: AbortSignal): Promise<Blob> {
   let r: Response;
-  try { r = await fetch(url, { signal: stop, referrerPolicy: 'no-referrer' }); } catch (e) {
+  // not through the browser's own store: the app keeps what it fetches, and a wrong answer that the browser remembers would come again and again
+  try { r = await fetch(url, { signal: stop, referrerPolicy: 'no-referrer', cache: 'no-store' }); } catch (e) {
     if (stop.aborted) throw e;
     if (!cap()?.Plugins.CapacitorHttp) throw await whyNot(url);
     return nativeFile(url, tell, stop);

@@ -5,6 +5,7 @@ import { room } from '@/platform';
 import { version } from '../../package.json';
 import { assets, type Asset } from '@/engine/media/assets';
 import { lightSize } from '@/engine/media/light';
+import { bytesOf, MODELS } from '@/engine/recognise/models';
 import { ZIP_MOST } from '@/lib/zip';
 import { fonts } from '@/engine/text/fonts';
 import { adChoices, adState, wakeAds } from './ads';
@@ -15,6 +16,7 @@ import { appName, lang, setLang, t } from './i18n';
 import { tabs } from './langs';
 import { clearUnused, unusedFiles } from './projects';
 import { UnkeptCard } from './room';
+import { dropModel, keptModels, lookForModels } from './speech';
 import { PreviewQuality } from './panels/arrange';
 import { reporting } from './report';
 import { openSaved, saveBackup } from './share';
@@ -25,6 +27,8 @@ import { IconBtn, Seg, Slider, Toggle } from './widgets';
 const CREDITS: [string, string][] = [
   ['Swathanthra Malayalam Computing: word list', 'CC BY-SA 4.0'], ['FML / ML-TT glyph maps', 'CC0'], ['Kalkandam', 'MIT'],
   ['Mediabunny', 'MPL-2.0'], ['FFmpeg (AAC)', 'LGPL-2.1'], ['Preact, fflate', 'MIT'], ['Capacitor', 'MIT'],
+  // the two speech models are not part of the app: whoever wants captions from speech fetches one
+  ['Koyal Malayalam ASR 120M, Adalat AI', 'CC BY 4.0'], ['Shruti, Udgam Labs (from Cactus Whistle)', 'Apache 2.0'], ['ONNX Runtime, onnx-asr', 'MIT'],
 ];
 
 /** The names of all fonts. There are hundreds, so they stay folded in. */
@@ -43,7 +47,7 @@ function LicenceTexts() {
 export function SettingsPage() {
   const p = prefs.value, spare = useSignal<Asset[]>([]), left = useSignal<{ all?: number; free?: number }>({}), copies = useSignal(0), own = [...assets.value.values()].reduce((s, a) => s + a.size, 0), letters = myFonts.value.reduce((s, f) => s + f.data.byteLength + f.raw.byteLength, 0), free = spare.value.reduce((s, a) => s + a.size, 0), ad = adState.value;
   const look = async () => { spare.value = await unusedFiles().catch(() => []); copies.value = await lightSize(); const r = await room().catch(() => null); left.value = r ? { free: r.free } : { all: (await navigator.storage?.estimate?.().catch(() => undefined))?.quota }; };
-  useEffect(() => { void loadDrafts(); void look(); void wakeAds(); }, []);
+  useEffect(() => { void loadDrafts(); void look(); void wakeAds(); void lookForModels(); }, []);
   return (
     <div class="page set">
       <header class="top"><IconBtn n="back" label={t('back')} onClick={() => { screen.value = 'home'; }} /><b>{t('settings')}</b></header>
@@ -63,6 +67,11 @@ export function SettingsPage() {
         <p class="hint">{t('stays_here')}</p>
         <div class="li"><Icon n="save" s={21} /><span>{t('used_now')}<small>{size(own + letters)}{left.value.all ? ` / ${size(left.value.all)}` : ''} · {t('drafts')}: {drafts.value.length}{left.value.free !== undefined && ` · ${t('room_left').replace('{n}', size(left.value.free))}`}</small></span></div>
         <button type="button" class="li" disabled={!spare.value.length} onClick={async () => { if (!(await confirmBox(`${t('clear_unused')}: ${size(free)}?`, t('delete'), true))) return; await clearUnused(); await look(); say('cleared'); }}><Icon n="trash" s={21} /><span>{t('clear_unused')}<small>{spare.value.length ? `${spare.value.length} ${t('files_word')} · ${size(free)}` : t('nothing_unused')}</small></span></button>
+        {keptModels.value.map((m) => (
+          <button key={m} type="button" class="li" onClick={async () => { if (await confirmBox(`${t('sp_kept')}: ${t('delete')} ${size(bytesOf(MODELS[m]))}?`, t('delete'), true)) await dropModel(m); }}>
+            <Icon n="mic" s={21} /><span>{t('sp_kept')}: {t(m === 'koyal' ? 'sp_ml' : 'sp_small')}<small>{size(bytesOf(MODELS[m]))} · {t('sp_kept_hint')}</small></span><Icon n="trash" s={18} />
+          </button>
+        ))}
         <button type="button" class="li" disabled={own > ZIP_MOST} onClick={() => void saveBackup(null)}><Icon n="download" s={21} /><span>{t('backup_all')}<small>{t(own > ZIP_MOST ? 'backup_big' : 'backup_hint')}</small></span></button>
         <button type="button" class="li" onClick={() => void openSaved()}><Icon n="undo" s={21} /><span>{t('restore')}<small>{t('restore_hint')}</small></span></button>
       </section>

@@ -16,9 +16,10 @@ import { fromPasted } from '../malayalam';
 import { edit, now, panel, project, say, sayKept, seal, sel, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Act, chooseFiles, Sheet, Strip } from '../widgets';
+import { Hear } from './hear';
 
 export function CaptionsPanel() {
-  const p = project.value!, list = captionsOf(p), page = useSignal<'list' | 'write' | 'tap'>(list.length ? 'list' : 'write'), text = useSignal(''), finding = useSignal(false);
+  const p = project.value!, list = captionsOf(p), page = useSignal<'list' | 'write' | 'tap' | 'hear'>(list.length ? 'list' : 'write'), text = useSignal(''), finding = useSignal(false);
   const lines = text.value.split('\n').map((l) => l.trim()).filter(Boolean);
   const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false); if (!f) return; const s = await f.text(), cues = parseCues(s); if (cues.length) { setCaptions(cues); page.value = 'list'; } else if (s.trim()) { text.value = s; page.value = 'write'; } };
   const even = () => {
@@ -29,23 +30,26 @@ export function CaptionsPanel() {
   };
   const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
   return (
-    <Sheet title={t('captions')} tall extra={page.value === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = list.map((c) => c.text).join('\n'); page.value = 'write'; }} /> : page.value === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { page.value = 'list'; }} /> : undefined}>
+    <Sheet title={t('captions')} tall extra={page.value === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = list.map((c) => c.text).join('\n'); page.value = 'write'; }} /> : page.value === 'hear' ? <Act n="back" label={t('back')} onClick={() => { page.value = list.length ? 'list' : 'write'; }} /> : page.value === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { page.value = 'list'; }} /> : undefined}>
       {page.value === 'write' && (
         <>
           <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} onInput={(e) => { text.value = e.currentTarget.value; }}
             onPaste={async (e) => { const s = e.clipboardData?.getData('text/plain'); if (!s || isMalayalam(s) || /-->|\[\d+:\d+/.test(s)) return; e.preventDefault(); const el = e.currentTarget, a = el.selectionStart, b = el.selectionEnd, ml = await fromPasted(s); text.value = text.peek().slice(0, a) + (ml ?? s) + text.peek().slice(b); if (ml) say('fml_found'); }} />
           <Strip class="row acts">
+            <button type="button" class={lines.length ? 'pill' : 'pill pri'} onClick={() => { (document.activeElement as HTMLElement)?.blur(); page.value = 'hear'; }}><Icon n="mic" s={18} />{t('cap_hear')}</button>
             <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); const cues = parseCues(text.peek()); if (cues.length) { setCaptions(cues); page.value = 'list'; } else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>
             <button type="button" class="pill" disabled={!lines.length} onClick={even}>{t('cap_even')}</button>
             <button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('cap_open')}</button>
           </Strip>
         </>
       )}
+      {page.value === 'hear' && <Hear done={(ok) => { if (ok) page.value = 'list'; }} />}
       {page.value === 'tap' && <Tapper lines={lines} done={(c) => { if (c.length) setCaptions(c); page.value = c.length ? 'list' : 'write'; }} />}
       {page.value === 'list' && (
         <>
           <Strip class="row acts">
             <button type="button" class="pill" onClick={() => { const c = list[0]; if (c) { sel.value = c.id; thePlayer()?.seek(c.start + 0.05); panel.value = { id: 'text', tab: 'look' }; } }}><Icon n="style" s={18} />{t('cap_style')}</button>
+            <button type="button" class="pill" onClick={() => { page.value = 'hear'; }}><Icon n="mic" s={17} />{t('cap_hear')}</button>
             <button type="button" class="pill" onClick={save}><Icon n="download" s={17} />{t('cap_save')}</button>
             <button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('cap_open')}</button>
             <button type="button" class={`pill ${finding.value ? 'on' : ''}`} aria-pressed={finding.value} onClick={() => { finding.value = !finding.value; }}><Icon n="search" s={17} />{t('find_replace')}</button>

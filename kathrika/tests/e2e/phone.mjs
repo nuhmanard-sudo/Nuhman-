@@ -5,7 +5,8 @@
  * SHOTS=<folder> also saves a picture of every step. URL=<address> uses a dev server that is already running.
  */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { check as note, chromium, clips, devices, finish, footage, heavy, NETS, pcm, probe, rgb, serve } from './lib.mjs';
@@ -902,6 +903,81 @@ FLOWS.trial = async () => {
   await page.evaluate(() => localStorage.setItem('kathrika.trial', JSON.stringify({ at: Date.now(), secs: 600, step: 'film', done: 0.42, parts: [JSON.parse(localStorage.getItem('kathrika.trial')).parts[0]] })));
   await u.home(); await u.press('Settings'); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); await u.shot('closed');
   check(await page.locator('.trl-r.bad').innerText() === 'The app was closed during the last test. The report says where.' && await u.count('.trl li', 1) && /WRONG {2}the app was closed at 42 % of the film of 600 s/.test(await page.locator('.rep pre').innerText()), 'when the app was closed during a test, it says where', await page.locator('.rep pre').innerText().then((t) => t.slice(t.indexOf('Test of this phone')).slice(0, 400)));
+  return u;
+};
+
+/**
+ * Captions from speech. The models are not in the repository, so here only what happens around them: the choice, and what the app does with a file that
+ * is not the one it knows. With SPEECH=<folder> (see the README) both models really listen to a recording.
+ */
+FLOWS.speech = async () => {
+  const u = await phone('speech'), { page, check } = u, KIT = process.env.SPEECH, asked = [];
+  let there = true;
+  // the place of the models, played: it has files of the right size, but they are not the ones that were tested
+  await page.addInitScript(() => { localStorage.setItem('kathrika.speech.at', localStorage.getItem('kathrika.speech.at') ?? 'https://models.test/'); });
+  await page.route('https://models.test/**', (r) => { const path = new URL(r.request().url()).pathname; asked.push(path); return r.fulfill(there ? { status: 200, contentType: 'application/octet-stream', headers: { 'access-control-allow-origin': '*' }, body: Buffer.alloc(path.endsWith('shruti.json') ? 103823 : 6378, 32) } : { status: 404, headers: { 'access-control-allow-origin': '*' } }); });
+  const kept = () => page.evaluate(async () => { const D = await import('/src/lib/db.ts'); return (await D.db.keys('blobs')).filter((k) => k.startsWith('speech:')).sort().join(); });
+  const rows = () => page.locator('.hear .li').evaluateAll((l) => l.map((e) => `${e.getAttribute('aria-checked') === 'true' ? '> ' : ''}${e.innerText.replace(/\s+/g, ' ')}`));
+  const said = async () => { await page.waitForSelector('.toast', { timeout: 60000 }); const s = await page.locator('.toast').innerText(); for (let i = 0; i < 40 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } return s; }; // a message can only be put away when it has been there for a moment
+  await u.start(['count.mp4']); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear'); await u.shot('choice');
+  let l = await rows();
+  check(l.length === 3 && /^> Malayalam The most accurate.* Downloads once: 201 MB\.$/.test(l[0]) && /^Malayalam, small .* Downloads once: 53 MB\.$/.test(l[1]) && /^English .* Downloads once: 53 MB\.$/.test(l[2]), 'three ways to choose from, each with what it downloads', l.join(' | '));
+  check(await page.locator('.hear .btn.pri').innerText() === 'Download and write the lines' && await u.count('.hear .hint.bad', 0), 'on a phone with much memory the accurate one is offered first');
+  await page.locator('.hear .li').nth(1).click(); await page.locator('.hear .btn.pri').click();
+  check(/could not be loaded/.test(await said()) && await kept() === '' && asked.join() === '/shruti/shruti.json', 'a file that is not the one the app knows is not kept, and nothing more is fetched', asked.join());
+  there = false; asked.length = 0;
+  await page.locator('.hear .btn.pri').click();
+  const told = await said();
+  check(/could not be loaded/.test(told) && asked.length === 1 && await u.count('.hear-n', 0), 'a place that has no such file is told as well', `${told} | ${asked.join()} | ${await page.locator('.sheet').innerText().then((x) => x.replace(/\s+/g, ' ').slice(0, 120))}`);
+  check((await rows())[1].startsWith('> '), 'and the choice stays');
+  // a phone with little memory
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'deviceMemory', { get: () => 3, configurable: true }); localStorage.removeItem('kathrika.speech'); });
+  await u.home(); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear');
+  l = await rows();
+  check(l[1].startsWith('> ') && await u.count('.hear .hint.bad', 0), 'a phone with little memory is offered the small one', l.join(' | '));
+  await page.locator('.hear .li').first().click();
+  check(/too little memory/.test(await page.locator('.hear .hint.bad').innerText()), 'and warned when the large one is chosen all the same');
+  await u.shot('little-memory');
+  u.errors = u.errors.filter((e) => !/NetError: gone|status of 404/.test(e)); // the two refusals above
+  if (!KIT) return u;
+
+  // the real thing: the models and a recording from a folder on this computer
+  const want = readFileSync(join(KIT, 'sample.txt'), 'utf8').split(/\s+/).filter((w) => w.length > 6), wav = readFileSync(join(KIT, 'sample.wav')), got = [];
+  const site = createServer((q, r) => { const f = join(KIT, decodeURIComponent(q.url.split('?')[0])); got.push(q.url); if (!existsSync(f)) { r.writeHead(404, { 'access-control-allow-origin': '*' }); return r.end(); } r.writeHead(200, { 'access-control-allow-origin': '*', 'content-length': statSync(f).size, 'content-type': 'application/octet-stream' }); createReadStream(f).pipe(r); });
+  await new Promise((ok) => site.listen(0, '127.0.0.1', ok));
+  try {
+    await page.addInitScript((at) => { localStorage.setItem('kathrika.speech.at', at); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8, configurable: true }); }, `http://127.0.0.1:${site.address().port}/`);
+    await u.start(['count.mp4']);
+    await page.evaluate(async (b64) => { const A = await import('/src/engine/media/assets.ts'), S = await import('/src/ui/state.ts'), O = await import('/src/engine/model.ts'), a = await A.importFile(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'Ammu at home.wav', { type: 'audio/wav' }), 'Ammu at home.wav'); S.edit((p) => ({ ...p, main: p.main.map((m) => ({ ...m, muted: true })), audio: [O.newAudio(a.id, 'Ammu at home', 0.5, a.dur)] })); }, wav.toString('base64'));
+    for (const [k, name, files] of [[1, 'the small model', 4], [0, 'the accurate model', 3]]) {
+      await u.none(); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear');
+      got.length = 0;
+      const t0 = Date.now();
+      await page.locator('.hear .li').nth(k).click(); await page.locator('.hear .btn.pri').click(); await page.waitForSelector('.hear-n');
+      check(/^Lines added: \d+$/.test(await said()), `${name} writes lines`, `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      const lines = await u.S(async (S) => { const C = await import('/src/engine/captions.ts'); return C.captionsOf(S.project.value).map((x) => ({ at: x.start, to: x.start + x.dur, text: x.text })); }), text = lines.map((x) => x.text).join(' ');
+      const found = want.filter((w) => text.includes(w));
+      // how well is measured elsewhere, on 400 recordings (see models.ts). Here: that it is this recording's words at all
+      check(lines.length >= 3 && found.length >= want.length * 0.6, `${name} understands the recording`, `${found.length} of ${want.length} long words: ${text.slice(0, 160)}`);
+      check(lines[0].at > 0.6 && lines.at(-1).to < 0.5 + 26 && lines.every((x, i) => x.to > x.at && (!i || x.at >= lines[i - 1].to - 0.01)), `${name}: the lines stand where the words are said, one after the other`, lines.map((x) => `${x.at.toFixed(1)}-${x.to.toFixed(1)}`).join(' '));
+      check(got.length === files && await page.locator('.cues textarea').count() === lines.length, `${name} was fetched once, file by file, and the lines can be mended in the list`, got.join(' '));
+      await u.done();
+    }
+    // the second time nothing is fetched
+    await u.none(); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear');
+    check((await rows()).filter((r) => r.includes('Is on this phone.')).length === 3 && await page.locator('.hear .btn.pri').innerText() === 'Write the lines', 'what is on the phone is not offered for download again', (await rows()).join(' | '));
+    got.length = 0; await page.locator('.hear .btn.pri').click(); check(/^Lines added/.test(await said()) && !got.length, 'and is not fetched again');
+    await u.done();
+    // in the settings a model can be deleted
+    await page.locator('.top .ib').first().click(); await page.waitForSelector('.hero'); await u.press('Settings'); await page.waitForSelector('.page.set');
+    check(await page.locator('.li', { hasText: 'Speech models' }).count() === 2, 'the settings list the models that are kept');
+    await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled');
+    const report = /^Captions from speech: .*$/m.exec(await page.locator('.rep pre').innerText())?.[0] ?? '';
+    check(/^Captions from speech: 20\d\d-\d\d-\d\d \d\d:\d\d koyal: ready in [\d.]+ s, 2[0-9] s of speech heard in [\d.]+ s, \d+ lines; on the phone: koyal \(201 MB\), shruti \(53 MB\)$/.test(report), 'a report of a problem says how fast the phone listened, and what is kept', report);
+    await page.locator('.rep header .ib').click(); await u.wait(300);
+    await page.locator('.li', { hasText: 'Speech models: Malayalam, small' }).click(); await page.locator('.box button[type=submit]').click(); await u.wait(600);
+    check(await page.locator('.li', { hasText: 'Speech models' }).count() === 1 && !(await kept()).includes('shruti'), 'and one can be deleted', await kept());
+  } finally { site.close(); }
   return u;
 };
 
