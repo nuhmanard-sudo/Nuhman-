@@ -26,6 +26,7 @@ edited on the phone itself. Nothing is uploaded, and there are no accounts, ads 
 | **Preview** | Runs on across cuts, because the next clips, words and effects are made ready before they are seen. While a phone cannot keep up, the picture gets a little smaller instead of halting. Videos that are heavy to edit (4K, or files that can only be searched in steps of seconds) get a small copy in the background, which can be switched off in the settings. The finished video always comes from the originals |
 | **Saving** | MP4 in 480p, 720p, 1080p, 2K and 4K with up to 60 frames a second, own bitrate, GIF, sound only, photo, text as a see-through PNG. When an encoder, a decoder or the graphics chip fails on the way, the export goes on with another one by itself. When nothing helps it says so, and offers a smaller size with one tap |
 | **Keeping** | Drafts save themselves, recently deleted, own templates and looks, a backup of everything in one file |
+| **Own templates** | Any project becomes a template with its maker's name on it, and can be sent to others as one file. The maker decides which pictures stay in it, such as a logo or a frame. All others are taken out, and so are the place and other details that phones write into photos and videos. Whoever gets the file opens it with Kathrika, by *Share* or *Open with* on the phone, or under *My templates* |
 
 Left out on purpose: automatic captions, text to speech and retouching, which need large AI models or a server, and a library of licensed songs.
 

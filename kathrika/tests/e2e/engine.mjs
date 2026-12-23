@@ -147,6 +147,29 @@ check(whole(left, same.worst - 6) && left.shown <= 5 && left.ms > 900, 'where on
 const free = await under('free', '(n) => { if (n === 40) X.go(900); }', {}, () => K.stop.needsScreen(false));
 check(whole(free, same.worst - 6) && free.shown > 5, 'elsewhere it goes on behind other apps', `${tell(free)}, ${free.shown} pictures meanwhile`);
 
+/* ---- templates from other people that are damaged, or made to do harm: the same ones each time */
+const hurt = await page.evaluate(async () => {
+  const [{ goodProject }, { TEMPLATES }] = await Promise.all([import('/src/engine/check.ts'), import('/src/data/templates.ts')]), { player, mixer, model } = K, bad = [];
+  let seed = 11, n = 0, none = 0;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, of = (l) => l[Math.floor(rnd() * l.length)];
+  const odd = [null, '', 'constructor', '__proto__', -1, 0, 1e300, 5.5, [], {}, [[]], [null], { length: 5 }, true, 1e9, -1e9, 0.0001, 'none'], spots = (x, l = []) => { if (x && typeof x === 'object') for (const k of Object.keys(x)) { l.push([x, k]); spots(x[k], l); } return l; };
+  for (let i = 0; i < 90; i++) {
+    const from = seed, p = JSON.parse(JSON.stringify(of(TEMPLATES).make())), l = spots(p);
+    for (let c = 1 + Math.floor(rnd() * 8); c > 0; c--) { const [at, key] = of(l); if (rnd() < 0.2) delete at[key]; else at[key] = rnd() < 0.3 ? JSON.parse(JSON.stringify(of(l)[0])) : of(odd); }
+    try {
+      const q = goodProject(JSON.parse(JSON.stringify(p)));
+      if (!q) { none++; continue; }
+      const end = model.duration(q), t = performance.now();
+      for (const at of [0, end * 0.3, end * 0.77]) player.comp.pixels(q, at, player.frames.provider, {}, 120);
+      mixer.mix(mixer.sounds(q), Math.round(end * 24000), 4800);
+      n++;
+      if (performance.now() - t > 5000) bad.push(`${from}: slow`);
+    } catch (e) { bad.push(`${from}: ${e?.stack ?? e}`.slice(0, 300)); }
+  }
+  return { n, none, bad };
+});
+check(hurt.n > 60 && !hurt.bad.length, 'damaged templates are drawn and mixed without a fault', hurt.bad.join(' | ') || `${hurt.n} drawn, ${hurt.none} refused`);
+
 /* ---- parts of the phone that never answer, as happens now and then on Android. The long waits are 20 times shorter here */
 const BREAK = (how) => {
   const T = window.setTimeout.bind(window), I = window.setInterval.bind(window), never = () => new Promise(() => {});

@@ -557,6 +557,9 @@ body.kb .ed .pv{min-height:60px}
 /* pages */
 .page{height:100%;overflow:auto;padding:0 calc(16px + var(--sar)) calc(28px + var(--sab)) calc(16px + var(--sal));scrollbar-width:none;overscroll-behavior:contain;max-width:1100px;margin:0 auto}
 .page>.top{margin:0 -12px;position:sticky;top:0;background:var(--bg);z-index:5}
+.tview>.top{padding-right:4px}.tview>.top b{flex:1;min-width:0;padding-left:4px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the name of the maker comes first where there is no room for more: the line that wraps goes on top, the other one out of sight */
+.tview>.top small{display:flex;flex-wrap:wrap-reverse;align-content:flex-end;column-gap:.32em;height:1.4em;line-height:1.4;font-size:12px;font-weight:400;color:var(--tx3);overflow:hidden}.tview>.top bdi{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .home section{padding-top:22px}
 .home h2,.set h2{font-size:18px;font-weight:650;display:flex;justify-content:space-between;align-items:center;min-height:40px}
 .brand{display:flex;align-items:center;gap:10px;padding:calc(var(--sat) + 14px) 0 14px}
@@ -580,7 +583,7 @@ body.kb .ed .pv{min-height:60px}
 .tstrip{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:4px 16px}
 .tcard{flex:none;display:flex;flex-direction:column;gap:6px;text-align:left}
 .tcard>span{position:relative;border-radius:12px;overflow:hidden;background:var(--s2);display:grid;place-items:center;width:100%}
-.tcard b{font-size:13px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcard b,.tcard small{font-size:13px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tcard small{margin-top:-4px;font-size:11.5px;font-weight:400;color:var(--tx3)}
 .tgrid{display:grid;gap:16px 12px;padding:12px 0;justify-content:center;align-items:start}
 .tview{display:flex;flex-direction:column;overflow:hidden}
 .tbox{flex:1;min-height:0;display:grid;place-items:center;container-type:size}
@@ -664,6 +667,18 @@ body.kb .ed .pv{min-height:60px}
 .xp-d img{opacity:.28;filter:grayscale(1)}.xp-d .p{opacity:1;filter:none;clip-path:inset(0 calc(100% - var(--at)) 0 0)}
 .xp-d::after{content:"";position:absolute;top:0;bottom:0;left:var(--at);width:3px;margin-left:-1.5px;background:var(--acc)}
 .xp-r>b{font-size:34px;font-weight:650;padding-top:12px}
+
+/* a project as a template, and what goes along when one is sent */
+.shr{z-index:30}.shr .rep-w small,.shr-i small{display:block;font-size:12.5px;font-weight:400;line-height:1.4;color:var(--tx3)}
+.shr .xp-b>.hint{text-align:left}
+.shr-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px;padding-top:6px}
+.shr-g button{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--s2);color:var(--tx2);display:grid;place-items:center}
+.shr-g img{width:100%;height:100%;object-fit:cover}.shr-g button:not(.on) img{opacity:.5}
+.shr-g span{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:5px;padding:5px 4px;font-size:12px;font-weight:600;line-height:1.2;background:#141415d9;color:var(--tx)}
+.shr-g .on{outline:3px solid var(--pri);outline-offset:-3px}.shr-g .on span{background:var(--pri);color:var(--pri-t)}
+.shr-n{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--s1);font-size:16px}.shr-n b{flex:1;min-width:0;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shr-n svg{color:var(--tx2)}.shr-n small{color:var(--tx3);font-size:13px;font-variant-numeric:tabular-nums}
+.shr-i{display:flex;gap:12px;padding-top:14px;font-size:14px;line-height:1.45;color:var(--tx2)}.shr-i svg{flex:none;margin-top:1px}.shr-i span{min-width:0;overflow-wrap:anywhere}.shr-i b{color:var(--tx);font-weight:600}.shr-i.bad{color:#ff9a86}
+.shr-l{list-style:none;margin:0;padding:0 0 0 32px}.shr-l li{display:flex;align-items:center;gap:10px;min-height:46px;font-size:14px}.shr-l i{width:38px;height:38px;flex:none;border-radius:8px;overflow:hidden;background:var(--s2);color:var(--tx2);display:grid;place-items:center}.shr-l img{width:100%;height:100%;object-fit:cover}.shr-l span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shr-l small{color:var(--tx3);font-size:12.5px;font-variant-numeric:tabular-nums}
 
 /* messages */
 .toast{position:absolute;left:50%;top:calc(var(--sat) + 62px);transform:translateX(-50%);background:var(--pri);color:var(--pri-t);padding:10px 16px;border-radius:13px;font-weight:600;z-index:60;max-width:min(92vw,460px);width:max-content;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px #000a;animation:up .16s ease-out}

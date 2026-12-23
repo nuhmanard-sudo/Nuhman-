@@ -195,6 +195,17 @@ async function smaller(b: ImageBitmap, side: number): Promise<ImageBitmap> {
   b.close();
   return s;
 }
+/** A still picture painted anew, the right way up: nothing but its colours. */
+export async function repaint(file: Blob, clear: boolean): Promise<{ file: Blob; w: number; h: number }> {
+  const b = await decodeImage(file), [bw, bh] = sizeOf(b), k = Math.min(1, MAX_SIDE / Math.max(bw, bh)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bw * k)); c.height = Math.max(1, Math.round(bh * k));
+  c.getContext('2d')!.drawImage(b, 0, 0, c.width, c.height);
+  if ('close' in b) b.close(); else URL.revokeObjectURL(b.src);
+  const out = await new Promise<Blob | null>((ok) => c.toBlob(ok, clear ? 'image/png' : 'image/jpeg', 0.92)), { width: w, height: h } = c;
+  c.width = 0; // gives its memory back at once, for iPhones
+  if (!out) throw new Error('image');
+  return { file: out, w, h };
+}
 const sizeOf = (b: ImageBitmap | HTMLImageElement) => ('naturalWidth' in b ? [b.naturalWidth, b.naturalHeight] : [b.width, b.height]);
 
 async function probeImage(id: Id, file: Blob, name: string): Promise<Partial<Asset>> {

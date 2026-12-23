@@ -60,8 +60,10 @@ export interface Prefs {
   preview: Quality;
   /** Languages whose fonts stand beside Malayalam, English and Arabic, and those the person described. */
   langs: string[]; ownLangs: OwnLang[];
+  /** The name under the person's own templates. */
+  maker: string;
 }
-const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, light: true, preview: 'auto', langs: [], ownLangs: [] };
+const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, light: true, preview: 'auto', langs: [], ownLangs: [], maker: '' };
 export const prefs = signal<Prefs>((() => { try { return { ...PREFS, ...JSON.parse(localStorage.getItem('kathrika.prefs') ?? '{}') }; } catch { return PREFS; } })());
 export function setPref(d: Partial<Prefs>) { prefs.value = { ...prefs.peek(), ...d }; try { localStorage.setItem('kathrika.prefs', JSON.stringify(prefs.peek())); } catch { /* only for now, then */ } }
 

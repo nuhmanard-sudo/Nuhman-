@@ -371,6 +371,29 @@ export function setInner(p: Project, id: Id, sub: Project): Project {
   const all = c.in < 0.02 && Math.abs(used - duration(c.sub)) < 0.05, from = all ? 0 : Math.min(c.in, d - MIN_DUR), dur = Math.max(MIN_DUR, (all ? d : Math.min(used, d - from)) / meanSpeed(c));
   return patch<MediaItem>(p, id, (m) => ({ ...m, sub, asset: compId(sub, hasSound(sub)), in: from, dur }));
 }
+/** The same timeline with every item put through `f`, also those inside combined clips. `heard` is true for what only gives its sound. What stays as it is keeps its identity. */
+export function mapItems(p: Project, f: <T extends AnyItem>(i: T, heard: boolean) => T, heard = false): Project {
+  const go = <T extends AnyItem>(l: T[]): T[] => {
+    const n = l.map((i) => {
+      const j = f(i, heard), sub = 'sub' in j && j.sub && mapItems(j.sub, f, heard || j.kind === 'audio');
+      return 'sub' in j && sub && sub !== j.sub ? { ...j, sub, asset: compIdOf(sub) } : j;
+    });
+    return n.some((x, k) => x !== l[k]) ? n : l;
+  }, main = go(p.main), layers = go(p.layers), audio = go(p.audio);
+  return main === p.main && layers === p.layers && audio === p.audio ? p : { ...p, main, layers, audio };
+}
+/** Pictures and videos in the order in which they come into view, also those inside combined clips. */
+export function mediaIn(p: Project): MediaItem[] {
+  const out: { m: MediaItem; t: number }[] = [], go = (q: Project, from: number, k: number) => {
+    for (const m of [...q.main, ...q.layers]) {
+      if (m.kind !== 'media') continue;
+      const t = from + m.start / k, v = k * meanSpeed(m);
+      if (m.sub) go(m.sub, t - m.in / v, v); else out.push({ m, t });
+    }
+  };
+  go(p, 0, 1);
+  return out.sort((a, b) => a.t - b.t).map((x) => x.m);
+}
 /** Name for a combined clip that holds `sub`. */
 export const compIdOf = (sub: Project): Id => compId(sub, hasSound(sub));
 export const hasSound = (sub: Project) => sub.audio.length > 0 || [...sub.main, ...sub.layers].some((i) => i.kind === 'media' && !!assetOf(i.asset)?.audio);

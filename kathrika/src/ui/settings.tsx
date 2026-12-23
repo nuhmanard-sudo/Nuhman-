@@ -5,37 +5,18 @@ import { version } from '../../package.json';
 import { assets, type Asset } from '@/engine/media/assets';
 import { lightSize } from '@/engine/media/light';
 import { ZIP_MOST } from '@/lib/zip';
-import { saveFile } from '@/platform';
 import { fonts } from '@/engine/text/fonts';
-import { chooseFiles } from './files';
+import { size } from './clock';
 import { myFonts } from './fontstore';
 import { Icon, Logo } from './icons';
-import { lang, setLang, t } from './i18n';
+import { appName, lang, setLang, t } from './i18n';
 import { tabs } from './langs';
-import { backup, clearUnused, restore, unusedFiles } from './projects';
+import { clearUnused, unusedFiles } from './projects';
 import { PreviewQuality } from './panels/arrange';
 import { reporting } from './report';
-import { busy, confirmBox, drafts, loadDrafts, prefs, say, sayKept, screen, setPref } from './state';
+import { openSaved, saveBackup } from './share';
+import { confirmBox, drafts, loadDrafts, prefs, say, screen, setPref } from './state';
 import { IconBtn, Seg, Slider, Toggle } from './widgets';
-
-export const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
-
-/** Saves a backup of some projects, or of everything. */
-export async function saveBackup(ids: string[] | null, name = '') {
-  busy.value = { text: t('packing'), done: 0 };
-  try {
-    const b = await backup(ids, (done) => { busy.value = { text: t('packing'), done }; }), day = new Date().toLocaleDateString('sv');
-    busy.value = null;
-    const r = await saveFile(b, `Kathrika ${name.replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').trim() || 'backup'} ${day}.zip`);
-    sayKept(r, 'backup_saved');
-  } catch (e) { console.error(e); busy.value = null; say(e instanceof RangeError ? 'backup_big' : 'save_failed'); }
-}
-export async function openBackup() {
-  const f = (await chooseFiles('.zip,application/zip', false))[0];
-  if (!f) return;
-  busy.value = { text: t('unpacking'), done: 0 };
-  try { const n = await restore(f, (done) => { busy.value = { text: t('unpacking'), done }; }); busy.value = null; say(`${t('restored')} ${n}`); } catch (e) { console.error(e); busy.value = null; say('backup_bad'); }
-}
 
 /** What the app is built from. Names and licences stay as their makers wrote them. */
 const CREDITS: [string, string][] = [
@@ -79,11 +60,11 @@ export function SettingsPage() {
         <div class="li"><Icon n="save" s={21} /><span>{t('used_now')}<small>{size(own + letters)}{room.value.all ? ` / ${size(room.value.all)}` : ''} · {t('drafts')}: {drafts.value.length}</small></span></div>
         <button type="button" class="li" disabled={!spare.value.length} onClick={async () => { if (!(await confirmBox(`${t('clear_unused')}: ${size(free)}?`, t('delete'), true))) return; await clearUnused(); await look(); say('cleared'); }}><Icon n="trash" s={21} /><span>{t('clear_unused')}<small>{spare.value.length ? `${spare.value.length} ${t('files_word')} · ${size(free)}` : t('nothing_unused')}</small></span></button>
         <button type="button" class="li" disabled={own > ZIP_MOST} onClick={() => void saveBackup(null)}><Icon n="download" s={21} /><span>{t('backup_all')}<small>{t(own > ZIP_MOST ? 'backup_big' : 'backup_hint')}</small></span></button>
-        <button type="button" class="li" onClick={() => void openBackup()}><Icon n="undo" s={21} /><span>{t('restore')}<small>{t('restore_hint')}</small></span></button>
+        <button type="button" class="li" onClick={() => void openSaved()}><Icon n="undo" s={21} /><span>{t('restore')}<small>{t('restore_hint')}</small></span></button>
       </section>
       <section class="abt">
         <h2>{t('about_app')}</h2>
-        <div class="li"><Logo s={26} /><span>{lang.value === 'ml' ? 'കത്രിക' : 'Kathrika'} {version}<small>{t('free_sounds')}</small></span></div>
+        <div class="li"><Logo s={26} /><span>{appName()} {version}<small>{t('free_sounds')}</small></span></div>
         <button type="button" class="li" onClick={() => { reporting.value = true; }}><Icon n="warn" s={21} /><span>{t('report')}<small>{t('report_row')}</small></span><Icon n="next" s={18} /></button>
         <details><summary>{t('credits')}</summary><FontNames />{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>

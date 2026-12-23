@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { unzipSync, zipSync } from 'fflate';
 import { check as note, chromium, clips, devices, finish, footage, heavy, NETS, pcm, probe, rgb, serve } from './lib.mjs';
 
 const c = clips(), { SHOTS, URL: given } = process.env;
@@ -67,6 +68,15 @@ async function phone(name, device = 'Pixel 7', lang = 'en', keep = '') {
   };
   return u;
 }
+
+/** What the app has kept, sent through the check for files from other people: everything that a person can make has to come out of it unchanged. */
+const strict = async (u) => [u.page, ...(u.ctx.pages?.() ?? [])].find((p) => p && !p.isClosed())?.evaluate(async () => {
+  const [{ db }, { goodProject }] = await Promise.all([import('/src/lib/db.ts'), import('/src/engine/check.ts')]), odd = [], copy = (x) => JSON.parse(JSON.stringify(x));
+  const apart = (a, b, at) => { if (a === b || odd.length > 5) return; if (a && b && typeof a === 'object' && typeof b === 'object') for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) apart(a[k], b[k], `${at}.${k}`); else odd.push(`${at}: ${JSON.stringify(a)} became ${JSON.stringify(b)}`.slice(0, 200)); };
+  const all = [...await db.all('projects'), ...((await db.get('kv', 'templates')) ?? []).map((t) => t.p)];
+  for (const p of all) apart(copy(p), goodProject(copy(p)), p.name || p.id);
+  return { n: all.length, odd };
+});
 
 const FLOWS = {};
 
@@ -217,7 +227,7 @@ FLOWS.backup = async () => {
   const before = await u.project();
   await u.back();
   const menu = async (label) => { await page.locator('.draft .ib').first().click(); await u.press(label, page.locator('.menu')); };
-  await menu('Save as template'); await page.waitForSelector('.box'); await page.locator('.box input').fill('My trip'); await page.locator('.box .btn.pri').click(); await u.wait(400);
+  await menu('Save as template'); await page.waitForSelector('.shr'); await page.locator('.shr input').first().fill('My trip'); await u.press('Save', page.locator('.shr'));
   await menu('Duplicate');
   check(await u.count('.draft', 2), 'duplicate a project');
   await page.locator('.draft .ib').first().click(); await u.press('Delete', page.locator('.menu'));
@@ -248,6 +258,78 @@ FLOWS.backup = async () => {
   check(left === 1, 'deleting for good frees the files, but keeps the own sticker', `${left} left`);
   await u.ctx.close();
   v.errors.push(...u.errors);
+  return v;
+};
+
+/* ---- a template goes to other people as a file: what is in it, what another phone makes of it, and files that are none */
+FLOWS.send = async () => {
+  const u = await phone('send'), { page, check } = u, font = readFileSync(execFileSync('fc-match', ['-f', '%{file}', 'sans:fontformat=TrueType']).toString());
+  // a photo and a clip that tell where they were taken, as those from a phone do
+  const says = Buffer.from('Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x0e\0\x02\0\0\0\x0d\0\0\0\x1a\0\0\0\0Secret place\0', 'latin1'), jpg = readFileSync(c.at('photo.jpg'));
+  const house = Buffer.concat([jpg.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, says.length + 2]), says, jpg.subarray(2)]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', c.at('phone.mov'), '-c', 'copy', '-metadata', 'location=+10.5276+076.2144/', '-metadata', 'comment=Secret place', '-movflags', 'use_metadata_tags', c.at('My street.mp4')]); writeFileSync(c.at('My house.jpg'), house);
+  const tells = (b) => /Secret place|\+10\.5276/.test(b.toString('latin1'));
+  // a logo that moves, with nothing behind it
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "color=0xE5482D:s=240x240:r=10:d=1.2,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*lt(hypot(X-120-70*sin(5*T),Y-120),30)'", '-plays', '0', '-f', 'apng', c.at('ball.png')]);
+  check(tells(house) && tells(readFileSync(c.at('My street.mp4'))), 'to begin with, a photo and a clip tell where they were taken');
+  await u.start(['count.mp4', 'My house.jpg', 'My street.mp4']);
+  // a logo on top, the sound of a video, words in a font of their own
+  await page.evaluate(async ({ logo, hall, font }) => {
+    const [S, O, A, M, F] = await Promise.all(['ui/state', 'engine/ops', 'ui/actions', 'engine/model', 'ui/fontstore'].map((x) => import(`/src/${x}.ts`))), file = (b64, name, type) => new File([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))], name, { type });
+    const [a, b] = await A.importAll([file(logo, 'My logo.png', 'image/png'), file(hall, 'Wedding hall.mp4', 'video/mp4')]), { added: [f] } = await F.addFontFiles([file(font, 'Our own font.ttf', 'font/ttf')], () => {}), p = S.project.value;
+    S.edit({ ...O.addLayer(O.addLayer(p, M.newMedia(a.id, 6, { tf: { x: 0.3, y: -0.35, scale: 0.3, rot: 0, opacity: 1 } })), M.newText('കേരളം', 1, 3, { style: { ...M.newText('x', 0, 1).style, font: f.id } })), name: 'Trip: ഓണം', audio: [M.newAudio(b.id, b.name, 0, 4)] }, 'made'); S.seal();
+  }, { logo: c.b64('ball.png'), hall: c.b64('flat.mp4'), font: font.toString('base64') });
+  await u.wait(700); await u.back();
+
+  // it becomes a template: a name, a maker, and which pictures belong to it
+  await page.locator('.draft .ib').first().click(); await u.press('Save as template', page.locator('.menu')); await page.waitForSelector('.shr-g'); await u.wait(300); await u.shot('keep');
+  const pics = () => page.locator('.shr-g button').evaluateAll((l) => l.map((b) => `${b.getAttribute('aria-label')}`).join(' | '));
+  check(await pics() === 'count: Changes | My logo: Stays | My house: Changes | My street: Changes', 'the person sees which of their pictures others will change', await pics());
+  for (const n of ['My house', 'My street']) await page.locator(`.shr-g button[aria-label^="${n}"]`).click();
+  await page.locator('.shr input').nth(1).fill('Anu Studio'); await u.shot('keep-filled');
+  await u.press('Save', page.locator('.shr')); await page.locator('.toast button').click(); await page.waitForSelector('.tgrid .tcard'); await u.wait(400); await u.shot('mine');
+  check(/Anu Studio/.test(await page.locator('.tgrid .tcard').first().textContent()), 'the template shows who made it', await page.locator('.tgrid .tcard').first().textContent());
+
+  // what goes along is shown before anything goes
+  await page.locator('.tgrid .tcard').first().click(); await page.waitForSelector('.tview'); await u.wait(400); await u.press('Send template', page.locator('.tview .top')); await page.waitForSelector('.shr .btn.pri:not([disabled])', { timeout: 30000 }); await u.shot('send');
+  const told = await page.locator('.shr .xp-b').innerText();
+  check(['My house', 'My street', 'My logo', 'Wedding hall', 'Fonts you added are not sent'].every((x) => told.includes(x)) && /Your own photos and videos stay with you/.test(told) && !told.includes('count'), 'before it goes, the page says what goes along and what stays', told.replaceAll('\n', ' / '));
+  const f = await u.saved(() => page.locator('.shr .btn.pri').click(), 'template.zip'), got = Object.fromEntries(Object.entries(unzipSync(readFileSync(f.file))).map(([k, v]) => [k, Buffer.from(v)])), text = got['kathrika.json'].toString(), head = JSON.parse(text);
+  check(head.templates?.length === 1 && head.templates[0].by === 'Anu Studio' && !head.projects.length && head.assets.length === 4 && Object.keys(got).length === 5, 'the file holds that one template and four files', `${f.name}: ${Object.keys(got).length} files, ${(readFileSync(f.file).length / 1e6).toFixed(2)} MB`);
+  check(!Object.values(got).some(tells) && !/"count/.test(text) && !Object.values(got).some((b) => b.includes(font.subarray(1000, 1400))), 'and neither the place, nor the clip that others replace, nor the own font');
+  const heard = head.assets.find((a) => /Wedding/.test(a.name)); writeFileSync(c.at('heard.m4a'), got[`files/${heard.id}`] ?? got[Object.keys(got).find((k) => k.includes(heard.id))]);
+  const tracks = JSON.parse(probe(c.at('heard.m4a'), '-show_streams')).streams;
+  check(heard.kind === 'audio' && tracks.length === 1 && tracks[0].codec_name === 'aac', 'of a video that is only heard, only the sound goes along', tracks.map((x) => x.codec_name).join());
+
+  // another phone
+  const v = await phone('sent'), q = v.page, out = [];
+  q.on('request', (r) => { if (/example\.com/.test(r.url())) out.push(r.url()); });
+  const pick = async (file) => { await v.files([file], () => q.locator('.page .li', { hasText: 'Open a template file' }).click()); }, mine = () => v.S(async () => (await import('/src/ui/projects.ts')).ownTemplates.value.map((x) => `${x.name}, ${x.by}${x.got ? ', got' : ''}`));
+  const toast = async (re) => { for (let k = 0; k < 80; k++) { const w = await q.locator('.toast').textContent({ timeout: 100 }).catch(() => ''); if (re.test(w)) return w; await v.wait(60); } return ''; };
+  await v.home(); await q.locator('section h2 .tx').first().click(); await q.locator('.shf .chips button', { hasText: 'My templates' }).click(); await v.wait(300); await v.shot('empty');
+  await pick(f.file.split('/').pop()); await q.waitForSelector('.tview'); await v.wait(900); await v.shot('opened');
+  check(/Made by Anu Studio/.test((await q.locator('.tview .top').innerText()).replace(/\s+/g, ' ')) && (await mine()).join() === 'Trip: ഓണം, Anu Studio, got', 'the other phone shows it with the name of its maker', (await mine()).join());
+  await v.files(['photo.jpg'], () => q.locator('.tview .btn.pri').click()); await q.waitForSelector('.ed .it.m'); await v.wait(900); await v.shot('filled');
+  const p = await v.project(), names = await v.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'), p = S.project.value; return [...p.main, ...p.layers.filter((l) => l.kind === 'media'), ...p.audio].map((i) => assetOf(i.asset)?.name ?? 'missing'); });
+  check(names.join() === 'photo,My house,My street,My logo,Wedding hall', 'filled with a photo of theirs, and the rest is as it was made', names.join());
+  const loud = await v.S(async (S) => { const { ensurePcm } = await import('/src/engine/audio/pcm.ts'), x = await ensurePcm(S.project.value.audio[0].asset); return x.ch[0].reduce((m, y) => Math.max(m, Math.abs(y)), 0) / 32768; });
+  check(loud > 0.05 && p.layers.some((l) => l.text === 'കേരളം'), 'with its sound and its words', loud.toFixed(2));
+  await v.back(); await q.locator('section h2 .tx').first().click(); await q.locator('.shf .chips button', { hasText: 'My templates' }).click(); await pick(f.file.split('/').pop());
+  check(await toast(/already/i) && (await mine()).length === 1, 'the same file once more adds nothing'); await v.press('Back');
+
+  // files that are none, or worse
+  const json = (o) => zipSync({ 'kathrika.json': Buffer.from(JSON.stringify(o)) }), bad = (name, buffer) => ({ name, mimeType: 'application/zip', buffer: Buffer.from(buffer) }), whole = readFileSync(f.file);
+  for (const [what, file, re] of [
+    ['half a file', bad('half.zip', whole.subarray(0, whole.length >> 1)), /cannot be opened|damaged|not/i], ['another program’s file', bad('other.zip', zipSync({ 'letter.txt': Buffer.from('hello') })), /not/i],
+    ['one from a later version', bad('later.zip', json({ ...head, v: 99 })), /newer/i], ['one that is only a name', bad('empty.zip', json({ app: 'kathrika', v: 1, shared: true, templates: [{ id: 'x', name: 'x' }] })), /not/i],
+  ]) { await pick(file); const w = await toast(re); check(!!w && (await mine()).length === 1, `${what} is refused in plain words`, w); await v.S((S) => { S.toast.value = null; }); }
+  const evil = JSON.parse(text), e = evil.templates[0]; e.id = 't-evil'; e.name = '<img src=x onerror=alert(1)>'; e.by = 'x'.repeat(5000); e.p.main[0].asset = 'https://example.com/a.mp4'; e.p.main[1].dur = 1e300; e.p.layers[0].tf.scale = 1e300; e.p.bg = { t: 'image', asset: 'https://example.com/b.png' };
+  e.p.layers.push({ kind: 'text', id: 't9', start: 0, dur: 5, lane: 9, text: '<script>alert(1)</script>', style: { font: '"),url(https://example.com/f.woff2', fill: { t: 'solid', c: 'url(https://example.com/c.png)' } } });
+  await pick(bad('evil.zip', zipSync({ 'kathrika.json': Buffer.from(JSON.stringify(evil)) }))); await q.waitForSelector('.tview'); await v.wait(1200); await v.shot('evil');
+  check(!out.length && (await q.locator('.tview .top').innerText()).length < 120 && await q.locator('.tview img[src=x]').count() === 0, 'a file made to do harm asks no other computer for anything and is shown as plain words', out.join());
+  await v.press('Back'); await v.wait(300); check(await q.locator('.tgrid .tcard').count() === 2, 'and the app goes on');
+  await u.ctx.close(); v.errors.push(...u.errors);
+  v.errors = v.errors.filter((x) => !/Foreign|parcel/.test(x)); // the refusals above
   return v;
 };
 
@@ -418,6 +500,16 @@ FLOWS.given = async () => {
     check(p.audio.length === 1 && await u.S((S) => S.panel.value?.id) === 'captions', `${os}: a song shared while another video is open becomes a lyric video`);
     check(await page.locator('.toast').textContent().then((x) => /gone\.mp4/.test(x), () => false), `${os}: a file that cannot be read is named`);
     await u.none(); await u.back(); check(await page.locator('.draft').count() === 2, `${os}: both are in the drafts`);
+    // a template and a project that somebody sent
+    const film = { v: 1, id: 'sent', name: 'Boat trip', created: 1, updated: 1, w: 1080, h: 1920, fps: 30, main: [{ kind: 'media', id: 'm0', asset: 'scene:backwater', start: 0, dur: 2, lane: 0, in: 0, speed: 1, keepPitch: true, vol: 1, fit: 'fill', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }, slot: 0 }], layers: [], audio: [] };
+    const pack = (x) => Buffer.from(zipSync({ 'kathrika.json': Buffer.from(JSON.stringify({ app: 'kathrika', v: 1, projects: [], thumbs: {}, assets: [], fonts: [], templates: [], ...x })) })), own = () => page.evaluate(async () => (await import('/src/ui/projects.ts')).ownTemplates.value.map((x) => x.name).join());
+    files['Boat trip by Anu.zip'] = pack({ shared: true, templates: [{ id: 't-sent', name: 'Boat trip', by: 'Anu', p: film }] }); files['everything.zip'] = pack({ projects: [film] });
+    await page.evaluate(() => window.give(['Boat trip by Anu.zip', 'application/zip'])); await page.waitForSelector('.tview'); await u.wait(500); await u.shot(os + '-template');
+    const top = (await page.locator('.tview .top').innerText()).replace(/\s+/g, ' ').trim();
+    check(top === 'Boat trip Made by Anu' && await own() === 'Boat trip', `${os}: a template that somebody sent opens, with the name of its maker`, `${top} | ${await own()}`);
+    await page.locator('.tview .top .ib').first().click(); await page.evaluate(() => window.give(['everything.zip', 'application/octet-stream'])); await page.waitForSelector('.box'); await u.shot(os + '-ask');
+    const was = await u.S((S) => S.drafts.value.length); await u.press('Open', page.locator('.box'));
+    check(was === 2 && await u.count('.draft', 3), `${os}: projects from another app only come in after a yes`);
     if (os === 'android') {
       await u.files([{ name: '17.mp4', mimeType: 'video/mp4', buffer: Buffer.from('cannot be read') }], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); p = await u.project();
       const got = await page.evaluate(async (id) => (await (await import('/src/engine/media/assets.ts')).blobOf(id)).size, p.main[0].asset);
@@ -916,7 +1008,7 @@ if (names.length < want.length) throw new Error(`There are: ${Object.keys(FLOWS)
 const queue = [...names], worker = async () => {
   for (let n = queue.shift(); n; n = queue.shift()) {
     const t0 = Date.now();
-    try { const u = await FLOWS[n](); note(!u.errors.length, `${n}: no errors on the way (${((Date.now() - t0) / 1000).toFixed(0)}s)`, [...new Set(u.errors)].slice(0, 4).join('\n')); await u.ctx.close(); } catch (e) { note(false, `${n}: ${e.message.split('\n').slice(0, 5).join(' ')}`, (e.stack ?? '').split('\n').filter((l) => l.includes('phone.mjs')).slice(0, 3).join(' ')); if (SHOTS) for (const x of browser.contexts()) for (const p of x.pages()) await p.screenshot({ path: join(SHOTS, `failed-${n}.png`) }).catch(() => {}); }
+    try { const u = await FLOWS[n](), kept = await strict(u); if (kept) note(!kept.odd.length, `${n}: what it kept passes the check for files from other people`, kept.odd.join('\n') || `${kept.n} projects and templates`); note(!u.errors.length, `${n}: no errors on the way (${((Date.now() - t0) / 1000).toFixed(0)}s)`, [...new Set(u.errors)].slice(0, 4).join('\n')); await u.ctx.close(); } catch (e) { note(false, `${n}: ${e.message.split('\n').slice(0, 5).join(' ')}`, (e.stack ?? '').split('\n').filter((l) => l.includes('phone.mjs')).slice(0, 3).join(' ')); if (SHOTS) for (const x of browser.contexts()) for (const p of x.pages()) await p.screenshot({ path: join(SHOTS, `failed-${n}.png`) }).catch(() => {}); }
   }
 };
 await Promise.all([worker(), worker(), worker()]);

@@ -7,6 +7,7 @@ import { Home } from './home';
 import { Report, reporting } from './report';
 import { lang, t } from './i18n';
 import { SettingsPage } from './settings';
+import { Sharing } from './share';
 import { panel, saveNow, screen } from './state';
 import { Templates } from './templates';
 import { Overlays } from './widgets';
@@ -28,6 +29,7 @@ export function App() {
       {s === 'edit' && <Editor />}
       {filming.value && <CameraScreen />}
       {reporting.value && <Report />}
+      <Sharing />
       <Overlays />
     </>
   );

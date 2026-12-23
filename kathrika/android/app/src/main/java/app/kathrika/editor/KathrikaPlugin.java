@@ -278,7 +278,7 @@ public class KathrikaPlugin extends Plugin {
         });
     }
 
-    /** "Share" in the gallery or another app, with Kathrika chosen. This comes at the start of the app and while it runs. */
+    /** "Share" in the gallery or another app, or "Open with", with Kathrika chosen. This comes at the start of the app and while it runs. */
     @Override
     protected void handleOnNewIntent(Intent intent) {
         List<Uri> files = new ArrayList<>();
@@ -288,6 +288,8 @@ public class KathrikaPlugin extends Plugin {
             } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
                 List<Uri> several = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri.class);
                 if (several != null) files.addAll(several);
+            } else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+                files.add(intent.getData());
             }
         } catch (RuntimeException e) {
             return; // whatever that app has put in there, it is no file

@@ -16,6 +16,7 @@ import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
 import { receive } from './ui/receive';
 import { reporting } from './ui/report';
+import { sharing } from './ui/share';
 import { ask, busy, chooseNone, closeProject, full, hush, leave, levels, multi, panel, prefs, project, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
@@ -44,6 +45,7 @@ function backButton() {
   const back = (): boolean => {
     if (ask.peek()) { ask.peek()!.done(null); ask.value = null; return true; }
     if (reporting.peek()) { reporting.value = false; return true; }
+    if (sharing.peek()) { sharing.value = null; return true; }
     if (filming.peek()) { leaveCamera.peek()?.(); return true; }
     if (exporting.peek()) { exporting.value = false; return true; }
     if (full.peek()) { full.value = false; return true; }

@@ -37,18 +37,21 @@ export async function packZip(files: ZipEntry[], on: (share: number) => void = (
   return new Blob([...parts, ...index, end.buffer], { type: 'application/zip' });
 }
 
-/** Files in a zip by name. Stored ones are only pointed at, not read. */
-export async function openZip(b: Blob): Promise<Map<string, Blob>> {
+/** Files in a zip by name. Stored ones are only pointed at, not read. Packed ones may grow to `most` bytes together: a small file can be made to unpack to more than a phone can hold. */
+export async function openZip(b: Blob, most = 500e6): Promise<Map<string, Blob>> {
   const tail = new DataView(await b.slice(Math.max(0, b.size - 65557)).arrayBuffer()), out = new Map<string, Blob>();
   let e = tail.byteLength - 22;
   while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
   if (e < 0) throw new Error('not a zip file');
   const from = tail.getUint32(e + 16, true), list = new DataView(await b.slice(from, from + tail.getUint32(e + 12, true)).arrayBuffer());
   for (let o = 0; o + 46 <= list.byteLength && list.getUint32(o, true) === 0x02014b50;) {
-    const how = list.getUint16(o + 10, true), size = list.getUint32(o + 20, true), n = list.getUint16(o + 28, true), at = list.getUint32(o + 42, true), name = new TextDecoder().decode(new Uint8Array(list.buffer, o + 46, n));
+    const how = list.getUint16(o + 10, true), size = list.getUint32(o + 20, true), full = list.getUint32(o + 24, true), n = list.getUint16(o + 28, true), at = list.getUint32(o + 42, true), name = new TextDecoder().decode(new Uint8Array(list.buffer, o + 46, n));
     const head = new DataView(await b.slice(at, at + 30).arrayBuffer()), start = at + 30 + head.getUint16(26, true) + head.getUint16(28, true), data = b.slice(start, start + size);
     if (how === 0) out.set(name, data);
-    else if (how === 8) out.set(name, new Blob([inflateSync(new Uint8Array(await data.arrayBuffer())) as Uint8Array<ArrayBuffer>]));
+    else if (how === 8) {
+      if ((most -= full) < 0) throw new RangeError('zip');
+      out.set(name, new Blob([inflateSync(new Uint8Array(await data.arrayBuffer()), { out: new Uint8Array(full) }) as Uint8Array<ArrayBuffer>]));
+    }
     o += 46 + n + list.getUint16(o + 30, true) + list.getUint16(o + 32, true);
   }
   return out;

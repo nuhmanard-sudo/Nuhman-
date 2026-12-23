@@ -6,11 +6,11 @@ import type { Project } from '@/engine/model';
 import { db, durable } from '@/lib/db';
 import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, newSlideshow, newTextVideo, PICTURES } from './actions';
 import { Icon, Logo, type IconName } from './icons';
-import { lang, setLang, t } from './i18n';
-import { BIN_DAYS, binProjects, copyProject, deleteForever, keepTemplate, renameProject, unbin } from './projects';
+import { appName, lang, setLang, t } from './i18n';
+import { BIN_DAYS, binProjects, copyProject, deleteForever, renameProject, unbin } from './projects';
 import { exporting } from './export';
 import { cutShort, isOpen, left } from './left';
-import { openBackup, saveBackup } from './settings';
+import { openSaved, saveBackup, toTemplate } from './share';
 import { binned, confirmBox, drafts, listed, loadDrafts, openProject, say, screen, type Draft } from './state';
 import { goTemplates, TemplateCard } from './templates';
 import { clock } from './timeline';
@@ -34,7 +34,7 @@ export function Home() {
   const show = [...FEATURED.map((id) => TEMPLATES.find((x) => x.id === id)).filter((x) => !!x), ...TEMPLATES].filter((x, i, a) => a.indexOf(x) === i).slice(0, 10);
   return (
     <div class="page home">
-      <header class="brand"><Logo s={34} /><h1>{lang.value === 'ml' ? 'കത്രിക' : 'Kathrika'}</h1><div class="seg sm"><button type="button" class={lang.value === 'ml' ? 'on' : ''} lang="ml" onClick={() => setLang('ml')}>മലയാളം</button><button type="button" class={lang.value === 'en' ? 'on' : ''} lang="en" onClick={() => setLang('en')}>English</button></div></header>
+      <header class="brand"><Logo s={34} /><h1>{appName()}</h1><div class="seg sm"><button type="button" class={lang.value === 'ml' ? 'on' : ''} lang="ml" onClick={() => setLang('ml')}>മലയാളം</button><button type="button" class={lang.value === 'en' ? 'on' : ''} lang="en" onClick={() => setLang('en')}>English</button></div></header>
       <Back />
       <button type="button" class="hero" onClick={async () => { const f = await chooseFiles(PICTURES); if (f.length) void newFromFiles(f); }}>
         <span class="cutline"><Icon n="cut" s={22} w={1.8} /></span><b>{t('new_project')}</b><small>{t('new_hint')}</small><i><Icon n="plus" s={26} w={2.2} /></i>
@@ -42,7 +42,7 @@ export function Home() {
       <div class="quick">{quick.map(([ic, l, f]) => <button type="button" key={l} onClick={f}><Icon n={ic} s={24} /><TileName name={l} /></button>)}</div>
       <section><h2>{t('templates')}<button type="button" class="tx" onClick={() => goTemplates()}>{t('see_all')} ({TEMPLATES.length})</button></h2><Strip class="tstrip">{show.map((d) => <TemplateCard key={d.id} d={d} w={116} />)}</Strip></section>
       <section>
-        <h2>{t('drafts')}{every.length > 5 && <button type="button" class="ib" aria-label={t('search')} aria-pressed={words.value !== null} onClick={() => { words.value = words.peek() === null ? '' : null; }}><Icon n="search" s={20} /></button>}<button type="button" class="tx" onClick={() => { menu.value = null; if (every.length) picked.value = many ? null : []; else void openBackup(); }}>{t(!every.length ? 'restore' : many ? 'cancel' : 'choose_word')}</button></h2>
+        <h2>{t('drafts')}{every.length > 5 && <button type="button" class="ib" aria-label={t('search')} aria-pressed={words.value !== null} onClick={() => { words.value = words.peek() === null ? '' : null; }}><Icon n="search" s={20} /></button>}<button type="button" class="tx" onClick={() => { menu.value = null; if (every.length) picked.value = many ? null : []; else void openSaved(); }}>{t(!every.length ? 'restore' : many ? 'cancel' : 'choose_word')}</button></h2>
         {words.value !== null && <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={(el) => el?.focus({ preventScroll: true })} placeholder={t('search')} aria-label={t('search')} value={words.value} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>}
         {!durable && <p class="hint bad">{t('not_kept')}</p>}
         {!every.length && <p class="hint">{t('no_drafts')}</p>}
@@ -53,7 +53,7 @@ export function Home() {
             {!many && <button type="button" class="ib" aria-label={`${t('more')}: ${d.name}`} aria-expanded={menu.value === d.id} onClick={() => { menu.value = menu.value === d.id ? null : d.id; }}><Icon n="more" s={20} /></button>}
             {menu.value === d.id && (
               <div class="menu">
-                {([['edit', 'rename', () => void renameProject(d.id, d.name)], ['copy', 'duplicate', () => void copyProject(d.id)], ['template', 'make_template', async () => { if (await keepTemplate(d.id)) say('tpl_kept', { label: t('see_all'), run: () => { goTemplates('mine'); } }); }], ['download', 'backup', () => void saveBackup([d.id], d.name)]] as const).map(([n, k, f]) => <button type="button" key={k} onClick={() => { menu.value = null; void f(); }}><Icon n={n} s={18} />{t(k)}</button>)}
+                {([['edit', 'rename', () => void renameProject(d.id, d.name)], ['copy', 'duplicate', () => void copyProject(d.id)], ['template', 'make_template', () => void toTemplate(d.id)], ['download', 'backup', () => void saveBackup([d.id], d.name)]] as const).map(([n, k, f]) => <button type="button" key={k} onClick={() => { menu.value = null; void f(); }}><Icon n={n} s={18} />{t(k)}</button>)}
                 <button type="button" class="bad" onClick={() => void toBin([d.id])}><Icon n="trash" s={18} />{t('delete')}</button>
               </div>
             )}

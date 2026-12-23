@@ -170,14 +170,14 @@ async function decodeWhole(blob: Blob): Promise<Pcm> {
   return finish(ch, SR);
 }
 
-/** Copies the sound track into its own small file without re-encoding. */
+/** Copies the sound track into its own small file without re-encoding, and without what the file says about place and phone. */
 export async function extractAudio(blob: Blob): Promise<ArrayBuffer | null> {
   const input = openInput(blob);
   const track = await input.getPrimaryAudioTrack();
   if (!track) return null;
   const codec = await track.getCodec();
   const output = new Output({ format: codec === 'aac' || codec === 'mp3' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new MkvOutputFormat(), target: new BufferTarget() });
-  const conv = await Conversion.init({ input, output, video: { discard: true } });
+  const conv = await Conversion.init({ input, output, video: { discard: true }, tags: {}, showWarnings: false });
   if (!conv.isValid) return null;
   await conv.execute();
   return output.target.buffer;

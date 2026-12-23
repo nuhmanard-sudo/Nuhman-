@@ -8,7 +8,7 @@ import {
   type AnimRef, type Background, type Blend, type Edge, type FxItem, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type TextItem, type TextStyle,
 } from '@/engine/model';
 
-export interface TemplateDef extends Named { readonly slots: number; readonly w: number; readonly h: number; make(): Project }
+export interface TemplateDef extends Named { readonly slots: number; readonly w: number; readonly h: number; /** Who made it. Without a name: it came with the app. */ readonly by?: string; make(): Project }
 
 /** Music track and its beats per minute. A unit test keeps this in step with the library. */
 export const TUNES = {
