@@ -50,8 +50,9 @@ export function Timeline() {
   const p = project.value!, sc = useRef<HTMLDivElement>(null), auto = useRef(0), k = pps.value, pl = thePlayer();
   const total = duration(p), { list, empty, main, height } = rows(p), sound = p.main.filter((m) => assetOf(m.asset)?.audio), pad = width.value / 2;
 
-  const see = () => { const el = sc.current!; const [a, b] = win.peek(), x = el.scrollLeft, W = el.clientWidth; if (x < a + W * 0.4 || x + W > b - W * 0.4 || b - a > W * 4.5) win.value = [x - W, x + W * 2]; };
-  const go = (x: number) => { const el = sc.current!; el.scrollLeft = x; auto.current = el.scrollLeft; see(); };
+  // a scroll can still arrive when the editor has just been closed
+  const see = () => { const el = sc.current; if (!el) return; const [a, b] = win.peek(), x = el.scrollLeft, W = el.clientWidth; if (x < a + W * 0.4 || x + W > b - W * 0.4 || b - a > W * 4.5) win.value = [x - W, x + W * 2]; };
+  const go = (x: number) => { const el = sc.current; if (!el) return; el.scrollLeft = x; auto.current = el.scrollLeft; see(); };
 
   useLayoutEffect(() => {
     const el = sc.current!;
@@ -78,9 +79,9 @@ export function Timeline() {
   }, [pl]);
 
   const scrolled = () => {
-    const el = sc.current!;
+    const el = sc.current;
     see();
-    if (!follow.peek() || Math.abs(el.scrollLeft - auto.current) < 1.1) return;
+    if (!el || !follow.peek() || Math.abs(el.scrollLeft - auto.current) < 1.1) return;
     auto.current = el.scrollLeft;
     pl?.seek(el.scrollLeft / pps.peek());
   };
