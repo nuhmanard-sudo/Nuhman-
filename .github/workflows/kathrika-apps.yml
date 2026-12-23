@@ -103,7 +103,12 @@ jobs:
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy: # for one run only: what makes the simulated phone freeze
+      fail-fast: false
+      matrix:
+        try: [asis, nomask, noround, nocontainer, noscroll]
     env:
+      TRY: ${{ matrix.try }}
       IMAGE: system-images;android-36;google_apis;x86_64
       # the tools that make a phone and the one that runs it would otherwise look in different places
       ANDROID_AVD_HOME: /home/runner/phones
@@ -123,7 +128,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          sudo apt-get install -y -q ffmpeg > /dev/null
+          sudo apt-get install -y -q ffmpeg gdb > /dev/null
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
           (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" > /dev/null
           mkdir -p "$ANDROID_AVD_HOME"
@@ -152,7 +157,14 @@ jobs:
           adb shell input keyevent 82
           # what the phone writes down, and how much memory it takes on this machine: read when it goes away in the middle of the test
           nohup adb logcat -v time '*:W' > phone/log.txt 2>&1 &
-          (while kill -0 $phone; do echo "$(date +%T) $(ps -o rss=,pcpu= -p $phone) free $(free -m | awk '/^Mem/{print $7}')"; sleep 2; done) > phone/memory.txt 2>&1 &
+          (was=0; still=0
+          while kill -0 $phone; do
+            now=$(awk '{print $14+$15}' /proc/$phone/stat)
+            echo "$(date +%T) $(ps -o rss= -p $phone) work $((now-was)) free $(free -m | awk '/^Mem/{print $7}')"
+            if [ $((now-was)) -lt 20 ]; then still=$((still+1)); else still=0; fi
+            if [ $still = 8 ]; then sudo timeout 45 gdb -p $phone -batch -ex 'thread apply all bt 16' > phone/stuck.txt 2>&1; fi
+            was=$now; sleep 2
+          done) > phone/memory.txt 2>&1 &
           sleep 20
       - name: Edit, export, save, film
         run: node tests/phones/android.mjs app/Kathrika-test.apk phone
@@ -165,11 +177,13 @@ jobs:
           tail -n 60 phone/memory.txt
           echo '--- its last warnings'
           tail -n 120 phone/log.txt | cut -c1-300
+          echo '--- where it stands still'
+          grep -E '^(Thread|#)' phone/stuck.txt | grep -v 'in ?? ()' | cut -c1-260 | head -n 900
           echo '--- this machine'
           sudo dmesg | tail -n 20
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kathrika-android-phone
+          name: kathrika-android-phone-${{ matrix.try }}
           path: kathrika/phone
           retention-days: 14

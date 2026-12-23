@@ -133,7 +133,13 @@ const u = {
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong. */
   why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
 };
-async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); aim(); }
+const style = (css) => `() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.append(s); }`;
+/** For one run only: the same page with one thing taken out. */
+const TRIES = {
+  nomask: style('[data-more]{-webkit-mask-image:none!important;mask-image:none!important}'), noround: style('[data-more]{border-radius:0!important}'), nocontainer: style('*{container-type:normal!important}'),
+  noscroll: `() => { for (const f of ['scrollTo', 'scrollIntoView']) { const was = Element.prototype[f]; Element.prototype[f] = function (o) { return was.call(this, { ...o, behavior: 'instant' }); }; } }`,
+};
+async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach(); await until(() => !!document.querySelector('#app button')); await sleep(500); aim(); if (TRIES[process.env.TRY]) await run(TRIES[process.env.TRY]); }
 
 const clip = join(out, 'clip.mp4');
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=720x1280:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=6:r=48000', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-shortest', clip]);
