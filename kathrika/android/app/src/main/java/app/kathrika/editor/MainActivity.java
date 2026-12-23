@@ -54,6 +54,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         SplashScreen splash = SplashScreen.installSplashScreen(this);
+        Keep.projects(this); // before the first web view
         registerPlugin(KathrikaPlugin.class);
         registerPlugin(AdsPlugin.class);
         // Opened again by Android itself or from the list of recent apps: what was shared back then has been taken in already.

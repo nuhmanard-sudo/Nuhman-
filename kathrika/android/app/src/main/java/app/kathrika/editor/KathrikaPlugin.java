@@ -45,6 +45,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -66,6 +67,8 @@ public class KathrikaPlugin extends Plugin {
     /** Files are handled one after the other, away from the page and the screen. One for the whole app, so that saving goes on when the screen is made anew. */
     private static final ExecutorService FILES = Executors.newSingleThreadExecutor();
     private static final int HOUR = 3_600_000;
+    /** Bytes that are put aside, and how many have to be free for that. */
+    private static final long RESERVE = 16L << 20, PLENTY = 1_000_000_000L;
 
     private final Map<String, File> made = new ConcurrentHashMap<>();
     /** What another app has handed over and the page has not asked for yet. */
@@ -122,12 +125,37 @@ public class KathrikaPlugin extends Plugin {
                 int why = end.getReason();
                 String part = end.getProcessName().contains(":") ? end.getProcessName().replaceAll("^[^:]*:|:.*", "") : "", words = end.getDescription();
                 // the parts that draw the page come and go. Only what went wrong with them is worth telling
-                if (!part.isEmpty() && (why < ApplicationExitInfo.REASON_SIGNALED || why > ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE)) continue;
+                if (part.equals("keep") || (!part.isEmpty() && (why < ApplicationExitInfo.REASON_SIGNALED || why > ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE))) continue;
                 if (++told > 6) break;
                 list.put(new JSObject().put("at", end.getTimestamp()).put("why", why >= 0 && why < WHY.length ? WHY[why] : "reason " + why).put("mb", end.getRss() / 1024).put("part", part).put("text", words == null ? "" : words));
             }
         }
         call.resolve(new JSObject().put("ends", list));
+    }
+
+    /** How much of the phone is free, and whether the projects are left alone when that gets short (Keep). */
+    @PluginMethod
+    public void room(PluginCall call) {
+        File here = getContext().getFilesDir();
+        call.resolve(new JSObject().put("free", here.getUsableSpace()).put("all", here.getTotalSpace()).put("kept", Keep.kept()).put("how", Keep.how()));
+    }
+
+    /** Puts some room aside while the phone has plenty. With `use` it goes, so that the last changes still fit on a phone that is full. */
+    @PluginMethod
+    public void reserve(PluginCall call) {
+        boolean use = call.getBoolean("use", false);
+        work(call, () -> {
+            File file = new File(getContext().getNoBackupFilesDir(), "reserve");
+            boolean freed = use && file.length() > 0 && file.delete();
+            if (!use && file.length() < RESERVE && file.getParentFile().getUsableSpace() > PLENTY) {
+                byte[] some = new byte[1 << 20];
+                new Random().nextBytes(some); // nothing that takes less room than it is long
+                try (OutputStream out = new FileOutputStream(file)) {
+                    for (long n = 0; n < RESERVE; n += some.length) out.write(some);
+                }
+            }
+            call.resolve(new JSObject().put("freed", freed));
+        });
     }
 
     @PluginMethod

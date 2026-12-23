@@ -201,6 +201,7 @@ without internet, and it updates itself the next time it is opened with a connec
 | Videos, photos, songs and templates that other apps hand over with *Share* or *Open with* | The `intent-filter`s in `android/app/src/main/AndroidManifest.xml`, `CFBundleDocumentTypes` in `ios/App/App/Info.plist`. Both end in `src/ui/receive.ts` |
 | Ads | `AdsPlugin.java` and `AdsPlugin.swift` in the same folders fetch and show them. When and where there may be one is decided in `src/ui/ads.tsx`. The numbers: `ads.xcconfig`; checked by `tests/unit/ads.test.ts` |
 | Start picture, back button, file picker (Android) | `MainActivity.java` in the same folder |
+| Keeping the projects on a phone that is nearly full (Android) | `Keep.java` in the same folder. It changes one number in a file of the web view, whose makers may change that file one day. Then it leaves it alone, and "Report a problem" shows "may be cleared when the phone is full" behind `Storage` |
 | Icons and start pictures | Drawn by `node tools/icons.mjs` |
 | Installing and working offline (web) | `public/manifest.webmanifest`, `public/sw.js`; checked by `node tests/e2e/offline.mjs` |
 | The test apps on GitHub | `../.github/workflows/kathrika-apps.yml` (Android), `../.github/workflows/kathrika-iphone.yml` |

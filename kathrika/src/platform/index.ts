@@ -227,6 +227,14 @@ export async function stayAwake(): Promise<() => void> {
   try { const l = await navigator.wakeLock.request('screen'); return () => void l.release().catch(() => {}); } catch { return () => {}; }
 }
 
+/** Free bytes on the phone, and whether its web view leaves what is stored alone when they run out. */
+export interface Room { free: number; all: number; kept: boolean; how: string }
+/** Only the Android app can tell. */
+export const room = async (): Promise<Room | null> => { const k = cap()?.Plugins.Kathrika; return k?.room ? ((await k.room()) as Room) : null; };
+
+/** Some room that the app puts aside on the phone while there is plenty. `use` lets go of it, and says whether there was any. */
+export const reserve = async (use = false): Promise<boolean> => { const k = cap()?.Plugins.Kathrika; return !!k?.reserve && !!((await k.reserve({ use })) as { freed?: boolean }).freed; };
+
 /** One time that the phone closed the app: when, why, how much memory it had, and which part of it. */
 export interface End { at: number; why: string; mb?: number; part?: string; text?: string }
 /** The last few times. Only Android tells, since version 11. */

@@ -85,6 +85,13 @@
         <meta-data android:name="app.kathrika.ads.BANNER" android:value="${adsBanner}" />
         <meta-data android:name="app.kathrika.ads.FULL" android:value="${adsFull}" />
 
+        <!-- Opens one tiny page before the very first start, in a process of its own, so that the projects are safe when the phone is nearly full (Keep). -->
+        <provider
+            android:name=".Keep$FirstPage"
+            android:authorities="${applicationId}.keep"
+            android:exported="false"
+            android:process=":keep" />
+
         <service
             android:name=".ExportService"
             android:exported="false"
