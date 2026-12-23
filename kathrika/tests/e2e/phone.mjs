@@ -1038,6 +1038,13 @@ FLOWS.fetched = async () => {
   check(await asks(() => page.click('.hero')) === 'image/*,video/*,.picker (several)', 'who likes Android\'s own picker better gets it, after saying so in the settings');
   await u.S((S) => S.setPref({ pick: 'gallery' }));
   check(await asks(() => page.click('.hero')) === 'image/*,video/* (several)', 'and the gallery again afterwards');
+  // Galleries of some phones hand a file over without an ending to its name and without a kind. The app looks into the file then
+  const bare = (file, name) => ({ name, mimeType: '', buffer: readFileSync(c.at(file)) });
+  await u.files([bare('count.mp4', '1000012345'), bare('photo.jpg', 'IMG-20261223-WA0007'), bare('phone.mov', 'trim.3F2A61C4')], () => page.click('.hero'));
+  await page.waitForSelector('.ed .it.m', { timeout: 30000 }); await u.wait(1200); await u.shot('bare');
+  const came = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return S.project.value.main.map((i) => { const a = assetOf(i.asset); return `${a.name}: ${a.kind} ${a.mime} ${a.w}x${a.h}`; }); });
+  check(came.length === 3 && /^1000012345: video video\/mp4 1280x720$/.test(came[0]) && /^IMG-20261223-WA0007: image image\/jpeg \d+x\d+$/.test(came[1]) && /^trim\.3F2A61C4: video video\/quicktime \d+x\d+$/.test(came[2]),
+    'a video and a photo that come without an ending to their names and without a kind are opened all the same', came.join(' | ') || await page.locator('.toast').innerText().catch(() => 'nothing came'));
   u.errors = u.errors.filter((e) => !/CORS|ERR_FAILED|ERR_INTERNET|net::|NetError/.test(e)); // the refusals above
   return u;
 };

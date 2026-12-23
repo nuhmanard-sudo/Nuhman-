@@ -124,6 +124,32 @@ export function kindOf(f: Blob, name: string): AssetKind | null {
   const t = f.type.split('/')[0];
   return t === 'video' || t === 'image' || t === 'audio' ? t : null;
 }
+/**
+ * What a file is by its first bytes, and the kind it would be sent as. Galleries and file apps of some phones hand a file over without an ending to
+ * its name and without a kind, and it is a video or a photo all the same.
+ */
+export async function kindWithin(f: Blob): Promise<[AssetKind, string] | null> {
+  const b = new Uint8Array(await f.slice(0, 16).arrayBuffer()), s = (at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
+  if (b.length < 12) return null;
+  if (s(4, 4) === 'ftyp') {
+    const brand = s(8, 4);
+    if (/^(hei[cxms]|hev[cx]|mif1|msf1)$/.test(brand)) return ['image', 'image/heic'];
+    if (/^avi[fs]$/.test(brand)) return ['image', 'image/avif'];
+    if (/^(M4A|M4B|F4A) $/.test(brand)) return ['audio', 'audio/mp4'];
+    return ['video', brand === 'qt  ' ? 'video/quicktime' : /^3g/.test(brand) ? 'video/3gpp' : 'video/mp4'];
+  }
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return ['video', 'video/webm'];
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ['image', 'image/jpeg'];
+  if (s(0, 8) === '\x89PNG\r\n\x1a\n') return ['image', 'image/png'];
+  if (s(0, 4) === 'GIF8') return ['image', 'image/gif'];
+  if (s(0, 4) === 'RIFF') return s(8, 4) === 'WEBP' ? ['image', 'image/webp'] : s(8, 4) === 'WAVE' ? ['audio', 'audio/wav'] : s(8, 4) === 'AVI ' ? ['video', 'video/x-msvideo'] : null;
+  if (s(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe6) > 0xe0 && (b[2] & 0xf0) !== 0xf0)) return ['audio', 'audio/mpeg'];
+  if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return ['audio', 'audio/aac'];
+  if (s(0, 4) === 'OggS') return ['audio', 'audio/ogg'];
+  if (s(0, 4) === 'fLaC') return ['audio', 'audio/flac'];
+  if (s(0, 5) === '#!AMR') return ['audio', 'audio/amr'];
+  return null;
+}
 
 /** Another way to a file that cannot be read any longer, where there is one. */
 let lost: (f: Blob) => Promise<Blob | undefined> = async () => undefined;
@@ -133,11 +159,11 @@ export class ImportError extends Error { constructor(readonly code: 'unknown' | 
 
 /** Reads a file into the library. Storing the copy continues in the background, unless it is only for now (`keep` is false). `extra` is added to what is found out about the file. As a function it is asked once size and length are known. */
 export async function importFile(file: Blob, name = (file as File).name ?? 'file', extra: Partial<Asset> | ((a: Asset) => Partial<Asset>) = {}, keep = true): Promise<Asset> {
-  const kind = kindOf(file, name);
+  const told = kindOf(file, name) ? null : await kindWithin(file).catch(() => null), kind = told?.[0] ?? kindOf(file, name);
   if (!kind) throw new ImportError('unknown', name);
   if (!file.size) throw new ImportError('unreadable', name);
   const id = uid('x');
-  const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now(), ...(typeof extra === 'object' ? extra : {}) };
+  const base: Asset = { id, kind, name: name.replace(/\.\w{2,5}$/, ''), mime: told?.[1] ?? file.type, size: file.size, w: 0, h: 0, dur: 0, created: Date.now(), ...(typeof extra === 'object' ? extra : {}) };
   blobs.set(id, file);
   let a: Asset;
   try {
