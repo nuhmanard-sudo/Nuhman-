@@ -237,7 +237,9 @@ export async function use(u) {
   console.log(JSON.stringify(facts, null, 1));
   check(!/no WebGL/.test(facts.drawing), 'the app opens and can draw', facts.drawing);
   await u.tap('.brand .seg button', 'മലയാളം'); await u.shot('home-malayalam');
-  await u.tap('.brand .seg button', 'English'); await u.shot('home');
+  // a tap can get lost when the phone itself asks something just then, and everything after this looks for English words
+  for (let i = 0; i < 5; i++) { await u.tap('.brand .seg button', 'English'); if (await u.until(() => document.documentElement.lang === 'en', undefined, 5000).catch(() => false)) break; console.log('     the app is not in English yet'); }
+  await u.shot('home');
   if (u.frame) console.log('     the decoder answers:', JSON.stringify(await u.run(DECODES, u.frame)));
 
   /** Google's side of the ads. Its views are no part of the page, so the phone itself is asked where they are. Test builds get Google's test ads. */

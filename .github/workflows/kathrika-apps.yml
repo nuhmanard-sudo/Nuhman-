@@ -102,7 +102,7 @@ jobs:
     name: Use the Android app on a simulated phone
     needs: android
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60 # with a stumbling phone it took 37 minutes, before the app tested the phone itself
     env:
       IMAGE: system-images;android-36;google_apis;x86_64
       # the tools that make a phone and the one that runs it would otherwise look in different places
