@@ -114,6 +114,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - run: npm ci
       - uses: actions/download-artifact@v8
         with:
           name: Kathrika-test.apk
