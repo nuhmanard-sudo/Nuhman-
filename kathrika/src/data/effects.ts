@@ -246,13 +246,22 @@ vec4 fx(vec2 uv){ vec2 d = (uv-.5)*dot(uv-.5,uv-.5)*uAmt*mix(.25,.9,uA)*(1.+.35*
   for (int i=0;i<12;i++){ float k = (float(i)+j*.9)/11.; vec3 h = clamp(vec3(1.5-abs(k*4.-3.4),1.5-abs(k*4.-2.),1.5-abs(k*4.-.6)),0.,1.); vec4 c = T(uv+d*(k-.5)*2.); s += c.rgb*h; w += h; al += c.a/12.; }
   return vec4(s/w, al); }`, { a: { name: 'Spread', ml: 'വ്യാപ്തി', def: 0.5 } });
 
+/**
+ * Dot number n of a pattern that is kept as a whole number below 32768, the first dot counting 1, the next 2, then 4. All of it is reckoned in float: with int, tables of int,
+ * shifts and "&" the chip of the simulated Android phone gave other dots than every computer, and float is what all chips do alike (idiv and imod are in LIB).
+ */
+const BITS = `
+float bit(float v, float n){ float p = 1.; for (int j=0;j<15;j++) if (float(j)<n-.5) p *= 2.; return imod(idiv(v,p),2.); }
+`;
 /** Digits for camera displays, 3 x 5 dots each and drawn from bit patterns (10 is a colon). p runs 0..3 across and 0..5 down. */
-const DIGITS = `
-const int DG[11] = int[11](31599,29850,29671,31207,18925,31183,31695,9511,31727,31215,1040);
-float digit(vec2 p, int n){ if (p.x<0.||p.y<0.||p.x>=3.||p.y>=5.) return 0.; return float((DG[n]>>(int(p.y)*3+int(p.x)))&1); }
+const DIGITS = BITS + `
+float dg(float n){ return n<.5?31599.: n<1.5?29850.: n<2.5?29671.: n<3.5?31207.: n<4.5?18925.: n<5.5?31183.: n<6.5?31695.: n<7.5?9511.: n<8.5?31727.: n<9.5?31215.: 1040.; }
+float digit(vec2 p, float n){ if (p.x<0.||p.y<0.||p.x>=3.||p.y>=5.) return 0.; return bit(dg(n), floor(p.y)*3.+floor(p.x)); }
 // 00:00:00:00 counter of t seconds; o is its top left corner, u the size of one dot
 float counter(vec2 p, vec2 o, float u, float t){ vec2 q = (p-o)/u; if (q.x<0.||q.x>=44.||q.y<0.||q.y>=5.) return 0.;
-  int i = int(q.x/4.), s = int(t), f = int(fract(t)*25.), n = i%3==2 ? 10 : i==0 ? 0 : i==1 ? (s/3600)%10 : i==3 ? (s/600)%6 : i==4 ? (s/60)%10 : i==6 ? (s/10)%6 : i==7 ? s%10 : i==9 ? f/10 : f%10; return digit(vec2(mod(q.x,4.),q.y), n); }
+  float i = floor(q.x/4.), s = floor(t), f = floor(fract(t)*25.);
+  float n = imod(i,3.)>1.5 ? 10. : i<.5 ? 0. : i<1.5 ? imod(idiv(s,3600.),10.) : i<3.5 ? imod(idiv(s,600.),6.) : i<4.5 ? imod(idiv(s,60.),10.) : i<6.5 ? imod(idiv(s,10.),6.) : i<7.5 ? imod(s,10.) : i<9.5 ? idiv(f,10.) : imod(f,10.);
+  return digit(vec2(mod(q.x,4.),q.y), n); }
 `;
 
 cat = 'retro';
@@ -621,13 +630,15 @@ vec4 fx(vec2 uv){ vec4 c = T(uv); float l = luma(un(c)), b = luma(un(B(uv))), e 
 e('engraving', 'Engraving', 'കൊത്തുപണി', `
 vec4 fx(vec2 uv){ vec4 c = T(uv); vec2 p = P(uv); float l = luma(mix(un(c),un(B(uv)),.5)), n = min(mix(150.,62.,uA),.28/px()); l = smoothstep(.02,.95,l); float y = (p.y+.045*sin(p.x*5.)+l*.028)*n, t = abs(fract(y)-.5)*2., w = n*px()*1.6, k = smoothstep(1.02-l*1.06-w, 1.02-l*1.06+w, 1.-t); float x = (p.x*.8-p.y*.6+l*.02)*n, s = abs(fract(x)-.5)*2.; k *= mix(1., smoothstep(.70-w,.70+w,s*.6+.4+(l-.28)), step(l,.34)); vec3 a = vec3(.95,.93,.84)*(.95+.07*noise(p*110.)); return vec4(mix(c.rgb, mix(uColor, a, sat(k))*c.a, smoothstep(0.,.7,uAmt)), c.a); }`, { blur: 0.004, color: '#16352b', a: { name: 'Line width', ml: 'വരവീതി', def: 0.4 } });
 e('stained-glass', 'Stained glass', 'വർണ്ണച്ചില്ല്', `
-vec4 fx(vec2 uv){ float s = mix(22.,8.,uA); vec2 p = P(uv)*s, i = floor(p), m = vec2(0.), z = vec2(0.); float b = 9., d = 9.; for (int k=0;k<9;k++){ vec2 g = i+vec2(k%3-1,k/3-1), v = g+.12+.76*hash2(g)-p; float q = dot(v,v); if (q<b) { b = q; m = g; z = v; } } for (int k=0;k<9;k++){ vec2 g = i+vec2(k%3-1,k/3-1), v = g+.12+.76*hash2(g)-p, e = v-z; if (dot(e,e)>1e-4) d = min(d, dot(.5*(v+z),normalize(e))); }
+vec4 fx(vec2 uv){ float s = mix(22.,8.,uA); vec2 p = P(uv)*s, i = floor(p), m = vec2(0.), z = vec2(0.); float b = 9., d = 9.; for (int k=0;k<9;k++){ vec2 g = i+vec2(imod(float(k),3.)-1.,idiv(float(k),3.)-1.), v = g+.12+.76*hash2(g)-p; float q = dot(v,v); if (q<b) { b = q; m = g; z = v; } } for (int k=0;k<9;k++){ vec2 g = i+vec2(imod(float(k),3.)-1.,idiv(float(k),3.)-1.), v = g+.12+.76*hash2(g)-p, e = v-z; if (dot(e,e)>1e-4) d = min(d, dot(.5*(v+z),normalize(e))); }
   vec4 c = T(uv), t = mix(T(U((p+z)/s)), B(U((p+z)/s)), .4); vec3 h = rgb2hsv(un(t)); vec3 u = hsv2rgb(vec3(h.x, sat(h.y*1.5+.06), sat(h.z*1.12+.08)))*(.82+.36*noise(p*1.3+hash(m)*30.)+.10*sin(uTime*1.2+hash(m)*TAU)); u *= 1.12-.35*smoothstep(.2,.0,d); float e = s*px(); u = mix(u, vec3(.055,.05,.06)+.12*smoothstep(.012,.03,d), smoothstep(.055+e,.045,d)); return mix(c, pm(u, c.a), smoothstep(0.,.65,uAmt)); }`, { blur: 0.012, a: { name: 'Size', ml: 'വലിപ്പം', def: 0.4 } });
 e('low-poly', 'Paper folds', 'കടലാസ് മടക്ക്', `
 vec4 fx(vec2 uv){ float s = mix(26.,8.,uA); vec2 p = P(uv)*s, k = vec2(p.x+p.y*.57735, p.y*1.1547), i = floor(k), f = k-i; float t = step(1.,f.x+f.y); vec2 g = i+(t>.5?vec2(.6667):vec2(.3333)), q = vec2(g.x-g.y*.5, g.y*.866)/s; vec4 c = T(uv); vec3 u = mix(un(T(U(q))), un(B(U(q))), .5); u = mix(vec3(luma(u)), u, 1.22); float h = hash(g*7.1); u *= (t>.5?.90:1.08)+.20*(h-.5)+.06*sin(uTime*1.3+h*TAU); vec3 b = vec3(f, abs(1.-f.x-f.y)); float e = min(b.x,min(b.y,b.z)); if (t>.5) e = min(min(1.-f.x,1.-f.y),b.z); u += .10*smoothstep(.05,.0,e); return mix(c, pm(u, c.a), smoothstep(0.,.65,uAmt)); }`, { blur: 0.01, a: { name: 'Size', ml: 'വലിപ്പം', def: 0.35 } });
-e('letters', 'Letter art', 'അക്ഷരചിത്രം', `
-const int CH[8] = int[8](0,4096,131200,14336,145536,332772,11512810,33080895);
-vec4 fx(vec2 uv){ float n = mix(74.,30.,uA); vec2 g = vec2(n,n*.72), i = floor(P(uv)*g), f = fract(P(uv)*g); vec4 c = T(uv); vec3 s = un(T(U((i+.5)/g))); float l = luma(s); l = sat(l*1.15+(hash(i+floor(uTime*3.))-.5)*.05); int k = CH[int(min(l*8.,7.))]; vec2 q = floor(f*vec2(6.,6.5)); float on = q.x<5.&&q.y<5. ? float((k>>(int(q.y)*5+int(q.x)))&1) : 0.; vec3 u = mix(vec3(.03,.035,.06), mix(uColor, s*1.25+.12, uB)*(.45+.75*l), on); return mix(c, pm(u, c.a), smoothstep(0.,.6,uAmt)); }`, { color: '#7dffb0', a: { name: 'Size', ml: 'വലിപ്പം', def: 0.35 }, b: { name: 'Picture colour', ml: 'പടത്തിന്റെ നിറം', def: 0.7 } });
+e('letters', 'Letter art', 'അക്ഷരചിത്രം', BITS + `
+// eight signs from light to heavy, 5 x 5 dots, each in two numbers: its upper three rows and its lower two
+float signA(float i){ return i<.5?0.: i<1.5?4096.: i<2.5?128.: i<3.5?14336.: i<4.5?14464.: i<5.5?5092.: i<6.5?11242.: 17983.; }
+float signB(float i){ return i<1.5?0.: i<2.5?4.: i<3.5?0.: i<4.5?4.: i<5.5?10.: i<6.5?351.: 1009.; }
+vec4 fx(vec2 uv){ float n = mix(74.,30.,uA); vec2 g = vec2(n,n*.72), i = floor(P(uv)*g), f = fract(P(uv)*g); vec4 c = T(uv); vec3 s = un(T(U((i+.5)/g))); float l = luma(s); l = sat(l*1.15+(hash(i+floor(uTime*3.))-.5)*.05); float k = floor(min(l*8.,7.)), b; vec2 q = floor(f*vec2(6.,6.5)); b = q.y*5.+q.x; float on = q.x<5.&&q.y<5. ? (b<14.5 ? bit(signA(k),b) : bit(signB(k),b-15.)) : 0.; vec3 u = mix(vec3(.03,.035,.06), mix(uColor, s*1.25+.12, uB)*(.45+.75*l), on); return mix(c, pm(u, c.a), smoothstep(0.,.6,uAmt)); }`, { color: '#7dffb0', a: { name: 'Size', ml: 'വലിപ്പം', def: 0.35 }, b: { name: 'Picture colour', ml: 'പടത്തിന്റെ നിറം', def: 0.7 } });
 e('print', 'Two-ink print', 'രണ്ടു മഷി അച്ചടി', `
 vec4 fx(vec2 uv){ vec2 p = P(uv), o = vec2(.006,-.004)*(1.+.25*sin(floor(uTime*3.)*2.1))*uAmt; float n = 84., w = n*px()*.9; vec4 c = T(uv); vec3 a = un(c), b = un(T(U(p+o))); vec2 q = rot(.26)*p*n, r = rot(1.05)*(p+o)*n; float la = smoothstep(.0,.78,luma(a)), lb = smoothstep(.02,.80,b.b*.55+b.g*.45), da = sqrt(1.-la)*.66-.04, db = sqrt(1.-lb)*.76-.03;
   float ka = smoothstep(da+w,da-w,length(fract(q)-.5)), kb = smoothstep(db+w,db-w,length(fract(r)-.5)), g = noise(p*240.)*.6+noise(p*60.)*.4; vec3 h = rgb2hsv(uColor), i2 = hsv2rgb(vec3(fract(h.x+.60),.88,.60)), u = vec3(.975,.955,.91); u *= mix(vec3(1.), uColor, kb*(.80+.25*g)); u *= mix(vec3(1.), i2, ka*(.80+.25*g)); return vec4(mix(c.rgb, u*c.a, smoothstep(0.,.7,uAmt)), c.a); }`, { color: '#ff5a5f' });
@@ -641,7 +652,7 @@ e('cross-stitch', 'Cross stitch', 'തുന്നൽ', `
 vec4 fx(vec2 uv){ float n = mix(74.,30.,uA); vec2 q = P(uv)*n, i = floor(q), f = fract(q)-.5; vec4 c = T(uv); vec3 s = un(T(U((i+.5)/n))); s = mix(vec3(luma(s)), s, 1.25); s = floor(s*9.+.5)/9.; vec2 r = vec2(f.x+f.y,f.x-f.y)*.7071; float a = max(abs(r.y)-.20,abs(r.x)-.60), b = max(abs(r.x)-.20,abs(r.y)-.60), w = n*px(); float t1 = 1.-pow(abs(r.y)/.22,2.)*.45, t2 = 1.-pow(abs(r.x)/.22,2.)*.45; float th = .90+.16*sin((r.x+r.y*.5)*60.), th2 = .90+.16*sin((r.y+r.x*.5)*60.);
   vec3 u = vec3(.93,.90,.83)*(.80+.16*step(.5,fract(q.x*3.))*step(.5,fract(q.y*3.))); u = mix(u, u*.55, smoothstep(.14,.0,min(a,b)-.02)*.7); u = mix(u, s*t2*th2*.88, smoothstep(w,-w,b)); u *= 1.-.35*smoothstep(.09,.0,a)*step(0.,a); u = mix(u, s*t1*th*1.10, smoothstep(w,-w,a)); return mix(c, pm(u, c.a), smoothstep(0.,.65,uAmt)); }`, { a: { name: 'Size', ml: 'വലിപ്പം', def: 0.35 } });
 e('dot-paint', 'Dot painting', 'പുള്ളിച്ചിത്രം', `
-vec4 fx(vec2 uv){ float s = mix(64.,24.,uA); vec4 c = T(uv); vec3 u = un(B(uv))*.55+.05; for (int L=0;L<2;L++){ float z = L==0 ? s : s*1.45; vec2 p = P(uv)*z+float(L)*11.3, i = floor(p), f = p-i; for (int k=0;k<4;k++){ vec2 g = vec2(k%2,k/2)+floor(f-.5), h = hash2(i+g+float(L)*31.), o = g+.5+(h-.5)*.55-f; float d = length(o), r = mix(.36,.56,h.x), w = z*px()*1.2; if (d>r+w) continue; vec3 t = un(T(U((p+o-float(L)*11.3)/z))); t = mix(vec3(luma(t)), t, 1.38)+(h.y-.5)*.17; u = mix(u, t*(1.06-.32*smoothstep(.3,1.,d/r)+.12*(o.x+o.y)/r*-1.), smoothstep(r+w,r-w,d)); } } return mix(c, pm(u, c.a), smoothstep(0.,.65,uAmt)); }`, { blur: 0.01, a: { name: 'Size', ml: 'വലിപ്പം', def: 0.4 } });
+vec4 fx(vec2 uv){ float s = mix(64.,24.,uA); vec4 c = T(uv); vec3 u = un(B(uv))*.55+.05; for (int L=0;L<2;L++){ float z = L==0 ? s : s*1.45; vec2 p = P(uv)*z+float(L)*11.3, i = floor(p), f = p-i; for (int k=0;k<4;k++){ vec2 g = vec2(imod(float(k),2.),idiv(float(k),2.))+floor(f-.5), h = hash2(i+g+float(L)*31.), o = g+.5+(h-.5)*.55-f; float d = length(o), r = mix(.36,.56,h.x), w = z*px()*1.2; if (d>r+w) continue; vec3 t = un(T(U((p+o-float(L)*11.3)/z))); t = mix(vec3(luma(t)), t, 1.38)+(h.y-.5)*.17; u = mix(u, t*(1.06-.32*smoothstep(.3,1.,d/r)+.12*(o.x+o.y)/r*-1.), smoothstep(r+w,r-w,d)); } } return mix(c, pm(u, c.a), smoothstep(0.,.65,uAmt)); }`, { blur: 0.01, a: { name: 'Size', ml: 'വലിപ്പം', def: 0.4 } });
 e('toy-bricks', 'Toy bricks', 'കളിക്കട്ടകൾ', `
 vec4 fx(vec2 uv){ float n = mix(48.,18.,uA); vec2 q = P(uv)*n, i = floor(q), f = fract(q)-.5; vec4 c = T(uv); vec3 s = un(T(U((i+.5)/n))); s = mix(vec3(luma(s)), s, 1.35); s = floor(s*5.+.5)/5.*.94+.03; float r = length(f), w = n*px()*1.3, k = smoothstep(.31+w,.31-w,r); vec3 u = s*(1.-.40*smoothstep(.44,.16,length(f-vec2(.09,.11)))*(1.-k)); u = mix(u, s*(1.02+.30*dot(f,vec2(-.7,-.7))), k); float g = dot(normalize(f+1e-4),vec2(-.7071)); u += (max(g,0.)*.45-max(-g,0.)*.22)*smoothstep(.055,.02,abs(r-.295)); vec2 e = .5-abs(f); u *= 1.-.45*smoothstep(.05,.0,min(.5-f.x,.5-f.y)); u += .20*smoothstep(.05,.0,min(f.x+.5,f.y+.5)); return mix(c, pm(u, c.a), smoothstep(0.,.6,uAmt)); }`, { a: { name: 'Size', ml: 'വലിപ്പം', def: 0.35 } });
 e('colour-keep', 'One colour', 'ഒറ്റനിറം', `

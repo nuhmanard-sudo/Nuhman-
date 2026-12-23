@@ -870,7 +870,7 @@ vec3 scene(vec2 uv){ vec2 p = centre(uv)*1.5; float t = uTime*.12; vec2 a = vec2
 
 s('paper', 'Paper', 'കടലാസ്', MOVE + `
 // crumpled facets: x is how much the facet faces the light, y the distance to the nearest crease
-vec2 facet(vec2 p, float s){ vec2 i = floor(p), f = fract(p), m = vec2(0.), mi = m; float a = 9., b = 9.; for (int k=0;k<9;k++){ vec2 g = vec2(float(k%3)-1.,float(k/3)-1.), o = g+hash2(i+g+s)-f; float d = dot(o,o); if (d<a) { b = a; a = d; m = o; mi = i+g; } else b = min(b,d); } vec2 n = hash2(mi+s+31.)-.5; return vec2(dot(n,vec2(-.8,-1.))+1.1*dot(m,n), sqrt(b)-sqrt(a)); }
+vec2 facet(vec2 p, float s){ vec2 i = floor(p), f = fract(p), m = vec2(0.), mi = m; float a = 9., b = 9.; for (int k=0;k<9;k++){ vec2 g = vec2(imod(float(k),3.)-1.,idiv(float(k),3.)-1.), o = g+hash2(i+g+s)-f; float d = dot(o,o); if (d<a) { b = a; a = d; m = o; mi = i+g; } else b = min(b,d); } vec2 n = hash2(mi+s+31.)-.5; return vec2(dot(n,vec2(-.8,-1.))+1.1*dot(m,n), sqrt(b)-sqrt(a)); }
 vec3 scene(vec2 uv){ vec2 p = centre(uv); float k = floor(uTime*4.); vec2 o = (vec2(hash1(k+1.),hash1(k+5.))-.5)*.05, w = .22*vec2(noise(p*3.+o),noise(p*3.+7.)); vec2 a = facet(p*2.1+w+o*2.,1.), b = facet(rot(.6)*p*4.7+w*2.+o*4.,5.);
   float l = a.x*.24*smoothstep(-.02,.22,a.y+.08)+b.x*.13+.09*smoothstep(.09,.0,a.y)-.03*smoothstep(.06,.0,b.y); vec3 c = uC0*(.985+.42*l); c = mix(c, uC1, sat(.2*smoothstep(.035,.0,a.y)+.12*smoothstep(.04,.0,b.y)+.42*smoothstep(.4,1.15,length(p))));
   vec2 f = (p+o*7.)*U; c *= .97+.045*noise(f*.45)+.025*noise(f*vec2(.07,.5)); vec2 s = (p+o*3.)*46.; float r = hash(floor(s)); c = mix(c, uC1*.62, .5*step(.965,r)*smoothstep(.15,.07,length((fract(s)-.5)*vec2(1.,.4+r)))); return c; }`, { c: ['#f5ecd9', '#cdb893'], stock: true });

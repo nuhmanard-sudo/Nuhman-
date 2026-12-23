@@ -6,3 +6,14 @@ test('no shader asks how large a texture is, because some phones say 0', () => {
   expect(all.length).toBeGreaterThan(50);
   expect(all.filter((f) => /\btextureSize\s*\(/.test(readFileSync(`src/${f}`, 'utf8')))).toEqual([]);
 });
+
+test('no shader reckons with whole numbers in ways that some phones get wrong', async () => {
+  const { EFFECTS, TRANSITIONS, SCENES } = await import('@/data'), S = await import('@/engine/gl/shaders');
+  // the files that hold shaders outside the lists of effects, transitions and scenes are read as they are
+  const files = readdirSync('src/engine/gl').map((f) => readFileSync(`src/engine/gl/${f}`, 'utf8').match(/`[^`]*(?:void main|vec4 [a-z]+\()[^`]*`/g) ?? []).flat();
+  const all = [...EFFECTS, ...TRANSITIONS, ...SCENES].map((x) => [x.id, x.glsl] as const).concat(Object.entries(S).filter(([, v]) => typeof v === 'string') as [string, string][], files.map((code, i) => [`shader ${i} in src/engine/gl`, code] as const));
+  expect(all.length).toBeGreaterThan(400);
+  // tables of int, shifts, "&", "|", "^" and "%": the chip of a simulated Android phone gave other results than every computer. Whole numbers go through idiv and imod
+  const bad = all.filter(([, code]) => /\bint\s*\[|>>|<<|[^&]&[^&]|[^|]\|[^|]|\^|%|\bu?int\s+[A-Za-z_]\w*\s*=\s*(?!0\s*;)[^;]*[/]/.test(code.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\$\{[^}]*\}/g, '0')));
+  expect(bad.map(([id]) => id)).toEqual([]);
+});

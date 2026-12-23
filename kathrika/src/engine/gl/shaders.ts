@@ -5,6 +5,9 @@ in vec2 vUV; out vec4 oC;
 #define PI 3.14159265359
 #define TAU 6.28318530718
 float sat(float x){ return clamp(x,0.,1.); }
+// whole numbers that are kept in float: how often b goes into a, and what is left over. Right also on a chip that divides a little wrongly. Not every phone is right with int, its tables, "%", ">>" and "&"
+float idiv(float a, float b){ return floor((a+.5)/b); }
+float imod(float a, float b){ return a-b*floor((a+.5)/b); }
 float luma(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float hash1(float p){ p = fract(p*.1031); p *= p+33.33; p *= p+p; return fract(p); }
