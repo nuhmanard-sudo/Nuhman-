@@ -48,7 +48,8 @@ const context = (name) => ask('POST', '/context', { name });
 /** Finds the page inside the app, also after the app was closed. */
 async function attach() {
   const l = await mobile('getContexts', { waitForWebviewMs: 120000 });
-  view = l.find((c) => c.id !== 'NATIVE_APP')?.id;
+  view = l.find((c) => /^capacitor:/.test(c.url ?? ''))?.id;
+  if (!view) log('pages that can be reached:', JSON.stringify(l).slice(0, 600));
   if (!view) throw new Error('the page inside the app cannot be reached');
   await context(view);
 }
@@ -149,7 +150,9 @@ session = '';
 const start = (more) => ask('POST', '/session', { capabilities: { alwaysMatch: {
   platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:udid': phone.udid, 'appium:app': app, 'appium:bundleId': APP, 'appium:isHeadless': true, 'appium:newCommandTimeout': 1200,
   'appium:wdaLaunchTimeout': 1200000, 'appium:wdaConnectionTimeout': 1200000, 'appium:simulatorStartupTimeout': 900000, 'appium:webviewConnectTimeout': 120000, 'appium:webviewAtomWaitTimeout': 600000,
-  'appium:waitForIdleTimeout': 0, 'appium:connectHardwareKeyboard': false, 'appium:forceSimulatorSoftwareKeyboardPresence': true, 'appium:skipLogCapture': true, 'appium:showSafariConsoleLog': false, ...more,
+  'appium:waitForIdleTimeout': 0, 'appium:connectHardwareKeyboard': false, 'appium:forceSimulatorSoftwareKeyboardPresence': true, 'appium:skipLogCapture': true, 'appium:showSafariConsoleLog': false,
+  'appium:additionalWebviewBundleIds': ['*'], // while the phone is busy, its inspector does not always know yet which app a page belongs to
+  ...more,
 } } });
 // the helper on the phone that does the touching. It may have been compiled already: next to a running phone that takes this Mac more than ten minutes
 const ready = process.env.HELPER && { 'appium:derivedDataPath': process.env.HELPER, 'appium:usePrebuiltWDA': true };
