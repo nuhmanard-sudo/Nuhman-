@@ -10,7 +10,7 @@ import { inMp4 } from '@/engine/export/ways';
 import { NoRoom, timesAway } from '@/engine/stop';
 import { freeBytes, waiting } from '@/lib/db';
 import { note as keepNote } from '@/lib/notes';
-import { canShare, goOnBehind, haptic, isIOS, native, saveFile, shareFile, stayAwake } from '@/platform';
+import { canShare, goOnBehind, haptic, isIOS, native, room, saveFile, shareFile, stayAwake, type SaveResult } from '@/platform';
 import { adAfterFilm, adWaits, dropAd, showAd } from './ads';
 import { Credits } from './credits';
 import { Icon, type IconName } from './icons';
@@ -29,7 +29,7 @@ type Kind = 'video' | 'gif' | 'audio' | 'photo' | 'text';
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(b > 2e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.x.' + k, v); return localStorage.getItem('kathrika.x.' + k); } catch { return null; } };
 
-/** Free room that is needed until a file is in the gallery, in times its size: once here, once on its way there and once in it. */
+/** Free room that is needed until a file is in the gallery, in times its size, unless the phone knows better: once here, once on its way there and once in it. */
 const COPIES = 3;
 const SIZES = [480, 720, 1080, 1440, 2160], sizeName = (s: number) => (s === 2160 ? '4K' : s === 1440 ? '2K' : `${s}p`), filmName = (s: number, fps: number, both = fps > 30) => (both ? `${sizeName(s)}\u00a0${fps}` : sizeName(s));
 /** The next easier film, for a phone that could not finish this one. */
@@ -105,14 +105,15 @@ const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 
 export function ExportScreen() {
   const was = useRef(cutShort.peek()).current; // the app was closed over this one
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(was?.short ?? +(memo('short') ?? 1080)), fps = useSignal(was?.fps ?? +(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), saving = useSignal(false), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now());
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now());
   useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => { stop.current?.abort(); here.current = false; dropAd(); }; }, []);
   useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
   const k = kind.value, shot = usePicture(p, k, at.current), end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
   const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
-  const free = useSignal<number | undefined>(undefined);
+  const free = useSignal<number | undefined>(undefined), copies = useSignal(COPIES);
   useEffect(() => {
     const look = () => { if (!document.hidden && !run.peek()) void freeBytes().then((n) => { free.value = n; }); };
+    void room().then((r) => { copies.value = r?.copies ?? COPIES; }, () => {});
     look();
     document.addEventListener('visibilitychange', look); // back from the gallery or the phone's settings, perhaps with more room
     return () => document.removeEventListener('visibilitychange', look);
@@ -169,13 +170,15 @@ export function ExportScreen() {
     run.value = null; stop.current = null;
   };
   const name = () => `${(p.name || 'Kathrika').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.${res.value!.ext}`;
-  const save = async () => {
-    if (saving.peek()) return;
-    saving.value = true;
-    const r = await saveFile(res.value!.blob, name());
-    saving.value = false;
-    if (sayKept(r)) saved.value = r;
+  /** A long film takes a while to get there, and the button counts along. */
+  const move = async (to: 'save' | 'share'): Promise<SaveResult | null> => {
+    if (moving.peek()) return null;
+    const since = performance.now(), tell = (done: number) => { if (performance.now() - since > 300) moving.value = { to, done }; };
+    moving.value = { to };
+    try { return await (to === 'save' ? saveFile : shareFile)(res.value!.blob, name(), tell); } finally { moving.value = null; }
   };
+  const save = async () => { const r = await move('save'); if (r && sayKept(r)) saved.value = r; };
+  const share = async () => { const r = await move('share'); if (r && r !== 'shared') sayKept(r); };
   const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); sayKept(o); };
   const close = async () => {
     stop.current?.abort();
@@ -193,7 +196,7 @@ export function ExportScreen() {
   const b = bad.value, noRoom = b?.why === new NoRoom().message, again = b && (k !== 'video' || (b.short === short.value && b.fps === fps.value)), less = again && k === 'video' ? easier(b.short, b.fps) : null;
   // what comes out, in two short lines
   const px = (s: number) => sizeFor(p, s).join(' × '), facts = k === 'video' ? [`${px(short.value)}${way.value ? ` · ${way.value.mp4 ? 'MP4' : 'WebM'}` : ''}`, `${clock(end)} · ${t('about')} ${size(estimate(p, opts))}`] : k === 'gif' ? [`${px(opts.short)} · GIF`, `${clock(opts.to! - opts.from!)} · ${t('about')} ${size(estimate(p, opts))}`] : k === 'audio' ? [t('as_audio'), `${clock(end)} · ${t('about')} ${size(estimate(p, opts))}`] : [`${px(still ? side.value : Math.min(2160, Math.max(short.value, 1080)))} · ${k === 'photo' && !(still && png.value) ? 'JPG' : 'PNG'}`, still ? '' : `${t('time')} ${clock(at.current)}`];
-  const need = k === 'photo' || k === 'text' ? 0 : estimate(p, opts) * COPIES + 20e6;
+  const need = k === 'photo' || k === 'text' ? 0 : estimate(p, opts) * copies.value + 20e6, sent = (to: 'save' | 'share') => (moving.value?.to === to && moving.value.done !== undefined ? `${Math.round(moving.value.done * 100)}%` : null);
   const note = () => {
     const w = way.value, enough = SIZES.find((s) => s > most * 0.9);
     if (w && !w.mp4) return ` ${t('size_webm')}${w.at30 ? ` ${t('size_30')}` : ''}`;
@@ -218,8 +221,8 @@ export function ExportScreen() {
             </div>
           </div>
           <footer class="xp-f xp-a">
-            {canShare(r.blob, name()) && <button type="button" class="btn big" onClick={async () => { if ((await shareFile(r.blob, name())) === 'failed') say('save_failed'); }}><Icon n="share" s={21} />{t('share')}</button>}
-            <button type="button" class="btn pri big" disabled={saving.value} onClick={save}><Icon n={saved.value ? 'check' : 'download'} s={21} />{saved.value ? t('saved') : t('save_phone')}</button>
+            {canShare(r.blob, name()) && <button type="button" class="btn big" disabled={!!moving.value} onClick={() => void share()}><Icon n="share" s={21} />{sent('share') ?? t('share')}</button>}
+            <button type="button" class="btn pri big" disabled={!!moving.value} onClick={() => void save()}><Icon n={saved.value ? 'check' : 'download'} s={21} />{sent('save') ?? t(saved.value ? 'saved' : 'save_phone')}</button>
           </footer>
         </>
       ) : run.value ? (

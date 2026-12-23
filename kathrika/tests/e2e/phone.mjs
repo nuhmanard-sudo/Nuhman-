@@ -628,13 +628,16 @@ FLOWS.full = async () => {
 FLOWS.behind = async () => {
   const u = await phone('behind'), { page, check } = u;
   await page.addInitScript(() => {
-    const none = async () => ({}), told = (window.told = []), gallery = (window.gallery = []);
+    const none = async () => ({}), told = (window.told = []), gallery = (window.gallery = []), way = (window.way = []);
     let file;
     window.Capacitor = {
       isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x,
       Plugins: { Kathrika: {
         tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: async () => { told.push('asked'); return {}; }, working: async (o) => { told.push(o); return {}; },
-        begin: async ({ name }) => { file = []; return { path: name }; }, append: async ({ data }) => { file.push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))); return {}; }, saveToGallery: async (o) => { gallery.push({ ...o, file: new Blob(file) }); return { uri: '' }; },
+        room: async () => ({ free: window.free ?? 9e9, all: 64e9, copies: 2, kept: true, how: 'played' }),
+        begin: async (o) => { file = []; way.push(o); return { path: o.name }; }, saveToGallery: async (o) => { gallery.push({ ...o, file: new Blob(file) }); return { uri: 'content://gallery/' + gallery.length }; },
+        append: async ({ data }) => { await new Promise((r) => setTimeout(r, window.slow ?? 0)); if (window.noMore) throw Object.assign(new Error('no'), { code: 'NO_SPACE' }); way.push('piece'); file.push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))); return {}; },
+        forget: async () => { way.push('forget'); return {}; }, share: async (o) => { way.push({ share: o }); if (o.uri === window.gone) throw Object.assign(new Error('no'), { code: 'GONE' }); return {}; },
       } },
     };
     // encoders that say yes to every size and then give up on large pictures, as those of some phones do
@@ -647,7 +650,10 @@ FLOWS.behind = async () => {
   });
   await u.start(['count.mp4']);
   const told = () => page.evaluate(() => window.told.splice(0)), foot = () => page.locator('.xp-f .btn').allTextContents();
-  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await page.locator('.xp .seg button', { hasText: /^1080p$/ }).click(); await page.locator('.xp .seg button', { hasText: /^60$/ }).click(); await told();
+  await page.evaluate(() => { window.free = 22e6; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp .bad'); await page.evaluate(() => { window.free = undefined; });
+  const says = await page.locator('.xp').innerText(), [big, room] = [/About ([\d.]+) MB/, /about (\d+) MB of/].map((x) => +x.exec(says)?.[1]);
+  check(Math.abs(big * 2 + 20 - room) <= 2, 'a phone that takes the film straight into its gallery needs room for it twice', `${big} MB, ${room} MB`);
+  await page.locator('.xp .seg button', { hasText: /^1080p$/ }).click(); await page.locator('.xp .seg button', { hasText: /^60$/ }).click(); await told();
   await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-e', { timeout: 60000 }); await u.shot('too-much');
   let said = await told(), words = await page.locator('.xp-e').textContent();
   check(/could not finish the video in 1080p\s60/.test(words) && /project is safe/.test(words) && /^Try again,Try in 1080p\s30$/.test(await foot()), 'a size that is too much for the phone is named, and an easier one offered', `${words} ${await foot()}`);
@@ -665,6 +671,19 @@ FLOWS.behind = async () => {
   check(got.length === 1 && Math.min(v.width, v.height) === 720 && +v.nb_frames === 180, 'a film that gets ready behind another app is in the gallery already', `${JSON.stringify(got)} ${v.width}x${v.height} ${v.nb_frames}`);
   check(said.at(-1).title === 'Your video is ready' && /saved in the gallery/.test(said.at(-1).text), 'and the phone says so', JSON.stringify(said.at(-1)));
   await page.evaluate(() => window.leave(false)); check((await foot()).at(-1) === 'Saved', 'back in the app it is marked as saved');
+  // on its way there, and on to another app
+  const way = () => page.evaluate(() => window.way.splice(0)), sum = got[0].size;
+  let gone = await way();
+  check(gone[0].save === true && gone[0].size === sum && gone[0].mime === 'video/mp4' && gone.slice(1).every((x) => x === 'piece') && gone.length > 2, 'it goes to the gallery piece by piece, and the phone knows beforehand how much comes', JSON.stringify(gone));
+  await u.press('Share'); await u.wait(300); gone = await way();
+  check(gone.length === 1 && gone[0].share.uri === 'content://gallery/1' && /\.mp4$/.test(gone[0].share.name), 'what is in the gallery is shared from there, without a second copy', JSON.stringify(gone));
+  await page.evaluate(() => { window.gone = 'content://gallery/1'; window.slow = 500; }); await page.locator('.xp-a .btn', { hasText: 'Share' }).click();
+  const count = await page.waitForFunction(() => /^\d+%$/.exec(document.querySelector('.xp-a .btn').textContent)?.[0], undefined, { polling: 50 }).then((x) => x.jsonValue(), () => ''), both = await page.locator('.xp-a .btn:disabled').count(); await u.shot('on-its-way');
+  await page.waitForSelector('.xp-a .btn:has-text("Share"):enabled'); gone = await way();
+  check(+/\d+/.exec(count)?.[0] > 10 && both === 2, 'on a long way the button counts along', `${count} ${both}`);
+  check(gone[0].share?.uri && gone[1].save === false && gone.at(-1).share?.path === gone[1].name && gone.length > 4, 'when somebody has deleted it there, it is sent as a copy', JSON.stringify(gone));
+  await page.evaluate(() => { window.slow = 0; window.noMore = true; }); await page.locator('.xp-a .btn.pri').click(); await u.wait(500); gone = await way();
+  check(gone.at(-1) === 'forget' && /not enough free space/.test(await page.locator('.toast').textContent()), 'when the room runs out on the way, the phone throws the rest away', JSON.stringify(gone)); await page.evaluate(() => { window.noMore = false; });
   await page.locator('.xp-b .tx').click(); await page.locator('.xp-f .btn.pri').click(); await u.press('Cancel'); await page.waitForSelector('.xp-t'); said = await told();
   check(said.at(-1).on === false && !said.at(-1).title && await page.locator('.xp-e').count() === 0, 'whoever stops it hears nothing more', JSON.stringify(said.at(-1)));
   // the gallery does not take it: for want of space, or of the right to

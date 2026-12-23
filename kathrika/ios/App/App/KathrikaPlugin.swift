@@ -16,6 +16,7 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "tick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "begin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "append", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveToGallery", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "awake", returnType: CAPPluginReturnPromise),
@@ -133,6 +134,14 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
                 self.drop(file) // a file with a hole in it is of no use, and its space may be needed
                 throw error
             }
+            call.resolve()
+        }
+    }
+
+    /// The page has given up on a file.
+    @objc func forget(_ call: CAPPluginCall) {
+        work(call) {
+            self.drop(try self.own(call))
             call.resolve()
         }
     }

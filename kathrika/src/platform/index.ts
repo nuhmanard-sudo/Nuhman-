@@ -32,17 +32,34 @@ const WHY: Record<string, SaveResult> = { CANCELLED: 'cancelled', NO_SPACE: 'no_
 
 const b64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1] ?? ''); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 
-/** Hands a file to the native side in pieces, so a long video never sits in memory twice. */
-async function toNative(b: Blob, name: string): Promise<string> {
+/** Hears how much of a file has got there, 0 to 1. */
+export type Told = (share: number) => void;
+/** Hands a file to the native side in pieces, so a long video never sits in memory twice. With `save` it goes straight to where it is to stay, where the phone allows that. */
+async function toNative(b: Blob, name: string, save: boolean, tell: Told): Promise<string> {
   const k = cap()!.Plugins.Kathrika!, STEP = 3 * 512 * 1024;
-  const { path } = (await k.begin({ name })) as { path: string };
-  for (let at = 0; at < b.size; at += STEP) await k.append({ path, data: await b64(b.slice(at, at + STEP)) });
+  const { path } = (await k.begin({ name, mime: b.type, size: b.size, save })) as { path: string };
+  try {
+    let there: Promise<unknown> = Promise.resolve();
+    for (let at = 0; at < b.size; at += STEP) {
+      const data = await b64(b.slice(at, at + STEP)); // while the phone writes the piece before
+      await there;
+      tell(at / b.size);
+      (there = k.append({ path, data })).catch(() => {});
+    }
+    await there;
+  } catch (e) { void k.forget?.({ path }).catch(() => {}); throw e; }
   return path;
 }
+/** Where the phone's gallery keeps what was saved, so that it can be shared from there. */
+const inGallery = new WeakMap<Blob, string>();
 
-export async function saveFile(b: Blob, name: string): Promise<SaveResult> {
+export async function saveFile(b: Blob, name: string, tell: Told = () => {}): Promise<SaveResult> {
   try {
-    if (cap()) { const path = await toNative(b, name); await cap()!.Plugins.Kathrika!.saveToGallery({ path, name, mime: b.type }); return 'saved'; }
+    if (cap()) {
+      const path = await toNative(b, name, true, tell), kept = (await cap()!.Plugins.Kathrika!.saveToGallery({ path, name, mime: b.type })) as { uri?: string } | undefined;
+      if (kept?.uri) inGallery.set(b, kept.uri);
+      return 'saved';
+    }
     if (hosted()) {
       const d = await claudeSaver();
       if (!d) return 'failed';
@@ -64,12 +81,17 @@ export function canShare(b: Blob, name: string): boolean {
   if (hosted()) return false;
   try { return !!navigator.canShare?.({ files: [asFile(b, name)] }); } catch { return false; }
 }
-export async function shareFile(b: Blob, name: string): Promise<SaveResult> {
+export async function shareFile(b: Blob, name: string, tell: Told = () => {}): Promise<SaveResult> {
   try {
-    if (cap()) { const path = await toNative(b, name); await cap()!.Plugins.Kathrika!.share({ path, mime: b.type }); return 'shared'; }
+    if (cap()) {
+      const k = cap()!.Plugins.Kathrika!, uri = inGallery.get(b);
+      if (uri) try { await k.share({ uri, name, mime: b.type }); return 'shared'; } catch { inGallery.delete(b); } // somebody has deleted it there
+      await k.share({ path: await toNative(b, name, false, tell), mime: b.type });
+      return 'shared';
+    }
     await navigator.share({ files: [asFile(b, name)] });
     return 'shared';
-  } catch (e) { return (e as Error).name === 'AbortError' ? 'cancelled' : 'failed'; }
+  } catch (e) { return (e as Error).name === 'AbortError' ? 'cancelled' : WHY[(e as { code?: string }).code ?? ''] ?? 'failed'; }
 }
 
 interface Given { url: string; name: string; type: string }
@@ -228,7 +250,7 @@ export async function stayAwake(): Promise<() => void> {
 }
 
 /** Free bytes on the phone, and whether its web view leaves what is stored alone when they run out. */
-export interface Room { free: number; all: number; kept: boolean; how: string }
+export interface Room { free: number; all: number; /** How often a film is on the phone while it is being saved. */ copies: number; kept: boolean; how: string }
 /** Only the Android app can tell. */
 export const room = async (): Promise<Room | null> => { const k = cap()?.Plugins.Kathrika; return k?.room ? ((await k.room()) as Room) : null; };
 

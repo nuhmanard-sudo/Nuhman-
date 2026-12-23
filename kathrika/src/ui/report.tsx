@@ -81,7 +81,7 @@ export function Report() {
       </div>
       <footer class="xp-f xp-a">
         <button type="button" class="btn big" disabled={!known.value} onClick={async () => { say((await copyText(text)) ? 'copied_text' : 'copy_failed'); }}><Icon n="copy" s={20} />{t('copy')}</button>
-        <button type="button" class="btn pri big" disabled={!known.value} onClick={async () => { if (!share) sayKept(await saveFile(file(), name)); else if ((await shareFile(file(), name)) === 'failed') say('save_failed'); }}><Icon n={share ? 'share' : 'download'} s={21} />{t(share ? 'share' : 'save_phone')}</button>
+        <button type="button" class="btn pri big" disabled={!known.value} onClick={async () => { const r = await (share ? shareFile : saveFile)(file(), name); if (!share || r !== 'shared') sayKept(r); }}><Icon n={share ? 'share' : 'download'} s={21} />{t(share ? 'share' : 'save_phone')}</button>
       </footer>
     </div>
   );

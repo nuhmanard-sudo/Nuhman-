@@ -120,7 +120,7 @@ function Send({ x }: { x: OwnTemplate }) {
     if (!x.got && who !== (x.by ?? '')) { setPref({ maker: who }); await keepTemplates(ownTemplates.peek().map((y) => (y.id === x.id ? { ...y, by: who || undefined } : y))); }
     const r = share ? await shareFile(b, name) : await saveFile(b, name);
     if (r === 'cancelled') return;
-    if (!share || r === 'failed') { if (!sayKept(r)) return; }
+    if (!share || r !== 'shared') { if (!sayKept(r)) return; }
     close();
   };
   return (
