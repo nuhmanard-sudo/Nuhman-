@@ -556,6 +556,13 @@ body.kb .ed .pv{min-height:60px}
 
 /* pages */
 .page{height:100%;overflow:auto;padding:0 calc(16px + var(--sar)) calc(28px + var(--sab)) calc(16px + var(--sal));scrollbar-width:none;overscroll-behavior:contain;max-width:1100px;margin:0 auto}
+/* the room for a small ad below the first page and the list of templates (ads.tsx). Google's picture lies over it, so nothing else of the page may be there */
+.adr{position:absolute;left:0;right:0;bottom:0;padding:8px var(--sar) var(--sab) var(--sal);visibility:hidden}
+.adr div{height:var(--ad);display:grid;place-items:center;color:var(--tx3);font-size:12px}
+body.ad{--low:calc(var(--ad) + 9px + var(--sab))}
+body.ad .adr{visibility:visible;border-top:1px solid var(--line)}
+body.ad:not(.kb) .page{height:calc(100% - var(--low));--sab:0px}
+body.kb .adr{display:none}
 .page>.top{margin:0 -12px;position:sticky;top:0;background:var(--bg);z-index:5}
 .tview>.top{padding-right:4px}.tview>.top b{flex:1;min-width:0;padding-left:4px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* the name of the maker comes first where there is no room for more: the line that wraps goes on top, the other one out of sight */

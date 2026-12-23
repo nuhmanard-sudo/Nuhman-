@@ -118,16 +118,53 @@ holds no names, words or pictures from projects.
 
 Because of the camera and the microphone, both stores want a **privacy policy**: a public web page of your own. As the app is now, this is true and can go into it:
 
-- Videos, photos and recordings are edited on the phone and stay there. The app has no accounts, ads or trackers, and sends nothing to its makers.
+- Videos, photos and recordings are edited on the phone and stay there. The app has no accounts, and sends nothing to its makers.
 - Someone who looks for online music sends the words to Openverse and Wikimedia Commons, and gets the pieces from the sites that keep them. Nothing else goes along.
 - The camera and the microphone are only used while you record in the app.
 - A problem report goes only to the person you send it to yourself.
 - The same is true of templates. A template that is sent on holds only those pictures and sounds of its maker that the page before sending lists.
 - On the iPhone the app only adds finished videos and pictures to Photos. It sees only those that you choose.
 
-With that, you as the maker collect nothing. What is left to answer in Google's **Data safety** form and Apple's **App Privacy** form is the search for
+Without ads, you as the maker collect nothing. What is left to answer in Google's **Data safety** form and Apple's **App Privacy** form is the search for
 online music, whose words go to those two sites when somebody taps on it. Both forms explain when such a search has to be named. If the app ever
-starts to send more, these answers have to change first.
+starts to send more, these answers have to change first. That is so as soon as it has ads: see [below](#ads).
+
+## Ads
+
+The two phone apps can show ads from Google AdMob. There are two kinds, and no others:
+
+- a small one at the bottom of the first page and of the list of templates. It has a room of its own and covers nothing;
+- one over the whole screen when somebody leaves the page of a finished film. It never comes by itself, never while somebody edits, and never on tapping
+  *New project* or *Export*. Google Play forbids such surprises.
+
+The web page has none. As long as `ads.xcconfig` is empty, the finished apps have none either.
+
+**Your numbers.**
+
+1. Open an account at [AdMob](https://admob.google.com). Under **Apps**, add Kathrika twice, for Android and for iOS.
+2. In each of them make two **ad units**: a **Banner**, and an **Interstitial** (that is the one over the whole screen).
+3. Copy the six numbers into `kathrika/ads.xcconfig`: the number of each app (with a `~`) and of each ad (with a `/`). They are no secrets, everybody who has the
+   app can read them. If one is left out, that kind of ad is left out. `npm test` finds a mixed-up number.
+4. Build as above. Only finished builds show your ads: a **signed bundle** or **APK** in *release* on Android, an **Archive** in Xcode. Test builds always have Google's
+   test ads. Never tap on your own ads, Google closes accounts for that.
+
+New numbers may bring no ads for some hours. Google also wants to look at an app, and at a file `app-ads.txt` on the web page that you name in the store, before it
+shows ads in full. AdMob says what goes into that file.
+
+**What else belongs to it.**
+
+| Where | What |
+| --- | --- |
+| Play Console, **App content** | **Ads**: yes, the app contains ads. **Advertising ID**: yes, for advertising |
+| Play Console, **Data safety** | What Google's part collects and shares: [Google's list for Android](https://developers.google.com/admob/android/next-gen/privacy/play-data-disclosure). In short: the internet address, which tells roughly where somebody is; the advertising ID and similar marks of the phone; that the app was opened and an ad was seen or tapped; and how well it all runs |
+| App Store Connect, **App Privacy** | The same for the iPhone: [Google's list for iOS](https://developers.google.com/admob/ios/privacy/data-disclosure) |
+| Your privacy policy | One more line: *The app shows ads from Google. For these, Google gets the internet address and the advertising ID of the phone, and learns when the app is opened, which ads are seen and tapped, and how well that works. It gets nothing of your videos, photos and projects.* Link to [Google's own page](https://policies.google.com/technologies/partner-sites) |
+| AdMob, **Privacy & messaging** | Make the message for **European regulations**, and the one for US states if you want. People in those countries are then asked on the first page before there are any ads, and can change their answer in the settings of the app. Without that message they are not asked, and Google may show them no ads. No message for "IDFA": the app does not follow people on iPhones and does not ask for it |
+| The age of your audience, in both stores | 13 and older. Ads for children have rules of their own. The app only asks for ads that suit everybody |
+| AdMob, the Interstitial, **Advanced settings** | **Frequency capping**: here you set how often one person may see it, for example twice an hour |
+
+Apple gives the makers of ads a count of installed apps, without names. For this, Google's own mark stands in `ios/App/App/Info.plist` under `SKAdNetworkItems`. The other
+companies that buy through Google have marks too: [the list](https://developers.google.com/admob/ios/privacy/strategies). They can be added there, and may bring better paid ads.
 
 ## A new version
 
@@ -162,6 +199,7 @@ without internet, and it updates itself the next time it is opened with a connec
 | Name, ID and version | `package.json` (version), `android/app/build.gradle`, `android/app/src/main/res/values/strings.xml`, and **App → General** in Xcode |
 | Saving, sharing, touch feedback | `android/app/src/main/java/app/kathrika/editor/KathrikaPlugin.java`, `ios/App/App/KathrikaPlugin.swift` |
 | Videos, photos, songs and templates that other apps hand over with *Share* or *Open with* | The `intent-filter`s in `android/app/src/main/AndroidManifest.xml`, `CFBundleDocumentTypes` in `ios/App/App/Info.plist`. Both end in `src/ui/receive.ts` |
+| Ads | `AdsPlugin.java` and `AdsPlugin.swift` in the same folders fetch and show them. When and where there may be one is decided in `src/ui/ads.tsx`. The numbers: `ads.xcconfig`; checked by `tests/unit/ads.test.ts` |
 | Start picture, back button, file picker (Android) | `MainActivity.java` in the same folder |
 | Icons and start pictures | Drawn by `node tools/icons.mjs` |
 | Installing and working offline (web) | `public/manifest.webmanifest`, `public/sw.js`; checked by `node tests/e2e/offline.mjs` |

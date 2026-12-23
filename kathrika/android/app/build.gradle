@@ -4,6 +4,11 @@ apply plugin: 'com.android.application'
 def appVersion = new groovy.json.JsonSlurper().parseText(file('../../package.json').text).version
 def (major, minor, patch) = appVersion.tokenize('.-').take(3)*.toInteger()
 
+// The numbers of the ads, for the finished app. In a test build ads of one's own are forbidden by Google, so that one always has Google's test ads.
+def ads = new Properties()
+file('../../ads.xcconfig').withReader('UTF-8') { ads.load(it) }
+def googlesApp = 'ca-app-pub-3940256099942544~3347511713'
+
 android {
     namespace = "app.kathrika.editor"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -19,7 +24,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            manifestPlaceholders = [adsApp: googlesApp, adsBanner: 'ca-app-pub-3940256099942544/9214589741', adsFull: 'ca-app-pub-3940256099942544/1033173712']
+        }
         release {
+            manifestPlaceholders = [adsApp: ads.getProperty('ANDROID_APP') ?: googlesApp, adsBanner: ads.getProperty('ANDROID_BANNER', ''), adsFull: ads.getProperty('ANDROID_FULL', '')]
             minifyEnabled = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -30,6 +39,8 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$rootProject.ext.androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
+    implementation "com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:$rootProject.ext.googleAdsVersion"
+    implementation "com.google.android.ump:user-messaging-platform:$rootProject.ext.googleConsentVersion"
     implementation project(':capacitor-android')
 }
 

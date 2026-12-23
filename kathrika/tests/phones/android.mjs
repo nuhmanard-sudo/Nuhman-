@@ -35,7 +35,7 @@ async function attach() {
       const pid = sh(`pidof ${APP} || true`).split(' ')[0];
       if (pid) {
         adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
-        const p = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((x) => x.type === 'page' && x.webSocketDebuggerUrl);
+        const p = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((x) => x.type === 'page' && x.url.startsWith('https://localhost') && x.webSocketDebuggerUrl); // an ad is a page too
         if (p) { await connect(p.webSocketDebuggerUrl); await send('Runtime.enable'); return; }
       }
     } catch { /* not up yet */ }
@@ -84,12 +84,14 @@ const asks = () => sh('dumpsys window 2> /dev/null | grep mCurrentFocus || true'
 let corner = [0, 0];
 async function aim() {
   for (let k = 0; k < 12; k++) {
-    const n = screen().find((x) => x.class === 'android.webkit.WebView' && x.package === APP);
+    const [n] = pages();
     if (n) { corner = [n.x - n.w / 2, n.y - n.h / 2]; return console.log(`     the page starts at ${corner} on the screen`); }
     await patience(); await sleep(1500);
   }
   console.log(`     the page starts at ${corner} on the screen (not seen, so this is a guess)`);
 }
+/** The pages that this app shows, the largest first: its own, and then those of ads. */
+const pages = () => screen().filter((x) => x.class === 'android.webkit.WebView' && x.package === APP && x.w > 0 && x.h > 0).sort((a, b) => b.w * b.h - a.w * a.h);
 /** What is in front. */
 const front = () => sh("dumpsys activity activities 2> /dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
 /** The films that the app has put into the gallery, the newest first. */
@@ -166,6 +168,23 @@ const u = {
       await sleep(2500);
       return !!n;
     },
+  },
+  /** Where Google's ads lie, as the page counts it. */
+  async ads() { const k = await run(() => devicePixelRatio); return pages().slice(1).map((n) => ({ at: [(n.x - n.w / 2 - corner[0]) / k, (n.y - n.h / 2 - corner[1]) / k, n.w / k, n.h / k].map(Math.round), says: n.says })); },
+  /** Says yes when Google asks about privacy, as it has to in some countries. */
+  async agree() { const l = screen(), yes = l.find((n) => /^(consent|accept all|agree|i agree)$/i.test(n.says)); if (yes) { console.log('     Google asks:', l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 300)); await u.shot('privacy'); touch(yes.x, yes.y); await sleep(2500); } },
+  /** Waits for an ad over the whole screen and closes it with the button "back", as soon as the ad allows it. */
+  async closeAd() {
+    const there = () => { const f = front(); return f.includes(APP + '/') && !f.includes('.MainActivity'); }, t0 = Date.now();
+    while (!there()) { if (Date.now() - t0 > 15000) return { there: false, says: `in front is ${front().slice(0, 160)}` }; await sleep(500); }
+    const what = front().match(/\/([\w.]+)/)?.[1]; await sleep(3000); await u.shot('large-ad');
+    const says = screen().map((n) => n.says).filter(Boolean).join(' | ').slice(0, 300), t1 = Date.now();
+    for (let i = 0; there() && Date.now() - t1 < 60000; i++) {
+      const x = i % 3 === 2 && screen().find((n) => /\b(close|dismiss|skip)\b/i.test(n.says) && n.w < 400);
+      if (x) { console.log('     taps', x.says); touch(x.x, x.y); } else await u.back();
+      await sleep(1500);
+    }
+    return { there: true, says: `${what}: ${says}, ${there() ? 'still there' : 'closed'} after ${Math.round((Date.now() - t0) / 1000)} s` };
   },
   async shared() { const f = front(), ok = /chooser|resolver|intentresolver/i.test(f); await u.back(); await sleep(900); return ok; },
   /** Does what the gallery does for "Share": lends the app one of its files. With `data`, what a messenger does for "Open with", and Android has to find the app by the kind of file. */

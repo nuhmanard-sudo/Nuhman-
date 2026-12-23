@@ -1,6 +1,6 @@
 /** Export: choose what comes out, watch it render, save or share. Everything happens on the phone. */
 import { signal, useSignal } from '@preact/signals';
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { duration, type Project } from '@/engine/model';
 import { mediaBox } from '@/engine/gl/compositor';
 import { assetOf } from '@/engine/media/assets';
@@ -10,6 +10,7 @@ import { inMp4 } from '@/engine/export/ways';
 import { timesAway } from '@/engine/stop';
 import { note as keepNote } from '@/lib/notes';
 import { canShare, goOnBehind, haptic, isIOS, native, saveFile, shareFile, stayAwake } from '@/platform';
+import { adAfterFilm, adWaits, dropAd, showAd } from './ads';
 import { Credits } from './credits';
 import { Icon, type IconName } from './icons';
 import { t } from './i18n';
@@ -21,6 +22,8 @@ import { clock } from './timeline';
 import { Seg, Slider, Toggle } from './widgets';
 
 export const exporting = signal(false);
+/** Closes this page the way its own button does. For the phone's back button. */
+export const leaveExport = signal<(() => void) | null>(null);
 type Kind = 'video' | 'gif' | 'audio' | 'photo' | 'text';
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(b > 2e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.x.' + k, v); return localStorage.getItem('kathrika.x.' + k); } catch { return null; } };
@@ -99,8 +102,8 @@ const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 
 export function ExportScreen() {
   const was = useRef(cutShort.peek()).current; // the app was closed over this one
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(was?.short ?? +(memo('short') ?? 1080)), fps = useSignal(was?.fps ?? +(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), saving = useSignal(false), stop = useRef<AbortController | null>(null), at = useRef(now());
-  useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => stop.current?.abort(); }, []);
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), saving = useSignal(false), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now());
+  useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => { stop.current?.abort(); here.current = false; dropAd(); }; }, []);
   useEffect(() => { if (!res.value) return; const u = URL.createObjectURL(res.value.blob); url.value = u; return () => { URL.revokeObjectURL(u); url.value = ''; }; }, [res.value]);
   const k = kind.value, shot = usePicture(p, k, at.current), end = duration(p), gifFrom = Math.min(at.current, Math.max(0, end - 0.5));
   const opts: ExportOpts = k === 'gif' ? { kind: 'gif', short: Math.min(short.value, 480), fps: 15, quality: 'normal', from: gifFrom, to: Math.min(end, gifFrom + 6) } : { kind: k === 'audio' ? 'audio' : 'video', short: short.value, fps: fps.value, quality: q.value === 'own' ? 'normal' : q.value, mbps: q.value === 'own' ? mbps.value : undefined, hevc: hevc.value || undefined, cover: front.value && !!p.cover };
@@ -139,6 +142,7 @@ export function ExportScreen() {
         took.value = (performance.now() - from) / 1000;
         const r = res.value, less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
         end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}`;
+        if (film) void adAfterFilm();
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
         if (behind && document.hidden) await Promise.race([save(), new Promise((r) => setTimeout(r, 240000))]);
       }
@@ -162,7 +166,17 @@ export function ExportScreen() {
     if (sayKept(r)) saved.value = r;
   };
   const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); sayKept(o); };
-  const close = () => { stop.current?.abort(); exporting.value = false; thePlayer()?.redraw(); };
+  const close = async () => {
+    stop.current?.abort();
+    if (adWaits() && !leaving.current) { // pressed once more, it closes at once
+      leaving.current = true;
+      for (const m of document.querySelectorAll<HTMLMediaElement>('.xp video, .xp audio')) m.pause();
+      await showAd();
+      if (!here.current) return;
+    }
+    exporting.value = false; thePlayer()?.redraw();
+  };
+  useLayoutEffect(() => { leaveExport.value = () => void close(); });
   const r = res.value, ratio = p.w / p.h, names = k === 'video' || k === 'audio';
   // after a failure: once more, or in one tap the next easier size, unless another one was chosen meanwhile
   const b = bad.value, again = b && (k !== 'video' || (b.short === short.value && b.fps === fps.value)), less = again && k === 'video' ? easier(b.short, b.fps) : null;
@@ -176,7 +190,7 @@ export function ExportScreen() {
   };
   return (
     <div class="xp" role="dialog" aria-label={t('export')}>
-      <header class="top"><button type="button" class="ib" aria-label={t('close')} onClick={close} disabled={!!run.value}><Icon n="close" /></button><b>{r ? t('export_done') : run.value ? t(k === 'video' ? 'exporting' : 'exporting_file') : t('export')}</b></header>
+      <header class="top"><button type="button" class="ib" aria-label={t('close')} onClick={() => void close()} disabled={!!run.value}><Icon n="close" /></button><b>{r ? t('export_done') : run.value ? t(k === 'video' ? 'exporting' : 'exporting_file') : t('export')}</b></header>
       {r ? (
         <>
           <div class="xp-b">
@@ -188,7 +202,7 @@ export function ExportScreen() {
             {names && <Credits p={p} />}
             <div class="xp-m">
               {k === 'video' && p.cover && <button type="button" class="pill" onClick={() => void saveCover()}><Icon n="image" s={18} />{t('save_cover')}</button>}
-              <button type="button" class="tx" onClick={() => { res.value = null; }}>{t('change_it')}</button>
+              <button type="button" class="tx" onClick={() => { dropAd(); res.value = null; }}>{t('change_it')}</button>
             </div>
           </div>
           <footer class="xp-f xp-a">

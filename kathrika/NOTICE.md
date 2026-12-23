@@ -23,6 +23,10 @@ These parts come from others. Their licences are in [public/licenses.txt](public
 | [free-music-library-mcp](https://pypi.org/project/free-music-library-mcp/) by Surendran B | MIT | The list of the music on incompetech.com, `public/data/incompetech.txt` |
 | 312 font families, the Malayalam ones from Kalkandam, the others from [Google Fonts](https://fonts.google.com) | SIL OFL 1.1, Apache 2.0 | Listed with their licences in [public/fonts/LICENSES.txt](public/fonts/LICENSES.txt) |
 
+The two phone apps also contain Google's [Mobile Ads SDK](https://developers.google.com/admob) and
+[User Messaging Platform](https://developers.google.com/admob/ump), which show [ads](docs/PACKAGING.md#ads) and ask about privacy. They are not open source: Google
+gives them out under its own terms, and whoever publishes the apps accepts those in AdMob. The web page does not have them.
+
 ## What the app loads when somebody wants it
 
 None of this is part of the app or of this folder.

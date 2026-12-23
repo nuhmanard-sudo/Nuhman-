@@ -1,10 +1,11 @@
 import SwiftUI
 import Capacitor
 
-/// Capacitor's screen, with the app's own plugin added.
+/// Capacitor's screen, with the app's own plugins added.
 class EditorViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(KathrikaPlugin())
+        bridge?.registerPluginInstance(AdsPlugin())
     }
 }
 

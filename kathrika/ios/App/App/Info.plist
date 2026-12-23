@@ -54,8 +54,14 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>GADApplicationIdentifier</key>
+	<string>$(ADS_APP)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>KathrikaAdsBanner</key>
+	<string>$(ADS_BANNER)</string>
+	<key>KathrikaAdsFull</key>
+	<string>$(ADS_FULL)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -68,6 +74,13 @@
 	<string>Kathrika saves your finished videos and pictures in Photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Kathrika lets you choose the photos and videos that you want to edit.</string>
+	<key>SKAdNetworkItems</key>
+	<array>
+		<dict>
+			<key>SKAdNetworkIdentifier</key>
+			<string>cstr6suwn9.skadnetwork</string>
+		</dict>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

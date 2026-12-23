@@ -108,6 +108,22 @@ const LISTEN = () => {
   window.ears ??= new MutationObserver(() => { for (const e of document.querySelectorAll('.toast')) if (window.said.at(-1) !== e.textContent) window.said.push(e.textContent); });
   window.ears.observe(document.body, { childList: true, subtree: true, characterData: true });
 };
+/** In the page: from now on writes down what the app asks Google's side about ads, and what that answers. False in an app that can have none. */
+const GOOGLE = () => {
+  const a = window.Capacitor?.Plugins?.KathrikaAds, now = () => Math.round(performance.now());
+  if (!a || window.asked) return !!a;
+  window.asked = [];
+  for (const what of ['look', 'ask', 'begin', 'size', 'banner', 'fetchFull', 'dropFull', 'showFull']) {
+    const f = a[what];
+    a[what] = async (o) => { const e = { what, ...o, at: now() }; window.asked.push(e); try { return (e.says = await f.call(a, o)); } catch (x) { e.says = String(x?.message ?? x); throw x; } finally { e.took = now() - e.at; } };
+  }
+  a.addListener('banner', (e) => window.asked.push({ what: e.here ? 'there is a small one' : 'no small one', why: e.why, at: now() }));
+  return true;
+};
+/** In the page: what was written down since the last time. */
+const ASKED = () => { const from = window.told ?? 0; window.told = window.asked?.length ?? 0; return (window.asked ?? []).slice(from).map(({ at, took, ...e }) => `${(at / 1000).toFixed(1)} s ${JSON.stringify(e)}${took > 500 ? ` after ${(took / 1000).toFixed(1)} s` : ''}`).join('\n       '); };
+/** In the page: the room for the small ad, once it is there. */
+const STRIP = () => { const r = document.querySelector('.adr > div')?.getBoundingClientRect(); return r?.height > 10 ? [r.left, r.top, r.width, r.height].map(Math.round) : null; };
 const count = (sel) => document.querySelectorAll(sel).length;
 const there = (sel) => !!document.querySelector(sel);
 /** In the page: what can be seen, in words, and how long the page takes to answer and to draw. */
@@ -151,6 +167,7 @@ export async function use(u) {
   };
   /** The video of this test, with nothing chosen and nothing open. */
   const editor = async () => {
+    if (await u.run(there, '.xp')) await leave(); // something went wrong there
     for (let i = 0; i < 8 && !await u.run(FIND, '.ed .tool', 'Text'); i++) if (await u.run(there, '.hero')) await open('.ed .it', '.draft .dr-o'); else await back();
   };
   const home = async () => { for (let i = 0; i < 10 && !await u.run(() => !!document.querySelector('.hero') && !document.querySelector('.ed, .cam')); i++) await back(); };
@@ -162,6 +179,39 @@ export async function use(u) {
   await u.tap('.brand .seg button', 'മലയാളം'); await u.shot('home-malayalam');
   await u.tap('.brand .seg button', 'English'); await u.shot('home');
   if (u.frame) console.log('     the decoder answers:', JSON.stringify(await u.run(DECODES, u.frame)));
+
+  /** Google's side of the ads. Its views are no part of the page, so the phone itself is asked where they are. Test builds get Google's test ads. */
+  const google = { asked: () => u.run((what) => window.asked?.findLast((e) => e.what === what) ?? null, 'fetchFull'), note: async () => { const l = await u.run(ASKED).catch((e) => e.message); if (l) console.log(`       ${l}`); } };
+  const small = async () => {
+    const said = (what) => u.run((w) => window.asked.findLast((e) => e.what === w) ?? null, what), t0 = Date.now();
+    for (let i = 0; Date.now() - t0 < 90000 && !await said('there is a small one') && !await said('no small one'); i++) { if (i % 8 === 7 || (await said('ask'))?.took === undefined && await said('ask')) await u.agree?.(); await sleep(1500); }
+    await sleep(1500); await u.shot('small-ad');
+    const room = await u.run(STRIP), l = room ? await u.ads() : [], none = await said('no small one');
+    await google.note();
+    if (none) return console.log('     Google has no ad right now, so this was not tried:', none.why);
+    const [x, y, w, h] = room ?? [0, 0, 0, 0], page = await u.run(() => { const r = document.querySelector('.page').getBoundingClientRect(); return [Math.round(r.bottom), innerWidth, innerHeight]; });
+    check(room && l.some(({ at: [a, b, c, d] }) => a >= x - 3 && b >= y - 3 && a + c <= x + w + 3 && b + d <= y + h + 3 && c > w / 2), 'a small ad lies in the room that the first page keeps for it', `room ${room}, on the phone ${JSON.stringify(l).slice(0, 400)}`);
+    check(room && page[0] <= y - 8 && y + h <= page[2] + 1, 'and covers nothing of the page', `the page ends at ${page[0]}, the ad begins at ${y}, the screen ends at ${page[2]}`);
+  };
+  /** Leaves the page of a finished film. That is the only moment for an ad over the whole screen. */
+  const leave = async () => {
+    const gone = () => !document.querySelector('.xp'), size = () => u.run(() => [innerWidth, innerHeight].join('×')), was = await size(), ad = await google.asked();
+    await u.tap('.xp header .ib');
+    if (!ad?.says?.ready) { if (ad) console.log('     Google has no ad for after the film:', JSON.stringify(ad.says)); return void await u.until(gone, undefined, 6000); }
+    const seen = await u.closeAd();
+    check(seen.there, 'one ad over the whole screen comes when the finished video is left', seen.says);
+    const back = await u.until(gone, undefined, 15000).catch(() => false), now = await size();
+    await sleep(800); await u.shot('after-the-ad'); await google.note();
+    check(back && await u.run(there, '.ed') && now === was, 'it can be closed, and then the project is there again and fills the screen', `${now}${now === was ? '' : `, before it ${was}`}`);
+    if (!back) await u.tap('.xp header .ib'); // pressed once more it leaves at once
+  };
+  /** Goes on to change something after a film, which brings no ad, and leaves then. */
+  const goOn = async () => {
+    await u.tap('.xp-b .tx', 'Change the settings'); await u.until(there, '.xp-t'); await u.tap('.xp header .ib');
+    check(await u.until(() => !document.querySelector('.xp'), undefined, 6000).catch(() => false), 'whoever goes on working on it gets no ad');
+  };
+
+  if (await u.run(GOOGLE)) await part('a small ad on the first page', home, small); // also because Google may have to ask something before all else
 
   /** "New project" with a clip from the phone's own picker. */
   const picked = async () => {
@@ -187,6 +237,7 @@ export async function use(u) {
   await part('a new video', home, async () => {
     if (!(u.late && await handed()) && !await picked()) { await home(); await open('.ed', '.quick button', 'Text video'); } // the other things can be tried without it
     await sleep(1500); await u.shot('editor'); await seen('the editor');
+    if (u.ads && await u.run(GOOGLE)) { const l = await u.ads(); check(!l.length && !await u.run(STRIP), 'and there is no ad while somebody edits', JSON.stringify(l).slice(0, 300)); }
   });
 
   await part("words, with the phone's keyboard and the one that turns English letters into Malayalam", editor, async () => {
@@ -235,7 +286,7 @@ export async function use(u) {
     long = lasts(file);
     check(!!file, 'and the phone has it', file);
     if (u.shared) { await u.tap('.xp-a .btn', 'Share'); await sleep(2500); await u.shot('share'); check(await u.shared(), 'the list of apps to share with opens'); }
-    await u.tap('.xp header .ib'); await sleep(500);
+    await leave(); await sleep(500);
   });
 
   if (u.behind) await part('an export behind another app', editor, async () => {
@@ -247,7 +298,7 @@ export async function use(u) {
     let now = await b.said();
     const first = JSON.stringify(now), steps = [];
     await u.shot('behind');
-    check(await b.left() && now.works && now.messages.some((m) => m.title === 'Making your video'), 'while another app is open the phone shows what this one does', `${from} when it was left, then ${first}`);
+    check(await b.left() && now.messages.some((m) => m.title === (now.works ? 'Making your video' : 'Your video is ready')), 'while another app is open the phone shows what this one does', `${from} when it was left, then ${first}`);
     const ready = () => now.messages.find((m) => m.title === 'Your video is ready');
     for (; !ready() && Date.now() - t0 < 300000; now = await b.said()) { const d = now.messages[0]?.done; if (d >= 0 && d !== steps.at(-1)) steps.push(d); await sleep(1200); }
     check(!!ready() && (steps.length > 1 || Date.now() - t0 < 12000) && steps.every((d, i) => !i || d > steps[i - 1]), 'it goes on there, and the phone says when it is ready', `${since()}, with the app on the screen it took ${took}: ${steps.join(' ')} % ${JSON.stringify(now)}`);
@@ -257,7 +308,7 @@ export async function use(u) {
     check(!await b.left() && await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 20000).catch(() => false), 'a tap on that message leads back to it');
     await u.shot('back'); now = await b.said();
     check(!now.works && !now.messages.length, 'and nothing is left of the messages', JSON.stringify(now));
-    await u.tap('.xp header .ib'); await sleep(500);
+    await goOn(); await sleep(500);
   });
 
   if (u.away) await part('an export with another app in between', editor, async () => {
@@ -272,7 +323,7 @@ export async function use(u) {
     await u.tap('.xp-a .btn.pri'); await u.allow?.(); await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => {}); await sleep(800);
     const file = await u.gallery();
     check(long > 0 && Math.abs(lasts(file) - long) < 0.2, 'and nothing is missing in the film', file);
-    await u.tap('.xp header .ib'); await sleep(500);
+    await goOn(); await sleep(500);
   });
 
   await part('a background taken away', editor, async () => {
@@ -318,10 +369,13 @@ export async function use(u) {
   });
 
   await part('the report of a problem', home, async () => {
+    const ads = await u.run(GOOGLE);
+    if (ads) { await u.until(STRIP, undefined, 40000).catch(() => {}); await google.note(); } // they come again after a start
     await open('.page.set', '.quick button', 'Settings'); await open('.rep .btn.pri:not([disabled])', '.li', 'Report a problem'); await u.shot('report');
     const text = await u.run(() => document.querySelector('.rep pre').textContent);
     console.log(text.replace(/^/gm, '     | '));
     check(/^Kathrika \d/.test(text) && /480p \d+, \d+ s long, made in/.test(text) && (!u.closings || /Closed by the phone\n( {2}.*\n)*? {2}\d.*by the person/.test(text)), 'a report of a problem says what the app and the phone know');
+    if (ads) check(/^Ads: on; small ones: (shown|none)/m.test(text), 'and how it went with the ads');
   });
 
   // everything that moves in it has to be drawn

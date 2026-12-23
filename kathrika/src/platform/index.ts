@@ -207,6 +207,19 @@ export async function copyText(s: string): Promise<boolean> {
 
 export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 
+/** What Google says about ads: whether this app `has` any, whether the person must be asked something first, whether ads `may` be fetched, and whether the answers can be changed later. */
+export interface AdState { has: boolean; ask?: boolean; may?: boolean; choices?: boolean; why?: string }
+/** The phone's side of the ads: AdsPlugin.java and AdsPlugin.swift. All places and sizes in whole points of the page. */
+export interface AdBridge {
+  look(): Promise<AdState>; ask(): Promise<AdState>; choices(): Promise<AdState>; begin(): Promise<unknown>;
+  size(o: { w: number }): Promise<{ h: number }>;
+  banner(o: { on: boolean; seen?: boolean; x?: number; y?: number; w?: number; h?: number }): Promise<unknown>;
+  fetchFull(): Promise<{ ready: boolean; why?: string }>; dropFull(): Promise<unknown>; showFull(): Promise<{ shown: boolean; why?: string }>;
+  addListener(event: 'banner', f: (e: { here: boolean; why?: string }) => void): unknown;
+}
+/** Only the two phone apps have it. */
+export const adBridge = () => (cap()?.Plugins.KathrikaAds as unknown as AdBridge | undefined) ?? null;
+
 /** Keeps the screen on during long jobs. Returns the function that lets it sleep again. */
 export async function stayAwake(): Promise<() => void> {
   const k = cap()?.Plugins.Kathrika; // web views on older iPhones have no lock of their own

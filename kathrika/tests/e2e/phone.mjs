@@ -573,6 +573,84 @@ FLOWS.behind = async () => {
   return { ...u, errors: u.errors.filter((e) => !/Out of memory|Error: no\b/.test(e)) };
 };
 
+/* ---- ads in the phone apps: where they may be, and where never. Google's side is played here: its pictures lie over the page, and the page cannot see them */
+FLOWS.ads = async () => {
+  const u = await phone('ads'), { page, check } = u;
+  await page.addInitScript(() => {
+    const none = async () => ({}), log = (window.log = []), google = (window.google = { ask: true, full: true, w: 0 }), say = (what, o) => { log.push({ what, ...o, at: performance.now() }); };
+    const state = () => ({ has: true, ask: google.ask, may: !google.ask, choices: true });
+    let hear = () => {};
+    const draw = (id, style, words) => { document.getElementById(id)?.remove(); if (!style) return; const d = document.createElement('div'); d.id = id; d.textContent = words; d.style.cssText = `position:fixed;z-index:9999;pointer-events:none;background:#fff;color:#111;display:grid;place-items:center;font:600 15px sans-serif;${style}`; document.documentElement.append(d); };
+    google.refuse = () => { google.w = 0; draw('small'); hear({ here: false, why: 'No fill.' }); };
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x, Plugins: {
+      Kathrika: { tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: none, working: none, ends: async () => ({ ends: [] }) },
+      KathrikaAds: {
+        addListener: (_, f) => { hear = f; }, begin: async () => { say('begin'); return {}; }, choices: async () => { say('choices'); return state(); },
+        look: async () => { say('look'); return state(); },
+        ask: async () => { say('ask', { home: !!document.querySelector('.home') && !document.querySelector('.veil,.xp,.ed') }); google.ask = false; return state(); },
+        size: async ({ w }) => { say('size', { w }); return { h: w > 500 ? 50 : 64 }; },
+        banner: async (o) => {
+          say('banner', o);
+          if (!o.on || (o.seen && o.w !== google.w)) { google.w = 0; draw('small'); }
+          if (o.on && o.seen && !google.w) { google.w = o.w; say('fetch'); setTimeout(() => { if (google.w) hear({ here: true }); }, 200); }
+          if (o.on) draw('small', o.seen ? `left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px` : '', 'Test ad');
+          return {};
+        },
+        fetchFull: async () => { say('fetchFull'); await new Promise((r) => setTimeout(r, 300)); return { ready: google.full }; }, dropFull: async () => { say('dropFull'); return {}; },
+        showFull: () => new Promise((r) => { say('showFull'); draw('big', 'inset:0', 'Test ad over the whole screen'); google.close = () => { draw('big'); say('closed'); r({ shown: true }); }; }),
+      },
+    } };
+  });
+  const log = () => page.evaluate(() => window.log.splice(0)), what = (l) => l.map((x) => x.what).join(' '), last = () => page.evaluate(() => window.log.findLast((x) => x.what === 'banner')), seen = async (want, ms = 6000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await u.wait(80)) { const b = await last(); if (b && !!b.seen === want) return true; } return false; };
+  const places = () => page.evaluate(() => { const r = (x) => { const b = document.querySelector(x)?.getBoundingClientRect(); return b && { top: b.top, bottom: b.bottom, left: b.left, w: b.width }; }; return { page: r('.page'), ad: r('#small'), h: innerHeight, w: innerWidth }; });
+  // the first page
+  await u.home(); await u.shot('start'); check(await page.locator('.adr').count() === 0, 'the app opens without an ad');
+  check(await seen(true), 'then there is a small one on the first page'); await u.wait(400); await u.shot('home');
+  let l = await log(), p = await places();
+  check(what(l.filter((x) => x.what !== 'banner')) === 'look ask begin size fetch' && l[0].at > 1400 && l[1].home, 'after Google has been asked whether it may be, and the person where that is the law', `${what(l)} ${l[0].at.toFixed(0)}`);
+  check(p.ad.left === 0 && near(p.ad.w, p.w, 1) && near(p.ad.bottom, p.h, 1) && p.page.bottom <= p.ad.top - 8, 'it has a room of its own, with a gap, and covers nothing of the page', JSON.stringify(p));
+  // the list of templates keeps the same one. A template itself has none
+  await page.locator('.home .tx', { hasText: 'See all' }).click(); await page.waitForSelector('.tgrid'); await u.wait(1300); await u.shot('templates');
+  l = await log(); p = await places(); check(!/fetch/.test(what(l)) && l.every((x) => x.on !== false && x.seen !== false) && p.ad && p.page.bottom <= p.ad.top - 8, 'the list of templates keeps the same one', JSON.stringify(l));
+  // somebody types: the phone's keyboard takes the room
+  const { width, height } = page.viewportSize();
+  await u.press('Search'); await page.locator('.page input').first().focus(); await page.setViewportSize({ width, height: height - 300 }); check(await seen(false), 'it goes when somebody types'); await u.wait(200); p = await places(); check(!p.ad && near(p.page.bottom, p.h, 1), 'and leaves its room to the page', JSON.stringify(p));
+  await page.evaluate(() => document.activeElement.blur()); await page.setViewportSize({ width, height }); check(await seen(true) && !/fetch/.test(what(await log())), 'and comes back afterwards, still the same');
+  await page.locator('.chips button', { hasText: 'All' }).first().click(); await page.locator('.tcard').first().click(); await page.waitForSelector('.tview'); check(await seen(false, 1000), 'a template has none'); await u.wait(1300); l = await log(); p = await places(); check(l.at(-1).on === false && near(p.page.bottom, p.h, 1), 'and it is taken away for good', JSON.stringify(l));
+  await page.goBack(); check(await seen(true), 'back in the list there is one again'); await page.goBack(); await page.waitForSelector('.hero'); await log();
+  // editing: no ad at all, whatever somebody does
+  await u.files(['count.mp4'], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); await u.wait(1500);
+  l = await log(); check(l.length && l.at(-1).on === false, 'it is gone when a project opens', JSON.stringify(l));
+  await u.tool('Text'); await u.done(); await u.none(); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await page.locator('.xp .seg button', { hasText: /^480p$/ }).click(); await u.wait(400); await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-r');
+  l = await log(); check(!l.length, 'nothing about ads while somebody edits, or taps Export', JSON.stringify(l));
+  // after the film
+  await page.waitForSelector('.xp-a', { timeout: 90000 }); await u.wait(800); l = await log(); check(what(l) === 'fetchFull', 'the big one is only fetched when the film is finished', what(l));
+  check(await page.locator('#big').count() === 0 && await page.locator('.xp-a .btn.pri').isEnabled(), 'and does not show by itself: the film can be watched, saved and shared first');
+  await page.locator('.xp-v').click(); await u.wait(300); await page.locator('.xp header .ib').click(); await page.waitForSelector('#big'); await u.shot('after-film');
+  check(await page.locator('.xp-a').count() === 1 && await page.evaluate(() => document.querySelector('.xp video').paused), 'it comes when the person leaves the finished film, which is quiet then');
+  await page.evaluate(() => window.google.close()); check(await u.count('.xp', 0) && await page.locator('.ed').count() === 1, 'and then the project is there again'); await u.wait(300); l = await log(); check(what(l) === 'showFull closed dropFull', 'one, and nothing is kept for later', what(l));
+  // another film, made again because something was to be changed
+  const film = async () => { await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 90000 }); await u.wait(500); };
+  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await film(); await page.locator('.xp-b .tx', { hasText: 'Change' }).click(); await page.waitForSelector('.xp-t'); l = await log(); check(what(l) === 'fetchFull dropFull', 'whoever goes on to change something gets none', what(l));
+  await film(); await log(); await page.goBack(); await page.waitForSelector('#big'); check(what(await log()) === 'showFull', 'the back button of the phone goes the same way');
+  await page.goBack(); check(await u.count('.xp', 0), 'pressed once more it leaves at once, should Google never answer'); await page.evaluate(() => window.google.close()); await u.wait(200); check(await page.locator('.ed').count() === 1, 'and an answer that comes late does no harm'); await log();
+  await page.evaluate(() => { window.google.full = false; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await film(); await u.shut(); l = await log(); check(await page.locator('.xp, #big').count() === 0 && what(l) === 'fetchFull dropFull', 'without an ad the page just closes', what(l));
+  await page.evaluate(() => { window.google.full = true; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await page.locator('.xp-k button', { hasText: 'GIF' }).click(); await film(); await u.shut(); l = await log(); check(!/fetchFull|showFull/.test(what(l)) && await page.locator('.xp').count() === 0, 'a GIF, a sound or a picture brings none', what(l));
+  // back on the first page: hidden under whatever lies over its room
+  await u.back(); check(await seen(true), 'back on the first page there is a small one again'); await u.press('More: ', page.locator('.draft').first()).catch(() => page.locator('.draft .ib').first().click()); await page.locator('.draft .menu button', { hasText: 'Rename' }).click(); await page.waitForSelector('.veil');
+  check(await seen(false, 1500), 'it is out of sight under a question'); await u.shot('question'); await page.locator('.veil .btn', { hasText: 'Cancel' }).click(); check(await seen(true, 1500), 'and back when that is answered'); l = await log(); check(what(l).split('fetch').length === 2, 'without fetching another one', what(l));
+  await page.locator('.quick button', { hasText: 'Camera' }).click(); await page.waitForSelector('.cam'); await u.wait(1300); check((await last()).on === false, 'the camera has none'); await page.goBack(); await page.waitForSelector('.cam', { state: 'detached' }); await seen(true); await log();
+  // the phone is turned
+  await page.setViewportSize({ width: height, height: width }); await page.waitForFunction((w) => window.google.w === w, height); await u.wait(300); await u.shot('turned'); p = await places(); l = await log();
+  check(l.some((x) => x.seen === false) && what(l.filter((x) => x.what !== 'banner')) === 'size fetch' && near(p.ad.w, height, 1) && near(p.ad.bottom, width, 1) && p.page.bottom <= p.ad.top - 8, 'turned, the phone gets one that fits', `${JSON.stringify(p)} ${what(l)}`);
+  await page.setViewportSize({ width, height }); await page.waitForFunction((w) => window.google.w === w, width); await log();
+  await page.evaluate(() => window.google.refuse()); await u.wait(400); p = await places(); check(await page.locator('.adr').count() === 0 && near(p.page.bottom, p.h, 1), 'when Google has none the page gets the room back', JSON.stringify(p));
+  // the settings, and the report
+  await page.locator('.quick button', { hasText: 'Settings' }).click(); await page.locator('.li', { hasText: 'Privacy choices for ads' }).click(); await u.shot('settings'); l = await log(); check(what(l.filter((x) => x.what !== 'banner')) === 'choices' && await page.locator('#small').count() === 0, 'the answers about privacy can be changed in the settings, which have no ad', what(l));
+  await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled'); const text = await page.locator('.rep pre').textContent(); check(/^Ads: on; small ones: none, No fill\.; after a film: none/m.test(text), 'and the report says how it went with the ads', text.match(/^Ads.*$/m)?.[0]);
+  return u;
+};
+
 /* ---- the phone stops the app while something is open, or in the middle of an export; and what can be told about it */
 FLOWS.closed = async () => {
   const u = await phone('closed'), { ctx, check } = u, faults = [];

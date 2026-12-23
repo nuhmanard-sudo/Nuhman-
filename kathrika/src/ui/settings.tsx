@@ -6,6 +6,7 @@ import { assets, type Asset } from '@/engine/media/assets';
 import { lightSize } from '@/engine/media/light';
 import { ZIP_MOST } from '@/lib/zip';
 import { fonts } from '@/engine/text/fonts';
+import { adChoices, adState, wakeAds } from './ads';
 import { size } from './clock';
 import { myFonts } from './fontstore';
 import { Icon, Logo } from './icons';
@@ -38,9 +39,9 @@ function LicenceTexts() {
 }
 
 export function SettingsPage() {
-  const p = prefs.value, spare = useSignal<Asset[]>([]), room = useSignal<{ used?: number; all?: number }>({}), copies = useSignal(0), own = [...assets.value.values()].reduce((s, a) => s + a.size, 0), letters = myFonts.value.reduce((s, f) => s + f.data.byteLength + f.raw.byteLength, 0), free = spare.value.reduce((s, a) => s + a.size, 0);
+  const p = prefs.value, spare = useSignal<Asset[]>([]), room = useSignal<{ used?: number; all?: number }>({}), copies = useSignal(0), own = [...assets.value.values()].reduce((s, a) => s + a.size, 0), letters = myFonts.value.reduce((s, f) => s + f.data.byteLength + f.raw.byteLength, 0), free = spare.value.reduce((s, a) => s + a.size, 0), ad = adState.value;
   const look = async () => { spare.value = await unusedFiles(); copies.value = await lightSize(); const e = await navigator.storage?.estimate?.().catch(() => undefined); room.value = { used: e?.usage, all: e?.quota }; };
-  useEffect(() => { void loadDrafts(); void look(); }, []);
+  useEffect(() => { void loadDrafts(); void look(); void wakeAds(); }, []);
   return (
     <div class="page set">
       <header class="top"><IconBtn n="back" label={t('back')} onClick={() => { screen.value = 'home'; }} /><b>{t('settings')}</b></header>
@@ -66,6 +67,7 @@ export function SettingsPage() {
         <h2>{t('about_app')}</h2>
         <div class="li"><Logo s={26} /><span>{appName()} {version}<small>{t('free_sounds')}</small></span></div>
         <button type="button" class="li" onClick={() => { reporting.value = true; }}><Icon n="warn" s={21} /><span>{t('report')}<small>{t('report_row')}</small></span><Icon n="next" s={18} /></button>
+        {ad?.has && (ad.choices ? <button type="button" class="li" onClick={() => void adChoices()}><Icon n="lock" s={21} /><span>{t('ad_choices')}<small>{t('ads_hint')}</small></span><Icon n="next" s={18} /></button> : <div class="li"><Icon n="info" s={21} /><span>{t('ads')}<small>{t('ads_hint')}</small></span></div>)}
         <details><summary>{t('credits')}</summary><FontNames />{CREDITS.map(([a, b]) => <p key={a}>{a}<small>{b}</small></p>)}<LicenceTexts /></details>
       </section>
     </div>

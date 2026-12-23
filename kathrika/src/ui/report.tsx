@@ -9,6 +9,7 @@ import { waysFor } from '@/engine/export/ways';
 import { db, durable } from '@/lib/db';
 import { notes, type Note } from '@/lib/notes';
 import { canShare, copyText, ends, hosted, native, saveFile, shareFile } from '@/platform';
+import { adFacts } from './ads';
 import { Icon } from './icons';
 import { lang, t } from './i18n';
 import { say, sayKept, thePlayer, whole } from './state';
@@ -53,6 +54,7 @@ async function facts(): Promise<string> {
     gl ? `Graphics ${String(gl.getParameter(more?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER))}, up to ${gl.getParameter(gl.MAX_TEXTURE_SIZE)}` : 'Graphics: none',
     `Films: ${writes ?? 'no answer'}`,
     `Storage ${room?.quota ? `${gb(room.usage)} of ${gb(room.quota)}` : 'unknown'}, ${durable ? kept ? 'kept' : 'may be cleared by the browser' : 'not kept'}`,
+    ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     `Projects: ${all.length}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),
     ...(starts.length ? ['', 'Starts after the app had been closed', ...lines(starts)] : []),

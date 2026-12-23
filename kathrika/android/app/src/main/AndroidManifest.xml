@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Recording a voice or a clip in the app. The phone asks its owner the first time. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -78,6 +79,11 @@
                 <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
         </activity>
+
+        <!-- The numbers of the ads (AdsPlugin). Google's libraries read the first one themselves. -->
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${adsApp}" />
+        <meta-data android:name="app.kathrika.ads.BANNER" android:value="${adsBanner}" />
+        <meta-data android:name="app.kathrika.ads.FULL" android:value="${adsFull}" />
 
         <service
             android:name=".ExportService"

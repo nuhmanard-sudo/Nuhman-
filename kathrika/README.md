@@ -3,7 +3,8 @@
 A video editor for Android phones and iPhones, made for people who write Malayalam. *Kathrika* means scissors.
 
 It runs as a web page, as an Android app and as an iPhone/iPad app, all from the code in this folder. Videos, photos and recordings are
-edited on the phone itself. Nothing is uploaded, and there are no accounts, ads or trackers.
+edited on the phone itself. Nothing is uploaded, and there are no accounts. The phone apps can show Google's ads outside the editor, once their owner
+[enters the numbers for them](docs/PACKAGING.md#ads). Until then the finished apps have none, and test builds show Google's test ads.
 
 **To try it on an Android phone:** see [Just try it on an Android phone](docs/PACKAGING.md#just-try-it-on-an-android-phone).
 **To build, sign and publish the apps:** [docs/PACKAGING.md](docs/PACKAGING.md).

@@ -74,7 +74,7 @@ async function outside(f) { await context('NATIVE_APP'); try { return await f();
 /** Buttons, pictures and words of the phone itself. One look takes a slow Mac half a minute, so the words and the places of all of them come with the same answer (see the settings below). */
 const native = (where) => outside(async () => (await ask('POST', '/elements', { using: '-ios predicate string', value: where })).slice(0, 60).map((e) => {
   const at = `/element/${e['element-6066-11e4-a52e-4f735466cecf'] ?? e.ELEMENT}`, r = e.rect;
-  return { says: e.label ?? '', kind: String(e.type ?? '').replace('XCUIElementType', ''), tap: () => (r?.width ? mobile('tap', { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }) : outside(() => ask('POST', `${at}/click`, {}))), type: (text) => outside(() => ask('POST', `${at}/value`, { text })) };
+  return { at: r && [r.x, r.y, r.width, r.height].map(Math.round), says: e.label ?? '', kind: String(e.type ?? '').replace('XCUIElementType', ''), tap: () => (r?.width ? mobile('tap', { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }) : outside(() => ask('POST', `${at}/click`, {}))), type: (text) => outside(() => ask('POST', `${at}/value`, { text })) };
 }));
 /** The buttons of a question from the phone, if there is one. */
 const question = () => mobile('alert', { action: 'getButtons' }).catch(() => []);
@@ -133,6 +133,24 @@ const u = {
     copyFileSync(file, join(out, 'Kathrika.mp4'));
     const input = new Input({ source: new FilePathSource(file), formats: ALL_FORMATS }), v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
     return `${v?.codec} ${v?.displayWidth}x${v?.displayHeight}, sound ${a?.codec}, ${(await input.computeDuration()).toFixed(2)} s, ${(statSync(file).size / 1e6).toFixed(1)} MB`;
+  },
+  /** Where Google's ads lie. The phone counts as the page does. */
+  async ads() { return (await native("type == 'XCUIElementTypeWebView' AND visible == 1")).filter((x) => x.at && x.at[3] < 200).map(({ at, says }) => ({ at, says })); },
+  /** Says yes when Google asks about privacy, as it has to in some countries. */
+  async agree() { const [yes] = await native("type == 'XCUIElementTypeButton' AND visible == 1 AND label IN[c] {'Consent', 'Accept all', 'Agree', 'I agree'}"); if (yes) { log('Google asks, and gets:', yes.says); await u.shot('privacy'); await yes.tap(); await sleep(2500); } },
+  /** Waits for an ad over the whole screen and closes it. Its button may take some seconds to come. */
+  async closeAd() {
+    const t0 = Date.now(), done = [];
+    let l = [];
+    for (let i = 0; i < 6; i++) {
+      await sleep(i ? 4000 : 6000); if (!i) await u.shot('large-ad');
+      l = await native("type == 'XCUIElementTypeButton' AND visible == 1"); // the page below has buttons too, so the words have to be exact
+      const x = l.find((e) => /^close ad/i.test(e.says)) ?? (i > 2 && l.find((e) => /\b(close|dismiss|skip)\b/i.test(e.says) && e.at?.[1] < 200));
+      log('the phone shows:', l.map((e) => `${e.says} ${e.at}`).join(' | ').slice(0, 500) || 'no buttons');
+      if (x) { await x.tap(); done.push(x.says); await sleep(2000); }
+      if (await run(() => !document.querySelector('.xp'))) break;
+    }
+    return { there: done.length > 0, says: `${done.join(', ') || 'nothing'} tapped, after ${Math.round((Date.now() - t0) / 1000)} s` };
   },
   async shared() {
     const open = (await native("name == 'ActivityListView' OR label IN {'AirDrop', 'Save to Files', 'Copy'}")).length > 0, close = await native("type == 'XCUIElementTypeButton' AND (name == 'header.closeButton' OR label == 'Close') AND visible == 1");

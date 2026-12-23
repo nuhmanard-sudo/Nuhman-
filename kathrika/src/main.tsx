@@ -11,7 +11,7 @@ import { dutyIs, needsScreen } from '@/engine/stop';
 import { isIOS, native, onGiven } from '@/platform';
 import { loadMyFonts } from './ui/fontstore';
 import { cutRules, cutting } from './ui/cutting';
-import { exporting } from './ui/export';
+import { exporting, leaveExport } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
 import { emptyOldBin } from './ui/projects';
 import { receive } from './ui/receive';
@@ -47,7 +47,7 @@ function backButton() {
     if (reporting.peek()) { reporting.value = false; return true; }
     if (sharing.peek()) { sharing.value = null; return true; }
     if (filming.peek()) { leaveCamera.peek()?.(); return true; }
-    if (exporting.peek()) { exporting.value = false; return true; }
+    if (exporting.peek()) { leaveExport.peek()?.(); return true; }
     if (full.peek()) { full.value = false; return true; }
     if (panel.peek()) { panel.value = null; return true; }
     if (sel.peek() || multi.peek()) { chooseNone(); return true; }

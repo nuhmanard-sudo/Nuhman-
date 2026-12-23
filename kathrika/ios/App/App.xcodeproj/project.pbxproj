@@ -19,6 +19,9 @@
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		6B41A7D22F0C9E3100C5D8A1 /* KathrikaPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B41A7D12F0C9E3100C5D8A1 /* KathrikaPlugin.swift */; };
 		6B41A7D52F0C9E3100C5D8A1 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6B41A7D32F0C9E3100C5D8A1 /* InfoPlist.strings */; };
+		6B41A7D72F0C9E3100C5D8A1 /* AdsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B41A7D62F0C9E3100C5D8A1 /* AdsPlugin.swift */; };
+		6B41A7DD2F0C9E3100C5D8A1 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 6B41A7DB2F0C9E3100C5D8A1 /* GoogleMobileAds */; };
+		6B41A7DE2F0C9E3100C5D8A1 /* GoogleUserMessagingPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 6B41A7DC2F0C9E3100C5D8A1 /* GoogleUserMessagingPlatform */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +38,8 @@
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		6B41A7D12F0C9E3100C5D8A1 /* KathrikaPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KathrikaPlugin.swift; sourceTree = "<group>"; };
 		6B41A7D42F0C9E3100C5D8A1 /* ml */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = ml; path = ml.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		6B41A7D62F0C9E3100C5D8A1 /* AdsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdsPlugin.swift; sourceTree = "<group>"; };
+		6B41A7D82F0C9E3100C5D8A1 /* ads.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = ads.xcconfig; path = ../../ads.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -43,6 +48,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				6B41A7DD2F0C9E3100C5D8A1 /* GoogleMobileAds in Frameworks */,
+				6B41A7DE2F0C9E3100C5D8A1 /* GoogleUserMessagingPlatform in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -52,6 +59,7 @@
 		504EC2FB1FED79650016851F = {
 			isa = PBXGroup;
 			children = (
+				6B41A7D82F0C9E3100C5D8A1 /* ads.xcconfig */,
 				504EC3061FED79650016851F /* App */,
 				504EC3051FED79650016851F /* Products */,
 			);
@@ -70,6 +78,7 @@
 			children = (
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
 				6B41A7D12F0C9E3100C5D8A1 /* KathrikaPlugin.swift */,
+				6B41A7D62F0C9E3100C5D8A1 /* AdsPlugin.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -102,6 +111,8 @@
 			name = App;
 			packageProductDependencies = (
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
+				6B41A7DB2F0C9E3100C5D8A1 /* GoogleMobileAds */,
+				6B41A7DC2F0C9E3100C5D8A1 /* GoogleUserMessagingPlatform */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -135,6 +146,8 @@
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
+				6B41A7D92F0C9E3100C5D8A1 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
+				6B41A7DA2F0C9E3100C5D8A1 /* XCRemoteSwiftPackageReference "swift-package-manager-google-user-messaging-platform" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -170,6 +183,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				6B41A7D22F0C9E3100C5D8A1 /* KathrikaPlugin.swift in Sources */,
+				6B41A7D72F0C9E3100C5D8A1 /* AdsPlugin.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -307,6 +321,9 @@
 		504EC3171FED79650016851F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ADS_APP = "ca-app-pub-3940256099942544~1458002511";
+				ADS_BANNER = "ca-app-pub-3940256099942544/2435281174";
+				ADS_FULL = "ca-app-pub-3940256099942544/4411468910";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -317,6 +334,10 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = app.kathrika.editor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -328,7 +349,11 @@
 		};
 		504EC3181FED79650016851F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6B41A7D82F0C9E3100C5D8A1 /* ads.xcconfig */;
 			buildSettings = {
+				ADS_APP = "$(IPHONE_APP:default=ca-app-pub-3940256099942544~1458002511)";
+				ADS_BANNER = "$(IPHONE_BANNER)";
+				ADS_FULL = "$(IPHONE_FULL)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -339,6 +364,10 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.kathrika.editor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
@@ -377,11 +406,40 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		6B41A7D92F0C9E3100C5D8A1 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
+			requirement = {
+				kind = exactVersion;
+				version = 13.13.0;
+			};
+		};
+		6B41A7DA2F0C9E3100C5D8A1 /* XCRemoteSwiftPackageReference "swift-package-manager-google-user-messaging-platform" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-user-messaging-platform.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 3.1.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		4D22ABE82AF431CB00220026 /* CapApp-SPM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;
 			productName = "CapApp-SPM";
+		};
+		6B41A7DB2F0C9E3100C5D8A1 /* GoogleMobileAds */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6B41A7D92F0C9E3100C5D8A1 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
+			productName = GoogleMobileAds;
+		};
+		6B41A7DC2F0C9E3100C5D8A1 /* GoogleUserMessagingPlatform */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6B41A7DA2F0C9E3100C5D8A1 /* XCRemoteSwiftPackageReference "swift-package-manager-google-user-messaging-platform" */;
+			productName = GoogleUserMessagingPlatform;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

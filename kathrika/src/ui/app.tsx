@@ -1,4 +1,5 @@
 import { useEffect, useErrorBoundary } from 'preact/hooks';
+import { AdStrip } from './ads';
 import { CameraScreen, filming } from './camera';
 import { Editor } from './editor';
 import { FmlPage, FontsPage } from './fontpages';
@@ -9,7 +10,7 @@ import { lang, t } from './i18n';
 import { SettingsPage } from './settings';
 import { Sharing } from './share';
 import { panel, saveNow, screen } from './state';
-import { Templates } from './templates';
+import { chosen, Templates } from './templates';
 import { Overlays } from './widgets';
 
 export function App() {
@@ -27,6 +28,7 @@ export function App() {
       {s === 'fml' && <FmlPage />}
       {s === 'settings' && <SettingsPage />}
       {s === 'edit' && <Editor />}
+      {!filming.value && (s === 'home' || (s === 'templates' && !chosen.value)) && <AdStrip />}
       {filming.value && <CameraScreen />}
       {reporting.value && <Report />}
       <Sharing />
