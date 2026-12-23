@@ -44,7 +44,7 @@ export function sounds(p: Project): Sound[] {
     if (c.off || c.muted || c.speed > QUIET || (c.vol <= 0 && !c.kf?.vol?.length)) return;
     if (c.sub) subs.set(c.asset, c.sub);
     out.push({
-      id: c.id, asset: c.asset, start: c.start, dur: c.dur, in: c.in, speed: c.speed, curve: c.curve, keepPitch: c.keepPitch, voice: c.voice, denoise: c.denoise, pitch: c.pitch, eq: c.eq, even: !!c.even,
+      id: c.id, asset: c.asset, start: c.start, dur: c.dur, in: c.in, speed: c.speed, curve: c.curve, keepPitch: c.keepPitch, voice: c.voice, denoise: c.denoise, clean: c.clean, pitch: c.pitch, eq: c.eq, even: !!c.even,
       vol: c.vol, fadeIn: c.fadeIn ?? 0, fadeOut: c.fadeOut ?? 0, xIn, xOut, kf: c.kf?.vol, duck: !!c.duck, lead: lead && !c.duck,
     });
   };

@@ -1,9 +1,10 @@
 /** Heavy audio work off the main thread: synthesising built-in sounds, speed changes, voices, clean-up, beats. */
 import { applyVoice, denoise, equalise, findBeats, pitch, stretch, varispeed, type Chans } from './dsp';
+import { voiceOnly } from './speech';
 import { srcTime } from '../model';
 import type { SoundInfo, SoundLibrary } from './pcm';
 
-export interface ProcessJob { ch: Int16Array[]; sr: number; offset: number; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; pitch?: number; eq?: number[]; outSr: number }
+export interface ProcessJob { ch: Int16Array[]; sr: number; offset: number; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; clean?: 'voice'; pitch?: number; eq?: number[]; outSr: number }
 export type Req =
   | { id: number; op: 'list' }
   | { id: number; op: 'gen'; kind: 'sfx' | 'music'; name: string; sr: number }
@@ -36,7 +37,7 @@ self.onmessage = async (e: MessageEvent<Req>) => {
       const timed = { in: j.in - j.offset, dur: j.dur, speed: j.speed, curve: j.curve };
       const pos = (t: number) => srcTime(timed, t), n = Math.round(j.dur * j.outSr);
       let s = j.ch.map(toF);
-      if (j.denoise) s = denoise(s, j.sr, j.denoise / 100);
+      if (j.denoise) s = j.clean === 'voice' ? await voiceOnly(s, j.sr, j.denoise / 100) : denoise(s, j.sr, j.denoise / 100);
       const plain = j.speed === 1 && !j.curve?.length;
       if (plain || !j.keepPitch) s = varispeedAt(s, j.sr, j.outSr, n, pos);
       else s = resample(stretch(s, j.sr, Math.round(j.dur * j.sr), pos), j.sr, j.outSr, n);

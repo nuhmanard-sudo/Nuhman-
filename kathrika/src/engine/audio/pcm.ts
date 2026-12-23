@@ -211,11 +211,11 @@ function makeRoom(fresh = '') {
 
 /** Built-in music starts again when it ends, so it can lie under a video of any length. */
 export const repeats = (id: Id) => id.startsWith('music:');
-export interface Shape { asset: Id; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; pitch?: number; eq?: number[] }
+export interface Shape { asset: Id; in: number; dur: number; speed: number; curve?: [number, number][]; keepPitch: boolean; voice?: string; denoise?: number; clean?: 'voice'; pitch?: number; eq?: number[] }
 
 /** Plain clips read straight from the decoded file; anything that changes the sound itself is prepared first. */
 export const needsWork = (s: Shape) => !!s.voice || !!s.denoise || !!s.pitch || !!s.eq?.some((v) => v) || (s.keepPitch && (s.speed !== 1 || !!s.curve?.length));
-const keyOf = (s: Shape) => JSON.stringify([s.asset, +s.in.toFixed(3), +s.dur.toFixed(3), s.speed, s.curve, s.keepPitch, s.voice, s.denoise, s.pitch, s.eq]);
+const keyOf = (s: Shape) => JSON.stringify([s.asset, +s.in.toFixed(3), +s.dur.toFixed(3), s.speed, s.curve, s.keepPitch, s.voice, s.denoise, s.denoise && s.clean, s.pitch, s.eq]);
 
 export const workNow = (s: Shape): Pcm | undefined => { const k = keyOf(s), p = done.get(k); if (p) { done.delete(k); done.set(k, p); } return p; };
 export function ensureWork(s: Shape, span: number): Promise<Pcm> {

@@ -115,7 +115,16 @@ export function VoicePanel() {
 export function DenoisePanel() {
   const i = selected.value as (MediaItem | AudioItem) | null;
   if (!i || !('vol' in i)) return null;
-  return <Sheet title={t('denoise')}><Slider label={t('noise_amount')} value={i.denoise ?? 0} min={0} max={100} unit="%" onInput={(v) => setClip({ denoise: v || undefined }, 'dn')} /><Strip class="row acts"><button type="button" class="pill" onClick={() => hear(5)}><Icon n="play" s={16} />{t('listen')}</button></Strip></Sheet>;
+  // a fresh clip is made for voices. One that was cleaned in an older version keeps its way
+  const kind = i.clean ?? (i.denoise ? 'any' : 'voice'), set = (k: string, amount: number, tag = '') => setClip({ denoise: amount || undefined, clean: k === 'voice' ? 'voice' : undefined }, tag);
+  return (
+    <Sheet title={t('denoise')} onReset={i.denoise ? () => setClip({ denoise: undefined, clean: undefined }) : undefined}>
+      <Seg opts={[['voice', t('dn_voice')], ['any', t('dn_any')]]} value={i.denoise ? kind : undefined} onPick={(k) => { set(k, i.denoise ?? 90); hear(5); }} />
+      <p class="hint">{t(kind === 'voice' ? 'dn_voice_hint' : 'dn_any_hint')}</p>
+      <Slider label={t('noise_amount')} value={i.denoise ?? 0} min={0} max={100} unit="%" onInput={(v) => set(kind, v, 'dn')} />
+      <Strip class="row acts"><button type="button" class="pill" onClick={() => hear(5)}><Icon n="play" s={16} />{t('listen')}</button></Strip>
+    </Sheet>
+  );
 }
 
 /* ------------------------------------------------------------------ crop */

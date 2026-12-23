@@ -325,6 +325,11 @@ FLOWS.sound = async () => {
   await u.files(['in.srt'], () => u.press('Open caption file')); await u.wait(500);
   const read = (await u.project()).layers.filter((l) => l.cap);
   check(read.length === 2 && read.some((l) => l.text === 'വീണ്ടും\nകാണാം'), 'and read from a file', `${read.length}`);
+  // clean sound: one tap does it for voices, another one for everything else, and the third puts it back
+  await u.none(); await u.clip(0); await u.tool('Clean sound');
+  const dirt = async () => { await u.wait(150); const m = (await u.project()).main[0]; return `${m.clean ?? '-'} ${m.denoise ?? '-'}`; }, did = [];
+  await u.tab('For voices'); did.push(await dirt()); await u.until((S) => S.thePlayer().playing.value); await u.shot('clean'); await u.tab('For other sounds'); did.push(await dirt()); await u.press('Undo'); did.push(await dirt()); await u.press('Undo'); did.push(await dirt());
+  check(did.join(', ') === 'voice 90, - 90, voice 90, - -', 'sound is cleaned with one tap', did.join(', '));
   // the clip beeps for 0.1 s every second: everything between is silence
   await u.none(); await u.clip(0); await u.tool('Remove silences'); await u.until(() => !document.querySelector('.sheet .btn.pri').disabled); await u.wait(300); await u.shot('silence');
   await page.locator('.sheet .btn.pri').click(); await u.wait(500);

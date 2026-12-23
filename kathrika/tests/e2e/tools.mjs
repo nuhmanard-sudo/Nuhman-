@@ -238,11 +238,15 @@ const sound = await page.evaluate(async () => {
   const tone = (x, f) => { let a = 0, b = 0; for (let i = 0; i < x.length; i++) { a += x[i] * Math.cos((2 * Math.PI * f * i) / SR); b += x[i] * Math.sin((2 * Math.PI * f * i) / SR); } return +((2 * Math.hypot(a, b)) / x.length).toFixed(4); };
   const plain = await run({}), up = await run({ pitch: 7 }), eq = await run({ eq: [0, 12, 0, 0, 0] }), cut = await run({ eq: [0, -12, 0, 0, 0] }), rms = (x) => { let s = 0; for (const v of x) s += v * v; return Math.sqrt(s / x.length); };
   const even = await run({ even: true }), low = await run({ off: true });
-  return { plain: tone(plain, 220), up: [tone(up, 220), tone(up, 220 * 2 ** (7 / 12))], eq: tone(eq, 220) / tone(plain, 220), cut: tone(cut, 220) / tone(plain, 220), even: rms(even), was: rms(plain), off: rms(low) };
+  // applause is no voice: the way for voices takes it away, the other one leaves it
+  const claps = async (over) => { const p = ops.addAudio(ops.insertMain(m.newProject(), [m.newMedia('color:#000000', 4)], 0), m.newAudio('sfx:e-applause-audience', 'w', 0, 4, over)); await mixer.prepareSounds(p); return rms(mixer.mix(mixer.sounds(p), SR, SR * 2)[0]); };
+  const clapped = [await claps({}), await claps({ denoise: 100, clean: 'voice' }), await claps({ denoise: 50, clean: 'voice' }), await claps({ denoise: 100 })];
+  return { plain: tone(plain, 220), up: [tone(up, 220), tone(up, 220 * 2 ** (7 / 12))], eq: tone(eq, 220) / tone(plain, 220), cut: tone(cut, 220) / tone(plain, 220), even: rms(even), was: rms(plain), off: rms(low), clapped };
 });
 check(sound.up[1] > sound.plain * 0.8 && sound.up[0] < sound.plain * 0.1, 'pitch', JSON.stringify(sound.up));
 check(Math.abs(20 * Math.log10(sound.eq) - 12) < 1.5 && Math.abs(20 * Math.log10(sound.cut) + 12) < 1.5, 'equaliser', `${(20 * Math.log10(sound.eq)).toFixed(1)} dB, ${(20 * Math.log10(sound.cut)).toFixed(1)} dB`);
 check(Math.abs(sound.even - 0.13) < 0.01 && sound.off === 0, 'even loudness, and hidden items are silent', `${sound.was.toFixed(3)} -> ${sound.even.toFixed(3)}`);
+{ const [was, voice, half, other] = sound.clapped; check(was > 0.005 && voice < was * 0.1 && Math.abs(half / was - 0.5) < 0.1 && other > was * 0.8, 'cleaning for voices takes applause away, the way for other sounds leaves it', sound.clapped.map((x) => x.toFixed(4)).join(' ')); }
 
 /* ---- recorded sounds: a sample from every part of the library must be the recording itself, whole, from its first moment, at the loudness the list says */
 const packs = (await page.evaluate(() => K.pcm.soundLibrary().then((l) => l.sfx.filter((s) => s.at)))).filter((_, i) => i % 83 === 7), heard = [];

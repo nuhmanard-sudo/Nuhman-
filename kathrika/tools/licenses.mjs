@@ -3,7 +3,7 @@
  * Writes the licences of everything in the app that others made (fonts have their own file) to public/licenses.txt. The app shows it under Settings.
  * Also copies the engine that comes with TensorFlow.js to public/nets. Run after changing packages: node tools/licenses.mjs
  */
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname, mod = (p) => join(root, 'node_modules', p), text = (f) => readFileSync(f, 'utf8').replaceAll('\r\n', '\n').trim(), version = (p) => JSON.parse(readFileSync(join(mod(p), 'package.json'), 'utf8')).version;
@@ -25,10 +25,11 @@ const list = [
   { name: `TensorFlow.js ${version('@tensorflow/tfjs-core')}`, url: 'https://github.com/tensorflow/tfjs', what: 'Runs the three networks below on the phone. Only the parts they need are included (public/nets/engine.wasm is one of them, unchanged).', body: `Copyright Google LLC. All Rights Reserved.\nLicensed under the Apache License, Version 2.0:\n\n${text(join(root, 'tools/licences/Apache-2.0.txt'))}` },
   { name: 'MediaPipe Selfie Segmentation and MagicTouch', url: 'https://storage.googleapis.com/mediapipe-models/', what: 'Two networks that find people, and whatever is tapped, for cutting them out of photos and videos (public/nets/people.net and tap.net). Changed: put into another file format, the second one with 8-bit numbers.', body: 'Copyright Google LLC\nLicensed under the Apache License, Version 2.0, which is printed above under TensorFlow.js.' },
   { name: 'U2-Net (the small version, U2-Netp)', url: 'https://www.npmjs.com/package/@planby-tech/rmbg-webgpu', what: 'A network that finds what stands out in a picture, for cutting it out (public/nets/thing.net). By Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan, Osmar R. Zaiane and Martin Jagersand. Changed: put into another file format with 16-bit numbers.', body: 'Licensed under the Apache License, Version 2.0, which is printed above under TensorFlow.js.' },
+  { name: `RNNoise (inside @jitsi/rnnoise-wasm ${version('@jitsi/rnnoise-wasm')})`, url: 'https://gitlab.xiph.org/xiph/rnnoise', what: 'A small network that keeps a voice and takes noise away ("Clean sound"). Used unchanged. The package around it, https://github.com/jitsi/rnnoise-wasm, is licensed under the Apache License, Version 2.0, which is printed above under TensorFlow.js.', body: text(join(root, 'tools/licences/RNNoise.txt')) },
   { name: 'AndroidX libraries (Android app only)', url: 'https://developer.android.com/jetpack/androidx', what: 'Parts of the Android app.', body: 'Copyright The Android Open Source Project\nLicensed under the Apache License, Version 2.0\nhttps://www.apache.org/licenses/LICENSE-2.0' },
 ];
 const line = '='.repeat(78);
 writeFileSync(join(root, 'public/licenses.txt'), `What Kathrika is made with, and the licence of each part. The licences of the fonts are in fonts/LICENSES.txt.\n\n${list.map((x) => `${line}\n${x.name}\n${x.url}\n${x.what}\n${line}\n\n${x.body}\n`).join('\n\n')}`);
 // the engine for the networks that cut people out has to be of the same version as the package
-copyFileSync(join(mod('@tensorflow/tfjs-backend-wasm'), 'wasm-out/tfjs-backend-wasm-simd.wasm'), join(root, 'public/nets/engine.wasm'));
+writeFileSync(join(root, 'public/nets/engine.wasm'), readFileSync(join(mod('@tensorflow/tfjs-backend-wasm'), 'wasm-out/tfjs-backend-wasm-simd.wasm')));
 console.log(`${list.length} parts written to public/licenses.txt`);

@@ -97,6 +97,8 @@ export interface SoundProps {
   voice?: string;
   /** Noise reduction, 0..100. */
   denoise?: number;
+  /** What it keeps: a voice and nothing else. Without this it only turns down what sounds all the time. */
+  clean?: 'voice';
   /** Lower this track while someone speaks in the main video. */
   duck?: boolean;
   /** Semitones up or down, without changing the speed. */

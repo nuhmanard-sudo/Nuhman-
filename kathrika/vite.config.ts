@@ -69,6 +69,8 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 1500,
   },
   worker: { format: 'es' },
+  // only the worker for sound uses it, so the development server would find it too late
+  optimizeDeps: { include: ['@jitsi/rnnoise-wasm/dist/rnnoise'] },
   server: { port: 5199 },
   test: { environment: 'node', include: ['tests/unit/**/*.test.ts'] },
 } as any));

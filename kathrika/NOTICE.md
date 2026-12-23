@@ -19,6 +19,7 @@ These parts come from others. Their licences are in [public/licenses.txt](public
 | [TensorFlow.js](https://github.com/tensorflow/tfjs) | Apache 2.0 | Runs the three networks below on the phone |
 | MediaPipe [Selfie Segmentation](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Selfie%20Segmentation.pdf) and [MagicTouch](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf) by Google | Apache 2.0 | Find people, and what is tapped, to cut them out: `public/nets/people.net` and `tap.net`. Put into another file format by `tools/nets.py` |
 | U²-Netp by Xuebin Qin and others, as packed by [@planby-tech/rmbg-webgpu](https://www.npmjs.com/package/@planby-tech/rmbg-webgpu) | Apache 2.0 | Finds what stands out in a picture: `public/nets/thing.net`. Put into another file format by `tools/nets.py` |
+| [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) by Jean-Marc Valin and others, as packed by [@jitsi/rnnoise-wasm](https://www.npmjs.com/package/@jitsi/rnnoise-wasm) | BSD-3-Clause, the package Apache 2.0 | Keeps a voice and takes noise away (Clean sound) |
 | [free-music-library-mcp](https://pypi.org/project/free-music-library-mcp/) by Surendran B | MIT | The list of the music on incompetech.com, `public/data/incompetech.txt` |
 | 312 font families, the Malayalam ones from Kalkandam, the others from [Google Fonts](https://fonts.google.com) | SIL OFL 1.1, Apache 2.0 | Listed with their licences in [public/fonts/LICENSES.txt](public/fonts/LICENSES.txt) |
 
