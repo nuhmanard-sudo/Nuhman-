@@ -12,7 +12,7 @@
  * for minutes: FULL=1 does it there too.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, failures, FIND, SEEN, sleep, use, WATCH } from './flow.mjs';
@@ -133,6 +133,8 @@ const u = {
   async back() { sh('input keyevent 4'); },
   /** The gallery that stands in for a phone maker's (tests/phones/gallery), where the test has one. */
   ownGallery: gallery ? GALLERY : '',
+  /** Whether the app is meant to have a gallery of its own. */
+  meant: /^kathrika\.gallery=(?!false)/m.test(readFileSync(new URL('../../android/gradle.properties', import.meta.url), 'utf8')),
   /** How that gallery was asked the last time. */
   asked: () => sh("logcat -d -s KathrikaGallery:I | grep 'asked with' | tail -n 1 || true").replace(/^.*?asked with /, ''),
   /** Which app is in front. */
@@ -153,8 +155,8 @@ const u = {
     }
     return where;
   },
-  /** What the phone itself lists of photos and videos, the newest first, by the names that the app gives them: v7 is a video, i8 a photo. */
-  lists: () => sh('content query --uri content://media/external/file --projection _id:media_type --where "media_type IN (1,3)" --sort "date_modified DESC, _id DESC"').split('\n').map((x) => /_id=(\d+), media_type=(\d)/.exec(x)).filter(Boolean).map(([, id, kind]) => (kind === '3' ? 'v' : 'i') + id),
+  /** What the phone itself lists of photos and videos, the newest first, by the names that the app gives them: v7 is a video, i8 a photo. Of one folder, when that is named. */
+  lists: (folder = '') => sh(`content query --uri content://media/external/file --projection _id:media_type --where "media_type IN (1,3)${folder && ` AND relative_path='${folder}/'`}" --sort "date_modified DESC, _id DESC"`).split('\n').map((x) => /_id=(\d+), media_type=(\d)/.exec(x)).filter(Boolean).map(([, id, kind]) => (kind === '3' ? 'v' : 'i') + id),
   /** Puts a photo on the phone, as its camera does, and waits until it is in the phone's list. */
   async photo(name) {
     adb('push', fileURLToPath(new URL('photo.heic', import.meta.url)), `/sdcard/DCIM/Camera/${name}`); sh(`touch /sdcard/DCIM/Camera/${name}`); // it would keep the date of this machine's file
@@ -200,6 +202,7 @@ const u = {
   async allow(next, ms = 6000) {
     let asked = '';
     for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(800)) {
+      if (asks()) { await patience(); continue; } // it lies over the question
       if (front().includes(APP + '/')) { if (next && await Promise.race([run((sel) => !!document.querySelector(sel), next).catch(() => false), sleep(3000)])) return asked; continue; }
       const l = screen(), yes = l.find((n) => /^(while using the app|allow all|allow|only this time)$/i.test(n.says)); // the question itself begins with "Allow" too
       asked = l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200) || asked;

@@ -128,7 +128,7 @@ const DECODES = async (frame) => {
 export const WATCH = () => {
   if (window.touched) return;
   window.touched = [];
-  document.addEventListener('change', (e) => { const l = [...(e.target.files ?? [])]; window.picked = l[0] ?? window.picked; if (l.length) window.came = l; }, true);
+  document.addEventListener('change', (e) => { const l = [...(e.target.files ?? [])]; window.picked = l[0] ?? window.picked; }, true);
   for (const what of ['pointerdown', 'pointercancel', 'click']) document.addEventListener(what, (e) => window.touched.push([what, String(e.target.closest('[class]')?.className).slice(0, 40), Math.round(performance.now())]), true);
 };
 /** In the page: what it was, how long reading and showing it takes, and what the app says about it. */
@@ -141,15 +141,23 @@ const PICKED = async () => {
   const shown = await timed(new Promise((ok, no) => { v.onloadeddata = () => ok('a picture'); v.onerror = () => no(new Error(v.error?.message)); v.src = URL.createObjectURL(f); }));
   return { says, name: f.name, type: f.type, size: f.size, read, shown };
 };
-/** In the page: all files of the last choice, and of a photo its size and the colours of its four quarters. */
-const CAME = () => Promise.all((window.came ?? []).map(async (f) => {
-  const out = { name: f.name, type: f.type, size: f.size };
-  if (!f.type.startsWith('image/')) return out;
-  const b = await createImageBitmap(f).catch((e) => String(e));
-  if (typeof b === 'string') return { ...out, picture: b };
-  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = b.width; c.height = b.height; x.drawImage(b, 0, 0);
-  return { ...out, picture: `${b.width}x${b.height}`, colours: [[0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].map(([a, d]) => [...x.getImageData(Math.round(a * b.width), Math.round(d * b.height), 1, 1).data].slice(0, 3)) };
-}));
+/** In the page: the files behind the clips of the newest video as the app has stored them, and of a photo its size and the colours of its four quarters. Waits until so many are stored. */
+const CAME = async (n) => {
+  const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }), db = await ask(indexedDB.open('kathrika', 1)), of = (s) => db.transaction(s).objectStore(s);
+  let out = [];
+  for (let i = 0; i < 40 && !(out.length === n && out.every((x) => x.size)); i++, await new Promise((r) => setTimeout(r, 500))) {
+    const p = (await ask(of('projects').getAll())).sort((a, b) => b.updated - a.updated)[0], all = await ask(of('assets').getAll()); out = [];
+    for (const { asset } of p?.main ?? []) { const a = all.find((x) => x.id === asset), file = await ask(of('blobs').get(asset)); out.push({ name: a?.name, kind: a?.kind, type: a?.mime, size: file?.size, file }); }
+  }
+  db.close();
+  return Promise.all(out.map(async ({ file, ...one }) => {
+    if (one.kind !== 'image' || !file) return one;
+    const b = await createImageBitmap(file).catch((e) => String(e));
+    if (typeof b === 'string') return { ...one, picture: b };
+    const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = b.width; c.height = b.height; x.drawImage(b, 0, 0);
+    return { ...one, picture: `${b.width}x${b.height}`, colours: [[0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].map(([a, d]) => [...x.getImageData(Math.round(a * b.width), Math.round(d * b.height), 1, 1).data].slice(0, 3)) };
+  }));
+};
 /** The colours of the photo that the test puts on the phone (photo.heic): red and green above, blue and yellow below. */
 const QUARTERS = [[214, 40, 40], [40, 170, 70], [40, 80, 210], [240, 200, 40]];
 /** In the page: what the app's own gallery may see of the phone, in an app that has one: the Android app. */
@@ -347,6 +355,7 @@ export async function use(u) {
   // The Android app shows the phone's photos and videos itself (src/ui/gallery.tsx), once its owner allows that. A build that must not ask for them has "none" there
   const sight = await u.run(SIGHT), own = !!sight && sight !== 'none';
   if (sight) console.log(`     the app's own gallery: ${{ no: 'the phone has not been asked yet', none: 'this build may not have one' }[sight] ?? `may see ${sight}`}`);
+  if (u.meant !== undefined) check(own === u.meant, u.meant ? 'this build has a gallery of its own, as it is meant to' : 'this build does not ask for photos and videos, as it is meant to', `the app says "${sight}"`);
   /** Opens it, and says yes when the phone asks. Before that the app has to say what for. True when photos and videos are there. */
   const inside = async () => {
     await open('.gal', '.hero');
@@ -667,23 +676,31 @@ export async function use(u) {
   if (own && u.photo) await part("two from the app's own gallery", home, async () => {
     if (!check(await u.photo('leaf.heic'), 'the phone lists a new photo')) return;
     check(await inside(), 'once allowed, the gallery opens at once');
-    const phone = await u.lists(), app = await u.run(async () => (await window.Capacitor.Plugins.KathrikaPhotos.list({ kinds: 'all', folder: '', from: 0, count: 500 })).ids);
-    check(phone.length > 1 && app.join() === phone.join() && await u.until((n) => document.querySelectorAll('.gt').length === n, Math.min(phone.length, 24), 8000).catch(() => false), 'it shows what is on the phone, the newest first', `the phone: ${phone.join(' ')}, the app: ${app.join(' ')}`);
+    const phone = await u.lists(), camera = (await u.lists('DCIM/Camera')).length, app = await u.run(async () => (await window.Capacitor.Plugins.KathrikaPhotos.list({ kinds: 'all', folder: '', from: 0, count: 500 })).ids);
+    check(phone.length > 1 && app.join() === phone.slice(0, 500).join() && await u.until((n) => document.querySelectorAll('.gt').length >= n, Math.min(phone.length, 12), 8000).catch(() => false), 'it shows what is on the phone, the newest first', `the phone: ${phone.slice(0, 40).join(' ')}, the app: ${app.slice(0, 40).join(' ')}`);
     await u.tap('.gal-t'); await u.until(there, '.gal-r + .gal-r', 10000).catch(() => {}); await sleep(600); await u.shot('gallery-folders');
     const rows = await u.run(() => [...document.querySelectorAll('.gal-r')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
     made = Number(rows.find((r) => /^Kathrika \d+$/.test(r))?.split(' ')[1] ?? 0);
-    check(rows[0] === `All ${phone.length}` && rows[1] === 'Camera 2', 'and the folders of the phone, with how much is in each', rows.join(' | '));
-    await u.tap('.gal-r + .gal-r'); await u.until(() => document.querySelectorAll('.gt').length === 2 && document.querySelectorAll('.gt img').length === 2, undefined, 15000).catch(() => {}); await u.shot('gallery-camera');
+    check(rows[0] === `All ${phone.length}` && rows[1] === `Camera ${camera}` && camera > 1, 'and the folders of the phone, with how much is in each', rows.join(' | '));
+    await u.tap('.gal-r + .gal-r'); await u.until(() => document.querySelector('.gal-t')?.innerText.trim() === 'Camera' && document.querySelectorAll('.gt img').length > 1, undefined, 15000).catch(() => {}); await u.shot('gallery-camera');
     await u.tap('.gt-l[aria-label*="Video"]');
     const plays = await u.until(() => document.querySelector('.gal-p video')?.currentTime > 0.3, undefined, 20000).catch(() => false); await u.shot('gallery-large');
     check(plays, 'a video plays there before it is chosen', await u.run(() => { const v = document.querySelector('.gal-p video'); return v ? `${v.videoWidth}x${v.videoHeight}, at ${v.currentTime.toFixed(1)} of ${v.duration.toFixed(1)} s${v.error ? `, ${v.error.message}` : ''}` : document.querySelector('.gal-p')?.innerText ?? 'nothing opened'; }));
-    await u.tap('.gal-p header .ib'); await u.run(WATCH);
+    await u.tap('.gal-p header .ib');
     await u.tap('.gt-b[aria-label^="Photo"]'); await u.tap('.gt-b[aria-label^="Video"]'); await u.shot('gallery-two');
     check(await u.run(() => [...document.querySelectorAll('.gt.on')].map((e) => `${e.querySelector('.gt-n').textContent} ${e.querySelector('.gt-b').getAttribute('aria-label').split(',')[0]}`).sort().join()) === '1 Photo,2 Video', 'what is tapped gets its number');
     await u.tap('.gal-f .btn.pri');
-    const both = await u.until(() => document.querySelectorAll('.ed .it.m').length === 2, undefined, 60000).catch(() => false), [photo, clip] = await u.run(CAME); await sleep(1500); await u.shot('both');
-    check(both && clip?.name === 'clip.mp4', 'both come into the video, in the order of the taps', `${await u.run(count, '.ed .it.m')} clips: ${JSON.stringify([photo?.name, clip?.name])}`);
+    const both = await u.until(() => document.querySelectorAll('.ed .it.m').length === 2, undefined, 60000).catch(() => false), [photo, clip] = await u.run(CAME, 2); await u.shot('both');
+    check(both && clip?.name === 'clip', 'both come into the video, in the order of the taps', `${await u.run(count, '.ed .it.m')} clips: ${JSON.stringify([photo?.name, clip?.name])}`);
     check(photo?.type === 'image/jpeg' && photo.picture === '640x480' && photo.colours.every((c, i) => c.every((v, k) => Math.abs(v - QUARTERS[i][k]) < 26)), 'and a photo of the kind that web views cannot show has all its colours', JSON.stringify(photo));
+  });
+
+  // whoever has chosen one and then looks for more in the phone's own gallery gets both
+  if (own && u.ownGallery) await part("one from the app's own gallery, and one more from the phone's", home, async () => {
+    if (!check(await inside(), 'the gallery opens')) return;
+    await u.tap('.gt-b[aria-label^="Photo"]'); await u.tap('.gal-t'); await u.until(there, '.gal-o .btn', 10000); await sleep(600); await u.shot('gallery-elsewhere');
+    const chosen = await u.pick('.gal-o .btn', 'clip.mp4'), both = await u.until(() => document.querySelectorAll('.ed .it.m').length === 2, undefined, 60000).catch(() => false), came = await u.run(CAME, 2);
+    check(chosen && both && came[0]?.kind === 'image' && came[1]?.name === 'clip', 'both come into the video, the one from here first', JSON.stringify(came.map((x) => [x.name, x.type, x.size])));
   });
 
   // who likes the phone's own gallery better says so in the settings. It is asked in the way galleries know best: for files, several at once, photos and videos
