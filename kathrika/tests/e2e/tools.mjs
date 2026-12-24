@@ -58,6 +58,24 @@ const goes = (l, k, up) => l.every((x, i) => x[1] >= 0 && (!i || (up ? x[k] > l[
 const wrong = Object.entries(lit).filter(([n, l]) => { const up = n.startsWith('mal'), whole = n.endsWith('fill'); return n === 'mixed fill' ? !(l[0][0] > l[3][0] && l.every((x) => Math.abs(x[1] - l[0][1]) < 3)) : !goes(l, up ? 1 : 0, up) || (whole && l.some((x) => Math.abs(x[up ? 0 : 1] - l[0][up ? 0 : 1]) > 3)); });
 check(!wrong.length, 'the highlight goes from the first word to the last, in Arabic from right to left', JSON.stringify(wrong.length ? wrong : lit['arabic color']));
 
+/* ---- letters that move one by one stand as in the whole word; what is behind words goes below the signs that hang from them */
+const set = await page.evaluate(async () => {
+  const { model: m, ops, fonts } = K, out = {}, bg = { shape: 'line', c: '#000000', a: 1, r: 0.22, px: 0.3, py: 0.14 }, box = { karaoke: { c: '#000000', mode: 'box' } };
+  await fonts.loadFonts([['raleway', ''], ['cairo', 'الله'], ['manjari', '']].map(([id, text]) => ({ id, weight: 700, text })));
+  const pic = async (text, style = {}, over = {}, c = '#00ff00') => (await shots(ops.addLayer(m.newProject({ w: 640, h: 360, bg: { t: 'color', c } }), m.newText(text, 0, 4, { ...over, style: { ...structuredClone(m.TEXT0), font: 'manjari', weight: 700, size: 20, width: 1.5, shadow: undefined, ...style } })), [1], 640))[0];
+  // the highlight that fills the letters draws each on its own, here in the colour that they have anyway
+  for (const [text, font] of [['Today Tour', 'raleway'], ['إن شاء الله', 'cairo'], ['കൂട്ടുകാർ', 'manjari']]) {
+    const x = (await pic(text, { font }, {}, '#000000')).px, y = (await pic(text, { font }, { karaoke: { c: '#ffffff', mode: 'fill' } }, '#000000')).px; let n = 0, d = 0;
+    for (let i = 0; i < x.length; i += 4) { if (x[i] > 128) n++; if (Math.abs(x[i] - y[i]) > 100) d++; }
+    (out.moved ??= {})[text] = +(d / n).toFixed(3);
+  }
+  const rows = ({ px, w }) => { const l = [999, -1], g = [999, -1]; for (let i = 0; i < px.length; i += 4) { const o = Math.min(px[i], px[i + 1], px[i + 2]) > 200 ? l : Math.max(px[i], px[i + 1], px[i + 2]) < 60 ? g : null, y = Math.floor(i / 4 / w); if (o) { o[0] = Math.min(o[0], y); o[1] = Math.max(o[1], y); } } return { letters: l, ground: g }; };
+  out.behind = { line: rows(await pic('കൂട്ടുകാർ', { bg })), word: rows(await pic('കൂട്ടുകാർ', {}, { marks: [{ a: 0, b: 1, bg: '#000000' }] })), highlight: rows(await pic('കൂട്ടുകാർ', {}, box)), 'letters below each other': rows(await pic('കേരളം', { vert: true, size: 14 }, box)) };
+  return out;
+});
+check(Object.values(set.moved).every((d) => d < 0.03), 'letters that move one by one stand as in the whole word', JSON.stringify(set.moved));
+check(Object.values(set.behind).every(({ letters: l, ground: g }) => g[0] < l[0] && g[1] > l[1]), 'the ground and the highlight box hold all of the letters', JSON.stringify(set.behind));
+
 /* ---- combined clips look and sound like their parts */
 const nest = await page.evaluate(async () => {
   const { model: m, ops } = K;

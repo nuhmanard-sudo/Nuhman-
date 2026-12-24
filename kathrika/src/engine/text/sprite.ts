@@ -12,6 +12,8 @@ export interface Cell {
   rtl: boolean; at: number; n: number;
   /** Horizontal extent of the letters themselves, for karaoke wipes. */
   a: number; b: number;
+  /** Height of its lines, which stand in its middle, and how far signs hang out of them at the bottom, for the box behind it. */
+  tall: number; low: number;
   /** Ground behind single words: it moves with this one of the cells. */
   with?: number;
 }
@@ -49,20 +51,20 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
   const pad = reach(st, L.px), curve = st.vert ? 0 : st.curve;
   if (curve && unit !== 'char') unit = 'char';
 
-  interface Group { draws: { s: string; font: string; x: number; y: number; c?: string; rtl?: boolean }[]; x: number; w: number; line: number; word: number; y0: number; y1: number; rtl: boolean; at: number; n: number; /** Room beside and above the letters, where their ink goes further than most. */ dx?: number; dy?: number }
+  interface Group { draws: { s: string; font: string; x: number; y: number; c?: string; rtl?: boolean }[]; x: number; w: number; line: number; word: number; y0: number; y1: number; y2: number; rtl: boolean; at: number; n: number; /** Room beside and above the letters, where their ink goes further than most. */ dx?: number; dy?: number }
   const groups: Group[] = [];
-  const top = (line: number) => L.lines[line].y - L.lines[line].asc, bottom = (line: number) => L.lines[line].y + L.lines[line].desc;
+  const top = (line: number) => L.lines[line].y - L.lines[line].asc, bottom = (line: number) => L.lines[line].y + L.lines[line].desc, foot = (line: number) => L.lines[line].y + L.lines[line].low;
   if (unit === 'char') {
-    for (const s of L.syls) groups.push({ draws: [{ s: s.s, font: s.font, x: s.x, y: L.lines[s.line].y, c: s.c, rtl: s.rtl }], x: s.x, w: s.w, line: s.line, word: s.word, y0: top(s.line), y1: bottom(s.line), rtl: !!s.rtl, at: s.at, n: s.n });
+    for (const s of L.syls) groups.push({ draws: [{ s: s.s, font: s.font, x: s.x, y: L.lines[s.line].y, c: s.c, rtl: s.rtl }], x: s.x, w: s.w, line: s.line, word: s.word, y0: top(s.line), y1: bottom(s.line), y2: foot(s.line), rtl: !!s.rtl, at: s.at, n: s.n });
   } else {
     const key = (r: { line: number; word: number }) => (unit === 'all' ? 0 : unit === 'line' ? r.line : r.word);
     const map = new Map<number, Group>();
     for (const r of L.runs) {
       const k = key(r);
       let g = map.get(k);
-      if (!g) { map.set(k, (g = { draws: [], x: Infinity, w: 0, line: r.line, word: r.word, y0: top(r.line), y1: bottom(r.line), rtl: unit === 'all' ? L.rtl : unit === 'line' ? L.lines[r.line].rtl : !!r.rtl, at: 0, n: 0 })); groups.push(g); }
+      if (!g) { map.set(k, (g = { draws: [], x: Infinity, w: 0, line: r.line, word: r.word, y0: top(r.line), y1: bottom(r.line), y2: foot(r.line), rtl: unit === 'all' ? L.rtl : unit === 'line' ? L.lines[r.line].rtl : !!r.rtl, at: 0, n: 0 })); groups.push(g); }
       g.draws.push({ s: r.s, font: r.font, x: r.x, y: L.lines[r.line].y, c: r.c, rtl: r.rtl });
-      g.y0 = Math.min(g.y0, top(r.line)); g.y1 = Math.max(g.y1, bottom(r.line));
+      g.y0 = Math.min(g.y0, top(r.line)); g.y1 = Math.max(g.y1, bottom(r.line)); g.y2 = Math.max(g.y2, foot(r.line));
     }
     for (const s of L.syls) { const g = map.get(key(s))!, e = g.n ? Math.max(g.x + g.w, s.x + s.w) : s.x + s.w; g.x = Math.min(g.x, s.x); g.w = e - g.x; if (!g.n) g.at = s.at; g.n += s.n; }
   }
@@ -131,7 +133,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     let k = 0;
     const cell: Cell = {
       cx: gx + row[0].w / scale / 2 - 1 / scale - L.w / 2, cy: gy + row[0].h / scale / 2 - 1 / scale - L.h / 2, w: row[0].w / scale, h: row[0].h / scale,
-      i, line: g.line, word: g.word, rot: 0, rtl: g.rtl, at: g.at, n: g.n, a: side / (row[0].w / scale), b: (side + g.w) / (row[0].w / scale),
+      i, line: g.line, word: g.word, rot: 0, rtl: g.rtl, at: g.at, n: g.n, a: side / (row[0].w / scale), b: (side + g.w) / (row[0].w / scale), tall: g.y1 - g.y0, low: g.y2 - g.y1,
     };
     if (hasUnder) {
       const p = row[k++];
@@ -199,7 +201,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     c.translate(at.x + 2, at.y + 2); c.scale(plateScale, plateScale);
     p.draw(c);
     c.restore();
-    return { cx: p.x + p.w / 2 - L.w / 2, cy: p.y + p.h / 2 - L.h / 2, w: at.w / plateScale, h: at.h / plateScale, fill: uv(at), i, line: p.line, word: 0, rot: 0, rtl: L.rtl, at: 0, n: 0, a: 0, b: 1, with: p.word === undefined ? undefined : Math.max(0, groups.findIndex((g) => unit === 'all' || (g.line === p.line && (unit === 'line' || g.word === p.word)))) };
+    return { cx: p.x + p.w / 2 - L.w / 2, cy: p.y + p.h / 2 - L.h / 2, w: at.w / plateScale, h: at.h / plateScale, fill: uv(at), i, line: p.line, word: 0, rot: 0, rtl: L.rtl, at: 0, n: 0, a: 0, b: 1, tall: p.h, low: 0, with: p.word === undefined ? undefined : Math.max(0, groups.findIndex((g) => unit === 'all' || (g.line === p.line && (unit === 'line' || g.word === p.word)))) };
   });
   return { canvas, cells, plates, w: L.w, h: L.h, units: groups.length, ready: L.ready };
 }
@@ -216,15 +218,19 @@ function bend(cells: Cell[], width: number, amount: number) {
   }
 }
 
+/** How far a ground goes below a line: its room under the letters, and more where signs hang from them. */
+const depth = (l: { desc: number }, low: number, room: number, px: number) => Math.max(l.desc + room, low + px * 0.06);
+
 /** Coloured ground behind single words, one piece for as long as such words stand side by side. */
 function groundsOf(L: Layout, marks: readonly Mark[] | undefined): Plate[] {
-  const out: Plate[] = [];
+  const out: Plate[] = [], low: number[] = []; // those of one line all go down as far
+  for (const s of L.syls) if (s.m !== undefined && marks?.[s.m].bg) low[s.line] = Math.max(low[s.line] ?? 0, s.low);
   let last: { p: Plate; m: number; line: number } | null = null;
   for (const s of marks?.some((m) => m.bg) ? [...L.syls].sort((a, b) => a.line - b.line || a.x - b.x) : []) {
     const bg = s.m === undefined ? undefined : marks![s.m].bg, l = L.lines[s.line], px = (l.asc + l.desc) * 0.16, py = (l.asc + l.desc) * 0.1, x0 = s.x - px, x1 = s.x + s.w + px;
     if (!bg) { last = null; continue; }
     if (last && last.m === s.m && last.line === s.line) { last.p.w = Math.max(last.p.x + last.p.w, x1) - last.p.x; last.p.word = Math.min(last.p.word!, s.word); continue; }
-    const p: Plate = { x: x0, y: l.y - l.asc - py, w: x1 - x0, h: l.asc + l.desc + py * 2, line: s.line, word: s.word, draw(c) { c.beginPath(); c.roundRect(0, 0, p.w, p.h, p.h * 0.16); c.fillStyle = bg; c.fill(); } };
+    const p: Plate = { x: x0, y: l.y - l.asc - py, w: x1 - x0, h: l.asc + py + depth(l, low[s.line], py, L.px), line: s.line, word: s.word, draw(c) { c.beginPath(); c.roundRect(0, 0, p.w, p.h, p.h * 0.16); c.fillStyle = bg; c.fill(); } };
     out.push(p);
     last = { p, m: s.m!, line: s.line };
   }
@@ -240,17 +246,20 @@ function plateShapes(L: Layout, st: TextStyle): Plate[] {
   const fill = (c: CanvasRenderingContext2D) => { c.globalAlpha = b.a; c.fillStyle = b.c; c.fill(); if (b.border) { c.globalAlpha = 1; c.strokeStyle = b.border; c.lineWidth = L.px * 0.05; c.stroke(); } };
   const m = b.border ? L.px * 0.05 : 1;
   const block = b.shape === 'box' || b.shape === 'ticket' || b.shape === 'speech';
-  const rects = block ? [{ x: -px, y: -py, w: L.w + px * 2, h: L.h + py * 2, line: 0 }]
-    : L.lines.map((l, line) => ({ x: l.x - px, y: l.y - l.asc - py, w: l.w + px * 2, h: l.asc + l.desc + py * 2, line })).filter((r) => L.lines[r.line].w > 0);
-  return rects.map((r) => {
-    const { w, h } = r;
-    const rad = Math.min(w, h) * 0.5 * b.r;
-    const tail = b.shape === 'speech' ? L.px * 0.5 : 0;
-    return {
-      x: r.x - m, y: r.y - m, w: w + m * 2, h: h + m * 2 + tail, line: r.line,
-      draw(c) {
-        c.translate(m, m);
-        c.beginPath();
+  const rects = block ? [{ x: -px, y: -py, w: L.w + px * 2, h: py + Math.max(L.h + py, ...L.lines.map((l) => l.y + l.low + L.px * 0.06)), line: 0 }]
+    // a stripe under the letters stays where it is
+    : L.lines.map((l, line) => ({ x: l.x - px, y: l.y - l.asc - py, w: l.w + px * 2, h: l.asc + py + depth(l, b.shape === 'under' ? 0 : l.low, py, L.px), line })).filter((r) => L.lines[r.line].w > 0);
+  if (!rects.length) return [];
+  const tail = b.shape === 'speech' ? L.px * 0.5 : 0, x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
+  // one piece for all lines: drawn apart, a translucent ground would be darker where those of two lines meet
+  return [{
+    x: x - m, y: y - m, w: Math.max(...rects.map((r) => r.x + r.w)) - x + m * 2, h: Math.max(...rects.map((r) => r.y + r.h)) - y + m * 2 + tail, line: 0,
+    draw(c) {
+      c.beginPath();
+      for (const r of rects) {
+        const { w, h } = r, rad = Math.min(w, h) * 0.5 * b.r;
+        c.save();
+        c.translate(m + r.x - x, m + r.y - y);
         if (b.shape === 'box' || b.shape === 'line') c.roundRect(0, 0, w, h, rad);
         else if (b.shape === 'skew') { const k = Math.min(h * 0.28, w * 0.2); c.moveTo(k, 0); c.lineTo(w, 0); c.lineTo(w - k, h); c.lineTo(0, h); c.closePath(); }
         else if (b.shape === 'under') c.roundRect(0, h * 0.56, w, h * 0.36, Math.min(rad, h * 0.18));
@@ -270,8 +279,9 @@ function plateShapes(L: Layout, st: TextStyle): Plate[] {
           for (let i = n; i >= 0; i--) c.lineTo(e * rnd(60 + i) * (i % 2 ? 1 : 0.25), (h * (i + 0.2)) / (n + 0.6));
           c.closePath();
         }
-        fill(c);
-      },
-    };
-  });
+        c.restore();
+      }
+      fill(c);
+    },
+  }];
 }

@@ -117,7 +117,8 @@ export function helperFor(def: FontDef, group: ScriptId, needs: readonly ScriptI
   return id;
 }
 
-export interface FontUse { css: string; pal: string; legacy?: LegacyFontInfo; ready: boolean; key: string }
+/** `lost`: a font could not be fetched, and others stand in for it. It may still come, so what is measured now must not be kept. */
+export interface FontUse { css: string; pal: string; legacy?: LegacyFontInfo; ready: boolean; lost: boolean; key: string }
 const quoted = (id: string) => (id === PHONE ? 'system-ui,sans-serif' : `"k-${id}"`);
 
 /**
@@ -130,12 +131,13 @@ export function useFont(id: string, weight: number, italic: boolean | undefined,
   let ready = requestFont(def.id, weight);
   if (pal) ready = requestFont(pal, weight) && ready;
   if (help) ready = requestFont(help, weight) && ready;
+  const lost = [def.id, pal, help].some((f) => f && faces.get(`${f}/${weightKey(fonts.get(f)!, weight)}`)?.state === 'failed');
   const slant = italic ? 'italic ' : '', size = `${slant}${weight} ${px}px `;
   const tail = `${help && !whole ? `"k-${help}",` : ''}${pal ? `"k-${pal}",` : ''}"k-manjari","k-poppins",${EMOJI},sans-serif`;
   return {
     css: `${size}${help && whole ? `"k-${help}",` : ''}${quoted(def.id)},${tail}`,
     pal: size + tail,
-    legacy: help && whole ? undefined : def.legacy, ready, key: `${help ? `${help}${whole ? '>' : '<'}` : ''}${def.id}/${weight}/${italic ? 1 : 0}`,
+    legacy: help && whole ? undefined : def.legacy, ready, lost, key: `${help ? `${help}${whole ? '>' : '<'}` : ''}${def.id}/${weight}/${italic ? 1 : 0}`,
   };
 }
 

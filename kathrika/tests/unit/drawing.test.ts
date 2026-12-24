@@ -1,0 +1,87 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TEXT0, type Mark, type TextStyle } from '@/engine/model';
+import { layoutText, type Unit } from '@/engine/text/layout';
+import { buildSprite, type Cell } from '@/engine/text/sprite';
+
+/**
+ * A ruler for a made-up font. A letter is 0.6 of the size wide and 0.7 high, and goes 0.05 below the line, or 0.2 like a g. Some pairs stand 0.2 closer to each
+ * other, some signs hang down to 0.5, and Meera, once it is there, draws everything at 0.6 of that.
+ */
+const CLOSE = ['To', 'AV', 'VA', 'וו'], HANGS = /[ൂൃ]|ട്ട/, there = new Set<string>();
+let online = true;
+const pen = new Proxy({ font: '' } as Record<string, unknown>, {
+  get: (o, k: string) => (k === 'measureText' ? (s: string) => {
+    const css = o.font as string, em = +/([\d.]+)px/.exec(css)![1] * (css.includes('k-meera') && there.has('k-meera') ? 0.6 : 1), l = [...s];
+    const width = em * (l.length * 0.6 - l.filter((x, i) => CLOSE.includes(l[i - 1] + x)).length * 0.2);
+    return { width, actualBoundingBoxAscent: em * 0.7, actualBoundingBoxDescent: em * (HANGS.test(s) ? 0.5 : /g/.test(s) ? 0.2 : 0.05), actualBoundingBoxLeft: 0, actualBoundingBoxRight: width };
+  } : k in o ? o[k] : () => {}),
+});
+beforeAll(() => {
+  vi.stubGlobal('FontFace', class { constructor(public family: string) {} load() { return online ? Promise.resolve(this) : Promise.reject(new Error('no connection')); } });
+  vi.stubGlobal('document', { baseURI: 'http://x/', fonts: { add: (f: { family: string }) => there.add(f.family) }, createElement: () => ({ getContext: () => pen }) });
+  return () => vi.unstubAllGlobals();
+});
+const style = (d: Partial<TextStyle> = {}): TextStyle => ({ ...structuredClone(TEXT0), shadow: undefined, size: 10, width: 9, ...d });
+const lay = (s: string, d: Partial<TextStyle> = {}, marks?: Mark[]) => layoutText(s, style(d), 1000, 1000, marks);
+const draw = (s: string, d: Partial<TextStyle> = {}, unit: Unit = 'word', marks?: Mark[]) => { const L = lay(s, d, marks); return { L, ...buildSprite(L, style(d), unit, 1, undefined, marks) }; };
+const upper = (L: { h: number }, p: Cell) => p.cy + L.h / 2 - p.h / 2, lower = (L: { h: number }, p: Cell) => p.cy + L.h / 2 + p.h / 2;
+
+describe('letters that are drawn one by one', () => {
+  it('stand where the whole word has them', () => {
+    for (const s of ['Today', 'WAVAY', 'TTo AVA']) {
+      const { px, syls } = lay(s), begin = (w: number) => syls.find((q) => q.word === w)!;
+      for (const q of syls) {
+        const before = syls.filter((x) => x.word === q.word && x.i <= q.i).map((x) => x.s).join(''), whole = [...before].length * 0.6 - CLOSE.reduce((n, p) => n + (before.split(p).length - 1), 0) * 0.2;
+        expect(q.x - begin(q.word).x, `${q.s} of ${s}`).toBeCloseTo(px * (whole - 0.6));
+      }
+    }
+  });
+  it('also with room between them', () => { const { px, syls } = lay('To', { spacing: 0.1 }); expect(syls[1].x - syls[0].x).toBeCloseTo(px * 0.5); });
+  it('keep the first one at the right edge when they are read from there', () => { const { w, syls } = lay('וו'); expect([syls[0].x / w, syls[1].x]).toEqual([expect.closeTo(0.4), expect.closeTo(0)]); });
+  it('do not change how wide the text is', () => { const { px, w } = lay('Today'); expect(w).toBeCloseTo(px * 2.8); });
+});
+
+describe('letters below each other', () => {
+  it('leave room for signs that hang from them', () => {
+    const { px, lines, syls } = lay('തൂക്കം', { vert: true });
+    expect(syls.map((q) => q.s)).toEqual(['തൂ', 'ക്കം']);
+    expect(lines[1].y - px * 0.7).toBeGreaterThan(lines[0].y + px * 0.5);
+  });
+  it('stand as close as ever without such signs', () => { const { px, lines } = lay('കര', { vert: true }); expect(lines[1].y - lines[0].y).toBeCloseTo(px * 0.9 * 0.94); });
+  it('stand in the middle of their column, whoever is their neighbour', () => { const { px, w, syls } = lay('To', { vert: true }); for (const q of syls) expect(q.x + px * 0.3).toBeCloseTo(w / 2); });
+  it('are one word for the highlight', () => { const { L, cells } = draw('കരക കര', { vert: true }); expect(cells[0].tall).toBeCloseTo(L.lines[2].y + L.lines[2].desc - L.lines[0].y + L.lines[0].asc); });
+});
+
+describe('the ground behind words', () => {
+  const bg = (over: Partial<NonNullable<TextStyle['bg']>> = {}): Partial<TextStyle> => ({ bg: { shape: 'line', c: '#000000', a: 0.72, r: 0.2, px: 0.3, py: 0.1, ...over } });
+  it('goes below signs that hang low, whatever its shape', () => {
+    for (const shape of ['line', 'box', 'skew', 'brush', 'ticket', 'speech'] as const) { const { L, plates: [p] } = draw('പൂരം', bg({ shape })); expect(lower(L, p), shape).toBeGreaterThan(L.lines[0].y + L.px * 0.5); }
+  });
+  it('is as high as ever behind other words, and a stripe stays where it is', () => {
+    for (const [s, shape] of [['കേരളം', 'line'], ['കേരളം', 'box'], ['പൂരം', 'under']] as const) { const { L, plates: [p] } = draw(s, bg({ shape })); expect(p.h, shape).toBeCloseTo(L.px * (0.9 + 0.2), -1.2); }
+  });
+  it('is one piece for all lines, so that it is nowhere darker', () => {
+    const { L, plates } = draw('പൂരം\nകേരളം\nപൂരം', bg());
+    expect(plates).toHaveLength(1);
+    expect(upper(L, plates[0])).toBeLessThan(0); expect(lower(L, plates[0])).toBeGreaterThan(L.lines[2].y + L.px * 0.5);
+  });
+  it('goes down as far behind all marked words of a line', () => {
+    const { L, plates: [a, b, c] } = draw('പൂരം കേരളം\nകേരളം', {}, 'word', [{ a: 0, b: 1, bg: '#ff0000' }, { a: 1, b: 2, bg: '#0000ff' }, { a: 2, b: 3, bg: '#ff0000' }]);
+    expect(lower(L, a)).toBeGreaterThan(L.lines[0].y + L.px * 0.5); expect(b.h).toBe(a.h); expect(c.h).toBeLessThan(a.h);
+  });
+  it('is told to the highlight', () => { expect(draw('പൂരം കേരളം').cells.map((c) => c.low > 0)).toEqual([true, true]); expect(draw('കേരളം').cells[0].low).toBeCloseTo(0); });
+});
+
+describe('a font that could not be fetched at first', () => {
+  beforeEach(() => { vi.useFakeTimers(); return () => { vi.useRealTimers(); online = true; }; });
+  it('has its right size when it comes later', async () => {
+    const see = async () => { lay('മലയാളം', { font: 'meera' }); await vi.advanceTimersByTimeAsync(100); return lay('മലയാളം', { font: 'meera' }); };
+    online = false;
+    const other = await see();
+    expect(other.ready).toBe(true); // drawn with another font for now
+    online = true; await vi.advanceTimersByTimeAsync(16000);
+    const own = await see();
+    expect(there.has('k-meera')).toBe(true);
+    expect(own.px / other.px).toBeCloseTo(1 / 0.6); expect(own.asc).toBeCloseTo(other.asc); expect(own.desc).toBeCloseTo(other.desc);
+  });
+});

@@ -13,6 +13,8 @@ export interface Syl {
   s: string; font: string; x: number; w: number; line: number; word: number; i: number;
   /** How many letters of the text come before it, and how many it is. */
   at: number; n: number;
+  /** How far the ink of its word, or its own in letters below each other, goes below the line. */
+  low: number;
   /** Written from right to left. */
   rtl?: boolean;
   /** Colour of its own, and which of the marks it is under. */
@@ -20,7 +22,8 @@ export interface Syl {
 }
 /** A stretch of text that can be drawn with a single call. */
 export interface Run { s: string; font: string; x: number; line: number; word: number; c?: string; rtl?: boolean }
-export interface Line { y: number; x: number; w: number; asc: number; desc: number; rtl: boolean }
+/** `low`: how far its ink goes down, `desc` or more where signs hang from the letters, as in ശ്ശൂ. */
+export interface Line { y: number; x: number; w: number; asc: number; desc: number; low: number; rtl: boolean }
 export interface Layout {
   px: number; w: number; h: number; asc: number; desc: number;
   syls: Syl[]; runs: Run[]; lines: Line[]; words: number; letters: number;
@@ -45,7 +48,7 @@ function metricsOf(u: FontUse, px: number, say?: ScriptId): { asc: number; desc:
     const b = c.measureText(s);
     m = { asc: b.actualBoundingBoxAscent / px, desc: b.actualBoundingBoxDescent / px };
     if (!(m.asc > 0.2 && m.asc < 3)) m = { asc: 0.8, desc: 0.25 };
-    if (u.ready) metrics.set(key, m);
+    if (u.ready && !u.lost) metrics.set(key, m);
   }
   return m;
 }
@@ -70,7 +73,7 @@ export function fontScale(id: string, weight: number): number {
     h += b.actualBoundingBoxAscent + b.actualBoundingBoxDescent; w += b.width; n++;
   }
   const area = n ? Math.sqrt((h / n) * (w / n)) / 100 : 0, s = area > 0.05 ? Math.max(0.72, Math.min(1.9, BODY / area)) : 1;
-  sizes.set(def, s);
+  if (!u.lost) sizes.set(def, s);
   return s;
 }
 
@@ -89,9 +92,9 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   const most = shrink < 1 && shrink > LEAST ? max * 1.04 : max;
 
   /** `lv`: which way it runs, as in bidi.ts. */
-  type Piece = { s: string; font: string; w: number; x: number; lv: number; n: number };
+  type Piece = { s: string; font: string; w: number; x: number; lv: number; n: number; low: number };
   /** `tight`: no space before it. `by`: the direction of that space. `gap`: between its letters. */
-  type Word = { p: Piece[]; w: number; m: number; asc: number; desc: number; lv: number; tight?: boolean; by: number; gap: number; tall: boolean };
+  type Word = { p: Piece[]; w: number; m: number; asc: number; desc: number; low: number; lv: number; tight?: boolean; by: number; gap: number; tall: boolean };
   let ready = u.ready;
   const needs = needsOf(text);
   /** Font of a word that has its own, or whose letters the chosen font does not have. `tall`: as high as its letters, not as those of other words. */
@@ -123,30 +126,34 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   };
   const shape = ({ s: word, at, tight }: { s: string; at: number; tight?: boolean }, lv: Uint8Array): Word => {
     const n = count0++, mi = marks?.findIndex((m) => n >= m.a && n < m.b) ?? -1, f = own(marks?.[mi], word), joined = isJoinedScript(word), p: Piece[] = [];
-    let { asc: up, desc: down } = f;
+    let { asc: up, desc: down } = f, low = 0;
     for (let a = 0, b = 0; a < word.length; a = b) {
       while (b < word.length && lv[at + b] === lv[at + a]) b++;
       const part = word.slice(a, b);
       // letters that stand below each other do not suit connected writing, whose words then stay whole
       for (const k of joined && st.vert ? [{ s: part, n: clusters(part).length }] : pieces(part)) {
         const codes = f.u.legacy ? encodeCluster(k.s, f.u.legacy) : null;
-        p.push({ s: codes ? codesToPua(codes) : mendFor(f.id, k.s), font: f.u.legacy && !codes ? f.u.pal : f.u.css, w: 0, x: 0, lv: lv[at + a], n: k.n });
+        p.push({ s: codes ? codesToPua(codes) : mendFor(f.id, k.s), font: f.u.legacy && !codes ? f.u.pal : f.u.css, w: 0, x: 0, lv: lv[at + a], n: k.n, low: 0 });
       }
     }
     // widths come from growing prefixes, so kerning and ligatures between syllables are kept
     for (let i = 0; i < p.length;) {
       let j = i, run = '', x = 0;
-      while (j < p.length && p[j].font === p[i].font && p[j].lv === p[i].lv) {
-        run += p[j].s;
-        const end = widthOf(p[i].font, run);
-        p[j++].w = end - x;
+      for (; j < p.length && p[j].font === p[i].font && p[j].lv === p[i].lv; j++) {
+        const q = p[j], end = widthOf(q.font, (run += q.s));
+        q.w = end - x;
         x = end;
+        if (st.vert) { const b = c.measureText(q.s); q.w = b.width; q.low = b.actualBoundingBoxDescent; } // it has no neighbours at its sides
+        // kerning moves the second of two letters. Placed from the left, that is room of the first one; from the right it is of the second itself
+        else if (j > i && !(q.lv & 1)) { const own = widthOf(q.font, q.s); p[j - 1].w += q.w - own; q.w = own; }
       }
-      if (f.tall) { const b = c.measureText(run); up = Math.max(up, b.actualBoundingBoxAscent); down = Math.max(down, b.actualBoundingBoxDescent); }
+      const b = c.measureText(run);
+      low = Math.max(low, b.actualBoundingBoxDescent);
+      if (f.tall) { up = Math.max(up, b.actualBoundingBoxAscent); down = Math.max(down, b.actualBoundingBoxDescent); }
       i = j;
     }
     const between = joined ? 0 : gap; // connected letters would come apart
-    return { p, w: place(p, between), m: mi, asc: up, desc: down, lv: Math.min(...p.map((q) => q.lv)), tight, by: at ? lv[at - 1] : 0, gap: between, tall: f.tall };
+    return { p, w: place(p, between), m: mi, asc: up, desc: down, low, lv: Math.min(...p.map((q) => q.lv)), tight, by: at ? lv[at - 1] : 0, gap: between, tall: f.tall };
   };
   let count0 = 0;
 
@@ -204,14 +211,14 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
     const x0 = st.align === 'l' ? 0 : st.align === 'r' ? bw - r.w : (bw - r.w) / 2, up = Math.max(0, ...r.words.map((w) => w.asc)) || asc, down = Math.max(0, ...r.words.map((w) => w.desc)) || desc;
     // letters that hang low or rise high, as in Urdu's Nastaliq, push the lines apart
     y += line ? lh * Math.max(1, up / asc, [...r.words, ...rows[line - 1].words].some((w) => w.tall) ? ((lines.at(-1)?.desc ?? desc) + up) / (asc + desc) : 0) : up;
-    lines.push({ y, x: x0, w: r.w, asc: up, desc: down, rtl: r.rtl });
+    lines.push({ y, x: x0, w: r.w, asc: up, desc: down, low: Math.max(down, ...r.words.map((w) => w.low)), rtl: r.rtl });
     // where each word stands: they are counted as they are read, but placed the way the line runs
     const row = r.words.flatMap((w, k) => (k && !w.tight ? [{ lv: w.by, w: space, k: -1 }] : []).concat({ lv: w.lv, w: w.w, k })), left: number[] = [];
     let x = x0;
     for (const k of visual(row.map((q) => q.lv))) { left[row[k].k] = x; x += row[k].w; }
     r.words.forEach((word, n) => {
       const col = marks?.[word.m]?.c, c = col ? { c: col } : undefined, m = word.m < 0 ? undefined : { m: word.m }, x = left[n];
-      for (const q of word.p) { syls.push({ s: q.s, font: q.font, x: x + q.x, w: q.w, line, word: wi, i: i++, at: letters, n: q.n, ...(q.lv & 1 && { rtl: true }), ...c, ...m }); letters += q.n; }
+      for (const q of word.p) { syls.push({ s: q.s, font: q.font, x: x + q.x, w: q.w, line, word: wi, i: i++, at: letters, n: q.n, low: word.low, ...(q.lv & 1 && { rtl: true }), ...c, ...m }); letters += q.n; }
       for (let k = 0; k < word.p.length;) {
         const a = word.p[k];
         let j = k, s = '';
@@ -226,7 +233,8 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
 
   /** One letter below the other. Each line of the text is a column, the next one to its right, or to its left where that is how people read. */
   function column(): Layout {
-    const step = (w: Word) => (w.asc + w.desc) * 0.94 + gap, blank = (asc + desc) * 0.42, tall = (w: Word) => w.p.length * step(w);
+    // signs that hang from a letter push the next one down
+    const step = (w: Word, q: Piece) => Math.max((w.asc + w.desc) * 0.94, w.asc + q.low + px * 0.05) + gap, blank = (asc + desc) * 0.42, tall = (w: Word) => w.p.reduce((a, q) => a + step(w, q), 0);
     const longest = Math.max(1, ...paras.flatMap((p) => p.words.map(tall)));
     if (shrink === 1 && longest > max) return layoutText(text, st, W, short, marks, Math.max(0.2, (max / longest) * 0.998));
     const cols: { words: Word[]; h: number; w: number }[] = [];
@@ -251,11 +259,11 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
         for (const q of w.p) {
           const line = lines.length, at = x + (c.w - q.w) / 2;
           const rtl = q.lv & 1 ? { rtl: true } : {};
-          lines.push({ y: y + w.asc, x: at, w: q.w, asc: w.asc, desc: w.desc, rtl: !!(q.lv & 1) });
-          syls.push({ s: q.s, font: q.font, x: at, w: q.w, line, word: wi, i: syls.length, at: letters, n: q.n, ...rtl, ...own, ...m });
+          lines.push({ y: y + w.asc, x: at, w: q.w, asc: w.asc, desc: w.desc, low: Math.max(w.desc, q.low), rtl: !!(q.lv & 1) });
+          syls.push({ s: q.s, font: q.font, x: at, w: q.w, line, word: wi, i: syls.length, at: letters, n: q.n, low: q.low, ...rtl, ...own, ...m });
           runs.push({ s: q.s, font: q.font, x: at, line, word: wi, ...rtl, ...own });
           letters += q.n;
-          y += step(w);
+          y += step(w, q);
         }
         y += blank;
         wi++;

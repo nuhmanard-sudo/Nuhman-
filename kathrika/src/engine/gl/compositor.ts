@@ -715,8 +715,9 @@ export class Compositor {
 
     if (kar?.mode === 'box') s.cells.forEach((cell, i) => {
       if (!now(cell)) return;
-      const o = poses[i], r = at(cell, o), pad = em * 0.16 * kk;
-      const lw = cell.w * (cell.b - cell.a) * kk + pad * 2, lh = (L.lines[cell.line].asc + L.lines[cell.line].desc) * kk + pad * 2;
+      // around the letters, and further down where signs hang from them
+      const pad = em * 0.16, more = Math.max(0, cell.low + em * 0.06 - pad), r = at({ ...cell, cx: cell.cx - Math.sin(cell.rot) * more / 2, cy: cell.cy + Math.cos(cell.rot) * more / 2 }, poses[i]);
+      const lw = (cell.w * (cell.b - cell.a) + pad * 2) * kk, lh = (cell.tall + pad * 2 + more) * kk;
       this.quad(dst, this.solid(), { ...r, w: lw, h: lh }, null, { rot: tf.rot + cell.rot / RAD, tint: [...hex(kar.c), 1], mask: { type: 'rect', x: 0, y: 0, w: 1, h: 1, rot: 0, feather: 0, round: 0.35, invert: false } });
     });
 
