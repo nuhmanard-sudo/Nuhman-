@@ -46,6 +46,37 @@ export function footage(dir) {
     ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=1', '-f', 'lavfi', '-i', 'smptebars=s=640x360:r=30:d=1.4', '-f', 'lavfi', '-i', 'mandelbrot=s=640x360:r=30', '-filter_complex', '[2]trim=duration=1[m];[0][1][m]concat=n=3', ...x264, at('cuts.mp4'));
   }
 }
+/** Sound as songs and phones have it: 44100 samples a second, a film with six channels whose voice is in the middle, and a film whose sound begins half a second after its picture. */
+export function tones(dir) {
+  const at = (n) => join(dir, n), sine = (hz, sr, secs) => ['-f', 'lavfi', '-i', `aevalsrc='0.5*sin(2*PI*${hz}*t)|0.5*sin(2*PI*${hz}*t)':s=${sr}:d=${secs}`];
+  if (!existsSync(at('late.mp4'))) {
+    ff(...sine(5000, 44100, 4), '-c:a', 'aac', '-b:a', '256k', at('tone.m4a'));
+    ff(...sine(5000, 44100, 4), '-c:a', 'libmp3lame', '-b:a', '320k', at('tone.mp3'));
+    ff('-f', 'lavfi', '-i', "aevalsrc='0|0|0.5*sin(2*PI*440*t)|0|0|0':s=48000:d=2:c=5.1", '-c:a', 'aac', '-b:a', '384k', at('middle.m4a'));
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=3', '-itsoffset', '0.5', '-f', 'lavfi', '-i', "aevalsrc='0.5*sin(2*PI*440*t)':s=44100:d=2.5", '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', at('late.mp4'));
+  }
+}
+/**
+ * Files as other apps and cameras write them. `mirror` and `selfie`: red and green halves, and a mark that they are to be shown mirrored. `headless`: cut out of a longer film between
+ * two key pictures. `fast`: 240 pictures a second. `latepic`: the picture begins a second after the sound, and only the first one can be jumped to. `calm`: a recording of a screen,
+ * 5 pictures a second and then 30. All but the halves show their number as `count.mp4` does, with ten bits. `sticker0` to `sticker5`: moving stickers of 512 x 512 with 40 pictures.
+ */
+export function odd(dir) {
+  const at = (n) => join(dir, n), x264 = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p'];
+  const number = (w, h) => `drawbox=x=${w * 0.02}:y=${h * 0.8}:w=${w * 0.5}:h=${h * 0.14}:color=black:t=fill,${[...Array(10).keys()].map((b) => `drawbox=x=${w * (0.03 + b * 0.047)}:y=${h * 0.83}:w=${w * 0.047}:h=${h * 0.08}:color=white:t=fill:enable='gte(mod(floor(n/${2 ** b}),2),1)'`).join(',')}`;
+  const film = (w, h, r, d) => ['-f', 'lavfi', '-i', `testsrc2=s=${w}x${h}:r=${r}:d=${d}`], beeps = (d) => ['-f', 'lavfi', '-i', `sine=f=440:d=${d}:r=48000`];
+  if (!existsSync(at('sticker5.png'))) {
+    ff('-f', 'lavfi', '-i', 'color=red:s=640x360:r=30:d=1', '-vf', 'drawbox=x=320:y=0:w=320:h=360:color=lime:t=fill,drawbox=x=0:y=0:w=640:h=60:color=blue:t=fill', ...x264, at('halves.mp4'));
+    ff('-display_hflip', '-i', at('halves.mp4'), '-c', 'copy', at('mirror.mov'));
+    ff('-display_rotation', '90', '-display_hflip', '-i', at('halves.mp4'), '-c', 'copy', at('selfie.mov'));
+    ff(...film(640, 360, 30, 3), '-vf', number(640, 360), ...x264, '-g', '30', '-keyint_min', '30', '-sc_threshold', '0', '-bf', '0', at('whole.mp4'));
+    ff('-i', at('whole.mp4'), '-c', 'copy', '-bsf:v', "noise=drop='lt(n,1)'", at('headless.mp4'));
+    ff(...film(540, 960, 240, 1), '-vf', number(540, 960), ...x264, '-g', '240', at('fast.mp4'));
+    ff('-itsoffset', '1', ...film(640, 360, 30, 5), ...beeps(6), '-map', '0:v', '-map', '1:a', '-vf', number(640, 360), ...x264, '-g', '999', '-keyint_min', '999', '-sc_threshold', '0', '-c:a', 'aac', at('latepic.mp4'));
+    ff(...film(640, 360, 30, 30), '-vf', `${number(640, 360)},select='if(lt(n,750),not(mod(n,6)),1)'`, '-fps_mode', 'vfr', ...x264, '-g', '60', '-preset', 'veryfast', at('calm.mp4'));
+    for (let k = 0; k < 6; k++) ff('-f', 'lavfi', '-i', `testsrc=s=512x512:r=20:d=2`, '-vf', `hue=h=${k * 60}`, '-c:v', 'apng', '-plays', '0', '-f', 'apng', at(`sticker${k}.png`));
+  }
+}
 /** Files that do not say which colours they use: a small one, as messengers send them on, and one for the web. */
 export function untold(dir) {
   const at = (n) => join(dir, n);

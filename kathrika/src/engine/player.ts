@@ -10,7 +10,7 @@ import { fontVersion } from './text/fonts';
 import { watched } from './media/watch';
 import { cutVersion } from './cut/cut';
 import { hold, pcmVersion, release, SR } from './audio/pcm';
-import { mix, prepareSounds, sameSounds, sounds, soundsReady } from './audio/mix';
+import { mix, prepareSounds, sameSounds, soundReady, sounds, soundsReady } from './audio/mix';
 import { moments, Pace, type Moment } from './ahead';
 
 /** Sound is mixed in pieces of this many samples: at once as far as `SOON` seconds from now, then a piece with every picture until `AHEAD` is reached. */
@@ -67,6 +67,7 @@ export class Player {
   /* ------------------------------------------------------------ project and size */
 
   setProject(p: Project | null) {
+    const opened = p?.id !== this.p?.id;
     this.p = p;
     if (!p) return this.pause();
     const end = duration(p);
@@ -78,7 +79,7 @@ export class Player {
     if (!sameSounds(list, this.list)) {
       this.list = list;
       hold(this, list);
-      this.check();
+      this.check(opened ? 'opened' : 'edited');
       if (this.playing.peek()) this.reschedule();
     }
     this.ready.clear();
@@ -86,13 +87,22 @@ export class Player {
   }
   get project() { return this.p; }
 
-  private check() {
-    const p = this.p;
+  /** When the sounds were last changed, and what waits for the finger to rest. */
+  private edited = 0; private asking = 0;
+  /** What could not be read is only tried again when a project is opened: each failure would ask for the next, and playing would begin anew every time. */
+  private check(why: 'opened' | 'edited' | 'read' = 'read') {
+    const p = this.p, now = performance.now();
     if (!p) return;
-    const ok = soundsReady(p);
+    const ok = soundsReady(p), go = () => { this.asking = 0; if (this.p) void prepareSounds(this.p, undefined, why === 'opened'); };
     this.loading.value = !ok;
-    if (!ok) void prepareSounds(p);
+    if (why === 'read' && this.asking) return;
+    clearTimeout(this.asking); this.asking = 0;
+    // while a finger moves a slider nothing is prepared that the next moment throws away
+    if (!ok) { if (why === 'edited' && now - this.edited < 250) this.asking = window.setTimeout(go, 250); else go(); }
+    if (why !== 'read') this.edited = now;
   }
+  /** Whether this item can be heard already, or never will be. */
+  heard(id: string): boolean { const s = this.list.find((x) => x.id === id); return !s || soundReady(s); }
 
   /** How sharp the preview is. 'auto' measures what the phone can do while it plays. */
   set quality(q: Quality) { this.sharp = q; this.resize(); this.redraw(); }
@@ -165,7 +175,12 @@ export class Player {
   private async start(from: number) {
     this.stopNodes();
     const { ctx } = this;
-    if (ctx && ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), sleep(350)]);
+    if (ctx && ctx.state !== 'running') {
+      const up = ctx.resume().catch(() => {});
+      await Promise.race([up, sleep(350)]);
+      // earphones that have to wake up take longer: the picture goes on, and the sound joins it when it can
+      if ((ctx.state as string) !== 'running') void up.then(() => { if (this.playing.peek() && !this.audioClock && ctx.state === 'running') void this.start(this.now()); });
+    }
     this.audioClock = ctx?.state === 'running';
     this.t0 = from;
     this.c0 = (ctx?.currentTime ?? 0) + 0.05;
@@ -330,6 +345,7 @@ export class Player {
     document.removeEventListener('visibilitychange', this.hidden);
     clearTimeout(this.retry);
     clearTimeout(this.resting);
+    clearTimeout(this.asking);
     this.frames.dispose();
     this.comp.dispose();
     void this.ctx?.close().catch(() => {});

@@ -62,22 +62,30 @@ const find = (s: Sound): { pcm: Pcm; worked: boolean } | null => {
   return r ? { pcm: r, worked: false } : null;
 };
 
-/** Starts whatever decoding the project still needs, a few at a time. Resolves when all of it is ready. Whoever calls it holds the sounds. */
-export async function prepareSounds(p: Project, onStep?: (done: number, all: number) => void): Promise<void> {
-  const list = sounds(p), todo = [...list];
+/**
+ * Starts whatever decoding the project still needs, a few at a time. Resolves when all of it is ready. Whoever calls it holds the sounds. `again`: also what
+ * could not be read before. That can take as long as reading it, for a film without a sound that this phone knows.
+ */
+export async function prepareSounds(p: Project, onStep?: (done: number, all: number) => void, again = true): Promise<void> {
+  const list = sounds(p), todo = list.filter((s) => again || !unheard(s));
+  const all = todo.length;
   let n = 0;
   const one = async () => {
     for (let s = todo.shift(); s; s = todo.shift()) {
       try { if (needsWork(s)) await ensureWork(s, srcSpan(s)); else await ensurePcm(s.asset); } catch { /* silent rather than stuck: the clip simply has no usable sound */ }
-      onStep?.(++n, list.length);
+      onStep?.(++n, all);
     }
   };
   await Promise.all([one(), one(), one()]);
 }
-export const soundsReady = (p: Project): boolean => sounds(p).every((s) => find(s) || unheard(s));
+/** Nothing more has to be done for this one: it can be heard, or never will be. */
+export const soundReady = (s: Sound): boolean => !!find(s) || unheard(s);
+export const soundsReady = (p: Project): boolean => sounds(p).every(soundReady);
 /** Names of the files that should be heard in this project, also inside its combined clips, and cannot be. */
 export const lostSounds = (p: Project): string[] => [...new Set(sounds(p).flatMap((s) => { const q = s.asset.startsWith('comp:') ? subs.get(s.asset) : null; return unheard(s) ? [assetOf(s.asset)?.name || s.asset] : q ? lostSounds(q) : []; }))];
 
+/** What a sound is multiplied by before its volume. */
+const own = (s: Sound, pcm: Pcm) => (pcm.gain ?? 1) * (s.even ? evenGain(pcmNow(s.asset) ?? pcm) : 1);
 /** How far to pull a ducked track down at time t. */
 function duckAt(leads: Sound[], t: number): number {
   let loud = 0;
@@ -89,7 +97,7 @@ function duckAt(leads: Sound[], t: number): number {
       const u = t + d - s.start;
       if (u < 0 || u > s.dur) continue;
       const at = f.worked ? u : srcTime(s, u);
-      loud = Math.max(loud, (f.pcm.rms[Math.floor(at * 20)] ?? 0) * s.vol);
+      loud = Math.max(loud, (f.pcm.rms[Math.floor(at * 20)] ?? 0) * own(s, f.pcm) * (s.kf?.length ? kfValue(s.kf, u, s.vol) : s.vol)); // as loud as it is heard
     }
   }
   return 1 - 0.72 * clamp((loud - 0.012) / 0.03, 0, 1);
@@ -131,11 +139,11 @@ export function mix(list: Sound[], from: number, n: number): [Float32Array, Floa
     if (!f) continue;
     const { ch, sr } = f.pcm, l = ch[0], r = ch[1] ?? ch[0];
     const base = from / SR - s.start;
-    const own = (f.pcm.gain ?? 1) * (s.even ? evenGain(pcmNow(s.asset) ?? f.pcm) : 1);
+    const k0 = own(s, f.pcm);
     const direct = sr === SR && (f.worked || (s.speed === 1 && !s.curve?.length));
     const off = direct ? Math.round((base + (f.worked ? 0 : s.in)) * SR) : 0, again = direct && !f.worked && repeats(s.asset);
     for (let i = a; i < b; i += STEP) {
-      const e = Math.min(b, i + STEP), g0 = own * envelope(s, base + i / SR, leads), g1 = own * envelope(s, base + e / SR, leads);
+      const e = Math.min(b, i + STEP), g0 = k0 * envelope(s, base + i / SR, leads), g1 = k0 * envelope(s, base + e / SR, leads);
       if (g0 <= 0 && g1 <= 0) continue;
       const k = (g1 - g0) / (e - i);
       if (again) for (let j = i; j < e; j++) { const g = (g0 + k * (j - i)) / 32768, x = (off + j) % l.length; L[j] += l[x] * g; R[j] += r[x] * g; }

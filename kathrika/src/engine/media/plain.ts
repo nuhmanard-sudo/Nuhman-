@@ -17,8 +17,8 @@ async function film(b: Blob): Promise<Blob> {
 
 /** The sound of a film or a recording alone, as it is. */
 export async function soundOf(b: Blob): Promise<Blob | null> {
-  const s = await extractAudio(b);
-  return s && new Blob([s], { type: new Uint8Array(s, 0, 1)[0] === 0x1a ? 'audio/x-matroska' : 'audio/mp4' });
+  const s = (await extractAudio(b, true))?.data;
+  return s ? new Blob([s], { type: new Uint8Array(s, 0, 1)[0] === 0x1a ? 'audio/x-matroska' : 'audio/mp4' }) : null;
 }
 
 export async function plainCopy(a: Asset, b: Blob): Promise<Copy> {

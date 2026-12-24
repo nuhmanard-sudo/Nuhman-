@@ -66,7 +66,7 @@ const nest = await page.evaluate(async () => {
   p = ops.addLayer(p, { ...m.newMedia(A.shaky, 1.5, { id: 'o', tf: { x: 0.25, y: 0.2, scale: 0.4, rot: 10, opacity: 0.8 } }), start: 0.8 });
   p = ops.addAudio(p, m.newAudio(A.song, 'song', 0.2, 3, { id: 's', vol: 0.5, fadeIn: 0.3 }));
   const r = ops.combine(p, ['a', 'b', 't', 'o', 's']), times = [0.1, 1, 1.75, 2.2, 3.4, 4.2], a = await shots(p, times), b = await shots(r.p, times);
-  await K.mixer.prepareSounds(p); await K.mixer.prepareSounds(r.p);
+  for (const x of [p, r.p]) { K.pcm.hold('test', K.mixer.sounds(x)); await K.mixer.prepareSounds(x); }
   const x = K.mixer.mix(K.mixer.sounds(p), 0, 48000 * 4)[0], y = K.mixer.mix(K.mixer.sounds(r.p), 0, 48000 * 4)[0];
   let e = 0, n = 0; for (let i = 480; i < x.length; i++) { e += (x[i] - y[i]) ** 2; n += x[i] ** 2; }
   window.N = r.p;
@@ -234,12 +234,12 @@ check(seen.cuts.length === 2 && Math.abs(seen.cuts[0] - 1) < 0.02 && Math.abs(se
 /* ---- sound tools */
 const sound = await page.evaluate(async () => {
   const { model: m, ops, mixer, pcm } = K, SR = 48000;
-  const run = async (over) => { const p = ops.addAudio(ops.insertMain(m.newProject(), [m.newMedia('color:#000000', 4)], 0), m.newAudio(A.song, 's', 0, 4, { vol: 1, ...over })); await mixer.prepareSounds(p); return mixer.mix(mixer.sounds(p), SR, SR)[0]; };
+  const run = async (over) => { const p = ops.addAudio(ops.insertMain(m.newProject(), [m.newMedia('color:#000000', 4)], 0), m.newAudio(A.song, 's', 0, 4, { vol: 1, ...over })); K.pcm.hold('test', mixer.sounds(p)); await mixer.prepareSounds(p); return mixer.mix(mixer.sounds(p), SR, SR)[0]; };
   const tone = (x, f) => { let a = 0, b = 0; for (let i = 0; i < x.length; i++) { a += x[i] * Math.cos((2 * Math.PI * f * i) / SR); b += x[i] * Math.sin((2 * Math.PI * f * i) / SR); } return +((2 * Math.hypot(a, b)) / x.length).toFixed(4); };
   const plain = await run({}), up = await run({ pitch: 7 }), eq = await run({ eq: [0, 12, 0, 0, 0] }), cut = await run({ eq: [0, -12, 0, 0, 0] }), rms = (x) => { let s = 0; for (const v of x) s += v * v; return Math.sqrt(s / x.length); };
   const even = await run({ even: true }), low = await run({ off: true });
   // applause is no voice: the way for voices takes it away, the other one leaves it
-  const claps = async (over) => { const p = ops.addAudio(ops.insertMain(m.newProject(), [m.newMedia('color:#000000', 4)], 0), m.newAudio('sfx:e-applause-audience', 'w', 0, 4, over)); await mixer.prepareSounds(p); return rms(mixer.mix(mixer.sounds(p), SR, SR * 2)[0]); };
+  const claps = async (over) => { const p = ops.addAudio(ops.insertMain(m.newProject(), [m.newMedia('color:#000000', 4)], 0), m.newAudio('sfx:e-applause-audience', 'w', 0, 4, over)); K.pcm.hold('test', mixer.sounds(p)); await mixer.prepareSounds(p); return rms(mixer.mix(mixer.sounds(p), SR, SR * 2)[0]); };
   const clapped = [await claps({}), await claps({ denoise: 100, clean: 'voice' }), await claps({ denoise: 50, clean: 'voice' }), await claps({ denoise: 100 })];
   return { plain: tone(plain, 220), up: [tone(up, 220), tone(up, 220 * 2 ** (7 / 12))], eq: tone(eq, 220) / tone(plain, 220), cut: tone(cut, 220) / tone(plain, 220), even: rms(even), was: rms(plain), off: rms(low), clapped };
 });
