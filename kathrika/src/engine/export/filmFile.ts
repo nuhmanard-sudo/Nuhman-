@@ -153,6 +153,20 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
   };
 }
 
+const PIECE = 4 << 20;
+/** Whether the storage takes a part of a larger file as it is, and copies nothing else. Chrome does. Safari may store all of the file behind it, and nobody could try that yet. */
+export const takesParts = () => /Chrome\/\d/.test(navigator.userAgent);
+/** A part of a larger file, as something that can be stored: where `takesParts` says no, a file of its own, or a copy in memory on a page without files. `letGo` gives the file back. */
+export async function ownCopy(part: Blob, type: string): Promise<Blob> {
+  if (takesParts()) return part.slice(0, part.size, type);
+  const inMemory = async () => new Blob([await part.arrayBuffer()], { type }), f = part.size > rules.from ? await filmFile({ again: true }) : null;
+  if (!f) return inMemory();
+  try {
+    for (let at = 0; at < part.size; at += PIECE) await f.write(new Uint8Array(await part.slice(at, at + PIECE).arrayBuffer()), at);
+    return await f.blob(type);
+  } catch (e) { await f.drop(); if (e instanceof FileLost) return inMemory(); throw e; }
+}
+
 /** Throws away what was left behind when the app was closed over it: files older than `age` ms. Says how many there were. */
 export async function clearFilms(age = 0): Promise<number> {
   let n = 0;

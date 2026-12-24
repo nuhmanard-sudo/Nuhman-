@@ -4,9 +4,10 @@ import { assetOf, assets, blobOf, deleteAsset, loadAssets, putAsset, type Asset 
 import { plainCopy, soundOf } from '@/engine/media/plain';
 import { every, uid, type Id, type Project } from '@/engine/model';
 import { assetIds, mapItems, mediaIn, shownIds } from '@/engine/ops';
+import { letGo, ownCopy, takesParts } from '@/engine/export/filmFile';
 import { NoRoom } from '@/engine/stop';
 import type { ScriptId } from '@/engine/text/scripts';
-import { db, freeBytes } from '@/lib/db';
+import { db, freeBytes, roomFor } from '@/lib/db';
 import { openZip, packZip, type ZipEntry } from '@/lib/zip';
 import { loadMyFonts, myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
@@ -158,15 +159,20 @@ export async function takeIn({ b, zip }: Opened, on: (share: number) => void): P
   const need = b.shared && new Set(fresh.flatMap((x) => { const p = goodProject(x.p); return p ? [...assetIds(p)] : []; })), was = assets.peek(), files = new Set(await db.keys('blobs')), lost: string[] = [];
   // what is written about a file may be here without the file itself
   const list_ = b.assets.filter((a) => made(a.id) && !(files.has(a.id) && was.has(a.id) && !was.get(a.id)!.temp) && (!need || need.has(a.id)));
-  const total = [...list_.map((a) => `files/${a.id}`), ...b.fonts.map((f) => `fonts/${f.id}`)].reduce((s, n) => s + (zip.get(n)?.size ?? 0), 0);
-  if (((await freeBytes()) ?? Infinity) < total + 50e6) throw new NoRoom();
+  const sizes = [...list_.map((a) => `files/${a.id}`), ...b.fonts.map((f) => `fonts/${f.id}`)].map((n) => zip.get(n)?.size ?? 0);
+  if (!takesParts()) sizes.push(Math.max(0, ...sizes)); // one after the other they are here once more on their way
+  if (((await freeBytes()) ?? Infinity) < sizes.reduce((s, x) => s + x, 0) + 50e6 || !(await roomFor(sizes))) throw new NoRoom();
+  /** Takes back what has come up to that one: a backup is brought in as a whole or not at all. */
+  const undo = async (n: number) => { for (const x of list_.slice(0, n + 1)) if (!was.has(x.id)) await deleteAsset(x.id); throw new NoRoom(); };
   for (const [n, a] of list_.entries()) {
     const data = zip.get(`files/${a.id}`);
     on(n / (list_.length + 1));
-    // the browser copies it bit by bit: read as a whole, a long video would not fit into memory
-    if (!data || !(await putAsset(b.shared ? { ...a, created: Date.now() } : a, data.slice(0, data.size, a.mime)))) { lost.push(a.name || t('file_unknown')); continue; }
-    // where nobody knows how much is free, this shows when it is not enough
-    if (db.waits('blobs', a.id)) { for (const x of list_.slice(0, n + 1)) if (!was.has(x.id)) await deleteAsset(x.id); throw new NoRoom(); }
+    // it is never read as a whole: a long video would not fit into memory
+    const copy = data && (await ownCopy(data, a.mime).catch(async (e: unknown) => { if (e instanceof NoRoom) await undo(n); console.warn(e); }));
+    if (!copy || !(await putAsset(b.shared ? { ...a, created: Date.now() } : a, copy))) { lost.push(a.name || t('file_unknown')); continue; }
+    const waits = db.waits('blobs', a.id); // where nobody knows how much is free, this shows when it is not enough
+    if (waits) await undo(n).finally(() => letGo(copy));
+    await letGo(copy);
   }
   for (const f of b.fonts) {
     const data = zip.get(`fonts/${f.id}`), raw = zip.get(`fonts/${f.id}.raw`);

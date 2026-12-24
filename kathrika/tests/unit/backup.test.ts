@@ -99,7 +99,17 @@ describe('opening a backup', () => {
     await a.takeIn(await a.openParcel(z), none);
     expect([a.unread.value, a.drafts.value.map((d) => d.name)]).toEqual([[], ['Wedding']]);
   });
+  it('stores each clip as a file of its own where a part of the backup might bring all of it along', async () => {
+    const a = await app(), behind = new WeakMap<Blob, Blob>(), slice = Blob.prototype.slice;
+    for (const id of ['xone', 'xtwo']) await put(a, id); await a.film('p1', 'Wedding', ['xone', 'xtwo']);
+    const { file: z } = await a.backup(null, none);
+    vi.spyOn(Blob.prototype, 'slice').mockImplementation(function (this: Blob, ...l) { const s = slice.apply(this, l); if (s.size < this.size) behind.set(s, this); else if (behind.has(this)) behind.set(s, behind.get(this)!); return s; });
+    const stored = async (agent: string) => { vi.stubGlobal('navigator', { userAgent: agent }); const b = await app(); expect((await b.takeIn(await b.openParcel(z), none)).lost).toEqual([]); return Promise.all(['xone', 'xtwo'].map(async (id) => { const f: Blob = b.phone.of('blobs')[id]; return [await f.text(), f.type, behind.get(f) === z]; })); };
+    expect(await stored('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')).toEqual([['inside xone', 'video/mp4', false], ['inside xtwo', 'video/mp4', false]]);
+    expect(await stored('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36')).toEqual([['inside xone', 'video/mp4', true], ['inside xtwo', 'video/mp4', true]]); // copied by the browser, and without a second room for it
+  });
   it('reads and writes long videos piece by piece', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Chrome/140.0.0.0' });
     const a = await app(), sizes: number[] = [], whole = Blob.prototype.arrayBuffer;
     await put(a, 'xlong', {}, new Blob([new Uint8Array(30e6)])); await a.film('p1', 'Wedding', ['xlong']);
     vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) { sizes.push(this.size); return whole.call(this); });
