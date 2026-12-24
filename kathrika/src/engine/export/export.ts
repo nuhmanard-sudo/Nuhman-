@@ -331,8 +331,8 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
   } finally { if (rec && rec.state !== 'inactive') rec.stop(); player.dispose(); }
 }
 
-/** One frame as a picture. `textOnly` keeps text and stickers on a see-through background. */
-export async function exportFrame(p: Project, t: number, short: number, textOnly = false, type = 'image/png', clear = textOnly): Promise<Blob> {
+/** One frame as a picture. `textOnly` keeps text and stickers on a see-through background. Names of files that are missing in it are added to `lost`. */
+export async function exportFrame(p: Project, t: number, short: number, textOnly = false, type = 'image/png', clear = textOnly, lost?: string[]): Promise<Blob> {
   const q: Project = textOnly ? { ...p, main: [], layers: p.layers.filter((l) => l.kind === 'text' || l.kind === 'sticker') } : p;
   await loadFonts(fontsIn(q));
   const [w, h] = sizeFor(p, short);
@@ -344,6 +344,7 @@ export async function exportFrame(p: Project, t: number, short: number, textOnly
     await frames.stills();
     await frames.prepare(at);
     for (let k = 0; !comp.render(q, at, frames.provider, { lut: lutOf, transparent: clear, fine: true }) && k < 5; k++) await new Promise((r) => setTimeout(r, 40));
+    lost?.push(...frames.missing.keys());
     return await new Promise<Blob>((ok, no) => (comp.canvas as HTMLCanvasElement).toBlob((b) => (b ? ok(b) : no(new Error('image'))), type, 0.94));
   } finally { frames.close(); comp.dispose(); }
 }

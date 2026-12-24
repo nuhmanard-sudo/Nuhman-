@@ -18,7 +18,7 @@ import { Icon, type IconName } from './icons';
 import { t } from './i18n';
 import { cutShort, making } from './left';
 import { reporting } from './report';
-import { coverOf, hush, now, project, say, sayKept, saveNow, thePlayer } from './state';
+import { ask, confirmBox, coverOf, hush, now, project, say, sayKept, saveNow, thePlayer, type Ask } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider, Toggle } from './widgets';
@@ -104,7 +104,7 @@ const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 
 export function ExportScreen() {
   const was = useRef(cutShort.peek()).current; // the app was closed over this one
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(was?.short ?? +(memo('short') ?? 1080)), fps = useSignal(was?.fps ?? +(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), going = useRef<Promise<unknown> | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now());
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), going = useRef<Promise<unknown> | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now()), passed = useRef(false), asking = useRef<Ask | null>(null);
   useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => { stop.current?.abort(); here.current = false; dropAd(); }; }, []);
   useEffect(() => {
     if (!res.value) return;
@@ -139,7 +139,7 @@ export function ExportScreen() {
   const go = async (other?: { short: number; fps: number }) => {
     if (other) { short.value = other.short; fps.value = other.fps; }
     memo('short', String(short.value)); if (still) { memo('side', side.value >= full ? '9999' : String(side.value)); memo('png', png.value ? '1' : '0'); } memo('fps', String(fps.value)); memo('q', q.value); memo('mbps', String(mbps.value)); memo('cov', front.value ? '1' : '0'); if (hevc.value !== null) memo('hevc', hevc.value ? '1' : '0');
-    bad.value = null; saved.value = ''; run.value = { done: 0 };
+    bad.value = null; saved.value = ''; passed.current = false; run.value = { done: 0 };
     stop.current = new AbortController();
     thePlayer()?.pause();
     const film = k === 'video', from = performance.now(), aways = timesAway(), behind = k === 'photo' || k === 'text' ? null : goOnBehind(t(film ? 'exporting' : 'exporting_file'), p.name || t('untitled'));
@@ -150,8 +150,8 @@ export function ExportScreen() {
     mark(0);
     try {
       if (k === 'photo' || k === 'text') {
-        const s = still ? side.value : Math.min(2160, Math.max(short.value, 1080)), flat = k === 'photo' && !(still && png.value), blob = await exportFrame(p, at.current, s, k === 'text', flat ? 'image/jpeg' : 'image/png'), [w, h] = sizeFor(p, s);
-        res.value = { blob, ext: flat ? 'jpg' : 'png', mime: blob.type, w, h, missing: [] };
+        const s = still ? side.value : Math.min(2160, Math.max(short.value, 1080)), flat = k === 'photo' && !(still && png.value), missing: string[] = [], blob = await exportFrame(p, at.current, s, k === 'text', flat ? 'image/jpeg' : 'image/png', k === 'text', missing), [w, h] = sizeFor(p, s);
+        res.value = { blob, ext: flat ? 'jpg' : 'png', mime: blob.type, w, h, missing };
       } else {
         const made = await exportProject(p, other && film ? { ...opts, ...other } : opts, (x) => {
           run.value = x.stage === 'cut' ? { done: x.done, cut: true } : { done: x.stage === 'sound' ? x.done * 0.05 : x.stage === 'finish' ? 1 : 0.05 + x.done * 0.95, left: x.left };
@@ -163,7 +163,7 @@ export function ExportScreen() {
         took.value = (performance.now() - from) / 1000;
         const r = (res.value = made), less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
         end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}${r.pace ? `; ${r.pace}` : ''}`;
-        if (film) void adAfterFilm();
+        if (film && here.current) void adAfterFilm(); // whoever has left meanwhile is editing again
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
         if (behind && document.hidden) await Promise.race([save(), new Promise((r) => setTimeout(r, 240000))]);
       }
@@ -177,8 +177,9 @@ export function ExportScreen() {
     if (k !== 'photo' && k !== 'text') keepNote('film', `${film ? `${short.peek()}p ${fps.peek()}` : k}, ${Math.round(duration(p))} s long, ${end}${timesAway() > aways ? ', partly behind another app' : ''}`);
     behind?.end(res.value || bad.value ? { title: t(bad.value ? 'export_failed' : film ? 'film_ready' : 'export_done'), text: `${p.name || t('untitled')}${saved.value ? ` · ${t('in_gallery')}` : ''}` } : undefined);
     run.value = null; stop.current = null;
+    if (asking.current && ask.peek() === asking.current) { ask.value = null; asking.current.done(null); } // there is nothing to stop any more
   };
-  const name = () => `${(p.name || 'Kathrika').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.${res.value!.ext}`;
+  const name = () => `${(p.name || 'Kathrika').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${new Date().toLocaleString('sv').slice(0, 16).replace(/[-: ]/g, '')}.${res.value!.ext}`;
   /** A long film takes a while to get there, and the button counts along. */
   const move = async (to: 'save' | 'share'): Promise<SaveResult | null> => {
     if (moving.peek()) return null;
@@ -189,9 +190,18 @@ export function ExportScreen() {
     try { return await way; } finally { moving.value = null; }
   };
   const save = async () => { const r = await move('save'); if (r && sayKept(r)) saved.value = r; };
-  const share = async () => { const r = await move('share'); if (r && r !== 'shared') sayKept(r); };
+  const share = async () => { const r = await move('share'); if (r === 'shared') passed.current = true; else if (r) sayKept(r); };
   const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); sayKept(o); };
+  /** Minutes of work: neither the phone's back button nor a slip of the finger throws them away. True when there is nothing to lose, or the person says so. */
+  const mayGo = async () => {
+    const runs = !!run.peek();
+    if (leaving.current || k === 'photo' || k === 'text' || !(runs || (res.peek() && !saved.peek() && !passed.current))) return true;
+    const yes = runs ? confirmBox(t('stop_film'), t('stop'), true, t('go_on')) : confirmBox(t('leave_film'), t('leave_it'), true);
+    asking.current = runs ? ask.peek() : null;
+    return (await yes) && !!run.peek() === runs; // finished while it was asked: the page shows that now
+  };
   const close = async () => {
+    if (!(await mayGo())) return;
     stop.current?.abort();
     if (adWaits() && !leaving.current) { // pressed once more, it closes at once
       leaving.current = true;

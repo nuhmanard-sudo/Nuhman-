@@ -302,9 +302,9 @@ export function sayKept(r: SaveResult, good: Str = 'saved'): boolean {
   return ok;
 }
 
-export interface Ask { title: string; text?: string; input?: { value: string; hint?: string }; ok: string; danger?: boolean; /** There is nothing to choose, only to read. */ only?: boolean; done(v: string | null): void }
+export interface Ask { title: string; text?: string; input?: { value: string; hint?: string }; ok: string; /** In place of "Cancel". */ no?: string; danger?: boolean; /** There is nothing to choose, only to read. */ only?: boolean; done(v: string | null): void }
 export const ask = signal<Ask | null>(null);
-export const confirmBox = (title: string, ok: string, danger = false) => new Promise<boolean>((r) => { ask.value = { title, ok, danger, done: (v) => r(v !== null) }; });
+export const confirmBox = (title: string, ok: string, danger = false, no?: string) => new Promise<boolean>((r) => { ask.value = { title, ok, danger, no, done: (v) => r(v !== null) }; });
 export const promptBox = (title: string, value: string, ok = t('ok'), text?: string) => new Promise<string | null>((r) => { ask.value = { title, text, ok, input: { value }, done: r }; });
 
 /** Something that has to be read, and does not go away by itself. */

@@ -70,7 +70,10 @@ async function phone(name, device = 'Pixel 7', lang = 'en', keep = '') {
       const f = await u.saved(() => page.locator('.xp-a .btn.pri').click(), as);
       return f;
     },
-    shut: async () => { await page.locator('.xp header .ib').click(); await u.wait(200); },
+    /** Leaves the export page, also with a file on it that is not saved. */
+    shut: async () => { await page.locator('.xp header .ib').click(); await u.wait(200); await u.leave(); },
+    /** Says yes, should the app ask whether a file may be thrown away. */
+    leave: async () => { const b = page.locator('.veil .btn', { hasText: /^Leave$/ }); if (await b.count()) { await b.click(); await u.wait(200); } },
   };
   return u;
 }
@@ -683,6 +686,9 @@ FLOWS.behind = async () => {
   await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-e:has-text("in 1080p"):not(:has-text("60"))', { timeout: 60000 }); await told();
   await page.locator('.xp-f .btn.pri', { hasText: 'Try in 720p' }).click(); await page.waitForSelector('.xp-r'); await u.shot('making');
   check(/open other apps meanwhile/.test(await page.locator('.xp-r .hint').textContent()), 'the screen says that other apps can be opened');
+  const asked = () => page.locator('.veil .box').innerText({ timeout: 3000 }).then((x) => x.replace(/\s+/g, ' '), () => 'no question');
+  await page.goBack(); let q = await asked(); await u.shot('stop'); check(q === 'Stop now? What has been made so far is lost. Go on Stop', 'the back button asks before it throws away a film that is being made', q);
+  await page.goBack(); check(await u.count('.veil', 0) && await page.locator('.xp-r').count() === 1, 'pressed once more it only takes the question away'); await page.goBack(); await u.press('Go on'); check(await page.locator('.xp-r').count() === 1, 'and whoever wants it goes on');
   await page.evaluate(() => window.leave(true)); await page.waitForSelector('.xp-a', { timeout: 60000 }); await u.shot('ready');
   said = await told();
   const got = await page.evaluate(async () => window.gallery.map((x) => ({ name: x.name, mime: x.mime, size: x.file.size }))), steps = said.filter((x) => x.percent >= 0).map((x) => x.percent), film = c.at('behind.mp4');
@@ -710,14 +716,19 @@ FLOWS.behind = async () => {
   // the gallery does not take it: for want of space, or of the right to
   for (const [code, text] of [['NO_SPACE', /not enough free space/], ['DENIED', /may not save files/]]) {
     await page.evaluate((code) => { window.Capacitor.Plugins.Kathrika.saveToGallery = async () => { throw Object.assign(new Error('no'), { code }); }; }, code);
-    if (!await page.locator('.xp-a').count()) { await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 60000 }); }
+    let late;
+    if (!await page.locator('.xp-a').count()) { await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-r'); await page.goBack(); await page.waitForSelector('.veil'); await page.waitForSelector('.xp-a', { timeout: 60000 }); late = await page.locator('.veil').count(); }
     await page.locator('.xp-a .btn.pri').click();
     // until the way to the phone is over and the app has said its word: beside other tests on a slow machine a fixed moment is too short. Once this
     // check failed on GitHub with the right words on the screen, so it now says what the buttons read and what was asked of the phone
     await page.waitForFunction((want) => new RegExp(want).test(document.querySelector('.toast')?.textContent ?? '') && !document.querySelector('.xp-a .btn:disabled'), text.source, { timeout: 15000 }).catch(() => {});
     const says = await page.locator('.toast').textContent().catch(() => ''), buttons = await foot();
+    if (code === 'NO_SPACE') check(late === 0, 'a question about stopping goes away when the film gets ready', `${late}`);
     check(text.test(says) && buttons.at(-1) !== 'Saved', `a file that cannot be saved says why (${code})`, `${says} | the buttons: ${buttons.join(', ')} | asked of the phone: ${JSON.stringify(await way()).slice(0, 300)}`);
   }
+  // it is not saved, so it is not thrown away without a word
+  await page.goBack(); q = await asked(); check(q === 'This is not saved yet. Leave without it? Cancel Leave', 'a finished film that is not saved is not thrown away without a word', q); await u.press('Cancel', page.locator('.veil')); check(await page.locator('.xp-a').count() === 1, 'and stays when the person thinks better of it');
+  await page.evaluate(() => { window.Capacitor.Plugins.Kathrika.saveToGallery = async () => ({ uri: 'content://gallery/9' }); }); await page.locator('.xp-a .btn.pri').click(); await page.waitForSelector('.xp-a .btn.pri:has-text("Saved")'); await page.goBack(); check(await u.count('.xp', 0) && await page.locator('.veil').count() === 0 && await page.locator('.ed').count() === 1, 'saved, the page closes at once');
   return { ...u, errors: u.errors.filter((e) => !/Out of memory|Error: no\b/.test(e)) };
 };
 
@@ -775,13 +786,13 @@ FLOWS.ads = async () => {
   // after the film
   await page.waitForSelector('.xp-a', { timeout: 90000 }); await u.wait(800); l = await log(); check(what(l) === 'fetchFull', 'the big one is only fetched when the film is finished', what(l));
   check(await page.locator('#big').count() === 0 && await page.locator('.xp-a .btn.pri').isEnabled(), 'and does not show by itself: the film can be watched, saved and shared first');
-  await page.locator('.xp-v').click(); await u.wait(300); await page.locator('.xp header .ib').click(); await page.waitForSelector('#big'); await u.shot('after-film');
+  await page.locator('.xp-v').click(); await u.wait(300); await u.shut(); await page.waitForSelector('#big'); await u.shot('after-film');
   check(await page.locator('.xp-a').count() === 1 && await page.evaluate(() => document.querySelector('.xp video').paused), 'it comes when the person leaves the finished film, which is quiet then');
   await page.evaluate(() => window.google.close()); check(await u.count('.xp', 0) && await page.locator('.ed').count() === 1, 'and then the project is there again'); await u.wait(300); l = await log(); check(what(l) === 'showFull closed dropFull', 'one, and nothing is kept for later', what(l));
   // another film, made again because something was to be changed
   const film = async () => { await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 90000 }); await u.wait(500); };
   await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await film(); await page.locator('.xp-b .tx', { hasText: 'Change' }).click(); await page.waitForSelector('.xp-t'); l = await log(); check(what(l) === 'fetchFull dropFull', 'whoever goes on to change something gets none', what(l));
-  await film(); await log(); await page.goBack(); await page.waitForSelector('#big'); check(what(await log()) === 'showFull', 'the back button of the phone goes the same way');
+  await film(); await log(); await page.goBack(); await page.waitForSelector('.veil'); check(await page.locator('#big').count() === 0, 'first it asks about the film, which is not saved'); await u.leave(); await page.waitForSelector('#big'); check(what(await log()) === 'showFull', 'the back button of the phone goes the same way');
   await page.goBack(); check(await u.count('.xp', 0), 'pressed once more it leaves at once, should Google never answer'); await page.evaluate(() => window.google.close()); await u.wait(200); check(await page.locator('.ed').count() === 1, 'and an answer that comes late does no harm'); await log();
   await page.evaluate(() => { window.google.full = false; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await film(); await u.shut(); l = await log(); check(await page.locator('.xp, #big').count() === 0 && what(l) === 'fetchFull dropFull', 'without an ad the page just closes', what(l));
   await page.evaluate(() => { window.google.full = true; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await page.locator('.xp-k button', { hasText: 'GIF' }).click(); await film(); await u.shut(); l = await log(); check(!/fetchFull|showFull/.test(what(l)) && await page.locator('.xp').count() === 0, 'a GIF, a sound or a picture brings none', what(l));
