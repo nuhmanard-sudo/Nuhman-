@@ -17,8 +17,22 @@ import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Strip, Toggle } fr
 
 const setClip = (d: Partial<MediaItem>, tag = '') => { const id = sel.peek(); if (id) edit((p) => patch<MediaItem>(p, id, (x) => ({ ...x, ...d })), tag && tag + id); };
 const manyMain = (id: string | undefined) => { const p = project.value!; return p.main.length > 1 && p.main.some((m) => m.id === id); };
-/** Plays the chosen item from its start for a few seconds. */
-const hear = (sec = 3) => { const pl = thePlayer(), i = selected.peek(); if (!pl || !i) return; pl.pause(); pl.until = Math.min(i.start + i.dur, i.start + sec); setTimeout(() => void pl.play(i.start + 0.001), 60); };
+let trial = 0;
+/** Plays the chosen item from its start for a few seconds, once its sound has been prepared: until then it would be silent. Whoever touches something else in the meantime does not want to hear it any more. */
+const hear = (sec = 3) => {
+  const pl = thePlayer(), id = sel.peek(), open = panel.peek()?.id, mine = ++trial;
+  if (!pl || !id) return;
+  pl.pause();
+  const at = pl.time.peek(), t0 = performance.now();
+  const go = () => {
+    const i = selected.peek();
+    if (mine !== trial || i?.id !== id || panel.peek()?.id !== open || pl.playing.peek() || pl.time.peek() !== at) return;
+    if (!pl.heard(id) && performance.now() - t0 < 30000) return void setTimeout(go, 60);
+    pl.until = Math.min(i.start + i.dur, i.start + sec);
+    void pl.play(i.start + 0.001);
+  };
+  setTimeout(go, 60);
+};
 
 /* ------------------------------------------------------------------ speed */
 

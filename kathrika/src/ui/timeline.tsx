@@ -89,7 +89,7 @@ export function Timeline() {
   return (
     <div class="tl">
       <div class="tl-s" ref={sc} onScroll={scrolled} onPointerDown={() => { if (pl?.playing.peek()) pl.pause(); }} onClick={(e) => { if (performance.now() - dragged > 150 && !adding.peek() && !(e.target as HTMLElement).closest('.it,.tr,button')) { chooseNone(); if (panel.peek()) panel.value = null; } }}>
-        <div class="tl-c" style={{ width: total * k + pad * 2, height: Math.max(height + 6, 40) }}>
+        <div class="tl-c" style={{ width: Math.max(total * k + pad * 2, least.value), height: Math.max(height + 6, 40) }}>
           <Ruler k={k} pad={pad} total={total} p={p} />
           {!p.main.length && total === 0 && <button type="button" class="tl-e" style={{ left: pad + 10, top: main, height: H.main }} onClick={() => addMediaFlow()}><Icon n="plus" s={18} />{t('start_here')}</button>}
           <div class="tl-m" style={{ top: main, height: H.main, left: pad }}>{p.main.map((c) => <Item key={c.id} i={c} y={0} h={H.main} c={ctx} main />)}</div>
@@ -149,18 +149,21 @@ function stick(v: number, to: number[], k: number): number {
   return best;
 }
 
+/** The timeline does not become narrower than this while something in it is dragged: the browser would move it, and what is dragged would not stay under the finger. */
+const least = signal(0);
 /** Runs `f` with the finger's travel, and scrolls the timeline when the finger nears an edge. */
 function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => void, done: () => void, slide = true) {
-  const x0 = e.clientX, y0 = e.clientY, s0 = sc.scrollLeft, id = e.pointerId;
-  let x = x0, y = y0, raf = 0;
+  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+  let x = x0, y = y0, raf = 0, own = 0; // `own`: what was scrolled here, and by nobody else
+  least.value = sc.scrollWidth;
   const run = () => {
     const r = sc.getBoundingClientRect(), edge = 44, v = !slide ? 0 : x < r.left + edge ? x - r.left - edge : x > r.right - edge ? x - r.right + edge : 0;
-    if (v) { sc.scrollLeft += v * 0.22; f(x - x0 + sc.scrollLeft - s0, y - y0); }
+    if (v) { const was = sc.scrollLeft; sc.scrollLeft += v * 0.22; own += sc.scrollLeft - was; f(x - x0 + own, y - y0); }
     raf = requestAnimationFrame(run);
   };
   raf = requestAnimationFrame(run);
-  const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; x = m.clientX; y = m.clientY; f(x - x0 + (slide ? sc.scrollLeft - s0 : 0), y - y0); };
-  const up = (m: PointerEvent) => { if (m.pointerId !== id) return; cancelAnimationFrame(raf); for (const n of ['pointermove', 'pointerup', 'pointercancel'] as const) window.removeEventListener(n, n === 'pointermove' ? mv : up); dragged = performance.now(); done(); };
+  const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; x = m.clientX; y = m.clientY; f(x - x0 + own, y - y0); };
+  const up = (m: PointerEvent) => { if (m.pointerId !== id) return; cancelAnimationFrame(raf); for (const n of ['pointermove', 'pointerup', 'pointercancel'] as const) window.removeEventListener(n, n === 'pointermove' ? mv : up); dragged = performance.now(); done(); least.value = 0; };
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 }
 
