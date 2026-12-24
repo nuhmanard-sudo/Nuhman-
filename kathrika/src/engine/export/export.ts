@@ -13,7 +13,7 @@ import { hold, release, SR } from '../audio/pcm';
 import { Player } from '../player';
 import { STICKER_FONTS } from '@/data/stickers';
 import { sure } from './blobTarget';
-import { FileLost, sinkFor } from './filmFile';
+import { FileLost, letGo, sinkFor } from './filmFile';
 import { GifWriter } from './gif';
 import { soundIn, writeSound, type Song } from './sound';
 import { Wrong } from './proof';
@@ -283,7 +283,9 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     const chips = chip === null ? 'not known' : chip ? 'yes' : `no${side === null ? '' : side ? ', but for pictures on their side' : ', nor for pictures on their side'}`;
     // the clips' pictures, the drawing, the picture taken off the chip, the encoder, the sound: as said above
     const pace = `${(spent.n / Math.max(0.001, secs)).toFixed(1)} pictures a second; of each ${each(spent.get)} ms for the clips, ${each(spent.draw)} to draw, ${each(spent.snap)} off the chip, ${each(spent.enc)} at the encoder, ${each(spent.sound)} for the sound; encoder chip for this size: ${chips}; clips: ${[...frames.how].join('; ') || 'none'}`;
-    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: quiet ? [...new Set(list.map((s) => assetOf(s.asset)?.name || s.asset))] : lostSounds(p), uncut: [...frames.uncut], pace, way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
+    const blob = await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime })));
+    if (stop.aborted) { await letGo(blob); throw new Cancelled(); } // stopped while the end was written: nobody waits for it any more, and it would lie there until the next start
+    return { blob, ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: quiet ? [...new Set(list.map((s) => assetOf(s.asset)?.name || s.asset))] : lostSounds(p), uncut: [...frames.uncut], pace, way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
   }
 }
 

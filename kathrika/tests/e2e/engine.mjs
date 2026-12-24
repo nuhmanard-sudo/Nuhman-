@@ -337,11 +337,19 @@ const long = async (name, hit = null, free, mbps = 80) => {
   const f = await save(r.b, `${name}.mp4`), l = JSON.parse(probe(f, '-show_streams', '-count_frames')).streams, v = l.find((x) => x.codec_type === 'video'), a = l.find((x) => x.codec_type === 'audio'); delete r.b;
   return { ...r, whole: +v.nb_read_frames === 90 && [0, 1, 2.5].every((t) => readBits(rgb(f, t + 0.001, 1280, 720), 1280, 720, 3) === Math.round(t * 30)) && Math.abs(a.duration - 3) < 0.03 };
 };
-const file = await long('own'), noFile = await long('own-short', null, 70e6), brim = await long('own-brim', null, 50e6, 400), fills = await long('own-full', { full: true, err: 'QuotaExceededError' }), breaks = await long('own-broken', { err: 'NotReadableError' }), later = await long('own-later');
+const file = await long('own');
+const late = await own.evaluate(async () => {
+  Object.assign(window, { hit: null, pieces: 0 });
+  const c = new AbortController(), said = await K.exp.exportProject(LONG, { kind: 'video', short: 720, fps: 30, quality: 'normal', mbps: 80 }, (x) => { if (x.stage === 'finish') c.abort(); }, c.signal).then(() => 'a film', (e) => (e instanceof K.exp.Cancelled ? 'stopped' : e.message)), there = (await films()).length;
+  for (let i = 0; i < 100 && (await films()).length; i++) await new Promise((ok) => setTimeout(ok, 100));
+  return { said, there, left: (await films()).length };
+});
+const noFile = await long('own-short', null, 70e6), brim = await long('own-brim', null, 50e6, 400), fills = await long('own-full', { full: true, err: 'QuotaExceededError' }), breaks = await long('own-broken', { err: 'NotReadableError' }), later = await long('own-later');
 check(file.whole && file.pieces > 3 && file.during.length === 1 && file.during[0][1] > 4e6 && file.type === 'video/mp4', 'a long film is written into a file while it is made, and comes out whole', JSON.stringify(file));
 check(file.own && file.before === 1 && file.left === 0 && file.gone, 'that file goes when nobody needs the film any more', JSON.stringify(file));
 check(noFile.whole && !noFile.pieces && !noFile.own, 'one that memory can hold does not take the last room of a phone', JSON.stringify(noFile));
 check([brim, fills].every((r) => r.error === 'no room' && r.left === 0) && brim.pieces === 0, 'when the room runs out it stops, and gives back what it had', JSON.stringify([brim, fills]));
+check(late.said === 'stopped' && late.there === 1 && late.left === 0, 'stopped while its end was written, a film leaves no file behind', JSON.stringify(late));
 check(breaks.whole && breaks.pieces === 3 && breaks.left === 0 && later.whole && !later.pieces, 'when that file breaks, the film begins again without one', JSON.stringify([breaks, later]));
 const old = await own.evaluate(async () => {
   const F = await import('/src/engine/export/filmFile.ts'), d = await (await navigator.storage.getDirectory()).getDirectoryHandle('films', { create: true });

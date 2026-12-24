@@ -158,12 +158,14 @@ export function ExportScreen() {
           behind?.tell(run.value.done);
           if (Math.abs(run.value.done - marked) >= 0.02) mark(marked = run.value.done);
         }, stop.current.signal);
-        if (!here.current || (made.missing.length && waiting.peek())) void letGo(made.blob);
-        if (made.missing.length && waiting.peek()) throw new NoRoom(); // on a full phone even what is there cannot be read
+        const unread = made.missing.some(Boolean) && !!waiting.peek(); // on a full phone even what is there cannot be read. A file that is gone for good has no name any more
+        if (!here.current || unread) void letGo(made.blob);
+        if (!here.current) throw new Cancelled(); // stopped at the very end: nobody hears of a film that is not there
+        if (unread) throw new NoRoom();
         took.value = (performance.now() - from) / 1000;
         const r = (res.value = made), less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
         end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}${r.pace ? `; ${r.pace}` : ''}`;
-        if (film && here.current) void adAfterFilm(); // whoever has left meanwhile is editing again
+        if (film) void adAfterFilm();
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
         if (behind && document.hidden) await Promise.race([save(true), new Promise((r) => setTimeout(r, 240000))]);
       }
@@ -238,7 +240,7 @@ export function ExportScreen() {
             {names && <Credits p={p} made />}
             <div class="xp-m">
               {k === 'video' && p.cover && <button type="button" class="pill" onClick={() => void saveCover()}><Icon n="image" s={18} />{t('save_cover')}</button>}
-              <button type="button" class="tx" onClick={() => { dropAd(); res.value = null; }}>{t('change_it')}</button>
+              <button type="button" class="tx" onClick={() => void mayGo().then((ok) => { if (ok) { dropAd(); res.value = null; } })}>{t('change_it')}</button>
             </div>
           </div>
           <footer class="xp-f xp-a">

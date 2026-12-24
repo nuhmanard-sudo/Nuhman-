@@ -787,7 +787,13 @@ FLOWS.behind = async () => {
   }
   // it is not saved, so it is not thrown away without a word
   await page.goBack(); q = await asked(); check(q === 'This is not saved yet. Leave without it? Cancel Leave', 'a finished film that is not saved is not thrown away without a word', q); await u.press('Cancel', page.locator('.veil')); check(await page.locator('.xp-a').count() === 1, 'and stays when the person thinks better of it');
+  await page.locator('.xp-m .tx').click(); q = await asked(); await u.press('Cancel', page.locator('.veil')); check(q === 'This is not saved yet. Leave without it? Cancel Leave' && await page.locator('.xp-a').count() === 1, 'nor for other settings', q);
   await page.evaluate(() => { window.Capacitor.Plugins.Kathrika.saveToGallery = async () => ({ uri: 'content://gallery/9' }); }); await page.locator('.xp-a .btn.pri').click(); await page.waitForSelector('.xp-a .btn.pri:has-text("Saved")'); await page.goBack(); check(await u.count('.xp', 0) && await page.locator('.veil').count() === 0 && await page.locator('.ed').count() === 1, 'saved, the page closes at once');
+  // stopped when every picture is written already and only the end of the file is missing
+  await page.evaluate(() => { const { flush } = VideoEncoder.prototype; VideoEncoder.prototype.flush = async function () { await flush.call(this); if (+/\d+/.exec(document.querySelector('.xp-r')?.textContent ?? '')?.[0] > 90) { window.ending = true; await new Promise((r) => setTimeout(r, 1500)); } }; });
+  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await page.locator('.xp-f .btn.pri').click(); await page.waitForFunction(() => window.ending, null, { timeout: 60000 }); await way();
+  await page.goBack(); await u.press('Stop', page.locator('.veil')); await u.wait(2600); said = await told();
+  check(await page.locator('.xp').count() === 0 && said.at(-1).on === false && !said.at(-1).title && !(await way()).length, 'stopped at the very end, nobody hears of a film that is not there', JSON.stringify(said.at(-1)));
   return { ...u, errors: u.errors.filter((e) => !/Out of memory|Error: no\b/.test(e)) };
 };
 
