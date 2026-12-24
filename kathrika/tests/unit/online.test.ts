@@ -2,8 +2,11 @@ import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MUSIC_CATS } from '@/data/audio/music';
-import { creditText, mustName, parseMusic, readCommons, readOpenverse, type CommonsAnswer } from '@/data/audio/online';
+import { creditText, mustName, parseMusic, readCommons, readOpenverse, type CommonsAnswer, type Credit } from '@/data/audio/online';
+import { newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
+import { patch, settle } from '@/engine/ops';
 import { fetchFile } from '@/platform';
+import { creditsShown, showCredits } from '@/ui/online';
 
 describe('music by Kevin MacLeod', () => {
   const list = parseMusic(readFileSync(new URL('../../public/data/incompetech.txt', import.meta.url), 'utf8'));
@@ -17,6 +20,27 @@ describe('music by Kevin MacLeod', () => {
   });
   it('is named the way its owner asks for', () => {
     expect(creditText(list.find((w) => w.name === 'Carefree')!.credit)).toBe('"Carefree" Kevin MacLeod (incompetech.com)\nLicensed under Creative Commons: By Attribution 4.0 License\nhttp://creativecommons.org/licenses/by/4.0/');
+  });
+});
+
+describe('naming the makers in the picture', () => {
+  const credit = (title: string, by: string, lic = 'CC BY 4.0'): Credit => ({ title, by, lic, src: `https://x/${title}.mp3` }), a = credit('Carefree', 'Kevin MacLeod'), b = credit('Bell', 'Asha', 'CC BY 3.0'), texts = (p: Project) => p.layers.flatMap((i) => (i.kind === 'text' ? [i] : []));
+  const film = settle(newProject({}), newProject({ main: [newMedia('scene:sunset', 10)], layers: [newText('"Hello", she said', 0, 2)] }));
+  it('adds one text at the end', () => {
+    const p = showCredits(film, [a]), t = texts(p)[1];
+    expect([t.text, t.start, t.dur]).toEqual(['"Carefree" Kevin MacLeod, CC BY 4.0', 6, 4]);
+    expect([creditsShown(film, [a]), creditsShown(p, [a]), creditsShown(p, [a, b])]).toEqual([false, true, false]);
+  });
+  it('changes that text when another song has come, where and as the person has made it', () => {
+    const one = showCredits(film, [a]), id = texts(one)[1].id, mine = patch<TextItem>(one, id, (i) => ({ ...i, start: 3, tf: { ...i.tf, y: -0.3 }, style: { ...i.style, size: 5 } })), p = showCredits(mine, [a, b]), l = texts(p);
+    expect(l.map((i) => i.text)).toEqual(['"Hello", she said', '"Carefree" Kevin MacLeod, CC BY 4.0\n"Bell" Asha, CC BY 3.0']);
+    expect([l[1].id, l[1].start, l[1].style.size]).toEqual([id, 3, 5]);
+    expect(l[1].tf.y).toBeCloseTo(-0.32);
+    expect(showCredits(p, [b]).layers.length).toBe(2); // one song taken out again
+  });
+  it('leaves one of several that an older version laid over each other', () => {
+    const l = '"Carefree" Kevin MacLeod, CC BY 4.0', p = { ...film, layers: [newText(l, 6, 4), newText(l + '\n"Bell" Asha, CC BY 3.0', 6, 4)] };
+    expect(texts(showCredits(p, [a, b])).map((i) => i.text)).toEqual([l + '\n"Bell" Asha, CC BY 3.0']);
   });
 });
 

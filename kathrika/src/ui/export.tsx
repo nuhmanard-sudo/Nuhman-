@@ -235,7 +235,7 @@ export function ExportScreen() {
             {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.map((n) => n || t('file_unknown')).join(', ')}</p>}
             {!!r.silent?.length && <p class="hint bad">{t('sound_lost')}: {r.silent.join(', ')}</p>}
             {!!r.uncut?.length && <p class="hint bad">{t('cut_left')}: {r.uncut.join(', ')}</p>}
-            {names && <Credits p={p} />}
+            {names && <Credits p={p} made />}
             <div class="xp-m">
               {k === 'video' && p.cover && <button type="button" class="pill" onClick={() => void saveCover()}><Icon n="image" s={18} />{t('save_cover')}</button>}
               <button type="button" class="tx" onClick={() => { dropAd(); res.value = null; }}>{t('change_it')}</button>

@@ -1,9 +1,9 @@
 /** Works by other people: their list, bringing one into the app, and who has to be named in a finished video. */
 import { signal } from '@preact/signals';
-import { creditText, mustName, parseMusic, type Credit, type Work } from '@/data/audio/online';
+import { creditLine, creditText, mustName, parseMusic, type Credit, type Work } from '@/data/audio/online';
 import { assetOf, assets, importFile, type Asset } from '@/engine/media/assets';
-import type { Project } from '@/engine/model';
-import { shownIds } from '@/engine/ops';
+import { duration, newText, TEXT0, TF0, type Project, type TextItem } from '@/engine/model';
+import { addLayer, patch, remove, shownIds } from '@/engine/ops';
 import { fetchFile, NetError } from '@/platform';
 import { t } from './i18n';
 import { soundError } from './listen';
@@ -47,3 +47,15 @@ export async function take(w: Work): Promise<Asset | null> {
 /** The works in a project whose makers have to be named, each once. */
 export const creditsOf = (p: Project): Credit[] => { const l = [...shownIds(p)].flatMap((id) => assetOf(id)?.credit ?? []).filter(mustName); return l.filter((c, i) => l.findIndex((x) => x.src === c.src) === i); };
 export const creditsText = (l: Credit[]) => l.map(creditText).join('\n\n');
+
+const lineOf = (l: Credit[]) => l.map(creditLine).join('\n'), HEIGHT = 0.02; // half a line of the text below, as a share of the picture's height
+/** The texts in a project that name makers the way `showCredits` writes them. */
+const naming = (p: Project) => p.layers.filter((i): i is TextItem => i.kind === 'text' && i.text.split('\n').every((x) => /^".+" .+, cc[ -]by\b/i.test(x)));
+/** Whether the picture names all of them. */
+export const creditsShown = (p: Project, l: Credit[]) => naming(p).some((i) => i.text === lineOf(l));
+/** The makers' names in the picture, at the end. A text that named others before gets the new words, and stays where and as the person has made it. */
+export function showCredits(p: Project, l: Credit[]): Project {
+  const text = lineOf(l), [old, ...more] = naming(p), end = duration(p), dur = Math.min(4, end);
+  if (old) return patch<TextItem>(remove(p, more.map((i) => i.id)), old.id, (i) => ({ ...i, text, marks: undefined, tf: { ...i.tf, y: i.tf.y - HEIGHT * (l.length - i.text.split('\n').length) } }));
+  return addLayer(p, newText(text, end - dur, dur, { style: { ...structuredClone(TEXT0), font: 'anek', weight: 500, size: 2.9, width: 0.9, line: 1.35, shadow: undefined, bg: { c: '#000000', a: 0.55, r: 0.4, px: 0.8, py: 0.5, shape: 'box' } }, tf: { ...TF0, y: 0.465 - HEIGHT * l.length } }));
+}
