@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseCues, toSrt } from '@/lib/cues';
+import { fromLegacyText, toLegacyText } from '@/ml/legacy';
+import { parseCues, readText, toSrt } from '@/lib/cues';
 
 const got = (s: string) => parseCues(s).map((c) => [+c.start.toFixed(2), +c.end.toFixed(2), c.text]);
 
@@ -24,6 +25,21 @@ Dialogue: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 0{\\p0}\n`;
     const s = toSrt([{ start: 0.5, dur: 1.234, text: 'ഒന്ന്\nരണ്ട്' }, { start: 3725.04, dur: 2, text: '3 പേർ' }]);
     expect(s.startsWith('1\n00:00:00,500 --> 00:00:01,734\n')).toBe(true); expect(s).toContain('01:02:05,040 --> 01:02:07,040');
     expect(got(s)).toEqual([[0.5, 1.73, 'ഒന്ന്\nരണ്ട്'], [3725.04, 3727.04, '3 പേർ']]);
+  });
+  it('are read however their letters are stored', async () => {
+    const s = '1\r\n00:00:01,500 --> 00:00:03,000\r\nകേരളം മനോഹരം\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,000\r\nنعم é\r\n', two = (big: boolean, mark: boolean) => { const b = new DataView(new ArrayBuffer(s.length * 2 + (mark ? 2 : 0))); [...(mark ? '\uFEFF' : '') + s].forEach((c, i) => b.setUint16(i * 2, c.charCodeAt(0), !big)); return b; };
+    for (const f of [s, '\uFEFF' + s, two(false, true), two(true, true), two(false, false), two(true, false)]) expect(await readText(new Blob([f as BlobPart]))).toBe(s);
+    // one byte for every letter, as the fonts of FML code need it; and a file in which only a few letters are broken is not taken for one
+    const line = toLegacyText('കേരളത്തിന്റെ സ്വന്തം ഓണപ്പാട്ട്'), old = Uint8Array.from([...`[00:01.00]${line}`].map((c) => c.charCodeAt(0)));
+    expect(old.some((c) => c > 127)).toBe(true);
+    expect(await readText(new Blob([old]))).toBe(`[00:01.00]${line}`);
+    expect(await readText(new Blob([new TextEncoder().encode('കേരളം').slice(0, -1)]))).toBe('കേരള\uFFFD');
+    expect(await readText(new Blob([]))).toBe('');
+  });
+  it('FML code keeps its brackets, which are letters', () => {
+    const words = 'പ്രധാനപ്പെട്ട ധനം', code = toLegacyText(words);
+    expect(code).toMatch(/[[\]{}]/);
+    for (const s of [`1\n00:00:01,000 --> 00:00:02,000\n<i>${code}</i>\n`, `[00:01.00]${code}`]) expect(parseCues(s, true).map((c) => fromLegacyText(c.text))).toEqual([words]);
   });
   it('plain words are no captions', () => { expect(got('hello\nthere')).toEqual([]); });
 });

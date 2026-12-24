@@ -6,10 +6,11 @@ import type { Cue } from '@/lib/cues';
 
 export const captionsOf = (p: Project): TextItem[] => p.layers.filter((l): l is TextItem => l.kind === 'text' && !!l.cap).sort((a, b) => a.start - b.start);
 export const withoutCaptions = (p: Project): Project => ({ ...p, layers: p.layers.filter((l) => !(l.kind === 'text' && l.cap)) });
-/** New lines end with the film at the latest. Text counts for its length, so one that went on would add seconds to it in which there is nothing but that line on black. */
-export function toTheEnd(l: readonly Cue[], p: Project): Cue[] {
+/** New lines end with the film at the latest. Text counts for its length, so one that went on would add seconds to it in which there is nothing but that line on black.
+ *  Lines out of a file that begin `later` stay where they are: it may be the file of a longer film, of which this is the beginning. */
+export function toTheEnd(l: readonly Cue[], p: Project, later = false): Cue[] {
   const end = duration(withoutCaptions(p));
-  return end ? l.map((c) => ({ ...c, start: Math.max(0, Math.min(c.start, end - 0.3)), end: Math.min(c.end, end) })) : [...l];
+  return end ? l.map((c) => (later && c.start > end - 0.3 ? c : { ...c, start: Math.max(0, Math.min(c.start, end - 0.3)), end: Math.min(c.end, end) })) : [...l];
 }
 
 /** The marks on the words `from`..`to`, counted from the first of them. */

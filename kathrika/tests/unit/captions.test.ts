@@ -56,6 +56,8 @@ describe('caption lines', () => {
     const l = toTheEnd(new5, p);
     expect(l.map((c) => [c.start, c.end])).toEqual([[0, 5], [5, 10], [7, 10], [9.7, 10], [9.7, 10]]); // none is lost, and each can be seen
     expect([duration(put(p, new5)), duration(put(p, l))]).toEqual([14, 10]);
+    // the file of a longer film: what comes later stays for what is still to come, instead of all lying in one heap at the end
+    expect(toTheEnd(new5, p, true).map((c) => [c.start, c.end])).toEqual([[0, 5], [5, 10], [7, 10], [9.9, 12], [11, 13]]);
     // the lines that were there before are about to go, so they make room for nothing; and where there is nothing but lines, nothing ends
     expect(toTheEnd(new5, put(p, [{ start: 8, end: 30, text: 'old' }]))).toEqual(l);
     expect(duration(withoutCaptions(put(p, [{ start: 8, end: 30, text: 'old' }])))).toBe(10);

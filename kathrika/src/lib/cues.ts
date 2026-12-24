@@ -1,8 +1,21 @@
 /** Caption files: reads SRT, VTT, LRC and ASS, writes SRT. */
 
 export interface Cue { start: number; end: number; text: string }
-/** Reads SRT, VTT, LRC and ASS. */
-export function parseCues(s: string): Cue[] {
+
+/** The words of a text file, however they are stored: "Unicode" in Notepad means two bytes a letter, and programs for FML and ML-TT fonts write one byte each. */
+export async function readText(f: Blob): Promise<string> {
+  const b = new Uint8Array(await f.arrayBuffer()), as = (kind: string) => new TextDecoder(kind).decode(b);
+  if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return as(b[0] === 0xff ? 'utf-16le' : 'utf-16be');
+  // without that mark at the beginning, digits and spaces give it away: one of their two bytes is empty
+  const n = Math.min(b.length, 4000), empty = [0, 0];
+  for (let i = 0; i < n; i++) if (!b[i]) empty[i % 2]++;
+  if (Math.max(...empty) > n / 20) return as(empty[1] > empty[0] ? 'utf-16le' : 'utf-16be');
+  const s = as('utf-8');
+  return (s.match(/\uFFFD/g)?.length ?? 0) > (s.match(/[^\0-\x7F\uFFFD]/g)?.length ?? 0) ? as('windows-1252') : s;
+}
+
+/** Reads SRT, VTT, LRC and ASS. In FML and ML-TT `code` brackets are letters, and only what is plainly a mark is taken out. */
+export function parseCues(s: string, code = false): Cue[] {
   s = s.replace(/\r/g, '').replace(/^\uFEFF/, '');
   const sec = (h: string | undefined, m: string, x: string) => +(h ?? 0) * 3600 + +m * 60 + +x.replace(',', '.');
   const out: Cue[] = [];
@@ -18,11 +31,11 @@ export function parseCues(s: string): Cue[] {
   }
   if (/-->/.test(s)) {
     const re = /(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})[^\n]*\n([\s\S]*?)(?=\n\s*\n|\n\d+\s*\n\s*(?:\d+:)?\d{1,2}:\d{1,2}[.,]|$)/g;
-    for (const m of s.matchAll(re)) { const text = m[7].replace(/<[^>]+>|\{[^}]*\}/g, '').trim(); if (text) out.push({ start: sec(m[1], m[2], m[3]), end: sec(m[4], m[5], m[6]), text }); }
+    for (const m of s.matchAll(re)) { const text = m[7].replace(code ? /<\/?(?:[ibu]|font)\b[^>]*>/gi : /<[^>]+>|\{[^}]*\}/g, '').trim(); if (text) out.push({ start: sec(m[1], m[2], m[3]), end: sec(m[4], m[5], m[6]), text }); }
     return out;
   }
   for (const line of s.split('\n')) {
-    const tags = [...line.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)], text = line.replace(/\[[^\]]*\]|<[^>]*>/g, '').trim();
+    const time = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g, tags = [...line.matchAll(time)], text = line.replace(code ? time : /\[[^\]]*\]|<[^>]*>/g, '').trim();
     for (const g of tags) out.push({ start: +g[1] * 60 + +g[2].replace(':', '.'), end: 0, text });
   }
   out.sort((a, b) => a.start - b.start);

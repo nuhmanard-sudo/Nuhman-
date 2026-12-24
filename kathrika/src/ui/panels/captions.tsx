@@ -1,17 +1,18 @@
 /** Lyrics and captions: paste the lines, tap along with the song, mend them in a list. Reads SRT, VTT, LRC and ASS, writes SRT. */
 import { useComputed, useSignal, useSignalEffect, type ReadonlySignal, type Signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd } from '@/engine/captions';
+import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
 import { duration, type Id, type TextItem } from '@/engine/model';
 import { moveAll, patch, remove } from '@/engine/ops';
-import { parseCues, toSrt, type Cue } from '@/lib/cues';
+import { parseCues, readText, toSrt, type Cue } from '@/lib/cues';
+import { fromLegacyText } from '@/ml/legacy';
 import { wayOf } from '@/engine/text/bidi';
 import { keepMarks } from '@/engine/text/layout';
 import { haptic, hosted, saveFile } from '@/platform';
 import { setCaptions } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
-import { takePaste } from '../malayalam';
+import { fromPasted, takePaste } from '../malayalam';
 import { edit, now, panel, project, say, sayKept, seal, sel, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Act, chooseFiles, Sheet, Strip } from '../widgets';
@@ -29,9 +30,16 @@ export function CaptionsPanel() {
   useSignalEffect(() => write(p.id, text.value));
   const made = () => { text.value = ''; page.value = 'list'; };
   const lines = text.value.split('\n').map((l) => l.trim()).filter(Boolean);
-  const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false); if (!f) return; const s = await f.text(), cues = parseCues(s); if (cues.length) { setCaptions(cues); made(); } else if (s.trim()) { text.value = s; page.value = 'write'; } };
+  /** Lines with times become captions, others stand in the field to be tapped in time. What was typed for the FML and ML-TT fonts is Malayalam then, unless it shall stay `asIs`. */
+  const take = async (s: string, asIs = false) => {
+    const code = parseCues(s, true), ml = asIs ? null : await fromPasted(code.length ? code.map((c) => c.text).join('\n') : s), q = project.peek();
+    if (q?.id !== p.id) return; // the word list may have to be fetched first
+    if (code.length) { setCaptions(toTheEnd(ml ? code.map((c) => ({ ...c, text: fromLegacyText(c.text) })) : asIs ? code : parseCues(s), q, true)); made(); } else { text.value = ml ?? s; page.value = 'write'; }
+    if (ml) say('fml_found', { label: t('keep_code'), run: () => void take(s, true) });
+  };
+  const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false), s = f && (await readText(f)); if (s?.trim()) await take(s); };
   const even = () => {
-    const end = Math.max(duration(p), lines.length * 1.2) || lines.length * 2.5, all = lines.reduce((n, l) => n + l.length + 6, 0);
+    const end = duration(withoutCaptions(p)) || lines.length * 2.5, all = lines.reduce((n, l) => n + l.length + 6, 0);
     let at = 0;
     setCaptions(lines.map((l) => { const d = ((l.length + 6) / all) * end, c = { start: at, end: at + d, text: l }; at += d; return c; }));
     made();
@@ -45,7 +53,7 @@ export function CaptionsPanel() {
             onPaste={(e) => { if (!/-->|\[\d+:\d+/.test(e.clipboardData?.getData('text/plain') ?? '')) void takePaste(e, () => text.peek(), (v) => { text.value = v; }); }} />
           <Strip class="row acts">
             <button type="button" class={lines.length ? 'pill' : 'pill pri'} onClick={() => { (document.activeElement as HTMLElement)?.blur(); page.value = 'hear'; }}><Icon n="mic" s={18} />{t('cap_hear')}</button>
-            <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); const cues = parseCues(text.peek()); if (cues.length) { setCaptions(cues); made(); } else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>
+            <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); if (parseCues(text.peek()).length) void take(text.peek()); else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>
             <button type="button" class="pill" disabled={!lines.length} onClick={even}>{t('cap_even')}</button>
             <button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('cap_open')}</button>
           </Strip>

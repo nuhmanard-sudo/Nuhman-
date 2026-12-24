@@ -494,6 +494,13 @@ FLOWS.sound = async () => {
   await u.files(['in.srt'], () => u.press('Open caption file')); await u.wait(500);
   const read = (await u.project()).layers.filter((l) => l.cap);
   check(read.length === 2 && read.some((l) => l.text === 'വീണ്ടും\nകാണാം'), 'and read from a file', `${read.length}`);
+  // a file from an old program: one byte for every letter, typed for the FML fonts, and its last line stays longer than the film
+  const film = (await u.project()).main[0].dur, at = (t) => `00:00:0${Math.floor(t)},${String(Math.round((t % 1) * 1000)).padStart(3, '0')}`, caps = async () => (await u.project()).layers.filter((l) => l.cap).sort((a, b) => a.start - b.start);
+  writeFileSync(c.at('old.srt'), `1\n${at(0.5)} --> ${at(1.5)}\n<i>Fsâ tIcfw F{X kpµcw</i>\n\n2\n${at(film - 1)} --> ${at(film + 2)}\n{]nbs¸«htc, kzmKXw\n`, 'latin1');
+  await u.files(['old.srt'], () => u.press('Open caption file')); await u.until((S) => /FML/.test(S.toast.value?.text ?? '')); const old = await caps(); await u.shot('fmlfile');
+  check(old.map((l) => l.text).join(' | ') === 'എന്റെ കേരളം എത്ര സുന്ദരം | പ്രിയപ്പെട്ടവരേ, സ്വാഗതം' && Math.abs(old[1].start + old[1].dur - film) < 0.01, 'also one with FML code in it, and its last line ends with the film', `${old.map((l) => l.text).join(' | ')}, ${(old[1].start + old[1].dur).toFixed(2)} of ${film.toFixed(2)}`);
+  await u.press('Keep as typed'); await u.wait(300); const kept0 = (await caps()).map((l) => l.text).join(' | '); await u.press('Undo');
+  check(kept0 === 'Fsâ tIcfw F{X kpµcw | {]nbs¸«htc, kzmKXw' && (await caps())[0].text === 'എന്റെ കേരളം എത്ര സുന്ദരം', 'which stays as it was typed if somebody wants it so', kept0);
   // clean sound: one tap does it for voices, another one for everything else, and the third puts it back
   await u.none(); await u.clip(0); await u.tool('Clean sound');
   const dirt = async () => { await u.wait(150); const m = (await u.project()).main[0]; return `${m.clean ?? '-'} ${m.denoise ?? '-'}`; }, did = [];
