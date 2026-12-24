@@ -106,7 +106,8 @@ function Touch({ k }: { k: number }) {
       g.current = null;
       if (target && covers(target, now())) grab(target);
     } else if (pts.current.size === 2) {
-      if (!g.current) { const c = isPlaced(cur) || (isArea(cur) && covers(cur, now())) ? cur : p.main.find((m) => isPlaced(m) && covers(m, now())); if (c) grab(c); }
+      // what is chosen, as far as it can be seen at this moment. A locked one keeps the clip under it from moving, too
+      if (!g.current) { const seen = cur && covers(cur, now()) ? cur : null, c = isPlaced(seen) || isArea(seen) ? seen : seen?.lock ? undefined : p.main.find((m) => isPlaced(m) && covers(m, now())); if (c) grab(c); }
       const s = g.current;
       if (s) { const [a, b] = [...pts.current.values()]; const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed | Masked; s.two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, base: 'tf' in i ? { ...tfAt(i, now() - i.start) } : TF0, mask: s.mask && canMask(i) ? maskAt(i, now() - i.start) : undefined, pan: (i.kind === 'media' && i.pan) || PAN0 }; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
     }

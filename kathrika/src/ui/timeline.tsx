@@ -95,7 +95,7 @@ export function Timeline() {
           <Ruler k={k} pad={pad} total={total} p={p} />
           {!p.main.length && total === 0 && <button type="button" class="tl-e" style={{ left: pad + 10, top: main, height: H.main }} onClick={() => addMediaFlow()}><Icon n="plus" s={18} />{t('start_here')}</button>}
           <div class="tl-m" style={{ top: main, height: H.main, left: pad }}>{p.main.map((c) => <Item key={c.id} i={c} y={0} h={H.main} c={ctx} main />)}</div>
-          {p.main.slice(0, -1).map((c, i) => { const d = transDur(c, p.main[i + 1]); return <button type="button" key={'t' + c.id} class={`tr ${c.trans ? 'on' : ''}`} aria-label={t('transition')} style={{ left: pad + (c.start + c.dur - d / 2) * k, top: main + H.main / 2 }} onClick={() => { sel.value = c.id; panel.value = { id: 'trans' }; }}><i /></button>; })}
+          {p.main.slice(0, -1).map((c, i) => { const d = transDur(c, p.main[i + 1]); return <button type="button" key={'t' + c.id} class={`tr ${c.trans ? 'on' : ''}`} aria-label={`${t('transition')} ${clock(c.start + c.dur)}`} style={{ left: pad + (c.start + c.dur - d / 2) * k, top: main + H.main / 2 }} onClick={() => { sel.value = c.id; panel.value = { id: 'trans' }; }}><i /></button>; })}
           {laid}
           {!!sound.length && <button type="button" class={`mall ${sound.every((m) => m.muted) ? 'on' : ''}`} style={{ left: pad - 58, top: main, height: H.main }} onClick={muteMain}><Icon n={sound.every((m) => m.muted) ? 'mute' : 'volume'} s={19} />{t(sound.every((m) => m.muted) ? 'sound_off' : 'mute_all')}</button>}
           {!!p.main.length && <button type="button" class="mall" style={{ left: pad - 58 - (sound.length ? 50 : 0), top: main, height: H.main }} onClick={() => { chooseNone(); panel.value = { id: 'cover' }; }}><Icon n="image" s={19} />{t('cover')}</button>}
@@ -140,16 +140,16 @@ function targets(p: Project, mine: ReadonlySet<Id>): number[] {
   for (const a of p.audio) for (const s of a.beats ?? []) out.push(a.start + timeOf(a, s));
   return out;
 }
-let stuck = NaN;
-function stick(v: number, to: number[], k: number): number {
-  if (!prefs.peek().snap) return v;
-  let best = v, d = 9 / k;
+/** The nearest of these times to stick to, if one is near enough. */
+function near(v: number, to: number[], k: number): number | undefined {
+  let best: number | undefined, d = prefs.peek().snap ? 9 / k : 0;
   for (const x of to) if (Math.abs(x - v) < d) { d = Math.abs(x - v); best = x; }
-  const hit = best !== v ? best : NaN;
-  if (!Number.isNaN(hit) && hit !== stuck) haptic(8);
-  stuck = hit;
   return best;
 }
+let stuck: number | undefined;
+/** The phone ticks once when something begins to stick. */
+const notch = (at: number | undefined) => { if (at !== undefined && at !== stuck) haptic(8); stuck = at; };
+function stick(v: number, to: number[], k: number): number { const at = near(v, to, k); notch(at); return at ?? v; }
 
 /** The timeline does not become narrower than this while something in it is dragged: the browser would move it, and what is dragged would not stay under the finger. */
 const least = signal(0);
@@ -218,9 +218,9 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
     drag.value = mine;
     follow.value = false;
     track(e, c.sc.current!, (dx, dy) => {
-      let s = i.start + dx / k;
-      const l = stick(s, to, k), r = stick(s + i.dur, to, k) - i.dur;
-      s = Math.max(0, Math.abs(l - s) > 1e-6 ? l : r);
+      // its beginning sticks, or else its end
+      const want = i.start + dx / k, l = near(want, to, k), r = l === undefined ? near(want + i.dur, to, k) : undefined, s = Math.max(0, l ?? (r !== undefined ? r - i.dur : want));
+      notch(l ?? r);
       if (ids.length > 1) return edit(Math.abs(s - i.start) < 1e-6 ? base : moveAll(base, ids, s - i.start), 'move');
       const most = (base[i.kind === 'audio' ? 'audio' : 'layers'] as AnyItem[]).filter((q) => groupOf(q) === groupOf(i)).reduce((m, q) => Math.max(m, q.lane), 0);
       edit(move(base, i.id, s, clamp(i.lane + Math.round(dy / row), 0, most + 1)), 'move');

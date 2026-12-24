@@ -1521,6 +1521,15 @@ FLOWS.carry = async () => {
   await open(5); const spread = async () => { const q = await box('.pv-c'); await touch('touchStart', [[q.cx - 30, q.cy], [q.cx + 30, q.cy]]); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[q.cx - 30 - k * 5, q.cy - k], [q.cx + 30 + k * 5, q.cy + k]]); await u.wait(20); } await lift(); return (await u.project()).main[0].tf.scale; };
   await u.seek(0.2); await u.S((S) => S.edit((p) => ({ ...p, main: p.main.map((m, k) => (k ? m : { ...m, lock: true })) }))); const still = await spread(); await u.none(); await u.press('Undo'); const grown = await spread();
   check(still === 1 && grown > 1.5, 'two fingers do not enlarge a locked clip', `${still}, unlocked ${grown.toFixed(2)}`);
+  // what is chosen may lie elsewhere in the film: then the clip that is seen grows, and not that one. A locked title that is seen keeps the clip under it from growing
+  await u.clip(0); await u.seek(7); await spread(); let sizes = (await u.project()).main.map((m) => m.tf.scale); const far = sizes[0] === grown && sizes[2] > 1.5;
+  await u.S((S) => { S.edit((p) => ({ ...p, layers: p.layers.map((l, k) => (k ? { ...l, lock: true } : l)) })); S.sel.value = S.project.value.layers[1].id; }); await u.seek(4); const sure = sizes.join(); await spread(); sizes = (await u.project()).main.map((m) => m.tf.scale);
+  check(far && sizes.join() === sure, 'two fingers change only what is seen, and nothing under a locked title', sizes.map((x) => x.toFixed(1)).join());
+
+  // where the end of a title sticks to a cut, the phone ticks once
+  await open(3); await u.seek(2.5); await page.evaluate(() => { window.ticks = []; navigator.vibrate = (ms) => { window.ticks.push(ms); return true; }; });
+  b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 20, 0, 400, 4); await page.evaluate(() => { window.ticks = []; }); for (let k = 21; k <= 28; k++) { await touch('touchMove', [[b.x + 40 + k, b.cy]]); await u.wait(20); } await lift();
+  l = await title(); const ticks = await page.evaluate(() => window.ticks.join()); check(near(l.start + l.dur, 6, 1e-6) && ticks === '8', 'the end of a title sticks to a cut with one tick', `ends at ${(l.start + l.dur).toFixed(3)}, ticks ${ticks}`);
 
   // up and down over the sliders scrolls the panel, sideways moves one, a tap sets it, and two quick ones put it back
   await open(5); await u.seek(1); await u.clip(0); await u.tool('Adjust'); const adj = async () => (await u.project()).main[0].adj ?? {}, top = () => page.locator('.sheet-b').evaluate((e) => e.scrollTop), row = async () => { const q = await box('.sheet .sl[aria-label="Contrast"] .sl-t'); return { ...q, at: (v) => [q.x + (q.width * (v + 100)) / 200, q.cy] }; };
@@ -1536,6 +1545,7 @@ FLOWS.carry = async () => {
   await u.none(); await u.tool('Text'); const typing = await page.locator('.ed.open .sheet').count(); await u.press('Undo'); check(typing === 1 && !(await page.locator('.ed.open').count()) && await page.locator('.plus').isVisible() && (await u.project()).layers.length === 2, 'Undo of a new title closes its panel too');
   await u.none(); await u.seek(1.5); await u.clip(0); await u.tool('Split'); await u.tool('Crop'); await page.locator('.sheet .chips button, .sheet .seg button', { hasText: '1:1' }).first().click(); await u.wait(200); const cropping = await u.S((S) => !!S.view.value); await u.press('Undo'); await u.press('Undo');
   check(cropping && await u.S((S) => !S.view.value && !S.panel.value && S.project.value.main.length === 4), 'Undo of the clip that is being cropped shows the film again');
+  await u.none(); await u.seek(1.5); await u.clip(0); await u.tool('Split'); await u.tool('Replace'); const asking = await page.locator('.ed.open .sheet').count(); await u.press('Undo'); check(asking === 1 && !(await page.locator('.ed.open').count()), 'Undo of the clip that is to be replaced closes that panel');
   await u.none(); await u.tool('Stickers'); await page.locator('.sheet .emo button').first().click(); await u.wait(200); const stuck = (await u.project()).layers.length; await u.press('Undo'); check(stuck === 3 && (await u.project()).layers.length === 2 && await page.locator('.sheet').isVisible(), 'Undo of a sticker leaves the stickers open'); await u.done();
 
   // a search whose keyboard was put away does not fetch it back
@@ -1547,7 +1557,7 @@ FLOWS.carry = async () => {
   const read = [await begins('.top .title'), await begins('.mkr span')];
   await u.S(async () => (await import('/src/ui/i18n.ts')).setLang('ml')); await u.wait(200);
   const names = await page.evaluate(() => [...document.querySelectorAll('.ed button, .ed [role=button]')].map((e) => e.getAttribute('aria-label') ?? e.textContent)), items = await page.locator('.it [role=button]').count();
-  check(items === 5 && names.includes('പ്ലേ ചെയ്യുക') && names.includes('നിറം, 00:00 മുതൽ 3.0 സെക്കൻഡ്') && names.includes('എഴുത്ത്: വിഷു, 00:03 മുതൽ 2.5 സെക്കൻഡ്') && !names.some((x) => !x || /[a-z]{2}/i.test(x)), 'every button and every item has a name, and none is English in Malayalam', names.filter((x) => !x || /[a-z]{2}/i.test(x)).join(' | '));
+  check(items === 5 && names.includes('പ്ലേ ചെയ്യുക') && names.includes('നിറം, 00:00 മുതൽ 3.0 സെക്കൻഡ്') && names.includes('എഴുത്ത്: വിഷു, 00:03 മുതൽ 2.5 സെക്കൻഡ്') && !names.some((x) => !x || /[a-z]{2}/i.test(x)) && new Set(names.filter((x) => x?.startsWith('ട്രാൻസിഷൻ'))).size === 2, 'every button and every item has a name, and none is English in Malayalam', names.filter((x) => !x || /[a-z]{2}/i.test(x)).join(' | '));
   await page.getByRole('button', { name: 'നിറം, 00:03 മുതൽ 3.0 സെക്കൻഡ്', exact: true }).dispatchEvent('click'); await u.wait(200); check(await u.S((S) => S.sel.value === S.project.value.main[1].id) && await page.locator('.it.m [aria-pressed=true]').count() === 1, 'and can be chosen by its name');
   await u.S(async () => (await import('/src/ui/i18n.ts')).setLang('en')); await u.back(); read.push(await begins('.dr-o b')); check(!read.includes(false), 'a long Arabic name shows its first words', read.join());
   return u;

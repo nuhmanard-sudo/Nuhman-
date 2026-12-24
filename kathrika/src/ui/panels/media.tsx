@@ -43,6 +43,7 @@ export function MediaPanel() {
     if (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true)) await deleteAsset(a.id);
   };
   const scenes = useMemo(() => new Map(SCENES.map((s) => [s.id, demo('scene:' + s.id, {}, 6)])), []);
+  if (to === 'replace' && !selected.value) return null; // Undo has taken it away
   return (
     <Sheet title={to === 'replace' ? t('replace') : to === 'cover' ? t('cover') : to === 'bg' ? t('background') : t('add')} tall tabs={to === 'bg' || to === 'cover' ? undefined : <Seg small opts={[['mine', t('mine')], ['stock', t('stock')], ['color', t('colors')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'mine' && (
