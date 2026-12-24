@@ -27,6 +27,7 @@ import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, star, starred, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
 import { cats, Cell, Chips, chooseFiles, ColorRow, IconBtn, Seg, Sheet, Slider, Strip, TileName, Toggle, useHold } from '../widgets';
+import { Opacity } from './clip';
 
 type Mode = 'phone' | 'ml' | 'manglish';
 const keep = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.' + k, v); return localStorage.getItem('kathrika.' + k); } catch { return null; } };
@@ -238,7 +239,7 @@ function StyleTab({ i }: { i: TextItem }) {
           <ColorRow value={solid} onPick={(c) => set({ fill: { t: 'solid', c } }, 'fill')} />
           <Strip class="cr-r">{GRAD.map((c) => <button type="button" key={c.join()} class={`sw big ${g && g.c.join() === c.join() ? 'on' : ''}`} aria-label={t('gradient')} style={{ background: `linear-gradient(${c.join()})` }} onClick={() => set({ fill: { t: 'grad', c, a: g?.a ?? 90 } })} />)}</Strip>
           {g && <><ColorRow value={g.c[0]} onPick={(c) => set({ fill: { ...g, c: [c, ...g.c.slice(1)] } as Paint }, 'g0')} /><ColorRow value={g.c[g.c.length - 1]} onPick={(c) => set({ fill: { ...g, c: [...g.c.slice(0, -1), c] } as Paint }, 'g1')} /><Slider label={t('angle')} value={g.a} min={0} max={360} step={5} def={90} unit="°" onInput={(a) => set({ fill: { ...g, a } }, 'ga')} /></>}
-          <Slider label={t('opacity')} value={P(i.tf.opacity)} min={0} max={100} def={100} unit="%" onInput={(v) => setText(i.id, (x) => ({ ...x, tf: { ...x.tf, opacity: v / 100 } }), 'to')} />
+          <Opacity i={i} />
           <Toggle label={t('hollow')} on={!!s.hollow} onSet={(v) => set({ hollow: v || undefined, strokes: v && !st.length ? [{ c: solid ?? '#ffffff', w: 0.035 }] : s.strokes })} />
         </div>
       )}

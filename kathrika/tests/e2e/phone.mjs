@@ -1445,6 +1445,32 @@ FLOWS.touch = async () => {
   return u;
 };
 
+/* ---- fingers on the picture while a sheet is open */
+FLOWS.sheets = async () => {
+  const u = await phone('sheets'), { page, check } = u, cdp = await u.ctx.newCDPSession(page), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  /** One finger from one place to another, in shares of the picture. */
+  const drag = async (x0, y0, x1, y1) => { const b = await page.locator('.pv-c').boundingBox(), at = (k) => [[b.x + b.width * (x0 + (x1 - x0) * k), b.y + b.height * (y0 + (y1 - y0) * k)]]; await touch('touchStart', at(0)); for (let k = 1; k <= 8; k++) { await touch('touchMove', at(k / 8)); await u.wait(16); } await touch('touchEnd', []); await u.wait(300); };
+  await u.start(['count.mp4']); await u.tool('Canvas'); await page.locator('.ratios button', { hasText: '9:16' }).first().click(); await u.none();
+  await u.S(async (S) => { const { addLayer } = await import('/src/engine/ops.ts'), { newSticker, newText, TF0 } = await import('/src/engine/model.ts'); S.edit((p) => addLayer(addLayer(p, newText('കേരളം', 0, 3, { id: 'words', tf: { ...TF0, y: -0.33 } })), newSticker('boom', 0, 3, { id: 'boom', tf: { ...TF0, y: 0.33 } }))); });
+  await u.seek(1);
+  // a text on the black above the clip, while the sheet that is open knows only clips and sounds
+  await u.clip(0); await u.tool('Speed'); await drag(0.5, 0.17, 0.6, 0.25);
+  const x = (await u.project()).layers.find((l) => l.id === 'words').tf.x, now = await u.S((S) => [S.sel.value, S.panel.value?.id, ...['.sheet', '.oops', '.plus'].map((q) => document.querySelectorAll(q).length)].join(' '));
+  check(x > 0.05 && now === 'words  0 0 1', 'a text can be moved while the Speed sheet of a clip is open, which goes then', `${x.toFixed(2)}, ${now}`);
+  await u.none(); await u.clip(0); await u.tool('Remove colour'); await drag(0.3, 0.5, 0.36, 0.53);
+  const c = (await u.project()).main[0]; check(!!c.chroma && !c.tf.x && !c.tf.y, 'as soon as its sheet is open, the finger picks the colour to remove', `${c.chroma?.color}, the clip at ${c.tf.x} ${c.tf.y}`); await u.shot('colour');
+  // the line has left the first drawing when the third stroke is drawn
+  await u.none(); await u.seek(0.5); await u.tool('Draw'); await drag(0.3, 0.3, 0.6, 0.35); await drag(0.3, 0.4, 0.6, 0.45); await u.seek(4.5); await drag(0.3, 0.6, 0.6, 0.65);
+  const d = (await u.project()).layers.filter((l) => l.art).map((l) => `${l.start.toFixed(1)}: ${l.art.strokes.length}`).sort().join(', '); check(d === '0.5: 2, 4.5: 1', 'a stroke goes to the drawing that is in the picture, or begins a new one', d); await u.shot('drawn');
+  // every keyframe of its place holds how much one can see through an item
+  for (const [id, tab] of [['boom', 'edit'], ['words', 'style']]) {
+    await u.none(); await u.seek(0.5); await u.S((S, id) => { S.sel.value = id; }, id); await u.wait(200); await u.press('Keyframe'); await u.seek(1.5);
+    await u.S((S, o) => { S.panel.value = o; }, { id: id === 'boom' ? 'sticker' : 'text', tab }); await u.wait(400); await u.slide('Opacity', 0.2);
+    const v = await u.S(async (S) => (await import('/src/engine/model.ts')).tfAt(S.selected.value, 1).opacity); check(v > 0.3 && v < 0.9, `the opacity slider of ${id === 'boom' ? 'a sticker' : 'a text'} with keyframes changes what is seen`, `${v.toFixed(2)} on the way to 0.2`);
+  }
+  return u;
+};
+
 /* ---- the background taken away: by itself, tapped on, painted, undone, and in the finished film */
 FLOWS.cutout = async () => {
   const u = await phone('cutout'), { page, check } = u;

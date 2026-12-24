@@ -1,6 +1,6 @@
 /** The editing screen: top bar, picture, transport, and the timeline with its tools or an open panel. */
 import { signal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { covers, duration, type AnyItem } from '@/engine/model';
 import { keyAt, type KeySet } from '@/engine/ops';
 import { haptic } from '@/platform';
@@ -50,7 +50,8 @@ const SHOWS = new Set(['text', 'sticker', 'fx', 'filter', 'adjust', 'speed', 'cr
 
 export function Editor() {
   const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1);
-  useEffect(() => { pick.value = null; swapping.value = null; }, [pan?.id, sel.value]);
+  // before the effects of the sheet that opens: one of them begins with picking a colour
+  useLayoutEffect(() => { pick.value = null; swapping.value = null; }, [pan?.id, sel.value]);
   // the line can be anywhere when a clip is chosen: its tools bring it into view, past the start or before the end of its animation
   useEffect(() => {
     const i = selected.peek(), at = pl?.time.peek() ?? 0;

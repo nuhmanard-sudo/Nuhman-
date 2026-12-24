@@ -147,6 +147,8 @@ function Touch({ k }: { k: number }) {
     }
     guides.value = {};
     seal();
+    // the finger may have taken hold of something that the open sheet has nothing for: it shows nothing then, and would only keep its place
+    if (panel.peek() && !document.querySelector('.low > .sheet')) panel.value = null;
     if (pt && e.type === 'pointerup' && !s?.moved && Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 6) {
       const q = at(e), found = hit(p, now(), q.x, q.y, 10 / k), cur = sel.peek(), other = swapping.peek();
       if (other) { swapping.value = null; if (found && isCell(found) && found.id !== other) { haptic(14); edit((x) => swapCells(x, other, found.id)); } g.current = null; return; }

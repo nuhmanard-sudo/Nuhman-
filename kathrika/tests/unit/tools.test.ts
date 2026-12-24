@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { assetOf, assets } from '../../src/engine/media/assets';
-import { bezier, duration, ease, inner, maskAt, newAudio, newFx, newMedia, newProject, newText, shown, strengthAt, type AnyItem, type AudioItem, type MediaItem, type Project, type TextItem } from '../../src/engine/model';
+import { bezier, duration, ease, inner, maskAt, newAudio, newFx, newMedia, newProject, newText, shown, strengthAt, tfAt, type AnyItem, type AudioItem, type MediaItem, type Project, type TextItem } from '../../src/engine/model';
 import * as O from '../../src/engine/ops';
 
 beforeAll(() => {
@@ -148,6 +148,29 @@ describe('keyframes for more than place', () => {
     // the volume heard now goes to every clip, also where it had keyframes
     const q = O.insertMain(p, [O.setProps(O.toggleKey(newMedia('v2', 5), 1, 'vol'), 1, { vol: 0 })], 1), all = O.applyAll(q, i.id, ['vol'], { vol: 0.4 });
     expect(O.valueAt(all.main[1], 'vol', 1)).toBe(0.4);
+  });
+  test('a curve goes to the movement that came to rest at the line, not to the last keyframe, from where nothing moves on', () => {
+    // a keyframe at 1 s, then the clip is dragged at 3 s, and that is where the line still stands
+    const i = O.place(O.toggleKey(newMedia('v1', 10), 1), 3, { x: 0.4 }), n = O.setEase(i, 3, 'bounceOut', 'place'), x = (m: MediaItem, t: number) => tfAt(m, t).x;
+    expect([O.easeAt(i, 3, 'place'), O.easeAt(n, 3, 'place'), O.easeAt(newMedia('v1', 1), 0, 'place')]).toEqual(['inout', 'bounceOut', undefined]);
+    expect([x(n, 1), x(n, 3)]).toEqual([0, 0.4]); expect(x(n, 1.5) - x(i, 1.5)).toBeGreaterThan(0.1);
+    for (const t of [0, 1, 2, 9]) expect(O.setEase(i, t, 'bounceOut', 'place'), String(t)).toEqual(n);
+    // what is changed there afterwards moves in the same way, and one keyframe alone keeps the curve for the second
+    expect(O.place(n, 3, { scale: 2 }).kf!.scale![0].e).toBe('bounceOut');
+    expect(O.place(O.setEase(O.toggleKey(newMedia('v1', 10), 1), 1, 'linear', 'place'), 3, { x: 0.4 }).kf!.x!.map((k) => k.e)).toEqual(['linear', undefined]);
+  });
+  test('on a keyframe in the middle a curve is for what follows, and each property has ways of its own', () => {
+    const e = (m: MediaItem, k: 'x' | 'scale') => m.kf![k]!.map((q) => q.e);
+    let i = O.toggleKey(newMedia('v1', 10), 1);
+    for (const [t, scale] of [[2, 2], [3, 1]]) i = O.place(i, t, { scale });
+    expect(e(O.setEase(i, 2, 'linear', 'place'), 'scale')).toEqual([undefined, 'linear', undefined]);
+    i = O.place(i, 6, { x: 0.4 });
+    const n = O.setEase(i, 6, 'linear', 'place'), m = O.setEase(i, 2.5, 'linear', 'place');
+    expect([e(n, 'x'), e(n, 'scale')]).toEqual([['linear', undefined], [undefined, undefined, undefined]]);
+    expect([e(m, 'x'), e(m, 'scale')]).toEqual([['linear', undefined], [undefined, 'linear', undefined]]);
+    // where nothing moves, the movement before
+    const gap: MediaItem = { ...i, kf: { opacity: [{ t: 2, v: 0 }, { t: 3, v: 1 }], x: [{ t: 5, v: 0 }, { t: 6, v: 1 }] } };
+    expect(O.setEase(gap, 4, 'linear', 'place').kf).toEqual({ opacity: [{ t: 2, v: 0, e: 'linear' }, { t: 3, v: 1 }], x: gap.kf!.x });
   });
   test('a keyframe slides between its neighbours only', () => {
     let i = O.toggleKey(newMedia('v1', 10), 1);

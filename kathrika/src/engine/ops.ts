@@ -735,8 +735,18 @@ export function moveKey<T extends AnyItem>(i: T, from: number, to: number): T {
   to = clamp(to, n ? times[n - 1] + NEAR + 0.01 : 0, n < times.length - 1 ? times[n + 1] - NEAR - 0.01 : i.dur);
   return { ...i, kf: Object.fromEntries(Object.entries(kfOf(i)!).map(([k, ks]) => [k, ks!.map((x) => (Math.abs(x.t - from) < 0.002 ? { ...x, t: to } : x))])) };
 }
-/** How things move on from the keyframes at `t`: those of one set, or all of them. */
-export const setEase = <T extends AnyItem>(i: T, t: number, e: Ease, set?: KeySet): T => ({ ...i, kf: Object.fromEntries(Object.entries(kfOf(i) ?? {}).map(([k, ks]) => [k, set && !(KEYSETS[set] as readonly string[]).includes(k) ? ks : ks!.map((x) => (Math.abs(x.t - t) < NEAR ? { ...x, e } : x))])) });
+/** The keyframes whose way to the next one is meant with the line at `t`: what moves on from there, and on the last keyframe, or behind it, what came to rest there. Every property goes
+ *  its own ways: a drag leaves keyframes for the place only. A keyframe beside them that has no next one yet goes along, so that what is changed later moves in the same way. */
+const waysAt = (i: AnyItem, t: number, set: KeySet): Keyframe[] => {
+  const all = (KEYSETS[set] as readonly KfProp[]).flatMap((k) => (kfOf(i)?.[k] ?? []).map((from, n, ks) => ({ from, to: ks[n + 1]?.t ?? Infinity })));
+  const real = all.filter((w) => w.to < Infinity), ways = real.length ? real : all, begun = ways.filter((w) => w.from.t < t + NEAR);
+  const at = begun.length ? Math.min(t, Math.max(...begun.map((w) => w.to))) : Math.min(...ways.map((w) => w.from.t));
+  const here = ways.filter((w) => w.from.t < at + NEAR && w.to > at - NEAR), on = here.filter((w) => w.to > at + NEAR), got = on.length ? on : here;
+  return [...got, ...all.filter((w) => w.to === Infinity && got.some((g) => Math.abs(g.from.t - w.from.t) < NEAR))].map((w) => w.from);
+};
+/** How things of one set move with the line at `t`. Undefined without keyframes. */
+export const easeAt = (i: AnyItem, t: number, set: KeySet): Ease | undefined => { const [k] = waysAt(i, t, set); return k && (k.e ?? 'inout'); };
+export const setEase = <T extends AnyItem>(i: T, t: number, e: Ease, set: KeySet): T => { const s = new Set(waysAt(i, t, set)); return { ...i, kf: Object.fromEntries(Object.entries(kfOf(i) ?? {}).map(([k, ks]) => [k, ks!.map((x) => (s.has(x) ? { ...x, e } : x))])) }; };
 
 /** Replaces the movement of an item with a measured path, thinned out to the points that matter. */
 export function followPath<T extends AnyItem>(i: T, path: Partial<Record<KfProp, Keyframe[]>>, slack: Partial<Record<KfProp, number>>): T {
@@ -787,7 +797,7 @@ export function applyAll(p: Project, id: Id, keys: (keyof MediaItem)[], now: Par
   return settle(p, { ...p, main: p.main.map((c) => (c.id === id ? c : { ...(keys.includes('vol') ? dropKeys(c, 'vol') : c), ...structuredClone(part), ...(keys.includes('cut') ? { cut: cutFor(src, c) } : {}) })) });
 }
 
-/** Changes the canvas. Text and stickers keep their size relative to the short side, so nothing jumps. */
+/** Changes the canvas. Text and stickers keep their size relative to the short side, so nothing jumps. The editor goes through `onCanvas`, for pictures that were cut to a shape. */
 export const setCanvas = (p: Project, w: number, h: number): Project => tidy({ ...p, w, h });
 
 /** Asset ids of everything that a project shows or lets hear. */

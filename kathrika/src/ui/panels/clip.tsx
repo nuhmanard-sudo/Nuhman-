@@ -2,11 +2,11 @@
 import { signal, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { VOICES } from '@/engine/audio/dsp';
-import { mediaBox, PATTERNS } from '@/engine/gl/compositor';
+import { PATTERNS } from '@/engine/gl/compositor';
 import { assetOf, isStill } from '@/engine/media/assets';
 import { bezier, clamp, FASTEST, meanSpeed, newMedia, newProject, QUIET, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
-import { applyAll, dropKeys, find, hasKeys, KEYSETS, keyAt, keyTimes, patch, place, setCanvas, setEase, setProps, setSpeed, valueAt, type KeySet } from '@/engine/ops';
-import { sourceSize } from '../geometry';
+import { applyAll, dropKeys, easeAt, find, hasKeys, keyTimes, patch, place, setEase, setProps, setSpeed, valueAt, type KeySet } from '@/engine/ops';
+import { cutTo, onCanvas, SHAPES, sourceSize } from '../geometry';
 import { keySet, musicOver, rampToBeats, shapeFor } from '../actions';
 import { toSource, toView, type Part } from '@/engine/gl/map';
 import { Icon, VoiceArt } from '../icons';
@@ -48,7 +48,7 @@ const RAMPS: { id: string; en: string; ml: string; c: [number, number][] }[] = [
 ];
 export function SpeedPanel() {
   const i = selected.value as MediaItem | AudioItem | null, tab = useSignal<'normal' | 'curve'>(i?.kind === 'media' && i.curve ? 'curve' : 'normal');
-  if (!i) return null;
+  if (!i || !('speed' in i)) return null;
   const still = i.kind === 'media' && isStill(assetOf(i.asset));
   const v = i.curve ? meanSpeed(i) : i.speed, put = (s: number, c?: [number, number][], tag = 'speed') => edit((p) => setSpeed(p, i.id, s, c), tag);
   const song = i.kind === 'media' && !still ? musicOver(project.value!, i) : undefined;
@@ -188,7 +188,7 @@ const setCrop = (d: Partial<MediaItem>, tag = '') => edit((p) => {
   const a = seen(p, i);
   if (Math.abs(Math.log(a.w / a.h / (p.w / p.h))) > 0.02) return q;
   const s = shapeFor(seen(q, q.main[0]), true);
-  return setCanvas(q, s.w, s.h);
+  return onCanvas(q, s.w, s.h, p);
 }, tag && tag + sel.peek());
 
 /** The crop frame drawn over the whole picture. */
@@ -240,19 +240,14 @@ export function EdgePanel() {
   const full = i.mask?.type === 'rect' && i.mask.w === 1 && i.mask.h === 1, round = full ? i.mask!.round : 0;
   const corners = (r: number): Partial<MediaItem> => (i.mask && !full ? {} : { mask: r ? { type: 'rect', x: 0, y: 0, w: 1, h: 1, rot: 0, feather: 0, round: r, invert: false } : undefined });
   const now = i.frame ? (i.frame[0] * p.w) / (i.frame[1] * p.h) : 0;
-  const shape = (v: string) => {
-    if (v === 'free') return setClip({ frame: undefined });
-    const [x, y] = v.split(':').map(Number), a = x / y, b = mediaBox(i, ...sourceSize(p, i), p.w, p.h), k = Math.min(b.w / a, b.h);
-    setClip({ frame: [(k * a) / p.w, k / p.h] });
-  };
-  const RAT = ['1:1', '4:5', '3:4', '9:16', '4:3', '16:9'];
+  const shapes = Object.keys(SHAPES);
   return (
     <Sheet title={t('border')} onReset={e || i.frame ? () => setClip({ edge: undefined, frame: undefined, ...corners(0) }) : undefined}>
       <div class="grid txt">
         <NoneCell on={!e} onClick={() => setClip({ edge: undefined, ...corners(0) })} />
         {EDGES.map((x) => <Cell key={x.id} name={lang.value === 'ml' ? x.ml : x.en} on={!!e && e.c === x.e.c && e.w === x.e.w && e.foot === x.e.foot} onClick={() => setClip({ edge: x.e, ...corners(x.round ?? 0) })}><i class="edge" style={{ borderColor: x.e.c, borderWidth: Math.max(0, Math.round(x.e.w * 1.7)), borderBottomWidth: Math.round((x.e.w + (x.e.foot ?? 0)) * 1.4), borderRadius: x.round ? 8 : 0 }} /></Cell>)}
       </div>
-      <Chips opts={[['free', t('free')], ...RAT.map((x) => [x, x] as [string, string])]} value={RAT.find((r) => { const [x, y] = r.split(':').map(Number); return Math.abs(x / y - now) < 0.01; }) ?? 'free'} onPick={shape} />
+      <Chips opts={[['free', t('free')], ...shapes.map((x) => [x, x] as [string, string])]} value={shapes.find((x) => Math.abs(SHAPES[x] - now) < 0.01) ?? 'free'} onPick={(v) => setClip({ frame: v === 'free' ? undefined : cutTo(p, i, SHAPES[v]) })} />
       <div class="ctl">
         {(!i.mask || full) && <Slider label={t('round')} value={Math.round(round * 100)} min={0} max={100} onInput={(v) => setClip({ edge: e ?? { c: '#ffffff', w: 0 }, ...corners(v / 100) }, 'er')} />}
         <Slider label={t('thick')} value={Math.round((e?.w ?? 0) * 10)} min={0} max={80} onInput={(v) => set({ w: v / 10 }, 'ew')} />
@@ -283,13 +278,17 @@ const BLEND: [Blend, string, string][] = [['normal', 'Normal', 'സാധാര�
 type Placed = MediaItem | TextItem | StickerItem;
 const setTf = (i: Placed, d: Partial<Transform>, tag = '') => edit((p) => patch<Placed>(p, i.id, (x) => place(x, clamp(now() - x.start, 0, x.dur), d)), tag && tag + i.id);
 
+/** How much one can see through an item. Keyframes of its place hold this too, so it is read and changed where the line is. */
+export function Opacity({ i }: { i: Placed }) {
+  if (hasKeys(i, 'place')) void thePlayer()?.time.value;
+  return <Slider label={t('opacity')} value={Math.round(tfAt(i, clamp(now() - i.start, 0, i.dur)).opacity * 100)} min={0} max={100} def={100} unit="%" onInput={(v) => setTf(i, { opacity: v / 100 }, 'op')} />;
+}
 export function BlendPanel() {
   const i = selected.value as Placed | null;
   if (!i || !('tf' in i)) return null;
-  const f = tfAt(i, clamp(now() - i.start, 0, i.dur));
   return (
     <Sheet title={t('blend')}>
-      <Slider label={t('opacity')} value={Math.round(f.opacity * 100)} min={0} max={100} def={100} unit="%" onInput={(v) => setTf(i, { opacity: v / 100 }, 'op')} />
+      <Opacity i={i} />
       <div class="wrap">{BLEND.map(([id, en, ml]) => <button type="button" key={id} class={`pill ${(i.blend ?? 'normal') === id ? 'on' : ''}`} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, blend: id === 'normal' ? undefined : id })))}>{lang.value === 'ml' ? ml : en}</button>)}</div>
     </Sheet>
   );
@@ -331,10 +330,8 @@ export function EasePanel() {
   if (!i) return null;
   // place, mask, strength and volume may each move in their own way
   const sets = MOVES.filter(([k]) => hasKeys(i, k)), set = (sets.find(([k]) => k === pick.value) ?? sets.find(([k]) => keyTimes(i, k).length > 1) ?? sets[0])?.[0];
-  const lt = now() - i.start, times = set ? keyTimes(i, set) : [];
-  // the easing belongs to the keyframe the movement starts from
-  const at = keyAt(i, lt, set) ?? [...times].reverse().find((x) => x <= lt) ?? times[0], cur: Ease | undefined = at === undefined ? undefined : KEYSETS[set!].flatMap((k) => i.kf![k] ?? []).find((x) => Math.abs(x.t - at) < 0.05)?.e ?? 'inout';
-  const put = (e: Ease, tag = '') => edit((p) => patch<AnyItem>(p, i.id, (x) => setEase(x, at!, e, set)), tag);
+  const lt = now() - i.start, times = set ? keyTimes(i, set) : [], cur = set && easeAt(i, lt, set);
+  const put = (e: Ease, tag = '') => edit((p) => patch<AnyItem>(p, i.id, (x) => setEase(x, lt, e, set!)), tag);
   return (
     <Sheet title={t('ease')}>
       {sets.length > 1 && <Seg small opts={sets.map(([k, l]) => [k, t(l)] as const)} value={set} onPick={(k) => { pick.value = k; }} />}
@@ -393,7 +390,7 @@ export function CanvasPanel() {
     let [w, h] = [+m[1], +m[2]];
     if (Math.max(w, h) < 100) { const k = 1080 / Math.min(w, h); w *= k; h *= k; } // a ratio such as 5:7
     const k = Math.min(1, 4096 / Math.max(w, h)), even = (n: number) => Math.max(64, Math.round((n * k) / 2) * 2);
-    edit((q) => setCanvas(q, even(w), even(h)));
+    edit((q) => onCanvas(q, even(w), even(h)));
   };
   const shape = src && shapeFor(src, true);
   const c0 = bg.t === 'color' ? bg.c : bg.t === 'pattern' ? bg.c[0] : '#1f3a36', c1 = bg.t === 'pattern' ? bg.c[1] : '#f3ece0';
@@ -401,8 +398,8 @@ export function CanvasPanel() {
     <Sheet title={t('canvas')} tabs={<Seg opts={[['ratio', t('ratio')], ['bg', t('background')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'ratio' ? (
         <Strip class="ratios">
-          {shape && <button type="button" class={!RATIOS.some((r) => r.id === ratioOf(p)) && Math.abs(shape.w / shape.h - p.w / p.h) < 0.01 ? 'on' : ''} onClick={() => edit((q) => setCanvas(q, shape.w, shape.h))}><span class="rb"><Icon n="video" s={26} /></span><b>{t('original')}</b><small>{shape.w}×{shape.h}</small></button>}
-          {RATIOS.map((r) => { const k = 40 / Math.max(r.w, r.h); return <button type="button" key={r.id} class={ratioOf(p) === r.id ? 'on' : ''} onClick={() => edit((q) => setCanvas(q, r.w, r.h))}><span class="rb"><i style={{ width: r.w * k, height: r.h * k }} /></span><b>{r.id}</b><small>{r.hint}</small></button>; })}
+          {shape && <button type="button" class={!RATIOS.some((r) => r.id === ratioOf(p)) && Math.abs(shape.w / shape.h - p.w / p.h) < 0.01 ? 'on' : ''} onClick={() => edit((q) => onCanvas(q, shape.w, shape.h))}><span class="rb"><Icon n="video" s={26} /></span><b>{t('original')}</b><small>{shape.w}×{shape.h}</small></button>}
+          {RATIOS.map((r) => { const k = 40 / Math.max(r.w, r.h); return <button type="button" key={r.id} class={ratioOf(p) === r.id ? 'on' : ''} onClick={() => edit((q) => onCanvas(q, r.w, r.h))}><span class="rb"><i style={{ width: r.w * k, height: r.h * k }} /></span><b>{r.id}</b><small>{r.hint}</small></button>; })}
           <button type="button" onClick={() => void own()}><span class="rb"><Icon n="edit" s={24} /></span><b>{t('cv_custom')}</b><small>{p.w}×{p.h}</small></button>
         </Strip>
       ) : (

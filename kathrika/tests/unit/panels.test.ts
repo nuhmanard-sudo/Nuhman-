@@ -1,0 +1,138 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TEMPLATES } from '@/data/templates';
+import { titleById } from '@/data/titles';
+import { collageOf, tidy } from '@/engine/collage';
+import { assets } from '@/engine/media/assets';
+import { newMedia, newProject, newSticker, newText, tfAt, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
+import { addLayer, find, hasKeys, insertMain, place, placeTitle, setCanvas, toggleKey } from '@/engine/ops';
+import { cutTo, onCanvas, SHAPES } from '@/ui/geometry';
+import { Opacity } from '@/ui/panels/clip';
+import { add, redrawn } from '@/ui/panels/draw';
+import { wordsFor } from '@/ui/panels/mask';
+import { project, sel } from '@/ui/state';
+
+/** Where the line stands: there is no player here. */
+const line = vi.hoisted(() => ({ t: 0 }));
+vi.mock('@/ui/state', async (real) => ({ ...(await real<typeof import('@/ui/state')>()), now: () => line.t, thePlayer: () => null }));
+
+beforeAll(() => {
+  vi.stubGlobal('window', { setTimeout: () => 0 }); // a changed project is not written down
+  // every letter is as wide as it is long in this ruler
+  vi.stubGlobal('FontFace', class { load() { return new Promise(() => {}); } });
+  vi.stubGlobal('document', { baseURI: 'http://x/', fonts: { add() {} }, createElement: () => ({ getContext: () => ({ font: '', measureText: (s: string) => ({ width: [...s].length * 10, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: [...s].length * 10 }) }) }) });
+  return () => vi.unstubAllGlobals();
+});
+beforeEach(() => {
+  const a = (id: string, w: number, h: number) => [id, { id, kind: 'video', name: id, mime: '', size: 0, w, h, dur: 20, audio: true, created: 0 }] as const;
+  assets.value = new Map([a('wide', 1920, 1080), a('tall', 1080, 1920)]);
+  line.t = 0;
+});
+const film = (over: Partial<MediaItem> = {}, w = 1080, h = 1920): Project => insertMain(newProject({ w, h }), [newMedia('wide', 10, { id: 'c', ...over })], 0);
+const get = <T = MediaItem>(p: Project, id: string) => find(p, id)!.item as T;
+
+describe('drawing on the picture', () => {
+  const stroke = (...p: number[]): Stroke => ({ p, w: 2, c: '#ff0000', pen: 'pen' });
+  const art = () => project.peek()!.layers.map((l) => (l as StickerItem).art!.strokes.length);
+  /** Where the points of a line are seen on the canvas, `t` seconds into the drawing. */
+  const seen = (p: Project, i: StickerItem, n: number, t: number) => {
+    const f = tfAt(i, t), k = (Math.min(p.w, p.h) / 100) * f.scale, r = (f.rot * Math.PI) / 180, q = i.art!.strokes[n].p;
+    return Array.from({ length: q.length / 2 }, (_, m) => { const x = q[2 * m] * k * (f.flipX ? -1 : 1), y = q[2 * m + 1] * k; return [p.w * (0.5 + f.x) + x * Math.cos(r) - y * Math.sin(r), p.h * (0.5 + f.y) + x * Math.sin(r) + y * Math.cos(r)]; }).flat();
+  };
+  const apart = (a: number[], b: number[]) => Math.max(...a.map((v, n) => Math.abs(v - b[n])));
+
+  it('adds a line to the drawing that is in the picture, and begins a new one where that is over', () => {
+    project.value = film();
+    line.t = 0.5; add(stroke(-10, 0, 10, 0));
+    const id = sel.peek();
+    line.t = 2; add(stroke(-10, 5, 10, 5)); expect(art()).toEqual([2]);
+    line.t = 5; add(stroke(-10, 9, 10, 9)); expect(art()).toEqual([2, 1]);
+    const n = get<StickerItem>(project.peek()!, sel.peek()!); expect(n.id).not.toBe(id); expect(n.start).toBe(5);
+    // the picture still to be seen when the film is over is that of its last moment
+    line.t = 9; add(stroke(-10, 0, 10, 0)); line.t = 10; add(stroke(-10, 3, 10, 3)); expect(art()).toEqual([2, 1, 2]);
+    // nobody sees a line on a layer that is switched off
+    project.value = { ...project.peek()!, layers: project.peek()!.layers.map((l) => ({ ...l, off: true })) }; add(stroke(-10, 6, 10, 6)); expect(art()).toEqual([2, 1, 2, 1]);
+  });
+  it('leaves what was drawn before where it is, at every moment of a movement', () => {
+    const p = film(), plain = newSticker('drawing', 0, 3, { art: { w: 22, h: 12, strokes: [stroke(-10, -5, 10, 5)] }, tf: { x: 0.1, y: -0.2, scale: 1.4, rot: 20, opacity: 1, flipX: true } });
+    const moving = place(place(toggleKey(plain, 0.2), 1.5, { x: -0.2, scale: 0.7, rot: 80 }), 2.8, { x: 0.3, y: 0.3, scale: 2.5 });
+    for (const [i, times] of [[plain, [1]], [moving, [0, 0.2, 0.9, 1.5, 2.2, 3]]] as [StickerItem, number[]][]) for (const more of [stroke(40, 30, 60, 35), stroke(-70, 2, -50, 8)]) {
+      const n = redrawn(p, i, [...i.art!.strokes, more], 1)!;
+      for (const t of times) expect(apart(seen(p, n, 0, t), seen(p, i, 0, t)), String(t)).toBeLessThan(0.3);
+      expect(hasKeys(n, 'place')).toBe(i === moving); if (i === moving) expect(n.kf).toBe(i.kf);
+      // the paper is large enough for the new line, and goes back with it
+      const a = n.art!; for (const s of a.strokes) s.p.forEach((v, k) => expect(Math.abs(v)).toBeLessThan((k % 2 ? a.h : a.w) / 2));
+      expect(redrawn(p, n, n.art!.strokes.slice(0, 1), 1)!.art!.w).toBeLessThan(25);
+    }
+    expect(redrawn(p, moving, [], 1)).toBeNull();
+  });
+});
+
+describe('how much one can see through an item', () => {
+  it('is shown and changed where the line is, also with keyframes', () => {
+    for (const i of [newText('a', 0, 4), newSticker('heart', 0, 4)]) {
+      project.value = addLayer(film(), toggleKey(i, 1)); line.t = 3;
+      const now = () => tfAt(get<typeof i>(project.peek()!, i.id), 3).opacity, slider = () => (Opacity({ i: get<typeof i>(project.peek()!, i.id) }) as unknown as { props: { value: number; onInput(v: number): void } }).props;
+      slider().onInput(20);
+      expect(now()).toBeCloseTo(0.2); expect(slider().value).toBe(20);
+      line.t = 0; expect(slider().value).toBe(100);
+    }
+  });
+});
+
+describe('a picture that is cut to a shape', () => {
+  const px = (p: Project, i = get(p, 'c')) => [i.frame![0] * p.w, i.frame![1] * p.h].map((v) => Math.round(v));
+  const cut = (p: Project, r: string, id = 'c'): Project => ({ ...p, main: p.main.map((i) => (i.id === id ? { ...i, frame: cutTo(p, i, SHAPES[r]) } : i)) });
+  /** Its size after each of the shapes, tried one after the other. */
+  const tried = (p: Project, ...r: string[]) => r.map((x) => px((p = cut(p, x))).join('x'));
+
+  it('is cut out of the whole picture, whatever it was cut to before', () => {
+    expect(tried(film({ fit: 'fill' }), '1:1', '9:16', '1:1', '9:16', '16:9', '9:16')).toEqual(['1920x1920', '1080x1920', '1920x1920', '1080x1920', '3413x1920', '1080x1920']);
+    expect(tried(film(), '1:1', '9:16', '16:9', '4:5', '1:1')).toEqual(['608x608', '342x608', '1080x608', '486x608', '608x608']);
+  });
+  it('stays about as large as it is where a template or a title made it small', () => {
+    const card = { ...film({ fit: 'fill', frame: [0.72, 0.42] }), template: 'biz-product' };
+    expect(tried(card, '1:1', '9:16', '16:9', '1:1', '9:16')).toEqual(['778x778', '437x778', '778x437', '778x778', '437x778']);
+    expect(tried(film({ asset: 'color:#ff2f6d', fit: 'fill', frame: [0.13, 0.13 * (1080 / 1920)] }), '16:9', '9:16', '1:1')).toEqual(['140x79', '79x140', '140x140']);
+  });
+  it('keeps its shape on another canvas, and has its old size on the way back', () => {
+    for (const fit of ['fit', 'fill'] as const) for (const r of Object.keys(SHAPES)) for (const [w, h] of [[1920, 1080], [1080, 1080], [1080, 1350]]) {
+      const p = cut(film({ fit }), r), q = onCanvas(p, w, h), back = onCanvas(q, p.w, p.h), [a, b] = get(q, 'c').frame!;
+      expect((a * w) / (b * h), `${fit} ${r} ${w}x${h}`).toBeCloseTo(SHAPES[r], 6);
+      expect(px(q)).toEqual(px(cut(film({ fit }, w, h), r))); // as if it was cut there
+      expect(px(back)).toEqual(px(p));
+    }
+    // the same for a picture in the picture, and for one that something else made smaller
+    const small = addLayer(film(), newMedia('tall', 3, { id: 'over', frame: [0.25, (0.25 * 1080) / 1920] })), wide = onCanvas(small, 1920, 1080), [a, b] = get(wide, 'over').frame!;
+    expect(a * 1920).toBeCloseTo(b * 1080); expect(px(onCanvas(wide, 1080, 1920), get(onCanvas(wide, 1080, 1920), 'over'))).toEqual([270, 270]);
+  });
+  it('keeps the plates of a title in step with its words', () => {
+    const p: Project = { ...film(), layers: placeTitle({ w: 1080, h: 1920 }, { layers: titleById('low-handle')!.make().layers, at: [0, 0.3] }) }, plate = (q: Project) => q.layers.find((l) => l.kind === 'media') as MediaItem;
+    expect(px(p, plate(p))).toEqual([140, 140]); expect(px(onCanvas(p, 1920, 1080), plate(onCanvas(p, 1920, 1080)))).toEqual([140, 140]);
+  });
+  it('is something else than the windows of templates and collages, which are shares of the canvas', () => {
+    const windows = (p: Project) => [...p.main, ...p.layers].flatMap((i) => (i.kind === 'media' && i.frame ? [i.frame] : []));
+    let n = 0;
+    for (const d of TEMPLATES) { const p = { ...d.make(), template: d.id }; for (const [w, h] of [[1920, 1080], [1080, 1920], [1080, 1080]]) { expect(windows(onCanvas(p, w, h)), d.id).toEqual(windows(p)); n += windows(p).length; } }
+    expect(n).toBeGreaterThan(300);
+    const c = tidy(newProject({ w: 1080, h: 1080, ...collageOf(['wide', 'tall', 'wide', 'tall'].map((x) => newMedia(x, 3))) }));
+    expect(onCanvas(c, 1920, 1080)).toEqual(setCanvas(c, 1920, 1080));
+  });
+  it('goes with the canvas of a photo while that is cropped, and one that fills it goes on doing so', () => {
+    const photo: Project = { ...film({}, 1920, 1080), photo: true };
+    /** What the crop does to a photo: the canvas takes its new shape. */
+    const crop = (p: Project, w: number) => onCanvas({ ...p, main: p.main.map((i) => ({ ...i, crop: { x: 0, y: 0, w, h: 1, turn: 0 as const } })) }, 1920 * w, 1080, p);
+    expect(get(crop(cut(photo, '16:9'), 0.5), 'c').frame).toEqual([1, 1]);
+    let p = cut(photo, '1:1');
+    expect([0.9, 0.7, 0.5, 0.4, 0.6].map((w) => px((p = crop(p, w))))).toEqual([1080, 1080, 960, 768, 1080].map((s) => [s, s]));
+  });
+});
+
+describe('a mask of words', () => {
+  it('has its width again after a word was changed that got too high on the way', () => {
+    project.value = film({}, 1920, 1080);
+    let w = 0.8; const sizes: { w: number; h: number }[] = [];
+    for (const text of ['keralam', 'ker', 'k', '', 'k', 'keralam']) { const b = wordsFor(get(project.peek()!, 'c'), { text, font: 'manjari', weight: 700 }, w); w = b.w; sizes.push(b); }
+    expect(sizes.map((b) => b.w)).toEqual(sizes.map(() => 0.8)); expect(sizes[5]).toEqual(sizes[0]);
+    expect(Math.max(...sizes.map((b) => b.h))).toBe(0.8); // and it never gets higher than the picture
+  });
+});

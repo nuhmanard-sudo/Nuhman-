@@ -19,6 +19,7 @@ import { endOf, snapOf, StickerThumb, Thumb } from '../thumbs';
 import { Item, starsFirst, useShelf } from '../shelf';
 import { addStickers, dropLook, dropSticker, keepLook, myLooks, myStickers, type ColorLook } from '../mine';
 import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, TileName, Toggle } from '../widgets';
+import { Opacity } from './clip';
 
 const S = 68;
 /** Small square project showing one asset, for previews. */
@@ -166,7 +167,7 @@ export function StickerPanel() {
         {(d.text !== undefined || own.sticker === 'emoji') && <label class="fl"><span>{t('sticker_text')}</span><input class="in" dir="auto" value={own.text ?? d.text ?? ''} onInput={(e) => put({ text: e.currentTarget.value }, 'stext')} onBlur={seal} /></label>}
         {HINT[own.sticker] && <p class="hint">{t(HINT[own.sticker])}</p>}
         {d.color && <ColorRow value={own.color ?? d.color} onPick={(c) => put({ color: c }, 'scol')} />}
-        <Slider label={t('opacity')} value={Math.round(own.tf.opacity * 100)} min={0} max={100} def={100} onInput={(v) => put({ tf: { ...own.tf, opacity: v / 100 } }, 'sop')} />
+        <Opacity i={own} />
       </Sheet>
     );
   }

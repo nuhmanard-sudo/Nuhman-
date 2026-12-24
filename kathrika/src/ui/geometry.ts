@@ -3,6 +3,7 @@ import { covers, srcTime, tfAt, type AnyItem, type LayerItem, type MediaItem, ty
 import { edgeRoom, mediaBox, shownPart, stickerSize } from '@/engine/gl/compositor';
 import { inverse, pictureMap, through } from '@/engine/gl/map';
 import { assetOf } from '@/engine/media/assets';
+import { find, setCanvas } from '@/engine/ops';
 import { readings } from '@/engine/media/watch';
 import { stickerById } from '@/data';
 import { thePlayer } from './state';
@@ -47,6 +48,36 @@ export function fileWay(p: Project, i: MediaItem, t: number): { to(x: number, y:
     to: (x, y) => { const dx = x - b.cx, dy = y - b.cy; return through(m, 0.5 + (dx * c + dy * s) / b.w, 0.5 + (dy * c - dx * s) / b.h); },
     from: (u, v) => { const [q, r] = through(back, u, v), dx = (q - 0.5) * b.w, dy = (r - 0.5) * b.h; return [b.cx + dx * c - dy * s, b.cy + dx * s + dy * c]; },
   };
+}
+/** The shapes a picture can be cut to with its border, width over height. */
+export const SHAPES: Record<string, number> = { '1:1': 1, '4:5': 4 / 5, '3:4': 3 / 4, '9:16': 9 / 16, '4:3': 4 / 3, '16:9': 16 / 9 };
+/** The shape a picture was cut to. That is exact, while the windows of most templates only come near one: they are rounded shares of the canvas. */
+const shapeOf = (p: Project, i: MediaItem): number | undefined => (i.frame && i.cell === undefined ? Object.values(SHAPES).find((a) => Math.abs((i.frame![0] * p.w) / (i.frame![1] * p.h) - a) < 1e-6) : undefined);
+/** Height of the largest window of a shape in the whole picture, as it lies there without one. */
+const most = (p: Project, i: MediaItem, a: number): number => { const b = mediaBox({ ...i, frame: undefined }, ...sourceSize(p, i), p.w, p.h); return Math.min(b.w / a, b.h); };
+const windowOf = (p: Project, a: number, h: number): [number, number] => [(h * a) / p.w, h / p.h];
+
+/** The window that cuts a picture to a shape: out of the whole picture, whatever it was cut to before, or it would get smaller with every shape that is tried. Only what a template or a title
+ *  brought along, such as a small card, stays about as large as it is. */
+export function cutTo(p: Project, i: MediaItem, a: number): [number, number] {
+  const b = shapeOf(p, i), w = (i.frame?.[0] ?? 0) * p.w, h = (i.frame?.[1] ?? 0) * p.h, side = Math.max(w, h);
+  if (i.frame && !b) return windowOf(p, a, Math.min(w / a, h));
+  if (b && h < most(p, i, b) * 0.999 && (p.template || assetOf(i.asset)?.kind === 'scene')) return windowOf(p, a, Math.min(side / a, side));
+  return windowOf(p, a, most(p, i, a));
+}
+/** Another canvas. A picture that was cut to a shape keeps it, and as much of the whole picture as before. The windows of collages and templates lie side by side and are meant as shares of the
+ *  canvas. `was` is the project before, if more than its canvas has changed. */
+export function onCanvas(p: Project, w: number, h: number, was = p): Project {
+  const q = setCanvas(p, w, h);
+  const keep = <T extends AnyItem>(i: T): T => {
+    if (i.kind !== 'media' || !i.frame) return i;
+    const o = find(was, i.id)!.item as MediaItem, a = shapeOf(was, o);
+    // a photo that fills its canvas goes on doing so
+    if (!a || (was.photo && Math.min(...i.frame) > 0.99)) return i;
+    const part = Math.min(1, (o.frame![1] * was.h) / most(was, o, a));
+    return was.template && part < 0.999 ? i : { ...i, frame: windowOf(q, a, most(q, i, a) * part) };
+  };
+  return { ...q, main: q.main.map(keep), layers: q.layers.map(keep) };
 }
 /** What an item's mask is measured on: its picture, or the whole canvas for effects and colour. */
 export const maskBox = (p: Project, i: AnyItem, t: number): Box | null => (i.kind === 'media' ? pictureOf(p, i, t) : { cx: p.w / 2, cy: p.h / 2, w: p.w, h: p.h, rot: 0 });
