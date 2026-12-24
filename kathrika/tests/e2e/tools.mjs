@@ -168,6 +168,32 @@ check(JSON.stringify(spots.moves) === '[[true,false],[false,true]]', 'and the pl
 check(spots.crop.every((d) => d < 14), 'the crop frame shows what comes out, also when leaning and mirrored', spots.crop.join(' '));
 check(Math.abs(spots.loop - 0.5) < 1e-6 && spots.gif === 'rbrbr' && spots.fast === 'rbrb' && spots.split === 'bbrb', 'GIF pictures come at their time, faster, and go on after a cut', JSON.stringify([spots.loop, spots.gif, spots.fast, spots.split]));
 
+/* ---- pictures that are see-through in places, colours taken out, combined clips cut to another shape, light from above */
+const holes = await page.evaluate(async () => {
+  const { model: m, ops, assets, file } = K, out = {};
+  const paint = async (w, h, f) => { const c = new OffscreenCanvas(w, h); f(c.getContext('2d')); return (await assets.importFile(file(await K.b64(await c.convertToBlob()), `${w}x${h}.png`, 'image/png'))).id; };
+  const disc = (c, r, w = 400, h = 400) => paint(w, h, (x) => { x.fillStyle = c; x.beginPath(); x.arc(w / 2, h / 2, r, 0, 7); x.fill(); });
+  const film = (asset, over, w = 400, h = 400, c = '#808080') => ops.insertMain(m.newProject({ w, h, bg: { t: 'color', c } }), [m.newMedia(asset, 8, { id: 'a', ...over })], 0), see = async (p, t = 0.5) => (await shots(p, [t], Math.max(p.w, p.h)))[0];
+  // a grey disc on the same grey: what brings out its details must not draw a line around it
+  const grey = await disc('#808080', 100);
+  out.rim = []; for (const adj of [{ sharp: 70 }, { clar: 70 }, { dehaze: 70 }]) { const s = await see(film(grey, { adj })), a = at(s, 0.5, 0.5)[0]; let d = 0; for (let i = 0; i < s.px.length; i += 4) d = Math.max(d, Math.min(a, 128) - s.px[i], s.px[i] - Math.max(a, 128)); out.rim.push(d); }
+  const s = await see(film(await disc('#c53030', 100), { edge: { c: '#ffffff', w: 0, shadow: 100 }, tf: { ...m.TF0, scale: 0.8 } }, 400, 400, '#dddddd'));
+  out.shadow = [at(s, 0.13, 0.13), at(s, 0.5, 0.705)]; // a corner where the picture is empty, and right below the disc
+  const TONES = ['#ffffff', '#2a211c', '#808080', '#c53030', '#00b140'], strip = await paint(250, 50, (x) => TONES.forEach((c, i) => { x.fillStyle = c; x.fillRect(i * 50, 0, 50, 50); }));
+  for (const c of ['#ffffff', '#000000', '#00b140']) { const k = await see(film(strip, { fit: 'fill', chroma: { color: c, sim: 0.32, smooth: 0.12, spill: 0.5 } }, 250, 50, '#0000ff')); (out.keys ??= []).push(TONES.map((_, i) => at(k, (i + 0.5) / 5, 0.5).slice(0, 3))); }
+  const sub = film(await disc('#ffffff', 90, 640, 360), {}, 640, 360, '#204030');
+  out.round = []; for (const crop of [{ x: 0.21875, y: 0, w: 0.5625, h: 1, turn: 0 }, { x: 0, y: 0.2, w: 1, h: 0.6, turn: 1 }]) { const k = await see(ops.insertMain(m.newProject({ w: 640, h: 360 }), [m.newMedia(m.compId(sub, false), 4, { id: 'c', sub, crop })], 0)); let l = 9e3, r = 0, t = 9e3, b = 0; for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) if (k.px[(y * k.w + x) * 4] > 160) { l = Math.min(l, x); r = Math.max(r, x + 1); t = Math.min(t, y); b = Math.max(b, y + 1); } out.round.push([r - l, b - t]); }
+  const lamp = film(await paint(640, 360, (x) => { x.fillStyle = '#808080'; x.fillRect(0, 0, 640, 360); }), { fit: 'fill', fx: [{ id: 'spotlight', amt: 1, speed: 1 }] }, 640, 360);
+  out.dark = []; for (const t of [2, 5.5]) { const k = await see(lamp, t); out.dark.push([[0.004, 0.01], [0.996, 0.01], [0.004, 0.99], [0.996, 0.99]].map(([x, y]) => at(k, x, y)[0])); }
+  return out;
+});
+const INK = [[255, 255, 255], [42, 33, 28], [128, 128, 128], [197, 48, 48], [0, 177, 64]], keyed = (k, gone) => k.every((v, i) => near(v, gone.includes(i) ? [0, 0, 255] : INK[i], 6));
+check(holes.rim.every((d) => d <= 3), 'sharpness and clarity draw no line around a see-through picture', holes.rim.join(' '));
+check(near(holes.shadow[0], [221, 221, 221], 6) && holes.shadow[1][0] < 150, 'and its shadow has its shape', JSON.stringify(holes.shadow));
+check(keyed(holes.keys[0], [0]) && keyed(holes.keys[1], [1]) && keyed(holes.keys[2], [4]), 'white, black and green can be taken out, and only they', JSON.stringify(holes.keys));
+check(holes.round.every(([w, h]) => Math.abs(w / h - 1) < 0.03), 'a combined clip that is cropped and turned keeps its shape', JSON.stringify(holes.round));
+check(holes.dark.every((l) => Math.max(...l) - Math.min(...l) < 8), 'the light of the spotlight does not shine behind the lamp', JSON.stringify(holes.dark));
+
 /* ---- strength, straighten, background, motion blur, drawing */
 const looks = await page.evaluate(async () => {
   const { model: m, ops } = K, out = {};

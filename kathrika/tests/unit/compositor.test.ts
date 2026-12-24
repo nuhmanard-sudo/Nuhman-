@@ -1,0 +1,109 @@
+/** What the compositor asks the graphics chip for. The chip itself is a stand-in (chip.ts); what pictures look like is checked in a browser (tests/e2e). */
+import { describe, expect, test } from 'vitest';
+import { newMedia, newProject, type Crop, type Mask, type MediaItem, type Project } from '../../src/engine/model';
+import { Compositor, keyOf, type FrameIn, type FrameProvider, type RenderOpts } from '../../src/engine/gl/compositor';
+import { chip } from './chip';
+
+const photo = (id: string) => ({ id }) as unknown as TexImageSource;
+/** Photos of 1920 x 1080 points, combined clips, and scenes as `stillFrame` gives them. */
+const frames: FrameProvider = (m, t, p) => (m.sub ? { key: m.asset, w: m.sub.w, h: m.sub.h, sub: { p: m.sub, t } }
+  : m.asset.startsWith('scene:') ? { key: m.asset, w: p.w, h: p.h, scene: { id: m.asset.slice(6), t, seed: 1 } }
+  : { key: m.asset, w: 1920, h: 1080, src: photo(m.asset), ver: 1, still: true });
+function draw(p: Project, W: number, H: number, o: RenderOpts = {}, f = frames) {
+  const c = chip(), comp = new Compositor(c.canvas);
+  comp.resize(W, H);
+  comp.render(p, 0.5, f, o);
+  return c.drawn();
+}
+const one = (over: Partial<MediaItem>, w = 1080, h = 1920): Project => newProject({ w, h, main: [newMedia('pic', 4, over)] });
+
+describe('a combined clip is drawn in its own shape', () => {
+  const sub = newProject({ w: 1920, h: 1080, main: [newMedia('inside', 4)] });
+  /** Size of the canvas inside, and points across and down for each point of the film. */
+  const inside = (over: Partial<MediaItem>, W = 405, H = 720) => {
+    const all = draw(one({ sub, ...over }), W, H), [w, h] = all.find((d) => d.u.uTex?.src?.id === 'inside')!.u.uCanvas;
+    return { w, h, side: Math.max(w, h), shape: w / h };
+  };
+  const crop: Crop = { x: 0.2, y: 0, w: 0.5625, h: 1, turn: 0 };
+  test('as it is, it is as large as it is shown', () => expect(inside({})).toMatchObject({ w: 405, h: 228 }));
+  test.each<[string, Partial<MediaItem>, number, number]>([
+    ['cropped to a square', { crop }, 405, 720],
+    ['cropped to a slice', { crop: { ...crop, x: 0.4, w: 0.1 } }, 405, 720],
+    ['cropped flat', { crop: { ...crop, x: 0, y: 0.4, w: 1, h: 0.2 } }, 405, 720],
+    ['turned', { crop: { ...crop, x: 0, w: 1, turn: 1 } }, 405, 720],
+    ['cropped and turned', { crop: { ...crop, turn: 3 } }, 405, 720],
+    ['in the window of a collage', { frame: [1, 1 / 3] }, 405, 720],
+    ['in a window, cropped, turned and made larger', { frame: [0.5, 0.5], crop: { ...crop, turn: 1 }, pan: { x: 0.3, y: 0, z: 1.8 } }, 405, 720],
+    ['filling an upright film', { fit: 'fill' }, 1080, 1920],
+    ['filling an upright film in 4K', { fit: 'fill' }, 2160, 3840],
+  ])('%s, it keeps its shape', (_, over, W, H) => {
+    const s = inside(over, W, H);
+    expect(Math.abs(s.shape / (16 / 9) - 1)).toBeLessThan(0.01);
+    expect(s.side).toBeLessThanOrEqual(W > 2100 || H > 2100 ? 4096 : 2048);
+  });
+  test('the part that shows has all the points it needs', () => {
+    expect(inside({ crop }).h).toBe(405); // a square as wide as the film
+    expect(inside({ crop: { ...crop, x: 0, w: 1, turn: 1 } })).toMatchObject({ w: 720, h: 405 });
+  });
+});
+
+test('a scene that is cropped or turned keeps its shape', () => {
+  const shape = (over: Partial<MediaItem>) => { const { uRes: [w, h] } = draw(one({ asset: 'scene:marble', ...over }), 405, 720).find((d) => 'uSeed' in d.u)!.u; return w / h; };
+  const crop: Crop = { x: 0, y: 0.2, w: 1, h: 0.4, turn: 0 };
+  for (const c of [undefined, crop, { ...crop, w: 0.3, turn: 2 as const }]) expect(shape({ crop: c })).toBeCloseTo(405 / 720, 2);
+});
+
+describe('the shadow of a picture', () => {
+  const mask: Mask = { type: 'band', x: 0, y: 0, w: 1, h: 0.4, rot: 0, feather: 0.2, round: 0, invert: false };
+  const shadow = (over: Partial<MediaItem>) => {
+    const all = draw(one(over), 405, 720), pic = all.find((d) => d.u.uTex?.src?.id === 'pic')!.to;
+    const [dark, ...more] = all.filter((d) => d.u.uTint?.join() === '0,0,0,1'), last = all.filter((d) => 'uTint' in d.u && d.u.uTex === pic).at(-1)!;
+    expect(more).toEqual([]);
+    return { own: dark.u.uTex === pic, mask: [dark.u.uMask, ...dark.u.uMaskB], shown: [last.u.uMask, ...last.u.uMaskB] };
+  };
+  test('without a border is that of what can be seen, not of the whole rectangle', () => {
+    expect(shadow({ edge: { c: '#ffffff', w: 0, shadow: 60 } }).own).toBe(true);
+    const cut = shadow({ edge: { c: '#ffffff', w: 0, shadow: 60 }, mask });
+    expect(cut.own).toBe(true);
+    expect(cut.mask).toEqual(cut.shown); // the part that is masked away throws none
+  });
+  test('with a border is that of the card it lies on', () => {
+    expect(shadow({ edge: { c: '#ffffff', w: 2, shadow: 60 } }).own).toBe(false);
+    expect(shadow({ edge: { c: '#ffffff', w: 0, foot: 7, shadow: 60 } }).own).toBe(false);
+  });
+});
+
+test('in smooth slow motion nothing of the old place shines through after a jump', () => {
+  const c = chip(), comp = new Compositor(c.canvas), p = one({}, 1920, 1080);
+  let f: Partial<FrameIn> = {};
+  comp.resize(640, 360);
+  /** Shows a picture and tells what was drawn: the picture, and the one that is faded in over it. */
+  const show = (pic: string, mix?: number) => {
+    f = { src: photo(pic), ver: pic, mix };
+    comp.render(p, 0.5, () => ({ key: 'v', w: 1920, h: 1080, ...f }));
+    const { u } = c.drawn().find((d) => 'uMap' in d.u)!;
+    return [u.uTex.src.id, u.uMix ? u.uTex2.src.id : ''];
+  };
+  show('red 1', 0.5);
+  expect(show('red 2', 0.5)).toEqual(['red 1', 'red 2']);
+  expect(show('red 3', 0.5)).toEqual(['red 2', 'red 3']);
+  // paused, moved elsewhere and played on from there
+  expect(show('blue 1')).toEqual(['blue 1', '']);
+  expect(show('blue 1', 0.5)).toEqual(['blue 1', '']);
+  expect(show('blue 2', 0.5)).toEqual(['blue 1', 'blue 2']);
+  // the clip was not on screen for a while, and comes back at another place
+  for (let i = 0; i < 9; i++) comp.render(newProject({ w: 1920, h: 1080 }), 0, () => null);
+  c.drawn();
+  expect(show('green 1', 0.5)).toEqual(['green 1', '']);
+});
+
+describe('taking a colour out', () => {
+  const key = (color: string) => ({ color, sim: 0.4, smooth: 0.2, spill: 0.5 });
+  test('white, black and grey, which have no tint, are told from skin and hair by their brightness, and leave no tint to take away', () => {
+    for (const c of ['#ffffff', '#000000', '#808080', '#f4f1ea']) expect(keyOf(key(c)).map((v) => +v.toFixed(3)), c).toEqual([0.18, 0.07, 0, 1]);
+  });
+  test('a green or blue cloth is known by its tint alone, however the light falls on it', () => {
+    for (const c of ['#00b140', '#0047bb', '#10c040', '#1d5a2c']) expect(keyOf(key(c)).map((v) => +v.toFixed(3)), c).toEqual([0.18, 0.07, 0.5, 0]);
+  });
+  test('the chip is told', () => expect(draw(one({ chroma: key('#ffffff') }), 405, 720).find((d) => d.u.uKeyB)!.u.uKeyB).toEqual(keyOf(key('#ffffff'))));
+});

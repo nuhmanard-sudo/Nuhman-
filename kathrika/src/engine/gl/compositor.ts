@@ -1,7 +1,7 @@
 /** Draws one frame of a project. Preview, thumbnails and export all go through here, so they always agree. */
 import {
   clamp, covers, maskAt, strengthAt, tfAt, transDur, TF0, srcTime,
-  type AdjustItem, type Background, type Blend, type ColorProps, type FxItem, type FxRef, type Id, type LayerItem, type Mark, type Mask, type MediaItem,
+  type AdjustItem, type Background, type Blend, type Chroma, type ColorProps, type FxItem, type FxRef, type Id, type LayerItem, type Mark, type Mask, type MediaItem,
   type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
 } from '../model';
 import { Gl, type Target, type Tex, type Uniform } from './gl';
@@ -98,6 +98,15 @@ export function shownPart(c: MediaItem, sw: number, sh: number, box: { cw: numbe
     x += (w * (1 - a) * (1 + ox)) / 2; y += (h * (1 - b) * (1 + oy)) / 2; w *= a; h *= b;
   }
   return { x, y, w, h };
+}
+
+/**
+ * How a colour is taken out: similarity, smoothness, spill, and how much brightness counts. A green cloth is told from the rest by its tint alone, whatever light falls on it.
+ * White, black and grey have none: with them only brightness tells hair and skin from the ground, and they leave no tint on what stays.
+ */
+export function keyOf(k: Chroma): [sim: number, smooth: number, spill: number, grey: number] {
+  const [r, g, b] = hex(k.color), tint = Math.hypot(0.5 * b - 0.1687 * r - 0.3313 * g, 0.5 * r - 0.4187 * g - 0.0813 * b), x = clamp((tint - 0.03) / 0.06, 0, 1), grey = 1 - x * x * (3 - 2 * x);
+  return [k.sim * 0.45, k.smooth * 0.35, k.spill * (1 - grey), grey];
 }
 
 const blurry = (o: Pose) => o.blur > 0.001 || Math.abs(o.mx) > 0.001 || Math.abs(o.my) > 0.001 || Math.abs(o.zoom) > 0.001;
@@ -294,7 +303,8 @@ export class Compositor {
     if (old && old.ver === f.ver && old.w === f.w) { old.used = this.g.frame; return old.tex; }
     if (!f.src) return null;
     let into = old;
-    if (old && f.mix !== undefined && !f.then) { into = this.texs.get(f.key + '~'); this.texs.set(f.key + '~', old); } // the picture before this one is still needed
+    if (old && f.mix !== undefined && !f.then && this.g.frame - old.used < 4) { into = this.texs.get(f.key + '~'); this.texs.set(f.key + '~', old); } // the picture before this one is still needed
+    else if (old) this.forget(f.key + '~'); // this one comes from another place, so nothing may fade out of what was there
     try {
       const t = this.g.upload(into, f.src, f.w, f.h, f.ver ?? 0, mip);
       this.texs.set(f.key, t);
@@ -314,7 +324,7 @@ export class Compositor {
     const out = this.g.target(w, h);
     const c = f.scene!.colors ?? def.c ?? [];
     this.g.draw(this.g.program('s:' + def.id, () => sceneSource(def.glsl)), out, {
-      uRes: [w, h], uTime: f.scene!.t, uSeed: f.scene!.seed, uC0: hex(c[0] ?? '#000'), uC1: hex(c[1] ?? '#fff'), uC2: hex(c[2] ?? '#888'),
+      uRes: [out.w, out.h], uTime: f.scene!.t, uSeed: f.scene!.seed, uC0: hex(c[0] ?? '#000'), uC1: hex(c[1] ?? '#fff'), uC2: hex(c[2] ?? '#888'),
     });
     return out;
   }
@@ -338,10 +348,9 @@ export class Compositor {
     const dense = f.scene || f.sub ? 1 : real / show, mip = f.still || (this.o.fine && dense > 2.1);
 
     let tex = this.texture(f, mip), sceneT: Target | null = null, tex2: WebGLTexture | undefined, mix = 0;
-    if (f.scene || f.sub) {
-      const big = c.crop ? Math.max(1 / c.crop.w, 1 / c.crop.h) : 1, side = (c.crop?.turn ?? 0) % 2 === 1;
-      const pw = Math.min(this.room, (side ? lh : lw) * big), ph = Math.min(this.room, (side ? lw : lh) * big);
-      sceneT = f.sub ? this.nested(f.sub.p, f.sub.t, pw, ph) : this.scene(f, pw, ph);
+    if (f.scene || f.sub) { // drawn whole and in its own shape, so large that the part of it that shows has as many points as it needs
+      const z = Math.min((box.w * q) / box.cw, this.room / Math.max(sw, sh));
+      sceneT = f.sub ? this.nested(f.sub.p, f.sub.t, sw * z, sh * z) : this.scene(f, sw * z, sh * z);
       tex = sceneT?.tex ?? null;
     }
     if (tex && f.mix !== undefined) {
@@ -355,7 +364,7 @@ export class Compositor {
     const l: Layer = { w: box.w, h: box.h, pic: null, from: sceneT, make: { tex, w: lw, h: lh, c: this.o.original ? {} : c, str, big: !!this.o.fine && dense < 0.87, extra: {
       uMap: pictureMap(part, sw, sh, { ...look, rot: f.rot, mirror: f.mirror }), uGain: f.gain ?? 0, uPoints: [f.w * (f.real ?? 1), f.h * (f.real ?? 1)],
       ...(tex2 ? { uTex2: tex2, uMix: mix } : {}),
-      ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
+      ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: keyOf(c.chroma) } : {}),
     } } };
     if (f.cut && !this.o.original) this.cutting(l, c, f.cut, pictureMap(part, sw, sh, look), Math.max(sw, sh) / 1024, box);
     if (c.fx && !this.o.original && str > 0.002) for (const r of c.fx) l.pic = this.runFx(this.picture(l), str < 1 ? { ...r, amt: r.amt * str } : r, local, local / c.dur);
@@ -477,19 +486,21 @@ export class Compositor {
     // the outer corners are rounder than the picture's by the width of the border
     // drawn outlines keep their size and are widened evenly all round
     const outer: Mask | undefined = m && isDrawn(m) ? { ...m, feather: 0, x: (m.x * w) / ow, y: (m.y * h - foot / 2) / oh, w: (m.w * w) / ow, h: (m.h * h) / oh, round: b / oh } : m && { ...m, feather: 0, round: m.type === 'rect' ? Math.min(1, ((m.round * Math.min(w * m.w, h * m.h)) / 2 + b) / (Math.min(ow * m.w, oh * m.h) / 2)) : m.round };
+    // without a border the shadow is that of what can be seen: the picture may be see-through in places, or its green ground taken away
+    const bare = !b && !foot, own = m && isDrawn(m) ? { ...m, round: 0 } : mask;
     const at = (k: number, dy: number, qw: number, qh: number) => ({ cx: (tw * k) / 2, cy: (th / 2 + dy) * k, w: qw * k, h: qh * k });
     const out = g.target(Math.max(2, Math.round(tw * q)), Math.max(2, Math.round(th * q))), size = { W: out.w, H: out.h };
     g.clear(out);
     if (sh) {
       const k = q / 2, s = g.target(Math.max(2, Math.round(tw * k)), Math.max(2, Math.round(th * k)));
       g.clear(s);
-      this.quad(s, this.solid(), at(k, u, ow, oh), null, { W: s.w, H: s.h, mask: outer, tint: [0, 0, 0, 1], op: Math.min(1, sh / 100) });
+      this.quad(s, bare ? pic.tex : this.solid(), at(k, u, ow, oh), null, { W: s.w, H: s.h, mask: bare ? own : outer, tint: [0, 0, 0, 1], op: Math.min(1, sh / 100) });
       const soft = this.blur(s.tex, s.w, s.h, Math.max(2, 1.6 * u * k));
       this.quad(out, soft.tex, at(q, 0, tw, th), null, size);
       g.release(s, soft);
     }
-    if (b || foot) this.quad(out, this.solid(), at(q, 0, ow, oh), null, { ...size, mask: outer, tint: [...hex(c.edge!.c), 1] });
-    this.quad(out, pic.tex, at(q, -foot / 2, w, h), null, { ...size, mask: m && isDrawn(m) ? { ...m, round: 0 } : mask });
+    if (!bare) this.quad(out, this.solid(), at(q, 0, ow, oh), null, { ...size, mask: outer, tint: [...hex(c.edge!.c), 1] });
+    this.quad(out, pic.tex, at(q, -foot / 2, w, h), null, { ...size, mask: own });
     return { pic: out, w: tw, h: th };
   }
 

@@ -14,6 +14,8 @@ interface Slot {
   ver: number;
   /** Time in the file of the picture on show, where the browser tells. */
   at?: number;
+  /** That picture follows the one shown before it in the file. After a jump it does not, and the two must not fade into each other. */
+  after?: boolean;
   seeking: boolean; next: number | null;
   /** Nothing usable for this clip yet. */
   fresh: boolean;
@@ -96,7 +98,7 @@ export class LiveFrames {
       if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
       if (m.cut) f.cut = cutAt(m, s.at ?? s.el.currentTime);
       // the coming picture is already here, so the fade runs one picture behind
-      if (m.smooth && this.playing && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
+      if (m.smooth && this.playing && s.after && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
       return f;
     }
     if (s?.fresh && s.last?.key === 'v:' + m.id) return { ...s.last, src: undefined, exact: false };
@@ -209,7 +211,8 @@ export class LiveFrames {
     const s: Slot = { el, asset: '', item: '', ver: 0, seeking: false, next: null, fresh: true, used: 0, broken: false };
     const news = () => { s.ver++; if (el.paused) this.redraw(); };
     const loop = (_: number, meta?: { mediaTime: number }) => {
-      s.at = meta?.mediaTime;
+      const at = meta?.mediaTime, last = s.at;
+      if (at !== last) { s.after = at !== undefined && last !== undefined && at > last && at < last + 8 / (assetOf(s.asset)?.fps ?? 30); s.at = at; }
       if (s.asked && !el.paused) { const d = (performance.now() - s.asked) / 1000; s.asked = 0; if (d < 0.6) this.lag += (clamp(d, 0.02, 0.3) - this.lag) * 0.3; }
       news();
       el.requestVideoFrameCallback!(loop);
@@ -238,6 +241,7 @@ export class LiveFrames {
     if (s.seeking) { s.next = t; return; }
     if (Math.abs(el.currentTime - t) < 0.012 && el.readyState >= 2) { if (s.fresh) { s.fresh = false; s.ver++; this.redraw(); } return; }
     s.seeking = true;
+    s.after = false;
     s.next = null;
     el.currentTime = t + 0.0005;
   }
