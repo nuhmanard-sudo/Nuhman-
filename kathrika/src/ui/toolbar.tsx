@@ -9,6 +9,7 @@ import { chooseFiles } from './files';
 import { addArea, addSplitScreen, addText, copySel, deleteSel, detachSel, freezeSel, reverseSel, shiftClip, splitHere, stackLayer, toggleLayer } from './actions';
 import { apartSel, combineSel, copyItems, copyLook, flag, groupSel, markHere, pasteItems, splitEverything, startChoosing, trimTo } from './arrange';
 import { Icon, type IconName } from './icons';
+import { MAX_CELLS } from '@/engine/collage';
 import { t, type Str } from './i18n';
 import { openCombined, syncSel } from './jobs';
 import { PICTURES } from './actions';
@@ -36,7 +37,7 @@ const root = (): Tool[] => [
   open('add', 'canvas', 'canvas', 'canvas'), open('add', 'bg', 'background', 'canvas', 'bg'),
   // what fewer people need comes after what everybody needs
   open('add', 'brush', 'draw', 'draw'), tool('add', 'area', 'hide_area', addArea),
-  ...(project.value?.collage ? [open('add', 'collage', 'collage', 'collage')] : when(!project.value?.photo, tool('add', 'collage', 'split_screen', async () => void addSplitScreen(await chooseFiles(PICTURES))))),
+  ...(project.value?.collage ? [open('add', 'collage', 'collage', 'collage')] : when(!project.value?.photo, tool('add', 'collage', 'split_screen', async () => void addSplitScreen(await chooseFiles(PICTURES, MAX_CELLS))))),
   tool('order', 'flag', 'marker', markHere, { on: marked.value }),
   tool('order', 'select', 'select_many', startChoosing),
   ...when(clipboard.value, tool('order', 'paste', 'paste', pasteItems)),

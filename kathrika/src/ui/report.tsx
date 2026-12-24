@@ -9,7 +9,8 @@ import { bitrateFor, sizeFor } from '@/engine/export/export';
 import { waysFor } from '@/engine/export/ways';
 import { db, durable, waiting } from '@/lib/db';
 import { notes, type Note } from '@/lib/notes';
-import { canShare, copyText, ends, hosted, native, pickedFrom, room, saveFile, shareFile } from '@/platform';
+import { canShare, copyText, ends, hosted, native, photosBridge, pickedFrom, room, saveFile, shareFile } from '@/platform';
+import { right, seeRight } from './files';
 import { trial, trialFacts } from '@/trial/trial';
 import { adFacts } from './ads';
 import { Icon } from './icons';
@@ -65,6 +66,8 @@ async function facts(): Promise<string> {
   };
   await soon(lookForModels(), 2000);
   const from = (await soon(pickedFrom(), 2000)) ?? '';
+  await soon(seeRight(), 2000);
+  const own = photosBridge() ? right.peek()?.access : undefined;
   // the projects too: when the storage itself is stuck, which is when somebody needs this report, it must come all the same
   const [stored, kept, phone, writes, closed, found] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), films(), soon(ends()), soon(db.all<Project>('projects'))]), all = found ?? [];
   const p = whole() ?? [...all].sort((a, b) => b.updated - a.updated)[0], faults = notes('fault'), made = notes('film'), starts = notes('start');
@@ -78,7 +81,7 @@ async function facts(): Promise<string> {
     ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     ...(speechFacts() ? [`Captions from speech: ${speechFacts()}`] : []),
-    ...(from ? [`Photos and videos: ${prefs.peek().pick === 'android' ? "Android's picker, as chosen in the settings; otherwise " : ''}${from}`] : []),
+    ...(from ? [`Photos and videos: ${prefs.peek().from === 'android' ? "Android's picker, as chosen in the settings; otherwise " : prefs.peek().from === 'app' && own && own !== 'none' ? `the app's own gallery, which ${{ all: 'may see all of them', some: 'sees those that were picked for it', no: 'may not see them' }[own]}; otherwise ` : ''}${from}`] : []),
     `Projects: ${found ? all.length : 'no answer from the storage'}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
     ...(trial.peek() ? ['', `Test of this phone, ${when(trial.peek()!.at)}`, ...trialFacts()] : []),
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),

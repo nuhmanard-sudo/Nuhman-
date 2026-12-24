@@ -1143,18 +1143,18 @@ FLOWS.fetched = async () => {
   check(await page.locator('.seg', { hasText: 'Android\'s picker' }).locator('button').evaluateAll((l) => l.length === 2 && l.every((e) => e.scrollWidth <= e.clientWidth + 1)), 'both choices can be read in full');
   await page.goBack(); await page.waitForSelector('.hero');
   check(await asks(() => page.click('.hero')) === 'image/*,video/*,.picker (several)', 'who likes Android\'s own picker better gets it, after saying so in the settings');
-  await u.S((S) => S.setPref({ pick: 'gallery' }));
+  await u.S((S) => S.setPref({ from: 'gallery' }));
   check(await asks(() => page.click('.hero')) === 'image/*,video/* (several)', 'and the gallery again afterwards');
   // Some galleries hand over one file a visit, too few for a collage or a split screen. The app says then where several can be taken
   const one = async () => { await u.wait(700); const said = await page.locator('.toast').count() ? await page.locator('.toast').innerText() : ''; for (let i = 0; i < 80 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } return said; };
   await u.files(['photo.jpg'], () => u.press('Collage')); await page.waitForSelector('.ed');
   let said = await one();
   check(/^This needs two or more files/.test(said) && !(await u.project()).collage, 'a collage that gets one file says that it needs more, and where several can be taken', said || 'not a word');
-  await u.back(); await u.S((S) => S.setPref({ pick: 'android' }));
+  await u.back(); await u.S((S) => S.setPref({ from: 'android' }));
   await u.files(['photo.jpg'], () => u.press('Collage')); await page.waitForSelector('.ed');
   said = await one();
   check(said === '', 'and nothing of the kind with Android\'s picker, which takes several', said);
-  await u.back(); await u.S((S) => S.setPref({ pick: 'gallery' }));
+  await u.back(); await u.S((S) => S.setPref({ from: 'gallery' }));
   await u.files(['count.mp4'], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); await u.wait(400);
   await u.files(['phone.mov'], () => u.tool('Split screen')); await u.until((S) => S.project.value.main.length === 2);
   said = await one();
@@ -1220,8 +1220,12 @@ FLOWS.templates = async () => {
   await page.locator('.tgrid .tcard').first().click(); await page.waitForSelector('.tview'); await u.wait(1500); await u.shot('preview');
   const play = await u.S((S) => S.thePlayer().time.value);
   check(play > 0.2, 'the preview plays', `${play.toFixed(1)}s after ${Date.now() - t0} ms`);
-  const slots = await page.locator('.tview footer .tx').count();
-  if (slots) await u.files(['count.mp4', 'photo.jpg'], () => page.locator('.tview .btn.pri').click()); else await page.locator('.tview .btn.pri').click();
+  const slots = await page.locator('.tview footer .tx').count(), places = slots ? await page.locator('.tview .hint').innerText() : '';
+  if (slots) {
+    const [f] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.tview .btn.pri').click()]);
+    check(f.isMultiple() === /·\s*\d/.test(places), 'a template asks for one file when it has room for one, and for several when it has more', `${places}: ${f.isMultiple()}`); // others would be lost without a word
+    await f.setFiles((f.isMultiple() ? ['count.mp4', 'photo.jpg'] : ['count.mp4']).map((x) => c.at(x)));
+  } else await page.locator('.tview .btn.pri').click();
   await page.waitForSelector('.ed .tl'); await u.wait(900); await u.shot('filled');
   const p = await u.project(), own = [...p.main, ...p.layers].filter((m) => m.kind === 'media' && !m.asset.includes(':'));
   check(!slots || own.length > 0, 'own clips fill the places', `${p.name}: ${own.length}`);
@@ -1584,6 +1588,151 @@ FLOWS.online = async () => {
   let re = 0, im = 0; for (let i = 48000; i < 96000; i++) { re += wave[i] * Math.cos((2 * Math.PI * 220 * i) / 48000); im += wave[i] * Math.sin((2 * Math.PI * 220 * i) / 48000); }
   check((2 * Math.hypot(re, im)) / 48000 > 0.02, 'the songs are in the file', ((2 * Math.hypot(re, im)) / 48000).toFixed(3));
   u.errors = u.errors.filter((e) => !/CORS|ERR_FAILED|ERR_INTERNET|net::|NetError/.test(e)); // the two refusals above
+  return u;
+};
+
+/* ---- the app's own gallery (gallery.tsx), on a phone that is played here: its photos and videos, its folders, and an owner who allows all of it, some of it or nothing */
+FLOWS.gallery = async () => {
+  const u = await phone('gallery'), { page, check } = u, film = readFileSync(c.at('count.mp4'));
+  await page.route(/\/_capacitor_content_\//, (r) => r.fulfill({ body: film, contentType: 'video/mp4' }));
+  await page.addInitScript(() => {
+    const none = async () => ({}), was = JSON.parse(localStorage.getItem('t') ?? '{}'), n = was.n ?? 20000, wait = (ms) => new Promise((r) => setTimeout(r, ms)), FOLD = ['Camera', 'WhatsApp Video', 'ഓണം', 'Download'];
+    // every third is a video of 10 to 39 seconds; most lie in the camera's folder
+    const all = Array.from({ length: n }, (_, i) => ({ id: `${i % 3 ? 'i' : 'v'}${50000 - i}`, secs: i % 3 ? -1 : 10 + (i % 30), at: 1798140000 - i * 3000, folder: i % 4 === 3 ? 1 + ((i >> 2) % 3) : 0 }));
+    const t = (window.T = { right: was.right ?? { access: 'no' }, answers: was.answers ?? [], calls: [], small: [], broken: false, all, fails: new Set() }), c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = c.height = 8;
+    const seen = (kinds, folder) => (t.right.access === 'some' ? all.slice(0, 4) : all).filter((q) => (kinds === 'all' || (kinds === 'video') === (q.secs >= 0)) && (!folder || `f${q.folder}` === folder));
+    const paint = (id) => { x.fillStyle = `hsl(${(+id.slice(1) * 47) % 360} 60% 50%)`; x.fillRect(0, 0, 8, 8); return c.toDataURL('image/jpeg').split(',')[1]; };
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (a) => location.origin + a.replace('content:/', '/_capacitor_content_'), Plugins: {
+      Kathrika: { tick: none, awake: none, leave: async () => { t.calls.push('leave'); return {}; }, given: async () => ({ files: [] }), pictures: async () => ({ says: 'com.sec.android.gallery3d, asked for files' }), addListener: () => {} },
+      KathrikaPhotos: {
+        access: async () => t.right, settings: async () => { t.calls.push('settings'); return {}; }, ask: async () => { t.calls.push('ask'); await wait(60); t.right = t.answers.shift() ?? { access: 'all' }; return t.right; },
+        list: async (o) => { t.calls.push(`list ${o.kinds} ${o.folder || '-'} ${o.from}`); await wait(20); if (t.broken) throw new Error('the list is broken'); const l = seen(o.kinds, o.folder), p = l.slice(o.from, o.from + o.count); return { all: l.length, ids: p.map((q) => q.id), secs: p.map((q) => q.secs), at: p.map((q) => q.at) }; },
+        folders: async ({ kinds }) => ({ folders: FOLD.map((name, i) => { const l = seen(kinds, `f${i}`); return { id: `f${i}`, name, n: l.length, cover: l[0]?.id }; }).filter((f) => f.n) }),
+        small: async ({ id, side }) => { t.small.push(id); t.side = side; await wait(15); if (t.fails.has(id)) throw new Error('no picture of it'); return { data: paint(id) }; },
+        large: async ({ id, side }) => { t.calls.push(`large ${id} ${side}`); return { data: paint(id) }; },
+      },
+    } };
+  });
+  const set = async (o) => { await page.goto(s.url + '/'); await page.evaluate((o) => localStorage.setItem('t', JSON.stringify(o)), o); await u.home(); };
+  const calls = () => page.evaluate(() => T.calls), tile = (i) => page.locator('.gt-b').nth(i), text = async (at) => (await page.locator(at).innerText()).replace(/\s+/g, ' ').trim();
+  /** What the page asks the phone for, and what it gets. */
+  const gives = async (list, act) => { const [f] = await Promise.all([page.waitForEvent('filechooser'), act()]), a = await f.element().evaluate((e) => `${e.accept}${e.multiple ? ' (several)' : ''}`); await f.setFiles(list.map((x) => c.at(x))); return a; };
+  const add = () => page.locator('.gal-f .btn.pri').click();
+
+  // the first time: what for, before the phone asks anything, and a way without it
+  await set({ answers: [{ access: 'no' }, { access: 'no', never: true }] });
+  await page.click('.hero'); await page.waitForSelector('.gal-m .btn.pri'); await u.wait(200); await u.shot('why');
+  check(/^Your photos and videos, right here .*They stay on the phone, and only what you choose goes into your video\. Allow Or choose without allowing it: Phone's gallery Files$/.test(await text('.gal-m')) && !(await calls()).length, 'before anything is asked, the app says what it wants to show and that there is another way', `${await text('.gal-m')} ${await calls()}`);
+  check(await gives(['count.mp4'], () => u.press("Phone's gallery")) === 'image/*,video/* (several)', "the phone's own gallery opens without any permission"); await page.waitForSelector('.ed .it.m'); await u.back();
+  await page.click('.hero'); check(await gives(['photo.jpg'], () => u.press('Files')) === 'image/*,video/*,.files (several)', 'and so does the file browser'); await page.waitForSelector('.ed .it.m'); await u.back();
+  await page.click('.hero'); await u.press('Allow'); await u.wait(300);
+  check(await page.locator('.gal-m .btn.pri').innerText() === 'Allow' && !(await page.locator('.gt').count()), 'refused once, it can be allowed later');
+  await u.press('Allow'); await page.waitForSelector('.gal-m .btn.pri:has-text("Open the settings")'); await u.shot('never');
+  check(/The phone does not ask any more/.test(await text('.gal-m')), 'refused for good, it says so'); await u.press('Open the settings');
+  check((await calls()).join() === 'ask,ask,settings', "and leads to the phone's settings", (await calls()).join());
+  await page.evaluate(() => { T.right = { access: 'all' }; document.dispatchEvent(new Event('visibilitychange')); }); await page.waitForSelector('.gt img');
+  check(true, 'allowed there, everything is shown as soon as the app is back');
+
+  // twenty thousand of them
+  await u.until(async () => window.T.calls.some((c) => c.startsWith('list all - 16'))); await u.wait(400); await u.shot('grid');
+  const grid = await page.evaluate(() => { const l = [...document.querySelectorAll('.gt')], b = document.querySelector('.gal-s'), r = l[0].getBoundingClientRect(); return { tiles: l.length, pictures: document.querySelectorAll('.gt img').length, tall: b.scrollHeight, wide: b.scrollWidth - b.clientWidth, first: l[0].querySelector('button').ariaLabel, side: Math.round(r.width), asked: T.small.length, px: T.side }; });
+  check(grid.tiles < 60 && grid.pictures === grid.tiles && grid.asked < 60 && Math.abs(grid.tall - Math.ceil(20000 / 3) * (grid.side + 3)) < 6700 && !grid.wide, 'twenty thousand photos and videos: only those on the screen are there, and only their pictures are asked for', JSON.stringify(grid));
+  check(/^Video, 00:10, (2\d December|December 2\d)$/.test(grid.first), 'the newest comes first, with its kind, its length and its day', grid.first);
+  await page.evaluate(() => { T.small.length = 0; }); // a long way in one pull: what flies past is not asked for
+  const bar = await page.locator('.gal-h').evaluate((e) => { document.querySelector('.gal-s').scrollTop = 1; return new Promise((r) => setTimeout(() => { const b = e.getBoundingClientRect(); r([b.x + b.width - 8, b.y + 20]); }, 300)); });
+  await page.mouse.move(...bar); await page.mouse.down(); for (let i = 1; i <= 30; i++) await page.mouse.move(bar[0], bar[1] + i * 12); await u.shot('pulled'); const month = await page.locator('.gal-h b').textContent(); await page.mouse.up(); await u.wait(900);
+  const far = await page.evaluate(() => ({ top: document.querySelector('.gal-s').scrollTop, asked: T.small.length, now: [...document.querySelectorAll('.gt img')].length, tiles: document.querySelectorAll('.gt').length, on: document.querySelector('.gal-h').classList.contains('on') }));
+  check(far.top > 200000 && far.asked < 330 && far.now === far.tiles && /^[A-Z][a-z]+ 202[4-6]$/.test(month), 'the handle at the side goes through years in one pull, says which month it is, and of what flies past only a little is asked for', JSON.stringify({ ...far, month }));
+  // the phone is turned there, and back: the list has other columns then
+  const onTop = () => page.evaluate(() => {
+    const b = document.querySelector('.gal-s').getBoundingClientRect(), at = (x, y) => document.elementFromPoint(b.x + x, b.y + y)?.closest('.gt'), e = at(20, 20), row = e ? e.getBoundingClientRect().width + 3 : 0, m = e && new DOMMatrix(getComputedStyle(e).transform);
+    return { n: e ? Math.round(m.m42 / row) * Math.round((b.width + 3) / row) + Math.round(m.m41 / row) : -1, cols: e ? Math.round((b.width + 3) / row) : 0, below: !!at(b.width / 2, b.height - 10) };
+  });
+  const size = page.viewportSize(), up = await onTop(); await page.setViewportSize({ width: size.height, height: size.width }); await u.wait(400); const over = await onTop(); await page.setViewportSize(size); await u.wait(400); const again = await onTop();
+  check(up.n > 1000 && over.cols > up.cols && over.below && again.below && Math.abs(over.n - up.n) < over.cols && Math.abs(again.n - up.n) < over.cols, 'when the phone is turned, the same ones stay in sight', JSON.stringify([up, over, again]));
+
+  // choosing, in the order of the taps
+  await page.evaluate(() => { document.querySelector('.gal-s').scrollTop = 0; }); await u.wait(400);
+  for (const i of [3, 1, 0, 1, 2]) { await tile(i).click(); await u.wait(60); }
+  const order = await page.evaluate(() => [...document.querySelectorAll('.gt.on')].map((e) => `${e.querySelector('.gt-n').textContent}:${e.querySelector('button').ariaLabel.split(',')[0]}`));
+  check(order.join() === '2:Video,3:Photo,1:Video' && await page.locator('.gal-c button').count() === 3, 'what is tapped gets its number, and tapped again it is out and the others move up', order.join()); await u.shot('chosen');
+  check(await text('.gal-f > div:last-child') === '3 chosen · 00:23 Add (3)', 'below stands how many and how long', await text('.gal-f > div:last-child'));
+  const want3 = await gives(['phone.mov', 'count.mp4', 'photo.jpg'], add); await page.waitForSelector('.ed .it.m'); await u.wait(500);
+  check(want3 === 'image/*,video/*,.here-v49997,.here-v50000,.here-i49998 (several)', 'the phone is asked for exactly these, in that order', want3);
+  const names = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return S.project.value.main.map((i) => assetOf(i.asset).name).join(); });
+  check(names === 'phone,count,photo' && !(await page.locator('.gal').count()), 'and they follow each other on the timeline', names);
+
+  // kinds and folders, and what was open the last time
+  await page.locator('.plus').first().click(); await page.locator('.sheet .from .btn').first().click(); await page.waitForSelector('.gt img');
+  const tab = async (name) => { await page.locator('.gal .seg button', { hasText: name }).click(); await u.wait(300); };
+  await tab('Videos');
+  check((await page.locator('.gt-b').evaluateAll((l) => l.map((e) => e.ariaLabel.split(',')[0]))).every((x) => x === 'Video'), 'videos alone');
+  await page.click('.gal-t'); await u.wait(250); await u.shot('folders');
+  const rows = await page.locator('.gal-r').evaluateAll((l) => l.map((e) => `${e.querySelector('b').textContent} ${e.querySelector('small').textContent}`));
+  check(rows.join('|') === 'All 20000|Camera 15000|WhatsApp Video 1667|ഓണം 1667|Download 1666', 'the folders of the phone, with how much is in them', rows.join('|'));
+  await page.locator('.gal-r', { hasText: 'WhatsApp' }).click(); await u.wait(300);
+  check((await calls()).includes('list video f1 0') && await text('.gal-t') === 'WhatsApp Video', 'one of them, still with videos alone', `${(await calls()).slice(-2)}, ${await text('.gal-t')}`);
+  await page.locator('.gal header .ib').click(); await page.locator('.sheet .from .btn').first().click(); await page.waitForSelector('.gt img');
+  check(await text('.gal-t') === 'WhatsApp Video' && await page.locator('.gal .seg .on').innerText() === 'Videos', 'the next time it opens where one was');
+  await page.click('.gal-t'); await page.locator('.gal-r').first().click(); await tab('All');
+
+  // one of them, large
+  await u.hold(tile(1)); await page.waitForSelector('.gal-p img'); await u.wait(200); await u.shot('large');
+  check((await calls()).some((x) => x === 'large i49999 1600'), 'held, a photo opens large');
+  await u.press('Choose', page.locator('.gal-p')); check(await page.locator('.gt.on').count() === 1 && !(await page.locator('.gal-p').count()), 'and can be chosen there');
+  await page.locator('.gt-l').first().click(); await page.waitForSelector('.gal-p video'); await page.waitForFunction(() => document.querySelector('.gal-p video').currentTime > 0.2, null, { timeout: 15000 });
+  check(/\/_capacitor_content_\/media\/external\/video\/media\/50000$/.test(await page.locator('.gal-p video').getAttribute('src')), 'a video plays from where it lies on the phone'); await u.shot('playing');
+  // the back button closes one thing at a time
+  const open = () => page.evaluate(() => ['.gal-p', '.gal-l', '.gal', '.sheet', '.ed'].filter((x) => document.querySelector(x)).join(' ')), seen = [await open()];
+  await page.goBack(); await u.wait(200); seen.push(await open()); await page.click('.gal-t'); await page.goBack(); await u.wait(200); seen.push(await open()); await page.goBack(); await u.wait(200); seen.push(await open());
+  check(seen.join(' | ') === '.gal-p .gal .sheet .ed | .gal .sheet .ed | .gal .sheet .ed | .sheet .ed', "the phone's back button closes one thing at a time", seen.join(' | '));
+
+  // a single one, and no more than can be used
+  await u.none(); await u.clip(0); await u.tool('Replace'); await page.locator('.sheet .from .btn').first().click(); await page.waitForSelector('.gt img');
+  check(!(await page.locator('.gt-n').count()), 'where one is wanted there are no numbers');
+  const single = await gives(['count.mp4'], () => tile(4).click()); await u.until((S) => !S.busy.value && !document.querySelector('.gal')); check(single === 'image/*,video/*,.here-i49996', 'and one tap takes it', single);
+  await u.none(); await u.back(); await u.press('Collage'); await page.waitForSelector('.gt img'); for (let i = 0; i < 11; i++) { await tile(i).click(); await u.wait(30); } await u.shot('limit');
+  check(/^9 \/ 9 chosen/.test(await text('.gal-f > div:last-child')) && await page.locator('.toast').innerText() === 'No more than 9 fit here', 'a collage takes nine, and says so', await text('.gal-f > div:last-child'));
+  await page.locator('.gal header .ib').click(); check(await page.locator('.hero').isVisible(), 'closed, nothing is taken');
+  // files that do not come
+  await page.click('.hero'); await page.waitForSelector('.gt img'); await tile(0).click(); await gives([], add); await page.waitForSelector('.toast:has-text("could not be opened")');
+  check(await page.locator('.gt.on').count() === 1, 'when the phone hands nothing over it says so, and what was chosen is still chosen');
+  // photos that web views cannot show are made anew by the phone, and many of them take a while (Shown.java): the page says that it is at work, and nobody has to wait for it
+  for (let i = 0; i < 40 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); }
+  const slow = async () => { const [f] = await Promise.all([page.waitForEvent('filechooser'), add()]); await page.waitForSelector('.busy'); return f; }, late = await slow(); await u.shot('making');
+  check(await page.evaluate(() => { const r = document.querySelector('.busy').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.busy'); }), 'while the phone needs time for the files, the page says that it is at work');
+  await u.press('Cancel', page.locator('.busy')); await late.setFiles([c.at('photo.jpg')]); await u.wait(500);
+  check(await page.locator('.gt.on').count() === 1 && !(await page.locator('.busy, .toast, .ed').count()), 'stopped, it is as before, and what comes too late is not used');
+  await slow(); await page.goBack(); await u.wait(200); check(await page.locator('.gt.on').count() === 1 && !(await page.locator('.busy').count()), "the phone's back button stops it as well");
+  await (await slow()).setFiles([c.at('photo.jpg')]); await page.waitForSelector('.ed .it.m'); check(!(await page.locator('.busy, .gal').count()), 'and when they come, they go into the video'); await u.back();
+
+  // only what the owner has picked for the app, a picture that cannot be made, a list that cannot be read
+  await set({ right: { access: 'some' }, answers: [{ access: 'all' }] }); await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(200); await u.shot('some');
+  check(await page.locator('.gt').count() === 4 && /^You see only what you have picked for Kathrika\. Change$/.test(await text('.gal-a')), 'who shows the app only some sees that, and how to change it', await text('.gal-a'));
+  await u.press('Change'); await u.until(() => document.querySelectorAll('.gt').length > 20); check(!(await page.locator('.gal-a').count()), 'and it can be all of them after that');
+  await page.locator('.gal header .ib').click(); await set({ right: { access: 'all' }, n: 7 }); await page.evaluate(() => { T.fails.add('i49999'); }); await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(300);
+  check(await page.locator('.gt').nth(1).locator('.gt-b > svg').count() === 1 && await page.locator('.gt').count() === 7, 'one without a picture shows what it is, and can be chosen like the others'); await page.locator('.gal header .ib').click();
+  await set({ right: { access: 'all' }, n: 0 }); await page.click('.hero'); await page.waitForSelector('.gal-m p'); check(/^Nothing is here Phone's gallery Files$/.test(await text('.gal-m')), 'an empty phone', await text('.gal-m')); await page.locator('.gal header .ib').click();
+  await page.evaluate(() => { T.broken = true; }); await page.click('.hero'); await page.waitForSelector('.gal-m p'); check(/could not be read\. Phone's gallery Files$/.test(await text('.gal-m')), 'a list that cannot be read, and the other ways', await text('.gal-m')); await page.locator('.gal header .ib').click();
+
+  // the settings, the privacy policy, the report
+  await u.press('Settings'); await page.waitForSelector('.page.set'); const from = page.locator('.seg', { hasText: "Android's picker" }); await from.scrollIntoViewIfNeeded(); await u.shot('setting');
+  check((await from.locator('button').allInnerTexts()).join() === "In the app,Gallery,Android's picker" && await from.locator('.on').innerText() === 'In the app', 'the settings offer all three ways');
+  await page.locator('details.pol summary').click(); check(/If you allow it, the app shows the photos and videos of this phone in its own gallery.*neither copies nor sends the others/.test(await text('details.pol')), 'the privacy policy says what the app may see');
+  await from.locator('button').nth(1).click(); await page.goBack(); await page.waitForSelector('.hero');
+  check(await gives(['photo.jpg'], () => page.click('.hero')) === 'image/*,video/* (several)', "who likes the phone's gallery better gets it"); await page.waitForSelector('.ed .it.m'); await u.back();
+  // an earlier version kept another word for that choice
+  await page.evaluate(() => localStorage.setItem('kathrika.prefs', JSON.stringify({ pick: 'android', photo: 5 }))); await u.home();
+  check(await gives(['photo.jpg'], () => page.click('.hero')) === 'image/*,video/*,.picker (several)' && await u.S((S) => S.prefs.value.photo) === 5, "who had chosen Android's picker before the update still gets it"); await page.waitForSelector('.ed .it.m'); await u.back();
+  await page.evaluate(() => localStorage.setItem('kathrika.prefs', JSON.stringify({ pick: 'gallery' }))); await u.home(); await page.click('.hero'); await page.waitForSelector('.gal'); check(true, "and what everybody had is the app's own gallery now"); await page.locator('.gal header .ib').click();
+
+  // a build that does not ask for any of this (kathrika.gallery=false)
+  await set({ right: { access: 'none' } }); await u.wait(300);
+  check(await gives(['photo.jpg'], () => page.click('.hero')) === 'image/*,video/* (several)', "without the right to look, the phone's gallery opens at once"); await page.waitForSelector('.ed .it.m'); await u.back();
+  await u.press('Settings'); await page.waitForSelector('.page.set'); await page.locator('details.pol summary').click();
+  check((await from.locator('button').allInnerTexts()).join() === "Gallery,Android's picker" && await from.locator('.on').innerText() === 'Gallery' && /The app sees only the photos and videos that you choose/.test(await text('details.pol')), 'and neither the settings nor the privacy policy speak of it');
+  u.errors = u.errors.filter((e) => !/the list is broken/.test(e));
   return u;
 };
 

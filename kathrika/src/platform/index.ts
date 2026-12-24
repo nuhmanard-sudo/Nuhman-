@@ -263,6 +263,28 @@ export interface AdBridge {
 /** Only the two phone apps have it. */
 export const adBridge = () => (cap()?.Plugins.KathrikaAds as unknown as AdBridge | undefined) ?? null;
 
+/** What the phone's owner lets the app see: all photos and videos, only those that they pick for it (since Android 14), or none yet. `none`: this build never asks (docs/PACKAGING.md, "The app's own gallery"). */
+export interface Right { access: 'all' | 'some' | 'no' | 'none'; /** They said no, and the phone does not ask again: only its settings help. */ never?: boolean }
+export type Kinds = 'all' | 'photo' | 'video';
+/** Photos and videos of the phone, newest first. A photo is called i and a number, a video v and a number: Android's own numbers for them. `all`: how many there are, also when only some of them are here. */
+export interface Lot { all: number; ids: string[]; /** How long each video is, in seconds. -1 for a photo. */ secs: number[]; /** When each was made or changed, in seconds since 1970. */ at: number[] }
+/** `cover` is the newest in it. */
+export interface Folder { id: string; name: string; n: number; cover: string }
+/**
+ * The phone's side of the app's own gallery (src/ui/gallery.tsx): PhotosPlugin.java. Only the Android app has it. On an iPhone Apple's picker opens inside the app, shows the
+ * whole library with its albums and needs no permission, and Apple asks apps to use that one. A web page cannot look into a phone at all.
+ */
+export interface PhotosBridge {
+  access(): Promise<Right>; ask(): Promise<Right>; settings(): Promise<unknown>;
+  list(o: { kinds: Kinds; folder: string; from: number; count: number }): Promise<Lot>;
+  folders(o: { kinds: Kinds }): Promise<{ folders: Folder[] }>;
+  /** A small square picture of it, or a large one of a photo, as a JPEG file in base64. */
+  small(o: { id: string; side: number }): Promise<{ data: string }>; large(o: { id: string; side: number }): Promise<{ data: string }>;
+}
+export const photosBridge = () => (cap()?.Plugins.KathrikaPhotos as unknown as PhotosBridge | undefined) ?? null;
+/** Where the page can play a video of the phone from. */
+export const playsAt = (id: string) => cap()?.convertFileSrc(`content://media/external/video/media/${id.slice(1)}`) ?? '';
+
 /** Keeps the screen on during long jobs. Returns the function that lets it sleep again. */
 export async function stayAwake(): Promise<() => void> {
   const k = cap()?.Plugins.Kathrika; // web views on older iPhones have no lock of their own

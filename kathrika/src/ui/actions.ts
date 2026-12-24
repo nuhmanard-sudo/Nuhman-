@@ -16,8 +16,8 @@ import { grabStill, reverseClip } from '@/engine/media/tools';
 import { stillCut } from '@/engine/cut/cut';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import type { Cue } from '@/lib/cues';
-import { haptic, native } from '@/platform';
-import { chooseFiles } from './files';
+import { haptic, native, photosBridge } from '@/platform';
+import { cameFrom, chooseFiles, right } from './files';
 import { lang, nameOf, t } from './i18n';
 import { openCombined, stillOf, working } from './jobs';
 import { busy, chooseMany, chooseNone, chosenIds, clipAtHead, edit, now, openProject, panel, prefs, project, say, seal, sel, selected, thePlayer } from './state';
@@ -123,8 +123,12 @@ function splitScreen(got: Asset[], p: { w: number; h: number; fps: number }): Me
   return newMedia(compIdOf(sub), len, { sub, fit: 'fill' });
 }
 const pictures = (l: Asset[]) => l.filter((a) => a.kind === 'video' || a.kind === 'image').slice(0, MAX_CELLS);
-/** A collage and a split screen need two files or more, and some galleries hand over one a visit. Then the person hears where several can be taken. */
-const onlyOne = (files: File[]) => { if (files.length === 1 && native() === 'android' && prefs.peek().pick === 'gallery') say('pick_one', undefined, 8000); };
+/** A collage and a split screen need two files or more, and some phones' galleries hand over one a visit. Then the person hears where several can be taken. */
+const onlyOne = (files: File[]) => {
+  if (files.length !== 1 || native() !== 'android') return;
+  if (cameFrom() === 'app') say('pick_two', undefined, 6000);
+  else if (cameFrom() === 'gallery') say(t('pick_one').replace('{w}', t(photosBridge() && right.peek()?.access !== 'none' ? 'pick_app' : 'pick_android')), undefined, 8000);
+};
 export async function newCollage(files: File[]) {
   const got = pictures(await importAll(files)), still = got.every((a) => a.kind === 'image');
   if (!got.length) return;

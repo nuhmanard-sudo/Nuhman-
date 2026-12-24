@@ -14,6 +14,8 @@ import { loadMyFonts } from './ui/fontstore';
 import { cutRules, cutting } from './ui/cutting';
 import { exporting, leaveExport } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
+import { seeRight, wanted } from './ui/files';
+import { leaveGallery } from './ui/gallery';
 import { emptyOldBin } from './ui/projects';
 import { receive } from './ui/receive';
 import { reporting } from './ui/report';
@@ -46,6 +48,7 @@ function fitScreen() {
 function backButton() {
   const back = (): boolean => {
     if (ask.peek()) { ask.peek()!.done(null); ask.value = null; return true; }
+    if (wanted.peek()) { leaveGallery.peek()?.(); return true; }
     if (reporting.peek()) { reporting.value = false; return true; }
     if (sharing.peek()) { sharing.value = null; return true; }
     if (filming.peek()) { leaveCamera.peek()?.(); return true; }
@@ -78,6 +81,7 @@ roomRules({ giveUp: dropCopies, left: async () => (await room())?.free, reserve:
 setTimeout(() => void reserve().catch(() => {}), 8000);
 void loadAssets().then(() => { onGiven(receive); return emptyOldBin(); });
 void loadMyFonts();
+void seeRight();
 void keepStorage();
 void clearFilms(native() ? 0 : 864e5); // in a browser another window may be showing one
 render(<App />, document.getElementById('app')!);
@@ -86,7 +90,7 @@ const light = computed(() => prefs.value.light), sharp = computed(() => prefs.va
 // a speech model takes most of the memory a page may have: nothing else is begun beside it
 dutyIs(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() ? 'stop' : cutting.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
 needsScreen(isIOS);
-cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() || document.hidden ? 'stop' : thePlayer()?.playing.peek() ? 'wait' : ''));
+cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() || document.hidden ? 'stop' : wanted.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
 effect(() => { void screen.value; void exporting.value; void filming.value; void reporting.value; hush(); });
 effect(() => { void useLight(light.value); });
 effect(() => useFiles(sharp.value));

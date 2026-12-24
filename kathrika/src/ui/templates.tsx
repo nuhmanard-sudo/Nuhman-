@@ -106,7 +106,7 @@ function TemplateView({ d }: { d: TemplateDef }) {
         <p class="hint">{clock(end)}{d.slots ? ` · ${d.slots === 1 ? t('slot_hint') : `${d.slots} ${t('slots_hint')}`}` : ''}</p>
         <button type="button" class="btn pri big" onClick={async () => {
           if (!d.slots) return start([]);
-          const files = await chooseFiles(PICTURES);
+          const files = await chooseFiles(PICTURES, d.slots);
           if (!files.length) return;
           const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
           if (got.length) start(got);

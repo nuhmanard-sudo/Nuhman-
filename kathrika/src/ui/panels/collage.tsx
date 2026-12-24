@@ -36,7 +36,7 @@ export function CollagePanel() {
   const setLen = (d: number) => edit((q) => ({ ...q, layers: q.layers.map((l) => (l.kind === 'media' && l.cell !== undefined ? { ...l, dur: d } : l)) }));
   return (
     <Sheet title={t('collage')} tabs={<Seg opts={[['layout', t('layouts')], ['space', t('spaces')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}
-      extra={<button type="button" class="ib" aria-label={t('add_clip')} disabled={items.length >= MAX_CELLS} onClick={async () => void addCells(await chooseFiles(p.photo ? 'image/*' : PICTURES))}><Icon n="plus" s={22} /></button>}>
+      extra={<button type="button" class="ib" aria-label={t('add_clip')} disabled={items.length >= MAX_CELLS} onClick={async () => void addCells(await chooseFiles(p.photo ? 'image/*' : PICTURES, MAX_CELLS - items.length))}><Icon n="plus" s={22} /></button>}>
       {tab.value === 'layout' ? (
         <>
           <div class="grid lays">{layoutsFor(items.length).map((d) => <Cell key={d.id} on={c.id === d.id} onClick={() => set({ id: d.id })}><LayoutIcon def={d} w={p.w} h={p.h} /></Cell>)}</div>

@@ -1,7 +1,7 @@
 /** Settings, storage, backups, and who made what. */
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { native, room } from '@/platform';
+import { native, photosBridge, room } from '@/platform';
 import { version } from '../../package.json';
 import { assets, type Asset } from '@/engine/media/assets';
 import { lightSize } from '@/engine/media/light';
@@ -11,6 +11,7 @@ import { fonts } from '@/engine/text/fonts';
 import { MAKER } from '@/data/maker';
 import { adChoices, adState, wakeAds } from './ads';
 import { size } from './clock';
+import { right } from './files';
 import { myFonts } from './fontstore';
 import { Icon, Logo } from './icons';
 import { appName, lang, setLang, t } from './i18n';
@@ -32,12 +33,15 @@ const CREDITS: [string, string][] = [
   ['Koyal Malayalam ASR 120M, Adalat AI', 'CC BY 4.0'], ['Shruti, Udgam Labs (from Cactus Whistle)', 'Apache 2.0'], ['ONNX Runtime, onnx-asr', 'MIT'],
 ];
 
+/** Whether this app can show the phone's photos and videos itself, once it is allowed to: only the Android app, and only a build that asks for it. */
+const ownGallery = () => !!photosBridge() && right.value?.access !== 'none';
+
 /** The privacy policy. Both stores want it inside the app under this very name, as well as on a web page of the maker's. */
 function Privacy({ ads }: { ads: boolean }) {
   return (
     <details class="pol">
       <summary>{t('privacy')}</summary>
-      {(['pp_stay', 'pp_pick', 'pp_online', 'pp_speech', 'pp_share'] as const).map((k) => <p key={k}>{t(k)}</p>)}
+      {(['pp_stay', ownGallery() ? 'pp_pick_here' : 'pp_pick', 'pp_online', 'pp_speech', 'pp_share'] as const).map((k) => <p key={k}>{t(k)}</p>)}
       {/* an iPhone's own backup takes the app's files along; on Android the app keeps them out of Google's (allowBackup is off) */}
       <p>{t(native() ? 'pp_keep' : 'pp_keep_web')}{native() === 'ios' && ` ${t('pp_keep_ios')}`}</p>
       {ads && <p>{t('pp_ads')}</p>}
@@ -75,8 +79,8 @@ export function SettingsPage() {
         <PreviewQuality />
         {native() === 'android' && <>
           <div class="fl"><span>{t('pick_from')}</span></div>
-          <Seg opts={[['gallery', t('gallery')], ['android', t('pick_android')]]} value={p.pick} onPick={(pick) => setPref({ pick })} />
-          <p class="hint">{t('pick_hint')}</p>
+          <Seg opts={[...(ownGallery() ? [['app', t('pick_app')] as const] : []), ['gallery', t('gallery')], ['android', t('pick_android')]]} value={p.from === 'app' && !ownGallery() ? 'gallery' : p.from} onPick={(from) => setPref({ from })} />
+          <p class="hint">{t(ownGallery() ? 'pick_hint_app' : 'pick_hint')}</p>
         </>}
         <Toggle label={t('light_on')} hint={`${t('light_hint')}${copies.value ? ` ${t('light_now')}: ${size(copies.value)}` : ''}`} on={p.light} onSet={(light) => { setPref({ light }); if (!light) copies.value = 0; }} />
         <button type="button" class="li" onClick={() => { screen.value = 'langs'; }}><Icon n="globe" s={21} /><span>{t('langs')}<small>{tabs.value.map((x) => x.name).join(' · ')}</small></span><Icon n="next" s={18} /></button>

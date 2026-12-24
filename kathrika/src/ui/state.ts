@@ -62,11 +62,13 @@ export interface Prefs {
   langs: string[]; ownLangs: OwnLang[];
   /** The name under the person's own templates. */
   maker: string;
-  /** Where the Android app looks for photos and videos: in the gallery that came with the phone, or in Android's own picker. */
-  pick: 'gallery' | 'android';
+  /** Where the Android app looks for photos and videos: in its own gallery, in the one that came with the phone, or in Android's own picker. */
+  from: 'app' | 'gallery' | 'android';
 }
-const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, light: true, preview: 'auto', langs: [], ownLangs: [], maker: '', pick: 'gallery' };
-export const prefs = signal<Prefs>((() => { try { return { ...PREFS, ...JSON.parse(localStorage.getItem('kathrika.prefs') ?? '{}') }; } catch { return PREFS; } })());
+const PREFS: Prefs = { snap: true, guide: 'off', photo: 3, light: true, preview: 'auto', langs: [], ownLangs: [], maker: '', from: 'app' };
+/** Before the app had a gallery of its own, the choice was between the other two and called `pick`. Only Android's picker was ever chosen on purpose: the phone's gallery was what everybody had. */
+const known = ({ pick, ...p }: Partial<Prefs> & { pick?: string }): Prefs => ({ ...PREFS, ...(pick === 'android' && { from: 'android' as const }), ...p });
+export const prefs = signal<Prefs>((() => { try { return known(JSON.parse(localStorage.getItem('kathrika.prefs') ?? '{}')); } catch { return PREFS; } })());
 export function setPref(d: Partial<Prefs>) { prefs.value = { ...prefs.peek(), ...d }; try { localStorage.setItem('kathrika.prefs', JSON.stringify(prefs.peek())); } catch { /* only for now, then */ } }
 
 /** Copied items. Kept on the phone, so they can be put into another project. */

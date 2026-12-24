@@ -7,6 +7,7 @@ import { within } from '@/engine/stop';
 import { db, durable } from '@/lib/db';
 import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, newSlideshow, newTextVideo, PICTURES } from './actions';
 import { Icon, Logo, type IconName } from './icons';
+import { MAX_CELLS } from '@/engine/collage';
 import { appName, lang, setLang, t } from './i18n';
 import { BIN_DAYS, binProjects, copyProject, deleteForever, renameProject, unbin } from './projects';
 import { UnkeptCard } from './room';
@@ -36,9 +37,9 @@ export function Home() {
   const open = async (d: Draft) => { const p = await readProject(d.id); if (p) openProject(p); else if (p === null) say('no_open'); else void loadDrafts(); };
   const toBin = async (ids: string[]) => { menu.value = null; picked.value = null; await binProjects(ids); say('binned', { label: t('undo'), run: () => void unbin(ids) }); };
   const tap = (d: Draft) => { const l = picked.peek(); if (!l) return void open(d); picked.value = l.includes(d.id) ? l.filter((x) => x !== d.id) : [...l, d.id]; };
-  const from = (f: (l: File[]) => unknown, accept = PICTURES, many = true) => async () => { const l = await chooseFiles(accept, many); if (l.length) void f(l); };
+  const from = (f: (l: File[]) => unknown, accept = PICTURES, many: boolean | number = true) => async () => { const l = await chooseFiles(accept, many); if (l.length) void f(l); };
   const quick: [IconName, string, () => void][] = [
-    ['camera', t('camera'), () => startFilming(newFromAssets)], ['image', t('photo_edit'), from(newPhoto, 'image/*', false)], ['collage', t('collage'), from(newCollage)], ['beat', t('beat_video'), from(newBeat)],
+    ['camera', t('camera'), () => startFilming(newFromAssets)], ['image', t('photo_edit'), from(newPhoto, 'image/*', false)], ['collage', t('collage'), from(newCollage, PICTURES, MAX_CELLS)], ['beat', t('beat_video'), from(newBeat)],
     ['text', t('poster'), newTextVideo], ['caption', t('lyrics'), () => void newLyrics()], ['stepr', t('slideshow'), from(newSlideshow)],
     ['font', t('fml_tool'), () => { screen.value = 'fml'; }], ['style', t('my_fonts'), () => { screen.value = 'fonts'; }], ['gear', t('settings'), () => { screen.value = 'settings'; }],
   ];
