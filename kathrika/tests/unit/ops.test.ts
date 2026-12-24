@@ -92,6 +92,17 @@ describe('editing', () => {
     const q = O.setSpeed(p, 'a', 1, [[0, 3], [0.5, 0.5], [1, 3]]);
     expect(srcSpan(get(q, 'a'))).toBeCloseTo(10, 5); expect(srcTime(get(q, 'a'), get(q, 'a').dur)).toBeCloseTo(10, 2);
   });
+  test('what moves goes on moving the same way when a clip becomes a layer, and when it comes back', () => {
+    const at = (p: Project, id: string, t: number) => { const { x, y, scale, rot, opacity } = tfAt(get(p, id), t); return [x, y, scale, rot, opacity].map((v) => +v.toFixed(3)); };
+    const zoom = { scale: [{ t: 0, v: 1 }, { t: 4, v: 1.5 }], x: [{ t: 0, v: 0 }, { t: 4, v: 0.1 }], opacity: [{ t: 0, v: 0 }, { t: 1, v: 1 }] };
+    const p = O.patch<MediaItem>(base(), 'b', (i) => ({ ...i, kf: zoom })), o = O.toOverlay(p, 'b'), back = O.toMain(o, 'b');
+    expect([at(o, 'b', 0), at(o, 'b', 4)]).toEqual([[0, 0, 0.6, 0, 0], [0.1, 0, 0.9, 0, 1]]);
+    expect([at(back, 'b', 0), at(back, 'b', 4)]).toEqual([at(p, 'b', 0), at(p, 'b', 4)]);
+    // one that grows in a corner, half see-through and mirrored, fills the picture then
+    const small = newMedia('v2', 4, { id: 'z', tf: { x: 0.3, y: -0.3, scale: 0.4, rot: 10, opacity: 0.5, flipX: true }, kf: { x: [{ t: 0, v: 0.3 }], y: [{ t: 0, v: -0.3 }], rot: [{ t: 0, v: 10 }, { t: 2, v: 20 }], scale: [{ t: 0, v: 0.4 }, { t: 2, v: 0.5 }], opacity: [{ t: 0, v: 0.5 }] } });
+    const m = O.toMain(O.addLayer(base(), small), 'z');
+    expect([at(m, 'z', 0), at(m, 'z', 2), get(m, 'z').tf.flipX]).toEqual([[0, 0, 1, 0, 1], [0, 0, 1.25, 10, 1], true]);
+  });
   test('freeze frame, replace, detach sound, overlay and back', () => {
     const p = base();
     const f = O.freeze(p, 'a', 4, 'img', 2);

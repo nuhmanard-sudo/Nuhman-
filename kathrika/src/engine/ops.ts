@@ -569,16 +569,24 @@ export function duplicate(p: Project, id: Id): { p: Project; id: Id } | null {
   return { p: f.where === 'layers' ? addLayer(p, c as LayerItem) : addAudio(p, c as AudioItem), id: c.id };
 }
 
+/** An item at another resting place. What moves goes on from there as it did from the old one. */
+function restAt(i: MediaItem, to: Partial<Transform>): MediaItem {
+  const a = i.tf, b = { ...a, ...to }, kf = { ...i.kf }, each = (k: 'x' | 'y' | 'scale' | 'rot' | 'opacity', f: (v: number) => number) => { if (kf[k]) kf[k] = kf[k].map((x) => ({ ...x, v: f(x.v) })); };
+  for (const k of ['x', 'y', 'rot'] as const) each(k, (v) => v - a[k] + b[k]);
+  if (a.scale) each('scale', (v) => (v / a.scale) * b.scale);
+  if (a.opacity) each('opacity', (v) => clamp((v / a.opacity) * b.opacity, 0, 1));
+  return { ...i, tf: b, ...(i.kf && { kf }) };
+}
 export function toOverlay(p: Project, id: Id): Project {
   const c = p.main.find((x) => x.id === id);
   if (!c) return p;
   const left = settle(p, { ...p, main: p.main.filter((x) => x.id !== id) });
-  return addLayer(left, { ...c, trans: undefined, fit: 'fit', tf: { ...c.tf, scale: c.tf.scale * 0.6 }, start: Math.min(c.start, Math.max(0, mainEnd(left) - MIN_DUR)) });
+  return addLayer(left, { ...restAt(c, { scale: c.tf.scale * 0.6 }), trans: undefined, fit: 'fit', start: Math.min(c.start, Math.max(0, mainEnd(left) - MIN_DUR)) });
 }
 export function toMain(p: Project, id: Id): Project {
   const c = p.layers.find((x): x is MediaItem => x.id === id && x.kind === 'media');
   if (!c) return p;
-  return insertMain({ ...p, layers: p.layers.filter((x) => x.id !== id) }, [{ ...c, lane: 0, blend: undefined, tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 } }], insertIndex(p, c.start));
+  return insertMain({ ...p, layers: p.layers.filter((x) => x.id !== id) }, [{ ...restAt(c, TF0), lane: 0, blend: undefined }], insertIndex(p, c.start));
 }
 
 /* ------------------------------------------------------------------ clip tools */
