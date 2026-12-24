@@ -50,18 +50,23 @@ async function facts(): Promise<string> {
   const gl = thePlayer()?.comp.g.gl, more = gl?.getExtension('WEBGL_debug_renderer_info'), nav = navigator as Navigator & { deviceMemory?: number };
   // Which encoder would write an upright film of each size, and whether the phone's chip does it: upright, lying on its side, or not at all, in which case
   // a program encodes, several times slower. That is the first thing to know about a phone whose films take long
+  // A slow phone needs a while for all the questions behind that. What it has said by then stands in the report, the most common size first
   const films = async () => {
     const l: string[] = [];
-    for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) {
-      const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), [way] = await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal'), false, 'chip');
-      l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}${way.side ? ' on its side for the chip' : way.soft ? ' by the program' : ''}` : 'no'}`);
-    }
-    return l.join(', ');
+    let all = false;
+    await soon((async () => {
+      for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) {
+        const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), [way] = await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal'), false, 'chip');
+        l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}${way.side ? ' on its side for the chip' : way.soft ? ' by the program' : ''}` : 'no'}`);
+      }
+      all = true;
+    })(), 7000);
+    return l.length ? `${l.join(', ')}${all ? '' : ', the rest took too long to ask'}` : undefined;
   };
   await soon(lookForModels(), 2000);
   const from = (await soon(pickedFrom(), 2000)) ?? '';
   // the projects too: when the storage itself is stuck, which is when somebody needs this report, it must come all the same
-  const [stored, kept, phone, writes, closed, found] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), soon(films(), 6000), soon(ends()), soon(db.all<Project>('projects'))]), all = found ?? [];
+  const [stored, kept, phone, writes, closed, found] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), films(), soon(ends()), soon(db.all<Project>('projects'))]), all = found ?? [];
   const p = whole() ?? [...all].sort((a, b) => b.updated - a.updated)[0], faults = notes('fault'), made = notes('film'), starts = notes('start');
   const out = [
     `Kathrika ${version}, ${native() ? `${native() === 'ios' ? 'iPhone' : 'Android'} app` : hosted() ? 'claude.ai page' : 'web page'}, ${when(Date.now())}`,
