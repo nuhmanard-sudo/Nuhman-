@@ -23,7 +23,11 @@ export interface Syl {
 /** A stretch of text that can be drawn with a single call. */
 export interface Run { s: string; font: string; x: number; line: number; word: number; c?: string; rtl?: boolean }
 /** `low`: how far its ink goes down, `desc` or more where signs hang from the letters, as in ശ്ശൂ. */
-export interface Line { y: number; x: number; w: number; asc: number; desc: number; low: number; rtl: boolean }
+export interface Line {
+  y: number; x: number; w: number; asc: number; desc: number; low: number; rtl: boolean;
+  /** Where letters stand below each other each of them is a line. This is the column it belongs to. */
+  col?: { x: number; w: number };
+}
 export interface Layout {
   px: number; w: number; h: number; asc: number; desc: number;
   syls: Syl[]; runs: Run[]; lines: Line[]; words: number; letters: number;
@@ -254,16 +258,16 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
     const wide = Math.max(1, cols.reduce((a, c) => a + c.w + next, -next)), back = most0 || /[\u3040-\u30FF\u3400-\u9FFF]/.test(src);
     let o = 0, wi = 0, letters = 0;
     for (const c of cols) {
-      const x = back ? wide - o - c.w : o;
+      const x = back ? wide - o - c.w : o, own = { x, w: c.w };
       let y = st.align === 'l' ? 0 : st.align === 'r' ? high - c.h : (high - c.h) / 2;
       for (const w of c.words) {
-        const col = marks?.[w.m]?.c, own = { ...(col ? { c: col } : {}) }, m = w.m < 0 ? {} : { m: w.m };
+        const paint = marks?.[w.m]?.c, col = paint ? { c: paint } : {}, m = w.m < 0 ? {} : { m: w.m };
         for (const q of w.p) {
           const line = lines.length, at = x + (c.w - q.w) / 2;
           const rtl = q.lv & 1 ? { rtl: true } : {};
-          lines.push({ y: y + w.asc, x: at, w: q.w, asc: w.asc, desc: w.desc, low: Math.max(w.desc, q.low), rtl: !!(q.lv & 1) });
-          syls.push({ s: q.s, font: q.font, x: at, w: q.w, line, word: wi, i: syls.length, at: letters, n: q.n, low: q.low, ...rtl, ...own, ...m });
-          runs.push({ s: q.s, font: q.font, x: at, line, word: wi, ...rtl, ...own });
+          lines.push({ y: y + w.asc, x: at, w: q.w, asc: w.asc, desc: w.desc, low: Math.max(w.desc, q.low), rtl: !!(q.lv & 1), col: own });
+          syls.push({ s: q.s, font: q.font, x: at, w: q.w, line, word: wi, i: syls.length, at: letters, n: q.n, low: q.low, ...rtl, ...col, ...m });
+          runs.push({ s: q.s, font: q.font, x: at, line, word: wi, ...rtl, ...col });
           letters += q.n;
           y += step(w, q);
         }

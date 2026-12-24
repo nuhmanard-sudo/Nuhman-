@@ -225,14 +225,14 @@ const depth = (l: { desc: number }, low: number, room: number, px: number) => Ma
 function groundsOf(L: Layout, marks: readonly Mark[] | undefined): Plate[] {
   const out: Plate[] = [], low: number[] = []; // those of one line all go down as far
   for (const s of L.syls) if (s.m !== undefined && marks?.[s.m].bg) low[s.line] = Math.max(low[s.line] ?? 0, s.low);
-  let last: { p: Plate; m: number; line: number } | null = null;
+  let last: { p: Plate; m: number; line: number; col?: object } | null = null;
   for (const s of marks?.some((m) => m.bg) ? [...L.syls].sort((a, b) => a.line - b.line || a.x - b.x) : []) {
-    const bg = s.m === undefined ? undefined : marks![s.m].bg, l = L.lines[s.line], px = (l.asc + l.desc) * 0.16, py = (l.asc + l.desc) * 0.1, x0 = s.x - px, x1 = s.x + s.w + px;
+    const bg = s.m === undefined ? undefined : marks![s.m].bg, l = L.lines[s.line], px = (l.asc + l.desc) * 0.16, py = (l.asc + l.desc) * 0.1, { x, w } = l.col ?? s, x0 = x - px, x1 = x + w + px, y1 = l.y + depth(l, low[s.line], py, L.px);
     if (!bg) { last = null; continue; }
-    if (last && last.m === s.m && last.line === s.line) { last.p.w = Math.max(last.p.x + last.p.w, x1) - last.p.x; last.p.word = Math.min(last.p.word!, s.word); continue; }
-    const p: Plate = { x: x0, y: l.y - l.asc - py, w: x1 - x0, h: l.asc + py + depth(l, low[s.line], py, L.px), line: s.line, word: s.word, draw(c) { c.beginPath(); c.roundRect(0, 0, p.w, p.h, p.h * 0.16); c.fillStyle = bg; c.fill(); } };
+    if (last && last.m === s.m && (last.line === s.line || (l.col && last.col === l.col))) { const p = last.p; p.w = Math.max(p.x + p.w, x1) - p.x; p.h = y1 - p.y; p.word = Math.min(p.word!, s.word); continue; }
+    const y0 = l.y - l.asc - py, rad = (y1 - y0) * 0.16, p: Plate = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, line: s.line, word: s.word, draw(c) { c.beginPath(); c.roundRect(0, 0, p.w, p.h, rad); c.fillStyle = bg; c.fill(); } };
     out.push(p);
-    last = { p, m: s.m!, line: s.line };
+    last = { p, m: s.m!, line: s.line, col: l.col };
   }
   return out;
 }
@@ -247,8 +247,12 @@ function plateShapes(L: Layout, st: TextStyle): Plate[] {
   const m = b.border ? L.px * 0.05 : 1;
   const block = b.shape === 'box' || b.shape === 'ticket' || b.shape === 'speech';
   const rects = block ? [{ x: -px, y: -py, w: L.w + px * 2, h: py + Math.max(L.h + py, ...L.lines.map((l) => l.y + l.low + L.px * 0.06)), line: 0 }]
-    // a stripe under the letters stays where it is
-    : L.lines.map((l, line) => ({ x: l.x - px, y: l.y - l.asc - py, w: l.w + px * 2, h: l.asc + py + depth(l, b.shape === 'under' ? 0 : l.low, py, L.px), line })).filter((r) => L.lines[r.line].w > 0);
+    : L.lines.flatMap((l, line) => {
+      if (l.col && L.lines[line - 1]?.col === l.col) return []; // letters below each other share the ground of their column
+      const end = l.col ? L.lines.filter((o) => o.col === l.col).at(-1)! : l, { x, w } = l.col ?? l, y = l.y - l.asc - py;
+      // a stripe under the letters stays where it is
+      return w > 0 ? [{ x: x - px, y, w: w + px * 2, h: end.y + depth(end, b.shape === 'under' && !l.col ? 0 : end.low, py, L.px) - y, line }] : [];
+    });
   if (!rects.length) return [];
   const tail = b.shape === 'speech' ? L.px * 0.5 : 0, x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
   // one piece for all lines: drawn apart, a translucent ground would be darker where those of two lines meet
@@ -257,9 +261,11 @@ function plateShapes(L: Layout, st: TextStyle): Plate[] {
     draw(c) {
       c.beginPath();
       for (const r of rects) {
-        const { w, h } = r, rad = Math.min(w, h) * 0.5 * b.r;
+        let { w, h } = r;
+        const rad = Math.min(w, h) * 0.5 * b.r;
         c.save();
         c.translate(m + r.x - x, m + r.y - y);
+        if (st.vert && !block) { c.transform(0, 1, 1, 0, 0, 0); [w, h] = [h, w]; } // a column is a line on its side
         if (b.shape === 'box' || b.shape === 'line') c.roundRect(0, 0, w, h, rad);
         else if (b.shape === 'skew') { const k = Math.min(h * 0.28, w * 0.2); c.moveTo(k, 0); c.lineTo(w, 0); c.lineTo(w - k, h); c.lineTo(0, h); c.closePath(); }
         else if (b.shape === 'under') c.roundRect(0, h * 0.56, w, h * 0.36, Math.min(rad, h * 0.18));

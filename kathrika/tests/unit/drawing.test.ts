@@ -31,12 +31,12 @@ const upper = (L: { h: number }, p: Cell) => p.cy + L.h / 2 - p.h / 2, lower = (
 /** The rectangles that `draw` paints or outlines, from top to bottom, and what lies at a point, the undermost first. */
 function drawn(draw: () => void) {
   type Rect = [x: number, y: number, w: number, h: number];
-  let from = [0, 0], path: Rect[] = [];
+  let from = [0, 0, 0], path: Rect[] = []; // where it begins, and whether it lies on its side
   const held: number[][] = [], all: { what: string; path: Rect[]; e: number }[] = [];
   const note = (what: string) => () => { all.push({ what: pen.globalCompositeOperation === 'destination-out' ? 'hole' : what, path, e: (pen.lineWidth as number) / 2 }); };
   const tools = {
-    save: () => held.push(from), restore: () => { from = held.pop()!; }, translate: (x: number, y: number) => { from = [from[0] + x, from[1] + y]; },
-    beginPath: () => { path = []; }, roundRect: (...[x, y, w, h]: Rect) => { path.push([from[0] + x, from[1] + y, w, h]); }, fill: note('ground'), stroke: note('border'),
+    save: () => held.push(from), restore: () => { from = held.pop()!; }, translate: (x: number, y: number) => { from = [from[0] + x, from[1] + y, 0]; }, transform: (_: number, b: number) => { from = [from[0], from[1], b]; },
+    beginPath: () => { path = []; }, roundRect: (...[x, y, w, h]: Rect) => { path.push(from[2] ? [from[0] + y, from[1] + x, h, w] : [from[0] + x, from[1] + y, w, h]); }, fill: note('ground'), stroke: note('border'),
   };
   Object.assign(pen, tools);
   try { draw(); } finally { for (const k in tools) delete pen[k]; }
@@ -103,6 +103,16 @@ describe('the ground behind words', () => {
   it('goes down as far behind all marked words of a line', () => {
     const { L, plates: [a, b, c] } = draw('പൂരം കേരളം\nകേരളം', {}, 'word', [{ a: 0, b: 1, bg: '#ff0000' }, { a: 1, b: 2, bg: '#0000ff' }, { a: 2, b: 3, bg: '#ff0000' }]);
     expect(lower(L, a)).toBeGreaterThan(L.lines[0].y + L.px * 0.5); expect(b.h).toBe(a.h); expect(c.h).toBeLessThan(a.h);
+  });
+  it('is one for a whole column of letters, as wide as the widest of them', () => {
+    const text = 'കരതൂക്കം കര\nകര', { L, plates } = draw(text, { vert: true }, 'word', [{ a: 0, b: 2, bg: '#ff0000' }, { a: 2, b: 3, bg: '#ff0000' }]);
+    const { rects } = drawn(() => draw(text, { vert: true, ...bg({ border: '#ffffff' }) })), cols = [L.lines.slice(0, 6), L.lines.slice(6)], wide = L.px * 0.6 * 4; // ക്കം is four characters
+    expect(L.lines).toHaveLength(8); expect(plates).toHaveLength(2); expect(rects).toHaveLength(2);
+    for (const [k, all] of cols.entries()) {
+      const high = all.at(-1)!.y + all.at(-1)!.desc - all[0].y + all[0].asc;
+      expect(plates[k].h).toBeCloseTo(high + 2 * L.px * 0.09, -1); expect(rects[k][3]).toBeCloseTo(high + 2 * L.px * 0.1, -1);
+      if (!k) expect(rects[k][2]).toBeCloseTo(wide + 2 * L.px * 0.3, -1);
+    }
   });
   it('is told to the highlight', () => { expect(draw('പൂരം കേരളം').cells.map((c) => c.low > 0)).toEqual([true, true]); expect(draw('കേരളം').cells[0].low).toBeCloseTo(0); });
 });
