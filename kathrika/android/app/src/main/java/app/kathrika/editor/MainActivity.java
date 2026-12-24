@@ -16,6 +16,8 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends BridgeActivity {
 
@@ -97,14 +99,17 @@ public class MainActivity extends BridgeActivity {
                 });
             }
         });
-        checkWebView();
+        checkWebView(page);
     }
 
-    /** On a phone that has not been updated for long, the page would stay empty without a word. */
-    private void checkWebView() {
+    /**
+     * On a phone that has not been updated for long, the page would stay empty without a word. The web view is asked for the version of Chrome that it
+     * is made from, as every page hears it: the number of its package is the same one only when it comes from Google. Huawei counts its own.
+     */
+    private void checkWebView(WebView page) {
         PackageInfo web = WebView.getCurrentWebViewPackage();
-        if (web == null || web.versionName == null || !web.versionName.matches("\\d{1,4}\\..*")) return;
-        if (Integer.parseInt(web.versionName.substring(0, web.versionName.indexOf('.'))) >= OLDEST_WEBVIEW) return;
+        Matcher made = Pattern.compile("Chrome/(\\d{1,4})\\.").matcher(String.valueOf(page.getSettings().getUserAgentString()));
+        if (web == null || !made.find() || Integer.parseInt(made.group(1)) >= OLDEST_WEBVIEW) return;
         new AlertDialog.Builder(this)
             .setMessage(getString(R.string.old_webview, web.applicationInfo.loadLabel(getPackageManager())))
             .setNegativeButton(android.R.string.cancel, null)
