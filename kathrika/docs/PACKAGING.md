@@ -89,6 +89,8 @@ carries Google's, so whoever has yours cannot update from Play later without uni
 
 GitHub makes this very build after every change as well, and uses it on a simulated phone: in **Actions → Kathrika apps**, the job **Use the store
 build of the Android app on a simulated phone**. It is signed with the key of test apps there, so it is a trial of the build and nothing to hand out.
+Beside it runs **store build with ads**: the same build with Google's public sample numbers in `ads.xcconfig`, written on GitHub's machine and never
+committed. That is the app as it will be once your numbers are in: shrunk, with Google's ad library started and the advertising ID asked for.
 
 **Publish.** Open a [Google Play developer account](https://play.google.com/console) (paid once). Create the app, fill in the forms (the list is
 [below](#what-the-play-console-asks)), and upload the `.aab` file under **Testing → Internal testing** first. When that works on your phone, it goes on.

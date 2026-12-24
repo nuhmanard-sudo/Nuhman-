@@ -160,6 +160,27 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 3
+      # The owner's first build with ad numbers would be the first time that the shrunk app starts Google's ad library and asks people about
+      # their privacy. So the store build is made once more with Google's own public sample numbers, the ones every test app has. They are written
+      # here and never committed (npm test refuses them in that file), and the build is tried on the simulated phone as a third app.
+      - name: The store build once more, with ads
+        run: |
+          cp ads.xcconfig "$RUNNER_TEMP/ads.xcconfig"
+          printf 'ANDROID_APP = ca-app-pub-3940256099942544~3347511713\nANDROID_BANNER = ca-app-pub-3940256099942544/9214589741\nANDROID_FULL = ca-app-pub-3940256099942544/1033173712\n' > ads.xcconfig
+          (cd android && ./gradlew assembleRelease --no-daemon)
+          cp "$RUNNER_TEMP/ads.xcconfig" ads.xcconfig
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$tools/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android --out Kathrika-store-ads-trial.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+          echo '--- what this build asks the phone for'
+          "$tools/aapt2" dump permissions Kathrika-store-ads-trial.apk > permissions-ads.txt
+          cat permissions-ads.txt
+          grep -q 'gms.permission.AD_ID' permissions-ads.txt || { echo 'A build with ad numbers has to carry the advertising ID, and this one does not.'; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          path: kathrika/Kathrika-store-ads-trial.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
 
   android-phone:
     name: Use the ${{ matrix.what }} on a simulated phone
@@ -173,6 +194,7 @@ jobs:
         include:
           - { what: Android app, apk: Kathrika-test.apk, pictures: kathrika-android-phone }
           - { what: store build of the Android app, apk: Kathrika-store-trial.apk, pictures: kathrika-android-phone-store }
+          - { what: store build with ads, apk: Kathrika-store-ads-trial.apk, pictures: kathrika-android-phone-store-ads }
     env:
       IMAGE: system-images;android-36;google_apis;x86_64
       # the tools that make a phone and the one that runs it would otherwise look in different places
@@ -203,6 +225,9 @@ jobs:
           sudo apt-get install -y -q ffmpeg espeak-ng > /dev/null # espeak-ng: the voice in the video that is edited, for the captions from speech
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
           (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" > /dev/null
+          # The app is built for Android 17 and tried on Android 16, the newest phone that could be had when this was written. Said in every
+          # run, so that somebody sees when a newer one can be had
+          echo "Phones newer than $IMAGE that could be had: $("$tools/sdkmanager" --list 2> /dev/null | grep -oE 'system-images;android-(3[7-9]|[4-9][0-9])[^ ]*;google_apis;x86_64' | sort -u | tr '\n' ' ')"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_7
           # GitHub's machine has less room than a new phone asks for
@@ -241,7 +266,9 @@ jobs:
             elif grep -qE '^[[:space:]]*ANDROID_FULL[[:space:]]*=[[:space:]]*[^[:space:]/]' ads.xcconfig; then ads=
             else ads=none; fi
           fi
-          ADS=$ads VOICE=1 node tests/phones/android.mjs "app/${{ matrix.apk }}" phone app/gallery.apk
+          # The accurate model for Malayalam is tried with the test app alone: 201 MB from another site once a run is enough
+          accurate=; if [ "${{ matrix.apk }}" = Kathrika-test.apk ]; then accurate=1; fi
+          ADS=$ads VOICE=1 ACCURATE=$accurate node tests/phones/android.mjs "app/${{ matrix.apk }}" phone app/gallery.apk
       - name: What the simulated phone itself says
         if: failure()
         run: |

@@ -210,6 +210,7 @@ const LENGTH = async (src) => { const ask = (r) => new Promise((ok, no) => { r.o
 /** Where the song and the small speech model lie that the steps below fetch, as src/data/audio/online.ts and src/engine/recognise/models.ts name them. */
 const SONG = 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3';
 const MODEL = ['shruti.json', 'frontend.onnx', 'encoder.onnx', 'decoder.onnx'].map((f) => `https://huggingface.co/udgamlabs/Shruti-ONNX/resolve/a15d53d46583a36213432797e4f5318d9f552437/ml/onnx-int8/${f}`);
+const ACCURATE = ['vocab.txt', 'decoder_joint-model.int8.onnx', 'encoder-model.int8.onnx'].map((f) => `https://huggingface.co/adalat-ai/koyal-ml-120m-1.0-onnx/resolve/ed18dec018d95dd099ce22dbd6e951dd1e28bf55/${f}`);
 /**
  * Whether the network is to blame when the app says that something could not be fetched. A site that lets only a few requests through says so itself. Other words that blame the
  * network are only believed when this machine, whose network the simulated phones use, does not get the first byte of those files either: no answer, or one that turns it away.
@@ -518,19 +519,24 @@ export async function use(u) {
   // The small speech model is fetched from where it lives, and listens to the clip. Where the test's machine has a voice, somebody talks in the clip
   // (tests/phones/clip.mjs), and words of that must be written down. Without a voice the clip has a tone, and what counts is that a phone gets that far.
   // Whether the site can be reached from this machine has nothing to do with the app, so that alone is only noted
-  await part('captions from speech', editor, async () => {
-    await open('.sheet', '.ed .tool', 'Captions'); await open('.hear', '.sheet .pill', 'From the speech'); await u.shot('speech');
-    await u.tap('.hear .li', 'Malayalam, small');
+  /** Chooses a kind of captions from speech, lets its model be fetched and listen, and gives back what the app said in the end. */
+  const hearWith = async (row, shot, ms = 600000) => {
+    await open('.sheet', '.ed .tool', 'Captions'); await open('.hear', '.sheet .pill', 'From the speech'); await u.shot(shot);
+    await u.tap('.hear .li', row);
     const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`, words = () => u.run(() => [...document.querySelectorAll('.it')].map((e) => e.textContent.replace(/\s+/g, ' ').trim())), before = await words();
     await u.run(LISTEN); await u.tap('.hear .btn.pri');
     let said = '';
-    for (let told = Date.now(), was = ''; Date.now() - t0 < 600000 && !said; await sleep(1200)) {
+    for (let told = Date.now(), was = ''; Date.now() - t0 < ms && !said; await sleep(1200)) {
       // the good end stays on the screen for two seconds only, so it is taken from what was said meanwhile
       const now = await u.run(() => ({ going: (document.querySelector('.hear-n')?.innerText ?? '').replace(/\s+/g, ' ').replace(/ Stop$/, ''), toast: window.said.find((x) => /Lines added|No speech|could not|needs the internet|few requests|may not load|not enough/.test(x)) ?? '' })).catch(() => ({ going: was, toast: '' }));
       if (now.toast) said = now.toast;
       else if (now.going.replace(/ \d+%/, '') !== was.replace(/ \d+%/, '') || Date.now() - told > 30000) { console.log(`     after ${since()}: ${now.going || 'nothing on the screen'}`); told = Date.now(); was = now.going; }
     }
-    await u.shot('heard');
+    await u.shot(`${shot}-heard`);
+    return { said, since, words, before };
+  };
+  await part('captions from speech', editor, async () => {
+    const { said, since, words, before } = await hearWith('Malayalam, small', 'speech');
     const net = await network(said, MODEL);
     if (net.down) console.log(`     the model could not be fetched from here (${since()}): ${said}${net.got}`);
     else check(/^Lines added: \d+$|^No speech was found/.test(said), 'the phone fetches a speech model and lets it listen', `${said || 'it said nothing'}${net.got} (${since()})`);
@@ -638,6 +644,19 @@ export async function use(u) {
     check(!!pics?.ok, 'every picture of that film is the one that belongs there', pics?.more ?? says);
     check(!!sound?.ok, 'and its sound is where its pictures are', sound?.more ?? says);
     check(x?.took > 0 && says === 'Everything that was tested is right.', 'the app says what it found', `${says} (${since()})`);
+  });
+
+  // The accurate model for Malayalam is four times as large as the small one: 201 MB to fetch, and most of a gigabyte of memory while it listens. A phone
+  // with too little of that ends the page without a word, and the app offers this model first only to phones with 6 GB. It is the last step, so that
+  // nothing else is lost with it, and it runs only where whoever starts the test asks for it (ACCURATE=1): it costs a large download and minutes.
+  // The voice in the clip speaks English, which this model does not know: what counts is that the phone gets through, and that the app is there afterwards
+  if (u.accurate) await part('captions from speech, with the accurate model for Malayalam', editor, async () => {
+    const { said, since } = await hearWith('Malayalam', 'accurate', 900000);
+    const net = await network(said, ACCURATE), there = await u.run(() => !!document.querySelector('.ed')).catch(() => false);
+    if (net.down) console.log(`     the accurate model could not be fetched from here (${since()}): ${said}${net.got}`);
+    else check(/^Lines added: \d+$|^No speech was found/.test(said), 'the phone fetches the accurate model for Malayalam and lets it listen', `${said || 'it said nothing'}${net.got} (${since()})`);
+    check(there, 'and the app is still there afterwards', there ? '' : 'the page is gone: the phone has ended it');
+    if (there) console.log('     how it went, in the words of the app:', await u.run(() => { try { return localStorage.getItem('kathrika.speech.last'); } catch { return null; } }).catch(() => null));
   });
   await home();
 }

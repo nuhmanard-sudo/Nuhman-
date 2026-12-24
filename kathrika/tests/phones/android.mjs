@@ -5,6 +5,7 @@
  * With espeak-ng on the machine a voice talks in the video that is edited, and the captions from speech must hold words of it (clip.mjs).
  * ADS=small says that the build is meant to have small ads (every test app has Google's test ads), ADS=none that it is meant to have none: the test then fails when it is otherwise.
  * VOICE=1 insists on the voice: without espeak-ng the test stops, and does not go on with a clip in which nobody talks.
+ * ACCURATE=1 also tries captions from speech with the accurate model for Malayalam: 201 MB to fetch, and much memory on the phone.
  * At the end a simulated phone is filled to the brim, to see that the projects stay. On a real phone that is left out, because it takes the room from every other app
  * for minutes: FULL=1 does it there too.
  */
@@ -359,6 +360,7 @@ if (makeClip(clip)) u.spoken = HEARD;
 else if (process.env.VOICE === '1') { console.error('VOICE=1, and this machine has no voice (espeak-ng) for the clip'); process.exit(2); }
 else console.log('     this machine has no voice (espeak-ng), so nobody talks in the clip and no words are looked for in its captions');
 if (['small', 'none'].includes(process.env.ADS)) u.adsMeant = process.env.ADS;
+if (process.env.ACCURATE === '1') u.accurate = true;
 u.frame = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=480x854', '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-f', 'h264', '-']).toString('base64');
 sh('mkdir -p /sdcard/DCIM/Camera'); adb('push', clip, '/sdcard/DCIM/Camera/clip.mp4');
 sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');
