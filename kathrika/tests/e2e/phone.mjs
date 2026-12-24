@@ -1239,6 +1239,47 @@ FLOWS.templates = async () => {
   return u;
 };
 
+/* ---- speaking over the film, and hearing a voice before choosing it */
+FLOWS.voice = async () => {
+  const u = await phone('voice'), { page, check } = u;
+  await u.start(['count.mp4']);
+  // a microphone that needs a moment, and is counted
+  await page.evaluate(() => {
+    const m = navigator.mediaDevices, ask = m.getUserMedia.bind(m);
+    window.mics = []; m.getUserMedia = async (o) => { await new Promise((f) => setTimeout(f, 400)); const s = await ask(o); window.mics.push(s); return s; };
+  });
+  const open = async () => { await u.none(); await u.tool('Sound'); await u.tab('Record'); await page.waitForSelector('.rec button'); }, red = () => page.locator('.rec button').click(), live = () => page.evaluate(() => window.mics.filter((s) => s.active).length);
+  const on = () => page.waitForSelector('.rec button.on'), kept = (n) => u.until((S, n) => S.project.value.audio.length === n, n, 20000).then(() => u.project()).then((p) => p.audio[n - 1]);
+  await u.seek(1); await open(); await red(); await page.waitForTimeout(120); await red(); await on(); await u.wait(1700); await u.shot('recording');
+  const two = await page.evaluate(() => window.mics.length);
+  await u.done(); let a = await kept(1); // "Done" in place of the red button: they have said everything
+  const pl = await u.S((S) => { const pl = S.thePlayer(); return { hush: pl.hush, on: pl.playing.value }; });
+  check(two === 1 && a.dur > 0.9 && a.dur < 2.6 && near(a.start, 1, 0.05) && !pl.hush && !pl.on && await live() === 0, 'a voice is kept when its screen is closed with Done, two taps start one recorder', `${two} started, ${a.dur.toFixed(2)} s from ${a.start.toFixed(2)}, in ${a.in.toFixed(2)}`);
+  await u.S((S) => { S.thePlayer().seek(2); }); await open(); await red(); await u.done(); await u.wait(900);
+  check(await live() === 0 && !(await u.S((S) => S.thePlayer().hush)) && (await u.project()).audio.length === 1, 'closed before the microphone was there: it goes off, and the film has its sound');
+  await open(); await red(); await on(); await u.wait(1500); await page.evaluate(() => window.mics.at(-1).getTracks().forEach((t) => t.stop())); a = await kept(2);
+  check(a.dur > 0.8 && /microphone has stopped/.test(await page.locator('.toast').textContent()) && await page.locator('.rec').count() === 0, 'a microphone that is pulled out: what was said is kept, and the app says so', `${a.dur.toFixed(2)} s`);
+  // a phone that says yes to a kind of sound and then writes nothing of it
+  await page.evaluate(() => { const Real = MediaRecorder; let first = ''; window.MediaRecorder = class extends Real { constructor(s, o) { super(s, o); first ||= o.mimeType; this.dumb = o.mimeType === first; window.dumb = first; } set ondataavailable(f) { super.ondataavailable = this.dumb ? null : f; } }; });
+  await open(); await red(); await on(); await u.wait(1700); await red(); a = await kept(3);
+  check(a.dur > 0.9, 'nothing is lost when a recorder writes nothing', `${await page.evaluate(() => window.dumb)}: ${a.dur.toFixed(2)} s`);
+  // a voice is played once it is ready, not before
+  await u.none(); await u.S((S, id) => { S.sel.value = id; }, a.id); await u.wait(200); await u.tool('Voice');
+  await u.S((S, id) => { const pl = S.thePlayer(); window.began = []; pl.playing.subscribe((v) => { if (v) window.began.push(pl.heard(id)); }); }, a.id);
+  await page.locator('.sheet .grid .cell').nth(3).click(); await u.until(() => window.began.length > 0, undefined, 20000);
+  check((await page.evaluate(() => window.began)).join() === 'true' && !!(await u.project()).audio[2].voice, 'a voice is tried out when its sound is ready'); await u.S((S) => S.thePlayer().pause()); await u.none();
+  // the end of the last clip, with the line at the end of the film
+  const cdp = await u.ctx.newCDPSession(page), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  await u.S((S) => { S.edit((p) => ({ ...p, audio: [] })); S.pps.value = 80; }); const was = (await u.project()).main[0].dur;
+  await u.seek(was); await u.S((S) => { S.sel.value = S.project.value.main[0].id; }); await u.wait(300);
+  const h = await page.locator('.it.m.on .h.r').first().boundingBox(), x = h.x + h.width / 2, y = h.y + h.height / 2;
+  await touch('touchStart', [[x, y]]); for (let k = 1; k <= 12; k++) { await touch('touchMove', [[x - k * 5, y]]); await u.wait(30); }
+  const under = await page.locator('.it.m.on .h.r').first().boundingBox(); await touch('touchEnd', []); await u.wait(400);
+  const now = (await u.project()).main[0].dur, line = await u.S((S) => ({ t: S.thePlayer().time.value, at: document.querySelector('.tl-s').scrollLeft / S.pps.value }));
+  check(near(was - now, 0.75, 0.13) && Math.abs(under.x - (h.x - 60)) < 10 && near(line.t, now, 0.05) && near(line.at, now, 0.05), 'the end of the last clip follows the finger', `${was.toFixed(2)} to ${now.toFixed(2)} s for 60 px at 80 px a second, the line at ${line.t.toFixed(2)}`); await u.shot('shorter');
+  return u;
+};
+
 /* ---- fingers on the picture and the timeline */
 FLOWS.touch = async () => {
   const u = await phone('touch'), { page, check } = u, box = (q) => page.locator(q).first().boundingBox();

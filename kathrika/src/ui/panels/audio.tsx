@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { commonsUrl, mustName, openverseUrl, readCommons, readOpenverse, type CommonsAnswer, type OpenverseAnswer, type Work } from '@/data/audio/online';
 import { ensurePcm, soundLibrary, type SoundInfo, type SoundLibrary } from '@/engine/audio/pcm';
 import { assets, deleteAsset, type Asset, importFile } from '@/engine/media/assets';
-import { startRecording } from '@/engine/media/tools';
+import { startRecording, type Recording } from '@/engine/media/tools';
 import { duration } from '@/engine/model';
 import { canRecord, fetchJson, haptic, NetError } from '@/platform';
 import { addSound, importAll, SOUNDS } from '../actions';
@@ -194,30 +194,44 @@ function Stuck() {
 
 /* ------------------------------------------------------------------ recording */
 
+/** Puts what was said into the film at the moment it was said, also when the screen it was recorded on has been closed by then. `ahead`: so many seconds were recorded before the film began to play. */
+async function keepVoice(b: Blob, film: string, from: number, ahead: number) {
+  try {
+    const n = [...assets.peek().values()].filter((a) => /^(Voice|ശബ്ദം) \d+$/.test(a.name)).length + 1, a = await importFile(b, `${lang.peek() === 'ml' ? 'ശബ്ദം' : 'Voice'} ${n}`);
+    if (project.peek()?.id !== film) return; // it lies with the person's own sounds
+    const skip = a.dur - ahead > 0.3 ? ahead : 0;
+    thePlayer()?.seek(from);
+    addSound(a.id, a.name, a.dur - skip, { in: skip, fadeOut: undefined, vol: 1 });
+    return true;
+  } catch { say('err_unreadable'); }
+}
 function Recorder() {
-  const rec = useRef<Awaited<ReturnType<typeof startRecording>> | null>(null), on = useSignal(false), level = useSignal(0), from = useRef(0), sec = useSignal(0);
-  useEffect(() => () => { rec.current?.cancel(); rec.current = null; const pl = thePlayer(); if (pl) { pl.silent = false; pl.pause(); } }, []);
+  const rec = useRef<{ r: Recording; film: string; from: number; ahead: number } | null>(null), busy = useRef(false), here = useRef(true), on = useSignal(false), level = useSignal(0), sec = useSignal(0);
+  /** The recording ends and is kept: at the button, when the microphone is gone, and when the person closes the screen because they have said everything. */
+  const finish = async () => {
+    const x = rec.current, pl = thePlayer();
+    if (!x) return;
+    rec.current = null; on.value = false;
+    if (pl) { pl.pause(); pl.silent = false; }
+    if (performance.now() - x.r.began < 400) return x.r.cancel(); // touched by mistake
+    if ((await keepVoice(await x.r.stop(), x.film, x.from, x.ahead)) && here.current) panel.value = null;
+  };
+  useEffect(() => () => { here.current = false; void finish(); }, []);
   useEffect(() => { if (!on.value) return; const b = performance.now(), k = setInterval(() => { sec.value = (performance.now() - b) / 1000; }, 100); return () => clearInterval(k); }, [on.value]);
   if (!canRecord()) return <p class="hint">{t('no_mic')}</p>;
   const toggle = async () => {
     haptic(16);
-    const pl = thePlayer()!;
-    if (!on.peek()) {
-      try { rec.current = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); }
-      from.current = now(); on.value = true;
-      if (duration(project.peek()!) - from.current > 0.2) { pl.silent = true; void pl.play(from.current); }
-      return;
-    }
-    const r = rec.current!;
-    rec.current = null; on.value = false;
-    pl.pause(); pl.silent = false;
-    const b = await r.stop();
-    try {
-      const n = [...assets.peek().values()].filter((a) => /^(Voice|ശബ്ദം) \d+$/.test(a.name)).length + 1, a = await importFile(b, `${lang.peek() === 'ml' ? 'ശബ്ദം' : 'Voice'} ${n}`);
-      pl.seek(from.current);
-      addSound(a.id, a.name, a.dur || sec.peek(), { fadeOut: undefined, vol: 1 });
-      panel.value = null;
-    } catch { say('err_unreadable'); }
+    if (rec.current) return finish();
+    if (busy.current) return; // the phone still asks, or wakes the microphone
+    busy.current = true;
+    let r: Recording;
+    try { r = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); } finally { busy.current = false; }
+    const p = project.peek(), pl = thePlayer();
+    if (!here.current || !p || !pl) return r.cancel();
+    const x = (rec.current = { r, film: p.id, from: now(), ahead: 0 });
+    on.value = true;
+    void r.done.then(() => { if (rec.current === x) { say('mic_cut', undefined, 6000); void finish(); } });
+    if (duration(p) - x.from > 0.2) { pl.silent = true; await pl.play(x.from); if (pl.playing.peek()) x.ahead = (performance.now() - r.began) / 1000 + 0.05; }
   };
   return (
     <div class="rec">

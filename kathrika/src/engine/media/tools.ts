@@ -86,22 +86,46 @@ async function backwards(id: Id, from: number, to: number, on: (done: number) =>
   return importFile(sink ? await sink.blob(type) : new Blob([buffer!.buffer!], { type }), `${a.name} ⟲.${mp4 ? 'mp4' : 'webm'}`, { rev: { of: id, from, to } });
 }
 
+export interface Recording {
+  /** When it began, on the clock of `performance.now()`. */
+  began: number;
+  /** The sound, once it has ended: by `stop`, or by itself when the microphone was pulled out or the phone took it away. */
+  readonly done: Promise<Blob>;
+  stop(): Promise<Blob>;
+  cancel(): void;
+}
 /** Microphone. `level` goes 0..1 for a meter. */
-export async function startRecording(level: (v: number) => void): Promise<{ stop(): Promise<Blob>; cancel(): void }> {
-  const nav = navigator as Navigator & { audioSession?: { type: string } };
-  if (nav.audioSession) nav.audioSession.type = 'play-and-record';
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t));
-  const rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 160000 });
-  const parts: Blob[] = [];
-  rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-  const ctx = new AudioContext(), an = ctx.createAnalyser(), buf = new Float32Array(1024);
-  ctx.createMediaStreamSource(stream).connect(an);
-  const tick = window.setInterval(() => { an.getFloatTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v)); level(Math.min(1, m * 1.6)); }, 60);
-  rec.start(500);
-  const end = () => { clearInterval(tick); void ctx.close(); stream.getTracks().forEach((t) => t.stop()); if (nav.audioSession) nav.audioSession.type = 'playback'; };
-  return {
-    stop: () => new Promise((ok) => { rec.onstop = () => { end(); ok(new Blob(parts, { type: (type ?? rec.mimeType ?? 'audio/webm').split(';')[0] })); }; rec.stop(); }),
-    cancel: () => { rec.onstop = null; try { rec.stop(); } catch { /* already stopped */ } end(); },
-  };
+export async function startRecording(level: (v: number) => void): Promise<Recording> {
+  const nav = navigator as Navigator & { audioSession?: { type: string } }, session = (type: string) => { if (nav.audioSession) nav.audioSession.type = type; };
+  session('play-and-record');
+  let stream: MediaStream | null = null, ctx: AudioContext | null = null, tick = 0;
+  const off = () => { clearInterval(tick); void ctx?.close().catch(() => {}); ctx = null; stream?.getTracks().forEach((t) => t.stop()); session('playback'); };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const live = stream, kinds = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].filter((t) => MediaRecorder.isTypeSupported(t));
+    let end = () => {}, takes: { r: MediaRecorder; parts: Blob[] }[] = [];
+    // made at once, not at the tap: a recorder that ended by itself says so only once
+    const done = new Promise<Blob>((ok) => { end = () => { off(); const t = takes.find((x) => x.parts.length) ?? takes[0]; ok(new Blob(t.parts, { type: (t.r.mimeType || 'audio/webm').split(';')[0] })); }; });
+    const stop = (r: MediaRecorder) => { try { if (r.state !== 'inactive') r.stop(); } catch { /* it has ended */ } };
+    const halt = () => { for (const t of takes) stop(t.r); window.setTimeout(end, 4000); };
+    const begin = (mimeType?: string) => {
+      const r = new MediaRecorder(live, { mimeType, audioBitsPerSecond: 160000 }), t = { r, parts: [] as Blob[] };
+      r.ondataavailable = (e) => { if (!e.data.size) return; t.parts.push(e.data); if (t === takes[0] && takes[1]) { const [, spare] = takes; takes = [t]; stop(spare.r); } };
+      r.onstop = () => { if (takes.every((x) => x.r.state === 'inactive')) end(); };
+      r.onerror = () => stop(r);
+      r.start(500);
+      takes.push(t);
+    };
+    // a browser says yes to kinds of sound that the phone cannot write, and then nothing comes. Until the first recorder has given something, one of another kind runs along
+    let why: unknown;
+    for (const k of kinds.length ? [kinds[0], ...kinds.filter((x) => x.slice(0, 10) !== kinds[0].slice(0, 10)).slice(0, 1)] : [undefined]) try { begin(k); } catch (e) { why = e; }
+    if (!takes.length) throw why;
+    const r: Recording = { began: performance.now(), done, stop: () => { halt(); return done; }, cancel: () => { end = () => {}; halt(); off(); } };
+    takes[0].r.onstart = () => { r.began = performance.now(); };
+    for (const t of live.getTracks()) t.onended = halt;
+    const an = (ctx = new AudioContext()).createAnalyser(), buf = new Float32Array(1024);
+    ctx.createMediaStreamSource(live).connect(an);
+    tick = window.setInterval(() => { an.getFloatTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v)); level(Math.min(1, m * 1.6)); }, 60);
+    return r;
+  } catch (e) { off(); throw e; }
 }
