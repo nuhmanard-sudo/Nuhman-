@@ -8,7 +8,7 @@ import { clamp, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type
 import { applyAll, find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { haptic } from '@/platform';
-import { asked, askCut, goOn, paused, stopCutting, tapping, cutting } from '../cutting';
+import { asked, askCut, dropSpots, goOn, paused, spots, stopCutting, takeBack, tapping, cutting, type Spot } from '../cutting';
 import { fileWay, sourceSize } from '../geometry';
 import { Icon, type IconName } from '../icons';
 import { t, type Str } from '../i18n';
@@ -19,8 +19,6 @@ type Tab = 'keep' | 'back' | 'edge' | 'brush';
 const tab = signal<Tab>('keep');
 /** What the brush does, and how wide it is as a share of the canvas's short side. */
 const tip = signal<{ add: boolean; w: number }>({ add: true, w: 0.08 });
-/** Touches that are still being looked at, in points of the project. */
-const spots = signal<readonly { x: number; y: number }[]>([]);
 
 const set = (id: Id, d: Partial<Cut>, tag = '') => edit((p) => patch<MediaItem>(p, id, (i) => (i.cut ? { ...i, cut: { ...i.cut, ...d } } : i)), tag);
 const KINDS: ['auto' | 'people' | 'thing', IconName, Str][] = [['auto', 'wand', 'auto'], ['people', 'person', 'cut_people'], ['thing', 'thing', 'cut_thing']];
@@ -30,21 +28,22 @@ const BEHIND: [How | 'clear', Str][] = [['clear', 'cut_clear'], ['blur', 'cut_bl
 const AMOUNT: Record<How, number> = { blur: 0.4, grey: 1, dark: 0.6, color: 1 };
 
 export function CutoutPanel() {
-  const i = selected.value, m = i?.kind === 'media' && canCut(i) ? i : null, c = m?.cut, pl = thePlayer()!, wish = m && asked.value?.id === m.id ? asked.value : null;
+  const i = selected.value, m = i?.kind === 'media' && canCut(i) ? i : null, c = m?.cut, pl = thePlayer()!, wish = m && asked.value?.get(m.id);
   void cutVersion.value;
-  useLayoutEffect(() => { tapping.value = c?.what === 'tap'; spots.value = []; }, [m?.id]);
+  useLayoutEffect(() => { tapping.value = c?.what === 'tap'; }, [m?.id]);
   useEffect(() => { if (wish) tapping.value = false; }, [wish]);
   useLayoutEffect(() => { tab.value = (panel.peek()?.tab as Tab | undefined) ?? 'keep'; return () => { tab.value = 'keep'; tapping.value = false; }; }, []);
-  // while something is tapped on or painted, what goes away is still seen, in another colour
-  const ghost = m && c && !pl.playing.value && (tab.value === 'brush' || (tab.value === 'keep' && tapping.value)) ? m.id : undefined;
+  // while something is tapped on or painted, what goes away is still seen, in another colour, and a movement stands still: before the first tap as well
+  const ghost = m && !pl.playing.value && ((c && tab.value === 'brush') || (tab.value === 'keep' && tapping.value)) ? m.id : undefined;
   const see = (id: Id | undefined) => { if (pl.opts.ghost !== id) { pl.opts = { ...pl.opts, ghost: id }; pl.redraw(); } };
   useLayoutEffect(() => see(ghost), [ghost]);
   useLayoutEffect(() => () => see(undefined), []);
   if (!m) return null;
 
-  const a = assetOf(m.asset)!, film = a.kind === 'video' || isLoop(m.asset), main = project.value!.main.some((x) => x.id === m.id), n = tab.value, at = wish?.cut.what ?? (tapping.value ? 'tap' : c?.what);
-  const drop = () => { if (wish) stopCutting(); asked.value = null; tapping.value = false; if (c) edit((p) => patch<MediaItem>(p, m.id, (x) => ({ ...x, cut: undefined }))); };
-  const pick = (k: 'auto' | 'people' | 'thing') => { haptic(6); tapping.value = false; if (c?.what !== k || paused.peek().has(cutKey(m))) askCut(m, k); };
+  const a = assetOf(m.asset)!, film = a.kind === 'video' || isLoop(m.asset), main = project.value!.main.some((x) => x.id === m.id), n = tab.value, at = wish?.what ?? (tapping.value ? 'tap' : c?.what);
+  const drop = () => { takeBack(m.id); tapping.value = false; if (c) edit((p) => patch<MediaItem>(p, m.id, (x) => ({ ...x, cut: undefined }))); };
+  const pick = (k: 'auto' | 'people' | 'thing') => { haptic(6); tapping.value = false; askCut(m, k); };
+  const undoLast = () => { const q = spots.peek().findLast((x) => x.id === m.id); if (q) dropSpots([q]); else set(m.id, { at: pts.slice(0, -1) }); };
   const all = main && c && project.value!.main.length > 1 ? () => { edit((p) => applyAll(p, m.id, ['cut'])); say('applied_all'); } : undefined;
   const info = cutInfo(m), held = !!c && !info && paused.value.has(cutKey(m)), pts = c?.what === 'tap' ? (c.at ?? []) : [];
   return (
@@ -54,14 +53,14 @@ export function CutoutPanel() {
         <>
           <div class="grid five">
             <NoneCell on={!at} onClick={drop} />
-            {KINDS.map(([k, icon, name]) => <Cell key={k} on={at === k} name={t(name)} onClick={() => pick(k)}>{wish?.cut.what === k ? <i class="spin" /> : <Icon n={icon} s={26} />}</Cell>)}
-            <Cell on={at === 'tap'} name={t('cut_tap')} onClick={() => { haptic(6); if (wish) stopCutting(); asked.value = null; pl.pause(); tapping.value = true; }}><Icon n="tap" s={26} /></Cell>
+            {KINDS.map(([k, icon, name]) => <Cell key={k} on={at === k} name={t(name)} onClick={() => pick(k)}>{wish?.what === k ? <i class="spin" /> : <Icon n={icon} s={26} />}</Cell>)}
+            <Cell on={at === 'tap'} name={t('cut_tap')} onClick={() => { haptic(6); if (wish) takeBack(m.id); pl.pause(); tapping.value = true; }}><Icon n="tap" s={26} /></Cell>
           </div>
           {at === 'tap' && <p class="hint">{t(film && pts.length ? 'cut_tap_film' : 'cut_tap_hint')}</p>}
           {!!pts.length && (
             <Strip class="row acts">
-              <button type="button" class="pill" onClick={() => set(m.id, { at: pts.slice(0, -1) })}><Icon n="undo" s={17} />{t('undo_last')}</button>
-              <button type="button" class="pill" onClick={() => set(m.id, { at: [] })}><Icon n="trash" s={17} />{t('clear')}</button>
+              <button type="button" class="pill" onClick={undoLast}><Icon n="undo" s={17} />{t('undo_last')}</button>
+              <button type="button" class="pill" onClick={() => { takeBack(m.id); set(m.id, { at: [] }); }}><Icon n="trash" s={17} />{t('clear')}</button>
             </Strip>
           )}
           {held && <div class="note"><span>{t('cut_rest')}</span><button type="button" class="pill pri" onClick={() => goOn(m)}>{t('go_on')}</button></div>}
@@ -111,31 +110,36 @@ function Behind({ m, c, main }: { m: MediaItem; c: Cut; main: boolean }) {
 
 /* ------------------------------------------------------------------ on the picture */
 
+type Point = NonNullable<Cut['at']>[number];
 /** One touch after the other: each one builds on what was found before. */
 let line: Promise<unknown> = Promise.resolve();
 const clipNow = (id: Id) => { const i = project.peek() && find(project.peek()!, id)?.item; return i && i.kind === 'media' ? i : null; };
 const later = (f: () => Promise<unknown>) => { line = line.then(f).catch((e) => { if (!(e instanceof Cancelled)) { console.error(e); say('cut_fail', undefined, 6000); } }); return line; };
-const QUIET = new AbortController().signal;
-function tapOn(id: Id, u: number, v: number, s: number, spot: { x: number; y: number }) {
+export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: number) {
+  const stop = new AbortController(), spot: Spot = { id, x, y, stop }, q: Point = [+u.toFixed(3), +v.toFixed(3), +s.toFixed(3)];
+  // laid into the cut-out as it is once the thing was found: while it was looked for, other things may have been set
+  const taken = (c: Cut | undefined): Cut => ({ ...c, what: 'tap', at: [...((c?.what === 'tap' && c.at) || []), q] });
   spots.value = [...spots.peek(), spot];
   void later(async () => {
     const i = clipNow(id);
-    if (!i || !tapping.peek()) return;
-    const was = i.cut?.what === 'tap' && i.cut.at?.length ? i : null, cut: Cut = { ...i.cut, what: 'tap', at: [...(was?.cut!.at ?? []), [+u.toFixed(3), +v.toFixed(3), +s.toFixed(3)]] };
-    if ((await cutHere({ ...i, cut }, s, was, QUIET)) < 8e-4) return say('cut_none_tap', undefined, 3500);
+    if (!i || stop.signal.aborted) return;
+    const share = await cutHere({ ...i, cut: taken(i.cut) }, s, i, stop.signal);
+    if (stop.signal.aborted) return;
+    if (share < 8e-4) return say('cut_none_tap', undefined, 3500);
     haptic(10);
-    edit((p) => patch<MediaItem>(p, id, (x) => ({ ...x, cut })));
+    edit((p) => patch<MediaItem>(p, id, (m) => ({ ...m, cut: taken(m.cut) })));
   }).then(() => { spots.value = spots.peek().filter((x) => x !== spot); });
 }
 /** Takes a point away again. */
-function untap(id: Id, n: number, s: number) {
+export function untap(id: Id, q: Point) {
   haptic(8);
+  const without = (c: Cut | undefined) => c?.at?.filter((x) => `${x}` !== `${q}`);
   void later(async () => {
-    const i = clipNow(id), at = i?.cut?.at?.filter((_, k) => k !== n);
-    if (!i || !at) return;
-    const cut: Cut = { ...i.cut!, at };
-    if (at.some((q) => Math.abs(q[2] - s) < 0.034)) await cutHere({ ...i, cut }, s, null, QUIET);
-    set(id, { at });
+    const i = clipNow(id), at = without(i?.cut);
+    if (!i || !at || at.length === i.cut!.at!.length) return;
+    // what else was tapped on in this picture is looked for again
+    if (at.some((x) => x[2] === q[2])) await cutHere({ ...i, cut: { ...i.cut!, at } }, q[2], null, new AbortController().signal);
+    edit((p) => patch<MediaItem>(p, id, (m) => (m.cut?.at ? { ...m, cut: { ...m.cut, at: without(m.cut) } } : m)));
   });
 }
 
@@ -152,7 +156,7 @@ function Taps({ k, p, i, time }: Pad) {
   const from = useRef<[number, number] | null>(null), box = useRef<HTMLDivElement>(null), pl = thePlayer()!, way = fileWay(p, i, time), a = assetOf(i.asset)!, s = a.kind === 'video' || a.loop ? srcTime(i, time - i.start) : 0;
   if (!way) return null;
   // points of a film belong to the moment they were tapped at
-  const pts = i.cut?.what === 'tap' && !pl.playing.value ? (i.cut.at ?? []).flatMap((q, n) => (Math.abs(q[2] - s) < 0.05 ? [{ n, at: way.from(q[0], q[1]) }] : [])) : [];
+  const pts = i.cut?.what === 'tap' && !pl.playing.value ? (i.cut.at ?? []).flatMap((q, n) => (Math.abs(q[2] - s) < 0.05 ? [{ n, q, at: way.from(q[0], q[1]) }] : [])) : [];
   return (
     <div class="paint" ref={box}
       onPointerDown={(e) => { e.stopPropagation(); if (e.isPrimary === false) { from.current = null; return; } from.current = pl.playing.peek() ? null : [e.clientX, e.clientY]; pl.pause(); }}
@@ -162,11 +166,11 @@ function Taps({ k, p, i, time }: Pad) {
         from.current = null;
         if (!f || Math.hypot(e.clientX - f[0], e.clientY - f[1]) > 12) return;
         const [u, v] = way.to(x, y);
-        if (u >= 0 && u <= 1 && v >= 0 && v <= 1) tapOn(i.id, u, v, s, { x, y });
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1) tapOn(i.id, u, v, s, x, y);
       }}
       onPointerCancel={() => { from.current = null; }}>
-      {pts.map(({ n, at }) => <button type="button" key={n} class="tpt" aria-label={`${t('delete')} ${n + 1}`} style={{ left: at[0] * k, top: at[1] * k }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={() => untap(i.id, n, s)} />)}
-      {spots.value.map((q) => <i key={`${q.x} ${q.y}`} class="tpt wait" style={{ left: q.x * k, top: q.y * k }} />)}
+      {pts.map(({ n, q, at }) => <button type="button" key={n} class="tpt" aria-label={`${t('delete')} ${n + 1}`} style={{ left: at[0] * k, top: at[1] * k }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={() => untap(i.id, q)} />)}
+      {spots.value.filter((q) => q.id === i.id).map((q) => <i key={`${q.x} ${q.y}`} class="tpt wait" style={{ left: q.x * k, top: q.y * k }} />)}
     </div>
   );
 }
@@ -216,7 +220,7 @@ export function CutPill() {
   return (
     <div class="cutp" role="status">
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.500" /><circle cx="10" cy="10" r="7.500" class="p" stroke-dasharray={`${c.share * 47.1} 60`} /></svg>
-      <span>{t(asked.value ? 'cut_look' : 'cutting')}</span><b>{Math.round(c.share * 100)}%{s}</b>
+      <span>{t(asked.value?.has(c.id) ? 'cut_look' : 'cutting')}</span><b>{Math.round(c.share * 100)}%{s}</b>
       <button type="button" class="ib" aria-label={t('stop')} onClick={stopCutting}><Icon n="close" s={15} w={2.2} /></button>
     </div>
   );

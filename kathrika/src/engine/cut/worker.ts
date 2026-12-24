@@ -14,9 +14,9 @@ let finder: Finder, line: Promise<unknown> = Promise.resolve();
 async function answer(r: Ask): Promise<unknown> {
   if (r.op === 'start') { finder = new Finder(r.at, r.way, r.gpu, (step, took) => (self as unknown as Worker).postMessage({ step, took } satisfies Step)); return null; }
   if (!finder) throw new Error('the helper was asked for something before it was started');
-  if (r.op === 'trial') return finder.trial();
+  if (r.op === 'trial') return { way: await finder.trial(), lost: finder.lost };
   if (r.op === 'about') return finder.about(r.shot);
-  return { ...(await finder.find(r.shot, r.wish)), way: finder.way, open: finder.open };
+  return { ...(await finder.find(r.shot, r.wish)), way: finder.way, lost: finder.lost, open: finder.open };
 }
 self.onmessage = (e: MessageEvent<Ask & { id: number }>) => {
   const { id, ...r } = e.data;

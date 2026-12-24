@@ -1487,6 +1487,12 @@ FLOWS.cutout = async () => {
 
   await u.none(); await u.seek(0.5); await u.clip(0); await u.tool('Remove background'); await u.shot('panel');
   const whole = await seen([thing(0.5), FAR]);
+  await cell('Tap');
+  const [still, moves] = await u.S((S) => { // the same clip with a movement on it
+    const pl = S.thePlayer(), p = S.project.value, q = { ...p, main: p.main.map((i, k) => (k ? i : { ...i, anim: { loop: { id: 'l-pan', dur: 1 } } })) }, look = (p, o) => pl.comp.pixels(p, pl.time.value, pl.frames.provider, o, 160).px.join();
+    return [look(q, pl.opts) === look(p, pl.opts), look(q, {}) !== look(p, {})];
+  });
+  check(still && moves, 'a picture that moves stands still for the finger, before the first tap as well', `${still} ${moves}`);
   await cell('Auto'); await page.waitForSelector('.cutp'); await u.shot('at-work'); await ready(); await u.wait(300);
   let now = await seen([thing(0.5), FAR]);
   check((await cut()).what === 'auto' && is(now[0], whole[0]) && is(now[1], [0, 0, 0], 6) && !is(whole[1], [0, 0, 0]), 'what stands out stays, the background goes', JSON.stringify([whole, now]));

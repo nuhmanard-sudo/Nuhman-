@@ -1,7 +1,7 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
 import {
   areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, timeOf, uid,
-  type AnyItem, type AudioItem, type BeatPlan, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
+  type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
   addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
@@ -14,7 +14,7 @@ import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
 import { titleById } from '@/data/titles';
 import { captionsOf } from '@/engine/captions';
 import { grabStill, reverseClip } from '@/engine/media/tools';
-import { stillCut } from '@/engine/cut/cut';
+import { partCut, stillCut } from '@/engine/cut/cut';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import type { Cue } from '@/lib/cues';
 import { haptic, native, photosBridge } from '@/platform';
@@ -337,17 +337,19 @@ export async function freezeSel() {
 }
 
 /** What was tapped on is at another time when a film runs backwards. */
-const turned = (m: MediaItem, to: number) => m.cut?.at ? { ...m.cut, at: m.cut.at.map(([x, y, s]): [number, number, number] => [x, y, +(to - s).toFixed(3)]) } : m.cut;
+const turned = (c: Cut | undefined, to: number) => c?.at ? { ...c, at: c.at.map(([x, y, s]): [number, number, number] => [x, y, +(to - s).toFixed(3)]) } : c;
 export async function reverseSel() {
   const i = selected.peek(), a = i && 'asset' in i ? assetOf(i.asset) : undefined;
   if (i?.kind !== 'media' || a?.kind !== 'video' || i.sub) return;
   const span = srcSpan(i);
   if (a.rev && assetOf(a.rev.of)) { // second tap: back to the original
     const { of, from, to } = a.rev;
-    return edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: of, in: clamp(to - (m.in + span), from, to), cut: turned(m, to) })));
+    return edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: of, in: clamp(to - (m.in + span), from, to), cut: turned(m.cut, to) })));
   }
   const r = await working('reversing', 'err_codec', (job) => reverseClip(i.asset, i.in, Math.min(a.dur, i.in + span), job.on, job.stop));
-  if (r) edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, cut: turned(m, r.rev!.to), in: Math.max(0, r.rev!.to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
+  if (!r) return;
+  const { from, to } = r.rev!, cut = turned(await partCut(i, from, to), to);
+  edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, cut, in: Math.max(0, to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
 }
 
 export function replaceWith(a: Asset) {

@@ -1,0 +1,158 @@
+/** Backgrounds that are taken away while the editing goes on: what is asked for, what changes meanwhile, and what is still there the next day. The film, the networks, the storage and the editor are played. */
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Shot, Wish } from '@/engine/cut/find';
+import type { Cut, MediaItem, Project } from '@/engine/model';
+
+const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), /** Pictures in which something was looked for. */ asked: 0, /** Something is being looked at, and there is no answer yet. */ wait: null as Promise<void> | null, /** In these files nothing stands out. */ dull: '', said: [] as string[] }));
+vi.stubGlobal('document', { baseURI: 'http://x/', addEventListener() {} }); vi.stubGlobal('addEventListener', () => {});
+vi.mock('@/lib/db', async (real) => ({ ...(await real<object>()), db: { get: async (_: string, k: string) => play.kept.get(k), keys: async () => [...play.kept.keys()], del: async (_: string, k: string) => void play.kept.delete(k), spare: async (_: string, k: string, v: unknown) => void play.kept.set(k, v) } }));
+vi.mock('@/engine/media/assets', async (real) => ({ ...(await real<object>()), assetOf: (id: string) => ({ id, kind: 'video', w: 32, h: 18, dur: 30 }) }));
+vi.mock('@/engine/media/watch', async (real) => ({
+  ...(await real<object>()),
+  look: async (_: string, from: number, to: number, _side: number, begin: () => (d: ImageData, t: number) => void | Promise<void>, { stop }: { stop: AbortSignal }) => {
+    const { Cancelled } = await import('@/engine/stop'), see = begin();
+    for (let n = Math.floor(from * 5 + 1e-6); n / 5 < to; n++) { await see({ data: new Uint8ClampedArray(32 * 18 * 4), width: 32, height: 18 } as ImageData, n / 5); if (stop.aborted) throw new Cancelled(); }
+  },
+}));
+vi.mock('@/engine/cut/find', () => ({
+  Finder: class {
+    way = 'cpu';
+    free() {}
+    async about() { return 'thing'; }
+    async find({ w, h }: Shot, { what, taps = [], like }: Wish) {
+      play.asked++; await play.wait;
+      const there = what !== play.dull && (what !== 'tap' || taps.length > 0 || !!like?.mask[0]);
+      return { mask: new Uint8Array(w * h).fill(there ? 255 : 0), what, share: there ? 0.3 : 0 };
+    }
+  },
+}));
+vi.mock('@/ui/state', async () => {
+  const { signal, computed } = await import('@preact/signals'), project = signal<Project | null>(null), sel = signal<string | null>(null);
+  return { project, sel, selected: computed(() => project.value?.main.find((i) => i.id === sel.value) ?? null), levels: signal([]), whole: () => project.peek(), panel: signal(null), now: () => 0, keepSoon() {}, lit() {}, say: (s: string) => void play.said.push(s), edit: (f: (p: Project) => Project) => { project.value = f(project.peek()!); }, thePlayer: () => null };
+});
+
+let S: typeof import('@/ui/state'), W: typeof import('@/ui/cutting'), P: typeof import('@/ui/panels/cutout'), C: typeof import('@/engine/cut/cut'), O: typeof import('@/engine/ops'), M: typeof import('@/engine/model');
+/** The app starts anew: only what was stored is left. */
+const start = async () => {
+  vi.resetModules();
+  [S, W, P, C, O, M] = await Promise.all([import('@/ui/state'), import('@/ui/cutting'), import('@/ui/panels/cutout'), import('@/engine/cut/cut'), import('@/engine/ops'), import('@/engine/model')]);
+  W.cutRules(() => '');
+};
+/** Every test has a file of its own, of which nothing is known. */
+let file = 0;
+const open = (...clips: Partial<MediaItem>[]) => { file++; S.project.value = O.insertMain(M.newProject(), clips.map((c, k) => M.newMedia(`x${file}`, 2, { id: `c${k}`, ...c })), 0); };
+const clip = (k = 0) => S.project.peek()!.main[k], set = (d: Partial<Cut> | undefined, k = 0) => S.edit((p) => O.patch<MediaItem>(p, `c${k}`, (i) => ({ ...i, cut: d && { ...i.cut!, ...d } })));
+/** Nothing is found until the test says so. */
+const hold = () => { let go!: () => void; play.wait = new Promise((r) => { go = () => { play.wait = null; r(); }; }); return go; };
+const soon = (f: () => void) => vi.waitFor(f, { interval: 4, timeout: 3000 });
+/** Until something is being looked at. */
+const looking = async (n = play.asked) => { await soon(() => expect(play.asked).toBeGreaterThan(n)); };
+const still = async (ms = 60) => { await new Promise((r) => setTimeout(r, ms)); };
+beforeAll(start);
+beforeEach(() => { S.project.value = null; play.asked = 0; play.wait = null; play.dull = ''; play.said = []; W.tapping.value = true; });
+
+describe('what somebody does while something is looked for', () => {
+  const BLUR: Cut['back'] = { how: 'blur', amt: 0.4 };
+  it('stays when it was found', async () => {
+    open({ cut: { what: 'auto' } });
+    const go = hold();
+    W.askCut(clip(), 'thing'); await looking(0);
+    set({ back: BLUR });
+    go(); await soon(() => expect(W.asked.value).toBe(null));
+    expect(clip().cut).toEqual({ what: 'thing', back: BLUR });
+  });
+  it('stays when what was tapped on was found', async () => {
+    open({ cut: { what: 'auto', grow: 5 } });
+    const go = hold();
+    P.tapOn('c0', 0.5, 0.5, 1, 0, 0); await looking(0);
+    set({ back: BLUR, grow: undefined });
+    go(); await soon(() => expect(W.spots.value).toEqual([]));
+    expect(clip().cut).toEqual({ what: 'tap', at: [[0.5, 0.5, 1]], back: BLUR });
+  });
+  it.each([['no cut-out any more', () => { W.takeBack('c0'); set(undefined); }, undefined], ['another kind', () => W.askCut(clip(), 'people'), { what: 'people' }], ['the points gone', () => { W.takeBack('c0'); set({ at: [] }); }, { what: 'tap', at: [] }]])('counts more than a tap: %s', async (_, then, is) => {
+    open({ cut: { what: 'tap', at: [[0.2, 0.5, 1]] } });
+    const go = hold();
+    P.tapOn('c0', 0.5, 0.5, 1, 0, 0); P.tapOn('c0', 0.6, 0.5, 1, 0, 0); await looking(0);
+    then();
+    expect(W.spots.value).toEqual([]);
+    go(); await soon(() => expect(W.asked.value).toBe(null)); await still();
+    expect(clip().cut).toEqual(is); expect(play.said).toEqual([]);
+  });
+  it('does not lose a tap when the panel is closed or another clip is chosen', async () => {
+    open({}, {});
+    const go = hold();
+    P.tapOn('c0', 0.5, 0.5, 1, 0, 0); P.tapOn('c0', 0.6, 0.5, 1.5, 0, 0); await looking(0);
+    W.tapping.value = false; S.sel.value = 'c1'; P.tapOn('c1', 0.7, 0.5, 1, 0, 0); W.takeBack('c1');
+    go(); await soon(() => expect(W.spots.value).toEqual([]));
+    expect([clip().cut?.at, clip(1).cut]).toEqual([[[0.5, 0.5, 1], [0.6, 0.5, 1.5]], undefined]);
+  });
+  it('takes only one point away with two taps on it', async () => {
+    open({ cut: { what: 'tap', at: [[0.2, 0.5, 1], [0.4, 0.5, 1], [0.6, 0.5, 1]] } });
+    const [q] = clip().cut!.at!;
+    P.untap('c0', q); P.untap('c0', q); await soon(() => expect(clip().cut!.at!.length).toBeLessThan(3)); await still();
+    expect(clip().cut!.at).toEqual([[0.4, 0.5, 1], [0.6, 0.5, 1]]);
+  });
+});
+
+describe('what is asked for', () => {
+  it('for one clip after the other is found for all of them', async () => {
+    open({}, { in: 5 }, { in: 10 });
+    const go = hold();
+    W.askCut(clip(0), 'people'); await looking(0); W.askCut(clip(1), 'thing'); W.askCut(clip(2), 'auto');
+    go(); await soon(() => expect(W.asked.value).toBe(null));
+    expect(S.project.value!.main.map((m) => m.cut?.what)).toEqual(['people', 'thing', 'auto']);
+  });
+  it('and where nothing stands out, the others still get theirs', async () => {
+    open({}, { in: 5 }); play.dull = 'people';
+    W.askCut(clip(0), 'people'); W.askCut(clip(1), 'thing');
+    await soon(() => expect(W.asked.value).toBe(null));
+    expect(S.project.value!.main.map((m) => m.cut?.what)).toEqual([undefined, 'thing']); expect(play.said).toEqual(['cut_none_p']);
+  });
+  it('is taken back by the kind that the clip has', async () => {
+    open({ cut: { what: 'people' } });
+    const go = hold();
+    W.askCut(clip(), 'thing'); await looking(0); W.askCut(clip(), 'people');
+    expect(W.asked.value).toBe(null);
+    go(); await still();
+    expect(clip().cut).toEqual({ what: 'people' });
+  });
+  it('can be stopped by itself, while others wait', async () => {
+    open({}, { in: 5 });
+    const go = hold();
+    W.askCut(clip(0), 'thing'); await looking(0); W.askCut(clip(1), 'thing');
+    W.stopCutting(); go();
+    await soon(() => expect(W.asked.value).toBe(null));
+    expect(S.project.value!.main.map((m) => m.cut?.what)).toEqual([undefined, 'thing']); expect(W.paused.value.size).toBe(0);
+  });
+});
+
+describe('what was worked out', () => {
+  /** Nine pieces of one film, each with something of its own tapped on. */
+  const pieces = () => M.newProject({ main: Array.from({ length: 9 }, (_, k) => M.newMedia('film', 2, { id: `c${k}`, start: k * 2, in: k * 3, cut: { what: 'tap', at: [[0.5, 0.5, k * 3 + 1]] } })) });
+  /** Until there is nothing left to do. The clock is played. */
+  const done = async () => { for (let quiet = 0, was = -1; quiet < 40; was = play.asked) { await vi.advanceTimersByTimeAsync(100); quiet = play.asked === was ? quiet + 1 : 0; } };
+  const lacking = async () => (await Promise.all(S.project.peek()!.main.map(C.lacksCut))).filter(Boolean).length;
+  beforeEach(async () => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); play.kept.clear(); await start(); return () => void vi.useRealTimers(); });
+
+  it('is still there after the next start, however many pieces of a film have points of their own', async () => {
+    S.project.value = pieces(); expect(await lacking()).toBe(9);
+    await done(); expect(await lacking()).toBe(0);
+    for (const day of [2, 3]) {
+      await start(); play.asked = 0; S.project.value = pieces();
+      expect(await lacking(), `day ${day}`).toBe(0);
+      await done(); expect(play.asked, `pictures looked at again on day ${day}`).toBe(0);
+    }
+  });
+  it('stays while something else is tried out again and again, also for a clip that is hidden', async () => {
+    S.project.value = pieces(); await done();
+    S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, off: true })));
+    for (let k = 1; k < 13; k++) { set({ at: [[0.5, 0.5, 4], [k / 100, 0.5, 4]] }, 1); await done(); }
+    await start(); S.project.value = pieces();
+    expect(await C.lacksCut(clip(0))).toBe(false); expect(await C.lacksCut(clip(8))).toBe(false);
+  });
+  it('goes when nobody needs it any more, the oldest first', async () => {
+    S.project.value = M.newProject({ main: pieces().main.slice(0, 1) });
+    for (let k = 1; k < 13; k++) { set({ at: [[k / 100, 0.5, 1]] }); await done(); }
+    expect([...play.kept.keys()]).toEqual(Array.from({ length: 8 }, (_, k) => `cut:film:tap:${(k + 5) / 100},0.5,1`));
+  });
+});

@@ -27,6 +27,8 @@ function area(): WebGL2RenderingContext | null {
   }
   return gl;
 }
+/** The phone took the chip away, as it may after another app was open or when memory is short. */
+export const lost = (): boolean => !!gl?.isContextLost();
 /** False where a graphics chip is only imitated by the processor. */
 export function chip(): boolean {
   const g = area(), i = g?.getExtension('WEBGL_debug_renderer_info');

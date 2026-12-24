@@ -22,6 +22,8 @@ interface Stretch {
   /** Where each packed mask begins in `z`. */
   at: Uint32Array; z: Uint8Array;
   made: number;
+  /** Everything that was tapped was looked for, so when there is nothing in it, there is nothing. */
+  sure?: true;
 }
 /** A mask as the graphics chip takes it. */
 export interface CutMask { w: number; h: number; v: Uint8Array; ver: string }
@@ -45,6 +47,16 @@ export interface CutJob extends Job {
 
 export const canCut = (m: Pick<MediaItem, 'asset' | 'sub'>): boolean => { const a = assetOf(m.asset); return !m.sub && (a?.kind === 'video' || a?.kind === 'image'); };
 const isFilm = (id: Id) => assetOf(id)?.kind === 'video' || !!assetOf(id)?.loop;
+/**
+ * A film in which things were tapped on at several moments, once for each of these moments. What was tapped at one is followed from there on its own, and
+ * what they all found is laid together when it is drawn. So a thing that got lost on the way and is tapped on again further on stays cut out up to there,
+ * and something small is not forgotten beside something large.
+ */
+function moments(m: MediaItem): MediaItem[] {
+  const c = m.cut!, l = new Map<number, NonNullable<Cut['at']>>();
+  if (c.what === 'tap' && isFilm(m.asset)) for (const p of c.at ?? []) l.set(p[2], [...(l.get(p[2]) ?? []), p]);
+  return l.size > 1 ? [...l.values()].map((at) => ({ ...m, cut: { ...c, at } })) : [m];
+}
 /** Everything that changes what is found. The rest is only a matter of drawing. */
 function keyOf(m: Pick<MediaItem, 'asset'>, c: Cut): string {
   const at = c.what === 'tap' ? (c.at ?? []).map((p) => p.map((v) => +v.toFixed(3)).join(',')).join(';') : '';
@@ -58,50 +70,76 @@ function rangeOf(m: MediaItem): [number, number] {
   return [m.in, Math.min(m.in + srcSpan(m), a.dur || FOREVER)];
 }
 const covered = (s: Stretch, [a, b]: readonly [number, number]) => s.from <= a + 0.06 && s.to >= b - 0.06;
+/** A moment that was tapped, as stretches count time. The picture on the screen began at it or before, but its time is rounded; and this short of the end the preview stops. */
+const moment = (id: Id, t: number): number => { const a = assetOf(id), l = a?.loop && loopOf(id, () => {}); return l ? picAt(l, t) : clamp(t + 1e-3, 0, Math.max(0, (a?.dur || FOREVER) - 0.02)); };
 
 /* ------------------------------------------------------------------ keeping */
 
 const known = new Map<string, Stretch[]>();
 const loading = new Map<string, Promise<void>>();
+/** Earlier versions kept empty stretches where a clip ended before the moment that was tapped, or where a tap fell between two pictures. */
+const useful = (s: Stretch) => s.sure || s.what !== 'tap' || s.to >= FOREVER || s.share >= NOTHING_THERE;
 async function load(key: string): Promise<Stretch[]> {
   let p = loading.get(key);
-  if (!p) loading.set(key, (p = db.get<Stretch[]>('kv', key).catch(() => undefined).then((l) => { if (!known.has(key)) { known.set(key, l ?? []); if (l?.length) cutVersion.value++; } })));
+  if (!p) loading.set(key, (p = db.get<Stretch[]>('kv', key).catch(() => undefined).then((l) => { if (!known.has(key)) { known.set(key, (l ?? []).filter(useful)); if (l?.length) cutVersion.value++; } })));
   await p;
   return known.get(key)!;
 }
-/** Kept in storage for every file: so many ways of cutting it. The oldest go. */
+/** Kept in storage for every file: so many ways of cutting it. The oldest go, but none that the open project needs: it would be worked out again after every start. */
 const WAYS = 8;
+let needed: () => readonly string[] = () => [];
+export const needIs = (f: typeof needed) => { needed = f; };
 async function keep(key: string, asset: Id, l: Stretch[]) {
   known.set(key, l);
   cutVersion.value++;
   await db.spare('kv', key, l).catch(() => {}); // no room: they are worked out again next time
-  const all = (await db.keys('kv').catch(() => [])).filter((k) => k.startsWith(`cut:${asset}:`));
-  if (all.length <= WAYS) return;
-  const made = await Promise.all(all.map(async (k) => ({ k, at: Math.max(0, ...((await db.get<Stretch[]>('kv', k)) ?? []).map((s) => s.made)) })));
-  for (const { k } of made.sort((a, b) => b.at - a.at).slice(WAYS)) await db.del('kv', k);
+  const all = (await db.keys('kv').catch(() => [])).filter((k) => k.startsWith(`cut:${asset}:`)), stay = new Set([key, ...needed()]);
+  const rest = all.filter((k) => !stay.has(k)), room = Math.max(0, WAYS - (all.length - rest.length));
+  if (rest.length <= room) return;
+  const made = await Promise.all(rest.map(async (k) => ({ k, at: Math.max(0, ...((await db.get<Stretch[]>('kv', k)) ?? []).map((s) => s.made)) })));
+  for (const { k } of made.sort((a, b) => b.at - a.at).slice(room)) await db.del('kv', k);
 }
 const stretchOf = (m: MediaItem, l: Stretch[] | undefined) => l?.find((s) => covered(s, rangeOf(m)));
+const lacks = async (m: MediaItem) => !stretchOf(m, await load(cutKey(m)));
 /** True when something still has to be worked out before this clip looks as it should. */
-export const lacksCut = async (m: MediaItem): Promise<boolean> => !!m.cut && canCut(m) && !(m.cut.what === 'tap' && !m.cut.at?.length) && !stretchOf(m, await load(keyOf(m, m.cut)));
+export const lacksCut = async (m: MediaItem): Promise<boolean> => !!m.cut && canCut(m) && !(m.cut.what === 'tap' && !m.cut.at?.length) && (await Promise.all(moments(m).map(lacks))).includes(true);
 /** Every clip that is to be cut out, also inside combined ones. */
 export function cutClips(p: Project): MediaItem[] { const l: MediaItem[] = []; every(p, (i) => { if (i.kind === 'media' && i.cut && !i.off) l.push(i); }); return l; }
 /** Two clips with the same one need the same masks, as far as they show the same part of a file. */
 export const cutKey = (m: MediaItem): string => (m.cut ? keyOf(m, m.cut) : '');
+/** Under which names the masks of a clip are kept: those of every moment that was tapped by themselves. */
+export const cutKeys = (m: MediaItem): string[] => (m.cut ? moments(m).map(cutKey) : []);
 /** What is known about a clip's cut-out. */
-export function cutInfo(m: MediaItem): { what: What; share: number } | undefined { return m.cut && stretchOf(m, known.get(keyOf(m, m.cut))); }
+export function cutInfo(m: MediaItem): { what: What; share: number } | undefined {
+  const l = m.cut ? moments(m).map((x) => stretchOf(x, known.get(cutKey(x)))) : [];
+  return l.reduce((a, b) => a && b && (b.share > a.share ? b : a), l[0]);
+}
 
 /* ------------------------------------------------------------------ helpers that do the work */
 
 const WAY = 'kathrika.cut.way', TOOK = 'kathrika.cut.took', WHO = 'the background removal';
-let way: Way | null = null, took: Record<string, number> = {};
-try { way = localStorage.getItem(WAY) as Way | null; took = JSON.parse(localStorage.getItem(TOOK) ?? '{}'); } catch { /* no storage here */ }
-const settle = (w: Way | null) => { if (w && w !== way) { way = w; try { localStorage.setItem(WAY, w); } catch { /* no storage here */ } } };
+/** `usual`: the faster way on this phone, as far as that is known. `way`: the one that is taken now. `losses`: how often the phone took the chip away. */
+let usual: Way | null = null, way: Way | null = null, took: Record<string, number> = {}, losses = 0;
+try { usual = way = localStorage.getItem(WAY) as Way | null; took = JSON.parse(localStorage.getItem(TOOK) ?? '{}'); } catch { /* no storage here */ }
+/**
+ * `lost`: the phone took the graphics chip away after so many milliseconds with a picture, as it may when another app was open or memory is short. Then the
+ * processor goes on with this clip, and the next one gets the chip again. But one that was taken away because it hung, or for the third time, with this app
+ * on the screen all the while (`since`), cannot stand the work.
+ */
+const settle = (w: Way | null, lost?: number, since = timesAway()) => {
+  if (!w || w === way || way === 'cpu') return; // other helpers may still speak of the chip
+  way = w;
+  if (lost !== undefined && (since !== timesAway() || (lost < 8000 && ++losses < 3))) { broken = true; return; }
+  usual = w;
+  try { localStorage.setItem(WAY, w); } catch { /* no storage here */ }
+};
 /** For the report of a problem: how this phone does it, and how long the steps took the last time. Empty when it was never used. */
 export function cutFacts(): string {
   const l = Object.entries(took).map(([k, ms]) => `${k} ${ms} ms`);
   return l.length ? `${way === 'gpu' ? 'graphics chip' : way ? 'processor' : 'not settled'} (${l.join(', ')})` : '';
 }
-type Answer = Found & { way: Way | null; /** The graphics chip can be tried now. */ open?: boolean };
+type Chosen = { way: Way | null; lost?: number };
+type Answer = Found & Chosen & { /** The graphics chip can be tried now. */ open?: boolean };
 
 /** One worker, or the page itself where workers are not allowed. */
 class Hand {
@@ -111,6 +149,8 @@ class Hand {
   /** What it is busy with, and how many steps it has gone. */
   private step = '';
   private steps = 0;
+  /** How often the app had left the screen when the helper started. */
+  private since = 0;
   private constructor(private here: { find(s: Shot, o: Wish): Promise<Found>; about(s: Shot): Promise<About>; way: Way | null; free(): void } | null) {}
   static async make(): Promise<Hand> {
     const h = new Hand(null);
@@ -127,7 +167,7 @@ class Hand {
       if (data.err) x?.no(new Error(data.err)); else x?.ok(data.out);
     };
     w.onerror = (e) => this.fail(new Error(e.message || 'worker'));
-    this.w = w;
+    this.w = w; this.since = timesAway();
     return within(20000, this.ask({ op: 'start', at: new URL('./', document.baseURI).href, way, gpu }));
   }
   private fail(e: Error) { for (const x of this.waiting.values()) x.no(e); this.waiting.clear(); }
@@ -171,14 +211,14 @@ class Hand {
     const ask = (s: Shot) => this.patient(90000, this.ask<Answer>({ op: 'find', shot: s, wish }, [s.px.buffer as ArrayBuffer])), spare = way === 'gpu' ? { ...shot, px: shot.px.slice() } : null;
     let r: Answer;
     try { r = await ask(shot); } catch (e) { if (!spare || !(e instanceof NoAnswer)) throw e; await this.anew(); if (this.here) return this.find(spare, wish); r = await ask(spare); }
-    settle(r.way);
+    settle(r.way, r.lost, this.since);
     return r;
   }
   about(shot: Shot): Promise<About> { return this.here ? this.here.about(shot) : this.patient(90000, this.ask<About>({ op: 'about', shot }, [shot.px.buffer as ArrayBuffer])); }
   /** Finds out whether the graphics chip is faster, once on each phone. */
   async trial() {
     if (this.here || way) return;
-    try { settle(await this.patient(30000, this.ask<Way | null>({ op: 'trial' }))); } catch (e) { if (!(e instanceof NoAnswer)) throw e; await this.anew(); }
+    try { const r = await this.patient(30000, this.ask<Chosen>({ op: 'trial' })); settle(r.way, r.lost, this.since); } catch (e) { if (!(e instanceof NoAnswer)) throw e; await this.anew(); }
     try { localStorage.setItem(TOOK, JSON.stringify(took)); } catch { /* no storage here */ }
   }
   get alone() { return !this.w; }
@@ -198,7 +238,7 @@ async function withCrew<T>(work: () => Promise<T>): Promise<T> {
   try { return await work(); } catch (e) { if (!(e instanceof Cancelled)) broken = true; throw e; } finally { if (!--using) { if (broken) letGo(); else resting = setTimeout(letGo, 40000); } }
 }
 /** Gives their memory back, unless they are at work. */
-function letGo() { clearTimeout(resting); if (using) return; hands.forEach((h) => h.close()); hands = []; broken = false; }
+function letGo() { clearTimeout(resting); if (using) return; hands.forEach((h) => h.close()); hands = []; broken = false; way = usual; }
 
 /* ------------------------------------------------------------------ working it out */
 
@@ -237,7 +277,7 @@ function joined(rows: Row[], w: number, h: number, what: What, from: number, to:
   z.forEach((r, i) => all.set(r.z!, at[i]));
   let n = -1;
   rows.forEach((r, i) => { if (r.z) n++; k[i] = clamp(r.z ? n : n + 0.5, 0, Math.max(0, z.length - 1)); });
-  return { from, to, w, h, what, share: z.reduce((s, r) => s + r.share, 0) / Math.max(1, z.length), t: Float64Array.from(rows, (r) => r.t), k, at, z: all, made: Date.now() };
+  return { from, to, w, h, what, share: z.reduce((s, r) => s + r.share, 0) / Math.max(1, z.length), t: Float64Array.from(rows, (r) => r.t), k, at, z: all, made: Date.now(), sure: true };
 }
 const rowsOf = (s: Stretch): Row[] => [...s.t].map((t, i) => ({ t, z: s.k[i] % 1 ? null : s.z.slice(s.at[s.k[i]], s.at[s.k[i] + 1]), share: s.share }));
 
@@ -312,10 +352,12 @@ async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob,
   let [lo, hi] = rangeOf(m);
   // a little more than asked for, so small trims later need no second pass
   if (loop) hi = loop.ends.length; else { lo = Math.max(0, lo - 0.5); hi = Math.min(a.dur || hi, hi + 0.5); }
-  const taps = c.what === 'tap' ? (c.at ?? []).map(([x, y, t]) => ({ x, y, t: loop ? picAt(loop, t) : t })).sort((x, y) => x.t - y.t) : [];
-  // what was tapped is followed from there in both directions, and what is looked at comes first
-  const from = taps.length ? clamp(taps[0].t - (loop ? 0 : 0.01), 0, hi) : job.first === undefined ? lo : clamp(loop ? picAt(loop, job.first) : job.first, lo, hi - (loop ? 1 : 0.3));
+  const taps = c.what === 'tap' ? (c.at ?? []) : [];
+  // what was tapped is followed from there in both directions, also into a clip that ends before it, and what is looked at comes first
+  const from = taps.length ? moment(m.asset, taps[0][2]) : job.first === undefined ? lo : clamp(loop ? picAt(loop, job.first) : job.first, lo, hi - (loop ? 1 : 0.3));
   if (old) { lo = Math.min(lo, old.from); hi = Math.max(hi, old.to); } else if (taps.length) { lo = Math.min(lo, from); hi = Math.max(hi, from + (loop ? 1 : 0.2)); }
+  /** What was tapped in the picture that comes first. A clip that an earlier version turned round may have points that lie outside the file. */
+  const points = taps.filter(([, , t]) => loop || Math.abs(t - from) < 0.06).map(([x, y]): [number, number] => [x, y]);
   // with `auto` the clip is about what most of its pictures show, and a scene that begins with a cut is judged for itself
   const auto = c.what === 'auto', [first] = await crew(1), about = auto && !old ? await subject(go, from, loop ? [0, hi] : [m.in, hi - 0.5], loop ? 6 : 0.4, first, job) : null;
   const what: What = old?.what ?? about?.what ?? (c.what as What), kind0 = about?.first ?? what, heavy = !!c.fine || what !== 'people' || kind0 !== 'people';
@@ -387,7 +429,7 @@ async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob,
       for (const [i, x] of l.entries()) await one(x, !i);
     };
     const see = async (d: ImageData, t: number) => {
-      const lk = lights(d.data), x: Pic = { d, t, lk, tiny: tinyOf(lk, d.width, d.height), here: taps.filter((q) => Math.abs(q.t - t) < (loop ? 0.5 : 0.034)).map(({ x, y }): [number, number] => [x, y]) };
+      const lk = lights(d.data), x: Pic = { d, t, lk, tiny: tinyOf(lk, d.width, d.height), here: old || p.back || n ? [] : points };
       const step = small ? apart(x.tiny, small) : 0, jump = step > 40 || (step > 20 && step > 4 * usual);
       if (!small) size = { w: d.width, h: d.height };
       small = x.tiny;
@@ -427,19 +469,22 @@ async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob,
 const busyWith = new Map<string, Promise<unknown>>();
 /** Works out what a clip still lacks. Tells what was found. */
 export async function cutClip(m: MediaItem, job: CutJob): Promise<{ what: What; share: number }> {
+  const l: MediaItem[] = [];
+  for (const x of moments(m)) if (await lacks(x)) l.push(x);
+  for (const [k, x] of l.entries()) await cutPart(x, { ...job, on: (d) => job.on((k + d) / l.length) });
+  return cutInfo(m)!;
+}
+async function cutPart(m: MediaItem, job: CutJob): Promise<void> {
   const c = m.cut!, key = keyOf(m, c);
   await busyWith.get(key)?.catch(() => {}); // the same thing is being done already
-  const l = await load(key), have = stretchOf(m, l);
-  if (have) return have;
-  const range = rangeOf(m), near = l.find((s) => s.from <= range[1] + 0.5 && s.to >= range[0] - 0.5);
+  const l = await load(key);
+  if (stretchOf(m, l)) return;
+  // the way from a tap to a clip further on leads through what was found between them, however far that is
+  const range = rangeOf(m), near = c.what === 'tap' ? [...l].sort((x, y) => y.to - y.from - (x.to - x.from))[0] : l.find((s) => s.from <= range[1] + 0.5 && s.to >= range[0] - 0.5);
   const withThis = (s: Stretch) => [...known.get(key)!.filter((o) => o !== near && !(o.from >= s.from && o.to <= s.to)), s], put = (s: Stretch) => keep(key, m.asset, withThis(s));
   const work = withCrew(() => (isFilm(m.asset) ? film(m, c, near, job, (s) => { known.set(key, withThis(s)); cutVersion.value++; }) : photo(m.asset, c, job)));
   busyWith.set(key, work);
-  try {
-    const s = await work;
-    await put(s);
-    return s;
-  } catch (e) {
+  try { await put(await work); } catch (e) {
     if (e instanceof Partly) await put(e.s); // so that nothing has to be done twice
     throw e;
   } finally { if (busyWith.get(key) === work) busyWith.delete(key); }
@@ -466,9 +511,13 @@ export async function cutAll(clips: MediaItem[], { on, stop, rest }: Job, failed
 }
 /** Only what a single picture of the clip needs, at time `t` of its file. */
 export async function cutMoment(m: MediaItem, t: number, stop: AbortSignal): Promise<void> {
-  if (!(await lacksCut(m)) || cutAt(m, t, 0, true)) return;
-  const near = m.cut!.what !== 'tap' || !isFilm(m.asset) || m.cut!.at!.some((p) => Math.abs(p[2] - t) < 0.034);
-  await (near ? cutHere(m, t, null, stop) : cutClip(m, { on: () => {}, stop }));
+  if (await lacksCut(m)) for (const x of moments(m)) if ((await lacks(x)) && !cutAt(x, t, 0, true)) await (tappedAt(x, t) ? cutHere(x, t, null, stop) : cutClip(x, { on: () => {}, stop }));
+}
+/** What was tapped on in the picture at time `t` of the file. Where nothing has to be tapped, every picture tells by itself. */
+function tappedAt(m: MediaItem, t: number): MediaItem | undefined {
+  if (m.cut!.what !== 'tap' || !isFilm(m.asset)) return m;
+  const off = (x: MediaItem) => Math.abs((x.cut!.at?.[0]?.[2] ?? FOREVER) - t);
+  return moments(m).filter((x) => off(x) < 0.034).sort((x, y) => off(x) - off(y))[0];
 }
 
 /**
@@ -477,38 +526,58 @@ export async function cutMoment(m: MediaItem, t: number, stop: AbortSignal): Pro
  */
 export async function cutHere(m: MediaItem, t: number, was: MediaItem | null, stop: AbortSignal): Promise<number> {
   if (!isFilm(m.asset)) return (await cutClip(m, { on: () => {}, stop })).share;
-  const c = m.cut!, key = keyOf(m, c), side = c.fine ? FINE : FILM, last = was?.cut && was.cut.what === 'tap' ? plain(was, t) : undefined;
-  if (assetOf(m.asset)!.loop) { await ensureBitmap(m.asset); t = picAt(loopOf(m.asset, () => {})!, t); }
+  if (assetOf(m.asset)!.loop) await ensureBitmap(m.asset);
+  const c = tappedAt(m, t)?.cut, before = c && was?.cut?.what === 'tap' ? moments(was).find((x) => x.cut!.at?.[0]?.[2] === c.at?.[0]?.[2]) : undefined, last = before && plain(before, t);
+  if (!c) return 0;
+  const key = keyOf(m, c), side = c.fine ? FINE : FILM;
+  t = moment(m.asset, t);
   let d: ImageData | null = null, at = t;
   const once = new AbortController();
   await wayThrough(m.asset)(t, t + 0.35, side, (x, s) => { if (d) return; d = x; at = s; once.abort(); }, { on: () => {}, stop: once.signal }).catch(() => {});
   if (stop.aborted) throw new Cancelled();
   const pic = d as ImageData | null;
   if (!pic) throw new Error('no picture');
-  const taps = (c.at ?? []).filter((p) => Math.abs((assetOf(m.asset)!.loop ? picAt(loopOf(m.asset, () => {})!, p[2]) : p[2]) - at) < 0.034).map(([x, y]): [number, number] => [x, y]);
   const f = await withCrew(async () => {
     const [hand] = await crew(1), what = c.what !== 'auto' ? c.what : ((await aborted(stop, hand.about(shot(copyOf(pic))))) ?? 'thing');
-    return aborted(stop, hand.find(shot(pic), { what, film: true, fine: c.fine, taps, like: last && { mask: last.v, w: last.w, h: last.h } }));
+    return aborted(stop, hand.find(shot(pic), { what, film: true, fine: c.fine, taps: c.at?.map(([x, y]) => [x, y]), like: last && { mask: last.v, w: last.w, h: last.h } }));
   });
   await load(key);
-  if (f.share > NOTHING_THERE) { known.set(key, [...known.get(key)!, joined([{ t: at, z: packed(f.mask), share: f.share }], pic.width, pic.height, f.what, at, at)]); cutVersion.value++; }
+  if (f.share > NOTHING_THERE) { known.set(key, [...known.get(key)!, joined([{ t: at, z: packed(f.mask), share: f.share }], pic.width, pic.height, f.what, at, Math.max(at, t))]); cutVersion.value++; }
   return f.share;
 }
 /** The mask as it was found, before anything was changed by hand. */
 const plain = (m: MediaItem, t: number) => cutAt({ ...m, cut: { ...m.cut!, grow: undefined, soft: undefined, brush: undefined } }, t);
 /** Pixels go to the helper for good, so whoever needs them twice sends a copy. */
 const copyOf = (d: ImageData) => new ImageData(d.data.slice(), d.width, d.height);
+/** Points deep inside a mask: they stand for those that were tapped somewhere else in the film. */
+const inside = ({ v, w, h }: CutMask, t: number) => deepest(resize(v, w, h, w, h, 1, 1, undefined, 1 / 255), w, h, 3, 0.4).map(([x, y]): [number, number, number] => [+x.toFixed(3), +y.toFixed(3), +t.toFixed(3)]);
 /** The cut-out for a still picture taken from a clip at time `t`: it looks as the clip did at that moment. */
 export async function stillCut(m: MediaItem, t: number, still: Id): Promise<Cut | undefined> {
   if (!m.cut || still === m.asset) return m.cut;
   const s = plain(m, t);
   if (!s) return cutAnew(m.cut);
-  // points deep inside it stand for those that were tapped somewhere else in the film
-  const at = m.cut.what === 'tap' ? deepest(resize(s.v, s.w, s.h, s.w, s.h, 1, 1, undefined, 1 / 255), s.w, s.h, 3, 0.4).map(([x, y]): [number, number, number] => [+x.toFixed(3), +y.toFixed(3), 0]) : undefined;
+  const at = m.cut.what === 'tap' ? inside(s, 0) : undefined;
   if (at && !at.length) return cutAnew(m.cut);
   const c: Cut = { ...m.cut, at };
   await keep(keyOf({ asset: still }, c), still, [joined([{ t: 0, z: packed(s.v), share: s.v.reduce((n, v) => n + +(v > 127), 0) / s.v.length }], s.w, s.h, cutInfo(m)?.what ?? 'thing', 0, FOREVER)]);
   return c;
+}
+
+/**
+ * The cut-out of a clip when only `from` to `to` of its film goes into a new file. What was tapped on outside of that part cannot be followed from there any
+ * more, so it is pointed at where most of it is seen in the clip.
+ */
+export async function partCut(m: MediaItem, from: number, to: number): Promise<Cut | undefined> {
+  const c = m.cut, [a, b] = rangeOf(m), there = ([, , t]: readonly number[]) => t > from - 0.04 && t < to + 0.04;
+  if (c?.what !== 'tap' || !c.at?.length) return c;
+  const at = c.at.filter(there);
+  for (const x of moments(m)) if (!there(x.cut!.at![0])) {
+    await load(cutKey(x));
+    let most = 0, best = 0;
+    for (let k = 0; k <= 20; k++) { const s = clamp(a + ((b - a) * k) / 20, a + 0.02, b - 0.04), n = plain(x, s)?.v.reduce((n, v) => n + (v >> 7), 0) ?? 0; if (n > most) { most = n; best = s; } }
+    if (most) at.push(...inside(plain(x, best)!, best));
+  }
+  return at.length ? { ...c, at } : cutAnew(c);
 }
 
 /* ------------------------------------------------------------------ handing them out */
@@ -542,18 +611,29 @@ export function cutAt(m: MediaItem, t: number, mix = 0, peek = false): CutMask |
   if (!c || !canCut(m)) return undefined;
   const a = assetOf(m.asset);
   if (a?.loop) { const p = loopOf(m.asset, () => cutVersion.value++); if (!p) return undefined; t = picAt(p, t); }
-  let key = keyOf(m, c);
   const at = (k: string): Stretch | undefined => { const l = known.get(k); if (!l) void load(k); return l?.find((x) => x.from <= t + 0.06 && x.to >= t - 0.06 && x.t.length); };
-  let s = at(key);
-  if (!s) for (const o of instead(m, c)) { const k = keyOf(m, o); s = at(k); if (s) { key = k; break; } }
-  if (!s || s.share < NOTHING_THERE) return undefined;
+  const l: { s: Stretch; key: string }[] = [];
+  for (const x of moments(m)) {
+    let key = cutKey(x), s = at(key);
+    if (!s) for (const o of instead(x, x.cut!)) { const k = keyOf(m, o); s = at(k); if (s) { key = k; break; } }
+    if (s) l.push({ s, key });
+  }
+  if (!l.some(({ s }) => s.share >= NOTHING_THERE)) return undefined;
   if (peek) return NOTHING;
-  let i = 0, j = s.t.length - 1;
-  while (i < j) { const q = (i + j + 1) >> 1; if (s.t[q] <= t + 0.004) i = q; else j = q - 1; }
-  const k = s.k[i] + (mix && i + 1 < s.k.length ? mix * (s.k[i + 1] - s.k[i]) : 0), n = Math.floor(k), f = Math.round((k - n) * 8) / 8, { w, h } = s, id = `${key}|${s.made}|`;
-  const of = (x: number) => remember(id + x, () => single(s, x));
-  let v = f && n + 1 < s.at.length - 1 ? remember(`${id}${n + f}`, () => { const x = of(n), y = of(n + 1), o = new Uint8Array(x.length), r = Math.round(f * 256); for (let q = 0; q < o.length; q++) o[q] = (x[q] * (256 - r) + y[q] * r) >> 8; return o; }) : of(n);
-  let ver = `${id}${n + f}`;
+  const all = l.map(({ s, key }) => {
+    let i = 0, j = s.t.length - 1;
+    while (i < j) { const q = (i + j + 1) >> 1; if (s.t[q] <= t + 0.004) i = q; else j = q - 1; }
+    const k = s.k[i] + (mix && i + 1 < s.k.length ? mix * (s.k[i + 1] - s.k[i]) : 0), n = Math.floor(k), f = Math.round((k - n) * 8) / 8, id = `${key}|${s.made}|`, ver = `${id}${n + f}`;
+    const of = (x: number) => remember(id + x, () => single(s, x));
+    return { ver, v: () => (f && n + 1 < s.at.length - 1 ? remember(ver, () => { const x = of(n), y = of(n + 1), o = new Uint8Array(x.length), r = Math.round(f * 256); for (let q = 0; q < o.length; q++) o[q] = (x[q] * (256 - r) + y[q] * r) >> 8; return o; }) : of(n)) };
+  });
+  const { w, h } = l[0].s;
+  let ver = all.map((x) => x.ver).join(' '), v = all.length < 2 ? all[0].v() : remember(ver, () => {
+    const o = all[0].v().slice();
+    // for as long as some are there in the other quality only, they differ in size
+    all.slice(1).forEach((x, i) => { const { s } = l[i + 1], y = s.w === w && s.h === h ? x.v() : resize(x.v(), s.w, s.h, w, h); for (let q = 0; q < o.length; q++) if (y[q] > o[q]) o[q] = y[q]; });
+    return o;
+  });
   if (c.grow || c.soft) { const u = Math.max(w, h), from = v; ver += `|${c.grow ?? 0},${c.soft ?? 0}`; v = remember(ver, () => shape(from, w, h, ((c.grow ?? 0) / 100) * 0.022 * u, ((c.soft ?? 0) / 100) * 0.06 * u)); }
   if (c.brush?.length) { const from = v; ver += `|${strokesId(c.brush)}`; v = remember(ver, () => painted(from, w, h, c.brush!)); }
   return { w, h, v, ver };

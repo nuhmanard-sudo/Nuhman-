@@ -87,10 +87,21 @@ export class Finder {
     return o;
   }
 
+  /** After so many milliseconds with a picture the phone took the graphics chip away, and the processor goes on. That says nothing about which of them is faster. */
+  lost?: number;
+  private async failed(t: number) { this.way = 'cpu'; if (await import('./gpu').then((g) => g.lost(), () => false)) this.lost = performance.now() - t; }
+  /** An answer from the chip. When it is taken away meanwhile, none ever comes. */
+  private async chip(x: Float32Array, n: number): Promise<Float32Array> {
+    const net = await this.net('tap', 'gpu'), { lost } = await import('./gpu');
+    let look: ReturnType<typeof setInterval>;
+    const gone = new Promise<never>((_, no) => { look = setInterval(() => { if (lost()) no(new Error('no graphics chip any more')); }, 200); });
+    return within(20000, Promise.race([net.run(x, n, n).then((m) => (lost() ? gone : m)), gone])).finally(() => clearInterval(look));
+  }
   /** The tap network on the faster engine. */
   private async fast(x: Float32Array, n: number): Promise<Float32Array> {
     if (this.way === 'gpu') {
-      try { return await this.timed('chip', async () => within(20000, (await this.net('tap', 'gpu')).run(x, n, n))); } catch { this.way = 'cpu'; this.nets.delete('tapgpu'); }
+      const t = performance.now();
+      try { return await this.timed('chip', () => this.chip(x, n)); } catch { this.nets.delete('tapgpu'); await this.failed(t); }
     }
     const net = await this.net('tap', 'cpu'), m = await this.timed('processor', () => net.run(x, n, n));
     this.sample = this.many && this.gpu && !this.way ? { x, n, m, slow: this.took.processor } : null;
@@ -108,15 +119,17 @@ export class Finder {
     this.sample = null;
     if (this.way || !s) return this.way;
     this.way = 'cpu';
+    const t = performance.now();
     try {
       this.step('looking for a graphics chip', this.took);
       if ((await import('./gpu')).chip()) {
-        const chip = await this.net('tap', 'gpu'), run = () => within(20000, chip.run(s.x, s.n, s.n));
+        await this.net('tap', 'gpu');
+        const run = () => this.chip(s.x, s.n);
         await this.timed('chip, first time', run); // builds its programs
         const g = await this.timed('chip', run);
         if (this.took.chip < s.slow * 0.8 && alike(g, s.m) > 0.97) this.way = 'gpu';
       }
-    } catch { /* no graphics chip that can do this */ }
+    } catch { await this.failed(t); } // no graphics chip that can do this
     if (this.way === 'cpu') { void this.nets.get('tapgpu')?.then((k) => k.free(), () => {}); this.nets.delete('tapgpu'); }
     return this.way;
   }
