@@ -1433,6 +1433,8 @@ FLOWS.touch = async () => {
   await u.S((S) => { S.sel.value = S.project.value.layers[0].id; }); await u.wait(200); await u.tool('Hide'); check((await u.project()).layers[0].off === true, 'a layer can be hidden'); await u.none();
   // reverse and freeze
   await u.seek(1); await u.clip(0); await u.tool('Freeze'); await u.until((S) => !S.busy.value && S.project.value.main.length === 5, undefined, 20000); check(true, 'freeze puts a still between two parts');
+  await u.none(); await u.clip(2); const whole = JSON.stringify((await u.project()).main); await page.locator('.tool', { hasText: 'Reverse' }).first().click(); await u.until((S) => !!S.busy.value); await page.goBack(); await u.until((S) => !S.busy.value, undefined, 60000); await u.wait(200);
+  check(await page.locator('.ed .it.m.on').count() === 1 && JSON.stringify((await u.project()).main) === whole, 'back while something is made stops that, and nothing under it');
   await u.none(); await u.clip(0); await u.tool('Reverse'); await u.wait(300); await u.until((S) => !S.busy.value, undefined, 60000); await u.wait(300);
   const rev = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return assetOf(S.project.value.main[0].asset)?.rev; }); check(!!rev, 'a clip can be turned round'); await u.shot('timeline');
   await u.none(); await u.S(async (S) => { const O = await import('/src/engine/ops.ts'), { TF0 } = await import('/src/engine/model.ts'); S.edit((p) => O.patch(p, p.main[0].id, (i) => ({ ...i, tf: { ...TF0 } }))); }); await u.seek(0.3); await u.wait(700);
@@ -1447,7 +1449,7 @@ FLOWS.touch = async () => {
   const bare = await page.evaluate(() => !document.querySelector('.hs,.bx,.hd') && document.querySelector('.low').getBoundingClientRect().height === 0), pic = await page.locator('.pv-c').boundingBox();
   await page.touchscreen.tap(pic.x + pic.width / 2, pic.y + pic.height / 2); await u.wait(900); const on = await page.locator('.tp .play').getAttribute('aria-label');
   await page.touchscreen.tap(pic.x + pic.width / 2, pic.y + pic.height / 2); await u.wait(200); await page.goBack(); await u.wait(300);
-  check(bare && on === 'pause' && await page.locator('.ed.full').count() === 0 && await page.locator('.ed').count() === 1, 'full screen shows only the picture, a tap plays it, back leaves', `${bare} ${on}`);
+  check(bare && on === 'Pause' && await page.locator('.ed.full').count() === 0 && await page.locator('.ed').count() === 1, 'full screen shows only the picture, a tap plays it, back leaves', `${bare} ${on}`);
   await u.none(); await u.tool('Sound'); await page.goBack(); await u.wait(300); check(await page.locator('.sheet').count() === 0 && await page.locator('.ed').count() === 1, 'the back button closes a panel first');
   await page.goBack(); await page.waitForSelector('.hero'); check(true, 'then the project');
   return u;
@@ -1476,6 +1478,78 @@ FLOWS.sheets = async () => {
     await u.S((S, o) => { S.panel.value = o; }, { id: id === 'boom' ? 'sticker' : 'text', tab }); await u.wait(400); await u.slide('Opacity', 0.2);
     const v = await u.S(async (S) => (await import('/src/engine/model.ts')).tfAt(S.selected.value, 1).opacity); check(v > 0.3 && v < 0.9, `the opacity slider of ${id === 'boom' ? 'a sticker' : 'a text'} with keyframes changes what is seen`, `${v.toFixed(2)} on the way to 0.2`);
   }
+  return u;
+};
+
+/* ---- fingers that carry, slip, rest, come twice or are still there when all is over: only what was meant happens, and nothing goes on without them */
+FLOWS.carry = async () => {
+  const u = await phone('carry'), { page, check } = u, EID = 'عيد مبارك وكل عام وأنتم بخير يا أصدقائي الأعزاء (2026)';
+  const cdp = await u.ctx.newCDPSession(page), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  /** One finger that comes down at `a`, waits, and goes along by so much. It stays down until `touch('touchEnd', [])`. */
+  const carry = async (a, dx, dy = 0, rest = 400, steps = 10) => { await touch('touchStart', [a]); await u.wait(rest); for (let k = 1; k <= steps; k++) { await touch('touchMove', [[a[0] + (dx * k) / steps, a[1] + (dy * k) / steps]]); await u.wait(16); } };
+  const lift = async (ms = 300) => { await touch('touchEnd', []); await u.wait(ms); }, box = async (q, n = 0) => { const b = await page.locator(q).nth(n).boundingBox(); return { ...b, cx: b.x + b.width / 2, cy: b.y + b.height / 2 }; };
+  /** Opens a project of `n` plain clips, with two titles one after the other. */
+  const open = async (n, dur = 3) => { await u.S(async (S, [n, dur, name]) => { const M = await import('/src/engine/model.ts'), O = await import('/src/engine/ops.ts'), c = ['#e5482d', '#2fa36b', '#3aa0ff', '#ffd23f', '#8a4fff']; S.openProject([['ഓണം', 0.4], ['വിഷു', 3.2]].reduce((p, [w, at]) => O.addLayer(p, M.newText(w, at, 2.5)), O.insertMain(M.newProject({ name, w: 1080, h: 1920, markers: [{ t: 3.4, c: '#ffd23f', name }] }), Array.from({ length: n }, (_, k) => M.newMedia('color:' + c[k % 5], dur)), 0))); }, [n, dur, EID]); await page.waitForSelector('.ed .it.m'); await u.wait(300); };
+  const main = async () => (await u.project()).main.map((m) => m.id), line = () => u.S((S) => S.thePlayer().time.value), title = async () => (await u.project()).layers[1];
+  await u.home(); await open(5);
+
+  // a title pulled over the one before it goes into a row of its own, under the finger all the way, and that is the end of it
+  await u.seek(3); let b = await box('.it.k-text', 1); await carry([b.x + 60, b.cy], -70); const on = await box('.it.k-text', 1); await lift();
+  let l = await title(), t = await line();
+  check(l.lane === 1 && near(l.start, 3.2 - 70 / 80, 0.05) && Math.abs(on.x - (b.x - 70)) < 6 && !(await page.locator('.it.mv').count()), 'a title carried into another row stays under the finger, and stays where it is let go', `row ${l.lane + 1}, ${l.start.toFixed(2)} s, ${(on.x - b.x).toFixed(0)} px`);
+  b = await box('.tl-s'); await carry([b.x + b.width * 0.8, b.y + b.height - 12], -160, 0, 0); await lift(700); check(await line() > t + 1, 'after that the timeline follows a finger again', `${t.toFixed(2)} to ${(await line()).toFixed(2)} s`);
+  // the project closed and opened again while a finger still holds a title: what is done then stays
+  await u.seek(2.5); b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 24); await u.back(); await page.locator('.dr-o').first().click(); await page.waitForSelector('.ed .it.m'); l = await title();
+  await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.map((x, k) => (k ? { ...x, text: 'ക്രിസ്മസ്' } : x)) }))); await u.wait(400); const wrote = (await title()).text; await lift(); await u.press('Undo');
+  check(wrote === 'ക്രിസ്മസ്' && (await title()).text === 'വിഷു' && near((await title()).start, l.start, 1e-6), 'a project closed under a finger that holds something is not touched by it any more', `${wrote}, ${(await title()).text}`);
+
+  // two fingers that rest before they spread zoom, and carry nothing
+  await u.none(); await u.S((S) => { S.pps.value = 80; }); await u.seek(4); b = await box('.tl-m'); let was = await main();
+  await touch('touchStart', [[150, b.cy], [262, b.cy]]); await u.wait(400); const opened = await page.locator('.lift').count(); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[150 - k * 10, b.cy], [262 + k * 10, b.cy]]); await u.wait(20); } await lift();
+  const wide = await u.S((S) => S.pps.value); check(wide > 120 && !opened && (await main()).join() === was.join(), 'two fingers that rest before they spread only zoom', `${wide.toFixed(0)} px a second`);
+  // a clip that is held and let go again stays where it was, also when the finger trembles. Carried to the edge of the screen it is the last one, also of more clips than have room there
+  await u.S((S) => { S.pps.value = 80; }); await u.none(); await u.seek(1.5); await carry([300, b.cy], 3, 1); const held = await page.locator('.lift').count(); await lift(); check(held === 1 && (await main()).join() === was.join(), 'a clip that is only held stays at its place');
+  await open(30, 2); await u.seek(1); was = await main(); b = await box('.it.m'); await carry([b.cx, b.cy], page.viewportSize().width - 4 - b.cx, 0, 400, 20); await u.wait(250); const seen = await page.locator('.lt').last().evaluate((e) => [...e.parentElement.children].filter((x) => x.getBoundingClientRect().right > innerWidth).length); await u.shot('carried'); await lift();
+  check((await main()).at(-1) === was[0] && !seen, 'a clip can be carried to the end of a long film', `now number ${(await main()).indexOf(was[0]) + 1} of 30, ${seen} pictures beyond the edge`);
+
+  // a handle gets the finger that comes down on it, not the item beside it, which can be tapped on too
+  await open(3); await u.S((S) => { S.pps.value = 40; }); await u.seek(1.4); await page.evaluate(() => { window.got = []; window.addEventListener('pointerdown', (e) => window.got.push(e.target.className), true); });
+  for (const q of ['.it.m', '.it.k-text']) { await u.none(); await page.locator(q).first().dispatchEvent('click'); await u.wait(200); for (const side of ['.h.l', '.h.r']) { b = await box(`${q}.on ${side}`); await touch('touchStart', [[b.cx, b.cy]]); await touch('touchCancel', []); await u.wait(60); } }
+  const got = await page.evaluate(() => window.got.join()); check(got === 'h l,h r,h l,h r', 'a finger on a handle of what is chosen gets that handle', got);
+
+  // a locked clip stays as it is under two fingers, and another one does not
+  await open(5); const spread = async () => { const q = await box('.pv-c'); await touch('touchStart', [[q.cx - 30, q.cy], [q.cx + 30, q.cy]]); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[q.cx - 30 - k * 5, q.cy - k], [q.cx + 30 + k * 5, q.cy + k]]); await u.wait(20); } await lift(); return (await u.project()).main[0].tf.scale; };
+  await u.seek(0.2); await u.S((S) => S.edit((p) => ({ ...p, main: p.main.map((m, k) => (k ? m : { ...m, lock: true })) }))); const still = await spread(); await u.none(); await u.press('Undo'); const grown = await spread();
+  check(still === 1 && grown > 1.5, 'two fingers do not enlarge a locked clip', `${still}, unlocked ${grown.toFixed(2)}`);
+
+  // up and down over the sliders scrolls the panel, sideways moves one, a tap sets it, and two quick ones put it back
+  await open(5); await u.seek(1); await u.clip(0); await u.tool('Adjust'); const adj = async () => (await u.project()).main[0].adj ?? {}, top = () => page.locator('.sheet-b').evaluate((e) => e.scrollTop), row = async () => { const q = await box('.sheet .sl[aria-label="Contrast"] .sl-t'); return { ...q, at: (v) => [q.x + (q.width * (v + 100)) / 200, q.cy] }; };
+  let r = await row(); await carry(r.at(30), 5, -130, 0); await lift(500); const down = await top(), none = JSON.stringify(await adj()); await page.locator('.sheet-b').evaluate((e) => { e.scrollTop = 0; }); await u.wait(150);
+  check(down > 60 && none === '{}', 'a swipe that begins on a slider scrolls the panel', `${down} px, ${none}`);
+  r = await row(); await carry(r.at(0), r.width * 0.2, 6, 0); await lift(); const slid = (await adj()).con; await page.touchscreen.tap(...r.at(-60)); await u.wait(450); const tapped = (await adj()).con; await page.touchscreen.tap(...r.at(50)); await page.touchscreen.tap(...r.at(50)); await u.wait(300); const zero = (await adj()).con ?? 0;
+  check(near(slid, 40, 4) && near(tapped, -60, 4) && zero === 0, 'sideways it moves, a tap sets it, two quick ones put it back', `${slid} ${tapped} ${zero}`); await u.done();
+
+  // Delete tapped twice in a hurry deletes once, and does nothing with what stands there next
+  await u.none(); await u.clip(1); b = await box('.tool.warn'); await page.touchscreen.tap(b.cx, b.cy); await u.wait(90); await page.touchscreen.tap(b.cx, b.cy); await u.wait(400);
+  let p = await u.project(); check(p.main.length === 4 && p.layers.length === 2 && !(await page.locator('.sheet').count()), 'Delete tapped twice in a hurry deletes one clip and nothing else', `${p.main.length} clips, ${p.layers.length} titles`);
+  // Undo that takes away what the open panel belongs to closes it. A library stays open, there is more to choose from
+  await u.none(); await u.tool('Text'); const typing = await page.locator('.ed.open .sheet').count(); await u.press('Undo'); check(typing === 1 && !(await page.locator('.ed.open').count()) && await page.locator('.plus').isVisible() && (await u.project()).layers.length === 2, 'Undo of a new title closes its panel too');
+  await u.none(); await u.seek(1.5); await u.clip(0); await u.tool('Split'); await u.tool('Crop'); await page.locator('.sheet .chips button, .sheet .seg button', { hasText: '1:1' }).first().click(); await u.wait(200); const cropping = await u.S((S) => !!S.view.value); await u.press('Undo'); await u.press('Undo');
+  check(cropping && await u.S((S) => !S.view.value && !S.panel.value && S.project.value.main.length === 4), 'Undo of the clip that is being cropped shows the film again');
+  await u.none(); await u.tool('Stickers'); await page.locator('.sheet .emo button').first().click(); await u.wait(200); const stuck = (await u.project()).layers.length; await u.press('Undo'); check(stuck === 3 && (await u.project()).layers.length === 2 && await page.locator('.sheet').isVisible(), 'Undo of a sticker leaves the stickers open'); await u.done();
+
+  // a search whose keyboard was put away does not fetch it back
+  await u.none(); await u.tool('Filters'); await u.press('Search'); const at = () => page.evaluate(() => document.activeElement.tagName), first = await at(); await page.keyboard.type('a'); await page.evaluate(() => document.activeElement.blur()); await page.locator('.sheet .grid .cell').nth(1).click(); await u.wait(300);
+  check(first === 'INPUT' && await at() !== 'INPUT' && (await u.project()).layers.some((x) => x.filter), 'trying what a search has found leaves the keyboard away', await at()); await u.done();
+
+  // names that run from right to left show their beginning, and whoever hears the screen hears of every item, in the language of the app
+  await open(3); const begins = (q) => page.locator(q).first().evaluate((e) => { const r = document.createRange(), n = [...e.childNodes].find((x) => x.nodeType === 3), b = e.getBoundingClientRect(); r.setStart(n, 0); r.setEnd(n, 1); const a = r.getBoundingClientRect(); return e.scrollWidth > e.clientWidth && a.left > b.left - 1 && a.right < b.right + 1; });
+  const read = [await begins('.top .title'), await begins('.mkr span')];
+  await u.S(async () => (await import('/src/ui/i18n.ts')).setLang('ml')); await u.wait(200);
+  const names = await page.evaluate(() => [...document.querySelectorAll('.ed button, .ed [role=button]')].map((e) => e.getAttribute('aria-label') ?? e.textContent)), items = await page.locator('.it [role=button]').count();
+  check(items === 5 && names.includes('പ്ലേ ചെയ്യുക') && names.includes('നിറം, 00:00 മുതൽ 3.0 സെക്കൻഡ്') && names.includes('എഴുത്ത്: വിഷു, 00:03 മുതൽ 2.5 സെക്കൻഡ്') && !names.some((x) => !x || /[a-z]{2}/i.test(x)), 'every button and every item has a name, and none is English in Malayalam', names.filter((x) => !x || /[a-z]{2}/i.test(x)).join(' | '));
+  await page.getByRole('button', { name: 'നിറം, 00:03 മുതൽ 3.0 സെക്കൻഡ്', exact: true }).dispatchEvent('click'); await u.wait(200); check(await u.S((S) => S.sel.value === S.project.value.main[1].id) && await page.locator('.it.m [aria-pressed=true]').count() === 1, 'and can be chosen by its name');
+  await u.S(async () => (await import('/src/ui/i18n.ts')).setLang('en')); await u.back(); read.push(await begins('.dr-o b')); check(!read.includes(false), 'a long Arabic name shows its first words', read.join());
   return u;
 };
 
@@ -1624,7 +1698,29 @@ FLOWS.fits = async () => {
     all.push(...u.errors);
     await u.ctx.close();
   };
-  const list = [['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['iPhone SE landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en']], next = async () => { for (let d = list.shift(); d; d = list.shift()) await run(...d); };
+  /** A tablet wide enough for a panel beside the picture, while the phone's own keyboard takes up the lower part of the screen. */
+  const typing = async () => {
+    const u = await phone('tablet typing', 'iPad Pro 11'), { page } = u, { width, height } = page.viewportSize();
+    await u.start(['photo.jpg']); await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').click(); await page.setViewportSize({ width, height: height - 400 }); await u.wait(400);
+    const r = await page.evaluate(() => { const [s, f, ok] = ['.sheet', '.sheet textarea', '.sheet header .ok'].map((q) => document.querySelector(q).getBoundingClientRect()); return { kb: document.body.classList.contains('kb'), sheet: [s.left, s.top, s.right, s.bottom].map(Math.round), field: [f.top, f.bottom].map(Math.round), ok: Math.round(ok.bottom), page: [innerWidth, innerHeight] }; });
+    note(r.kb && r.sheet[2] === width && r.sheet[3] - r.sheet[1] > 400 && r.sheet[3] <= height - 400 && r.field[0] > r.sheet[1] && r.field[1] < r.sheet[3] && r.ok < r.field[0], 'fits: a tablet keeps the panel in its place while somebody types', JSON.stringify(r)); await u.shot('typing');
+    all.push(...u.errors); await u.ctx.close();
+  };
+  /** An iPhone held sideways with the camera at its right: nothing to touch lies under that. */
+  const notch = async () => {
+    const u = await phone('notch', 'iPhone 14 landscape', 'ml'), { page } = u, bad = [];
+    await u.start(['count.mp4']); await page.setViewportSize({ width: 844, height: 390 }); await page.evaluate(() => document.documentElement.style.setProperty('--sar', '59px'));
+    await u.S(async (S) => (await import('/src/ui/actions.ts')).addText(undefined, 'കേരളം'));
+    for (const [layer, id, tab] of [[true, 'text', 'kb'], [true, 'text', 'style'], [false, 'adjust'], [false, 'filter'], [false, 'speed'], [false, 'sound', 'music']]) bad.push(...await u.S(async (S, [layer, id, tab]) => {
+      const p = S.project.value; S.panel.value = null; S.sel.value = (layer ? p.layers : p.main)[0].id; await new Promise((r) => setTimeout(r, 60)); S.panel.value = { id, tab }; await new Promise((r) => setTimeout(r, 400));
+      // what stands in a row that scrolls ends where the row ends
+      const end = (e) => { let x = e.getBoundingClientRect().right; for (let q = e.parentElement; q && !q.matches('.sheet'); q = q.parentElement) if (/auto|scroll/.test(getComputedStyle(q).overflowX)) x = Math.min(x, q.getBoundingClientRect().right); return x; };
+      return [...document.querySelectorAll('.sheet :is(button, input, textarea, .sl-t, .sl-v)')].filter((e) => e.getClientRects().length && end(e) > innerWidth - 58).map((e) => `${id}: ${(e.getAttribute('aria-label') ?? e.textContent).slice(0, 14)}`);
+    }, [layer, id, tab]));
+    note(!bad.length, 'fits: nothing of a panel lies under the camera of a phone held sideways', bad.slice(0, 8).join(' | ')); await u.shot('notch');
+    all.push(...u.errors); await u.ctx.close();
+  };
+  const list = [['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['iPhone SE landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en'], typing, notch], next = async () => { for (let d = list.shift(); d; d = list.shift()) await (typeof d === 'function' ? d() : run(...d)); };
   await Promise.all([next(), next()]);
   return { errors: all, name: 'fits', ctx: { close() {} } };
 };
