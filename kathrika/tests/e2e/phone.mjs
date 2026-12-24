@@ -1487,6 +1487,14 @@ FLOWS.touch = async () => {
   await u.clip(0); await u.tool('Replace'); await u.files(['phone.mov'], () => page.locator('.sheet .from .btn').first().click()); await u.until((S, was) => !S.busy.value && S.project.value.main[0].asset !== was, back.asset, 20000); await u.none(); await u.seek(0.3); await u.wait(700);
   const far = await u.S(async (S) => { const { exportFrame } = await import('/src/engine/export/export.ts'), pl = S.thePlayer(), p = S.project.value, t = pl.time.value, r = pl.comp.pixels(p, t, pl.frames.provider, {}, 320), g = new OffscreenCanvas(r.w, r.h).getContext('2d'); g.drawImage(await createImageBitmap(await exportFrame(p, t, 360)), 0, 0, r.w, r.h); return g.getImageData(0, 0, r.w, r.h).data.reduce((d, v, k) => d + (k % 4 < 3 ? Math.abs(v - r.px[k]) : 0), 0) / (r.w * r.h * 3); });
   check(far < 8, 'a clip put in its place is seen at once', far.toFixed(1)); await u.shot('replaced');
+  // where the film is over its last picture is still there, and so is what lies in it
+  const end = await u.S(async (S) => (await import('/src/engine/model.ts')).duration(S.project.value)), look = () => u.S((S) => ({ t: S.thePlayer().time.value, i: S.selected.value, on: S.panel.value?.id ?? '' }));
+  await u.none(); await u.seek(end); await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('ഓണം'); await u.done(); await u.none(); await u.wait(300);
+  const mid = async () => { const q = await box('.pv-c'); return [q.x + q.width / 2, q.y + q.height / 2]; }, m0 = await mid(); await page.touchscreen.tap(...m0); await u.wait(400); const got = await look(), held = await page.locator('.hd').count();
+  check(got.i?.text === 'ഓണം' && near(got.i.start + got.i.dur, end, 0.01) && held === 1 && near(got.t, end, 0.01), 'where the film is over, a text goes onto its last seconds and a tap finds it', `${got.i?.start?.toFixed(2)} + ${got.i?.dur?.toFixed(2)} of ${end.toFixed(2)}`);
+  await drag(m0, [m0[0] + 40, m0[1] - 50]); const moved = await look(); check(moved.i.tf.x > 0.05 && moved.i.tf.y < -0.05 && near(moved.t, end, 0.01), 'and a finger moves it', `${moved.i.tf.x.toFixed(2)} ${moved.i.tf.y.toFixed(2)}`); await u.shot('over');
+  await u.none(); await page.touchscreen.tap(m0[0], m0[1] + 60); await u.wait(400); const clip = await look(); await u.tool('Crop'); await u.wait(400); const crop = await look(); await u.none();
+  check(clip.i?.kind === 'media' && crop.on === 'crop' && near(crop.t, end, 0.01), 'so does the clip, whose tools leave the line where it is', `${clip.i?.kind} ${crop.on} ${crop.t.toFixed(2)}`);
   // back closes the panel first, then the project
   await page.locator('.tp-r button').last().click(); await u.wait(300);
   const bare = await page.evaluate(() => !document.querySelector('.hs,.bx,.hd') && document.querySelector('.low').getBoundingClientRect().height === 0), pic = await page.locator('.pv-c').boundingBox();

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { canCut, cutHere, cutInfo, cutKey, cutVersion, NOTHING_THERE } from '@/engine/cut/cut';
 import { trace } from '@/engine/gl/field';
 import { assetOf, isLoop } from '@/engine/media/assets';
-import { clamp, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
+import { clamp, covers, seenAt, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
 import { applyAll, find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { haptic } from '@/platform';
@@ -145,9 +145,9 @@ export function untap(id: Id, q: Point) {
 
 /** Takes the finger over the picture while something is tapped on or painted. `k` is screen pixels per project pixel. */
 export function CutPad({ k, p }: { k: number; p: Project }) {
-  const i = selected.value, pl = thePlayer()!, time = pl.time.value, n = tab.value;
-  if (i?.kind !== 'media' || i.lock || !canCut(i) || time < i.start - 1e-3 || time > i.start + i.dur + 1e-3) return null;
-  const at = { k, p, i, time: clamp(time, i.start, i.start + i.dur - 1e-3) };
+  const i = selected.value, time = seenAt(p, thePlayer()!.time.value), n = tab.value;
+  if (i?.kind !== 'media' || i.lock || !canCut(i) || !covers(i, time)) return null;
+  const at = { k, p, i, time };
   return n === 'brush' && i.cut ? <Strokes {...at} /> : n === 'keep' && tapping.value ? <Taps {...at} /> : null;
 }
 interface Pad { k: number; p: Project; i: MediaItem; time: number }

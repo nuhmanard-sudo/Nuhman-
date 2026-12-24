@@ -4,7 +4,7 @@
  */
 import { effect, signal } from '@preact/signals';
 import { cutClip, cutClips, cutKey, cutKeys, lacksCut, needIs, NOTHING_THERE } from '@/engine/cut/cut';
-import { covers, every, srcTime, type Cut, type Id, type MediaItem } from '@/engine/model';
+import { covers, every, seenAt, srcTime, type Cut, type Id, type MediaItem } from '@/engine/model';
 import { find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { t } from './i18n';
@@ -75,7 +75,7 @@ async function next(): Promise<MediaItem | null> {
 
 async function one(m: MediaItem) {
   const stop = new AbortController(), key = cutKey(m), wish = asked.peek()?.get(m.id) === m.cut ? m.cut! : null, mine = (run = { stop, id: m.id, key, wish });
-  const from = performance.now(), at = now();
+  const from = performance.now(), at = seenAt(project.peek()!, now());
   let idle = 0;
   const on = (share: number) => { const s = (performance.now() - from - idle) / 1000; cutting.value = { id: m.id, share, left: s > 3 && share > 0.04 ? (s / share) * (1 - share) : undefined }; };
   // whatever else was set meanwhile stays

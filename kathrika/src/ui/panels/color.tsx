@@ -3,7 +3,7 @@ import { signal, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { autoAdjust, curveFn, HSL_BANDS, matchLut } from '@/engine/color/lut';
 import { measure, type Shot } from '@/engine/color/measure';
-import { clamp, type Adjust, type AdjustItem, type CurvePts, type HslBand, type MediaItem } from '@/engine/model';
+import { clamp, seenAt, type Adjust, type AdjustItem, type CurvePts, type HslBand, type MediaItem } from '@/engine/model';
 import { applyAll, patch } from '@/engine/ops';
 import { addLut, assetOf, assets, ensureBitmap, bitmapOf, importFile, lutOf } from '@/engine/media/assets';
 import { addColorLayer, importAll } from '../actions';
@@ -158,7 +158,7 @@ function Scopes() {
       last = performance.now();
       const p = project.peek(), cv = ref.current;
       if (!p || !cv) return;
-      const r = pl.comp.pixels(p, Math.min(pl.time.peek(), 1e9), pl.frames.provider, pl.opts, 128);
+      const r = pl.comp.pixels(p, seenAt(p, pl.time.peek()), pl.frames.provider, pl.opts, 128);
       if (!r) return;
       const c = cv.getContext('2d')!, W = cv.width, H = cv.height, half = Math.floor(W / 2) - 6;
       c.clearRect(0, 0, W, H);

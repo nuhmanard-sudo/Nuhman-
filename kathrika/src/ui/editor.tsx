@@ -1,7 +1,7 @@
 /** The editing screen: top bar, picture, transport, and the timeline with its tools or an open panel. */
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { covers, duration, type AnyItem } from '@/engine/model';
+import { covers, duration, seenAt, type AnyItem } from '@/engine/model';
 import { keyAt, type KeySet } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { addMediaFlow, deleteSel, keyHere, keySet, splitHere } from './actions';
@@ -57,6 +57,8 @@ export function Editor() {
     const i = selected.peek(), at = pl?.time.peek() ?? 0;
     if (!pan || !pl || !i || i.kind === 'audio' || !SHOWS.has(pan.id) || covers(i, at)) return;
     const a = 'anim' in i ? i.anim : undefined;
+    // where the film is over, its last picture is still there, but nothing that has moved out by then
+    if (!a?.out && covers(i, seenAt(project.peek()!, at))) return;
     pl.pause();
     pl.seek(at < i.start ? i.start + Math.min(a?.in?.dur ?? 0, i.dur / 2) + 0.001 : i.start + i.dur - Math.min(a?.out?.dur ?? 0, i.dur / 2) - 0.04);
   }, [pan?.id, sel.value]);
@@ -118,7 +120,7 @@ const canKey = (i: AnyItem, set: KeySet) => (set === 'place' ? 'tf' in i : set =
 
 function Transport() {
   const p = project.value!, pl = thePlayer()!, i = multi.value ? null : selected.value, time = pl.time.value, on = pl.playing.value, end = duration(p), set = i ? keySet(i) : 'place';
-  const keyed = !!i && !i.lock && covers(i, time) && canKey(i, set), at = keyed && 'kf' in i && i.kf ? keyAt(i, time - i.start, set) : undefined;
+  const keyed = !!i && !i.lock && covers(i, seenAt(p, time)) && canKey(i, set), at = keyed && 'kf' in i && i.kf ? keyAt(i, time - i.start, set) : undefined;
   return (
     <div class="tp">
       <button type="button" class="tm" aria-label={t('goto_time')} onClick={() => void goToTime()}><b>{clock(time)}</b><span>/ {clock(end)}</span>{pl.loading.value && <i class="spin" title={t('preparing_sound')} />}</button>

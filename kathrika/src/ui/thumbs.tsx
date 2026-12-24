@@ -7,7 +7,7 @@ import { cutAt, cutClips, cutVersion } from '@/engine/cut/cut';
 import { assetOf, lutOf, stripOf, stripVersion } from '@/engine/media/assets';
 import { moments } from '@/engine/ahead';
 import { coverShot } from '@/engine/cover';
-import { clamp, covers, duration, newMedia, srcTime, type MediaItem, type Project } from '@/engine/model';
+import { clamp, covers, duration, newMedia, seenAt, srcTime, type MediaItem, type Project } from '@/engine/model';
 import { fontVersion } from '@/engine/text/fonts';
 import { stickerById } from '@/data';
 import { now, setCoverMaker, thePlayer } from './state';
@@ -209,7 +209,7 @@ export function snapOf(p: Project, m: MediaItem | null, plain = true): string {
   const fallback = 'scene:sunset';
   if (!m) return fallback;
   const t = clamp(now(), m.start, m.start + m.dur - 0.02);
-  if (pl && covers(m, now())) {
+  if (pl && covers(m, seenAt(p, now()))) {
     const bare: MediaItem = plain ? { ...m, adj: undefined, filter: undefined, lut: undefined, fx: undefined, anim: undefined, trans: undefined, mask: undefined, chroma: undefined, blend: undefined, kf: undefined, tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }, fit: 'fill' } : m;
     let g: Compositor;
     try { g = maker(); } catch { return m.asset; }
