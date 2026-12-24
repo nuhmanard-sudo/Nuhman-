@@ -39,7 +39,7 @@ export function suited(): Tongue {
 
 /** How the last time went, for "Report a problem": a phone's speed and memory show here first. */
 const LAST = 'kathrika.speech.last';
-const noteRun = (text: string) => { try { localStorage.setItem(LAST, `${new Date().toISOString().slice(0, 16).replace('T', ' ')} ${text}`); } catch { /* not kept */ } };
+const noteRun = (text: string) => { try { localStorage.setItem(LAST, `${new Date().toLocaleString('sv').slice(0, 16)} ${text}`); } catch { /* not kept */ } };
 export function speechFacts(): string {
   let last = '';
   try { last = localStorage.getItem(LAST) ?? ''; } catch { /* not kept */ }
