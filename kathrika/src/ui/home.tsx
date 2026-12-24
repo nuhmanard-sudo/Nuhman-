@@ -18,7 +18,7 @@ import { binned, confirmBox, drafts, listed, loadDrafts, openProject, say, scree
 import { goTemplates, TemplateCard } from './templates';
 import { clock } from './timeline';
 import { startFilming } from './camera';
-import { chooseFiles, Strip, TileName } from './widgets';
+import { chooseFiles, ready, Strip, TileName } from './widgets';
 
 const FEATURED = ['onam-pookkalam', 'wed-gold', 'reel-beat', 'lyr-glow', 'travel-kerala', 'bday-pop', 'biz-offer', 'eid-crescent', 'quote-paper', 'news-lower'];
 
@@ -56,7 +56,7 @@ export function Home() {
       <section><h2>{t('templates')}<button type="button" class="tx" onClick={() => goTemplates()}>{t('see_all')} ({TEMPLATES.length})</button></h2><Strip class="tstrip">{show.map((d) => <TemplateCard key={d.id} d={d} w={116} />)}</Strip></section>
       <section>
         <h2>{t('drafts')}{every.length > 5 && <button type="button" class="ib" aria-label={t('search')} aria-pressed={words.value !== null} onClick={() => { words.value = words.peek() === null ? '' : null; }}><Icon n="search" s={20} /></button>}<button type="button" class="tx" onClick={() => { menu.value = null; if (every.length) picked.value = many ? null : []; else void openSaved(); }}>{t(!every.length ? 'restore' : many ? 'cancel' : 'choose_word')}</button></h2>
-        {words.value !== null && <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={(el) => el?.focus({ preventScroll: true })} placeholder={t('search')} aria-label={t('search')} value={words.value} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>}
+        {words.value !== null && <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={ready} placeholder={t('search')} aria-label={t('search')} value={words.value} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>}
         {!durable && <p class="hint bad">{t('not_kept')}</p>}
         <OnlyWeek />
         {lost?.length !== 0 && <div class="hint bad" role="alert">

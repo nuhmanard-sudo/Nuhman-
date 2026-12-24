@@ -134,7 +134,7 @@ select.in{width:auto;padding-right:6px}
 @media (max-width:380px){.sl{grid-template-columns:31% 1fr 44px;gap:8px}.sl-l{font-size:12.5px}}
 @container (max-width:380px){.sl{grid-template-columns:minmax(92px,31%) 1fr 44px;gap:8px}.sl-l{font-size:12.5px}}
 .sl-v{font-variant-numeric:tabular-nums;text-align:right;font-size:13.5px}
-.sl-t{position:relative;height:42px;touch-action:none;cursor:pointer}
+.sl-t{position:relative;height:42px;touch-action:pan-y;cursor:pointer}
 .sl-t i{position:absolute;top:50%;pointer-events:none}
 .sl-r{left:0;right:0;height:3px;margin-top:-1.5px;background:var(--s3);border-radius:2px}
 .sl-f{height:3px;margin-top:-1.5px;background:var(--tx);border-radius:2px}

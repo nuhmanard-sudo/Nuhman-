@@ -6,7 +6,7 @@ import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { catOf, nameOf, t } from './i18n';
 import { say } from './state';
-import { Cell, Chips } from './widgets';
+import { Cell, Chips, ready } from './widgets';
 
 export type Lib = 'filter' | 'fx' | 'anim' | 'textanim' | 'trans' | 'sticker' | 'look' | 'title' | 'music' | 'sfx' | 'template' | 'scene' | 'font';
 /** `cats`: more groups than one. `words`: more to find it by. */
@@ -59,7 +59,7 @@ export function useShelf<T extends Thing>(lib: Lib, list: readonly T[], groups: 
     ),
     field: at === '?' && (
       <>
-        <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={(el) => el?.focus({ preventScroll: true })} placeholder={t('search')} aria-label={t('search')} value={words.value ?? ''} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>
+        <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={ready} placeholder={t('search')} aria-label={t('search')} value={words.value ?? ''} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>
         {!fav.length && !q && <p class="hint">{t('fav_hint')}</p>}
         {q && !items.length && <p class="hint">{t('none_found')}</p>}
       </>

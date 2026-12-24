@@ -12,14 +12,19 @@ import { pick } from './state';
 
 type Kids = { children?: ComponentChildren };
 
+/** As `ref` of a field that can be typed into as soon as it appears. Written at the field itself it would be a new function at every drawing, which is called each time and brings the keyboard back. */
+export const ready = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
+
 export function IconBtn({ n, label, on, off, onClick, s, cls = '' }: { n: IconName; label: string; on?: boolean; off?: boolean; onClick(e: MouseEvent): void; s?: number; cls?: string }) {
   return <button type="button" class={`ib ${on ? 'on' : ''} ${cls}`} aria-label={label} title={label} aria-pressed={on} disabled={off} onClick={onClick}><Icon n={n} s={s} /></button>;
 }
 
-/** Drag anywhere on the row. Double tap goes back to the starting value. */
+/** Drag sideways anywhere on the row: up and down scrolls the panel. Double tap goes back to the starting value. */
 export function Slider({ label, value, min, max, step = 1, def = 0, onInput, unit = '', fmt }: { label: string; value: number; min: number; max: number; step?: number; def?: number; onInput(v: number): void; unit?: string; fmt?: (v: number) => string }) {
   const track = useRef<HTMLDivElement>(null);
   const tapAt = useRef(0);
+  // the finger on it. It has the slider (`on`) only once it goes sideways, so that a swipe that scrolls changes nothing. A mouse has it at once
+  const grip = useRef<{ id: number; x: number; y: number; again: boolean; on: boolean } | null>(null);
   const set = (v: number) => { v = clamp(Math.round(v / step) * step, min, max); v = +v.toFixed(4); if (v !== value) { if (v === def) haptic(6); onInput(v); } };
   const at = (x: number) => { const r = track.current!.getBoundingClientRect(); let v = min + clamp((x - r.left) / r.width, 0, 1) * (max - min); if (Math.abs(v - def) < (max - min) * 0.022 && def > min && def < max) v = def; set(v); };
   const u = (value - min) / (max - min), z = clamp((def - min) / (max - min), 0, 1);
@@ -29,13 +34,24 @@ export function Slider({ label, value, min, max, step = 1, def = 0, onInput, uni
       <span class="sl-l">{label}</span>
       <div class="sl-t" ref={track}
         onPointerDown={(e) => {
-          if (Date.now() - tapAt.current < 320) { set(def); tapAt.current = 0; return; }
-          tapAt.current = Date.now();
+          const again = Date.now() - tapAt.current < 320, on = e.pointerType === 'mouse' && !again;
+          tapAt.current = again ? 0 : Date.now();
+          grip.current = { id: e.pointerId, x: e.clientX, y: e.clientY, again, on };
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          if (on) at(e.clientX);
+        }}
+        onPointerMove={(e) => {
+          const g = grip.current;
+          if (g?.id !== e.pointerId) return;
+          const dx = Math.abs(e.clientX - g.x);
+          if (!g.on && (dx < 6 || dx < Math.abs(e.clientY - g.y))) return;
+          g.on = true;
+          if (dx) tapAt.current = 0;
           at(e.clientX);
         }}
-        onPointerMove={(e) => { if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) { if (Math.abs(e.movementX) > 0) tapAt.current = 0; at(e.clientX); } }}
-        onPointerUp={seal} onPointerCancel={seal}>
+        onTouchMove={(e) => { if (grip.current?.on && e.cancelable) e.preventDefault(); /* an iPhone would scroll all the same as soon as the finger strays */ }}
+        onPointerUp={(e) => { const g = grip.current; if (g?.id !== e.pointerId) return; if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 12) { if (g.again) set(def); else at(e.clientX); } grip.current = null; seal(); }}
+        onPointerCancel={() => { grip.current = null; tapAt.current = 0; seal(); }}>
         <i class="sl-r" /><i class="sl-f" style={{ left: `${Math.min(u, z) * 100}%`, width: `${Math.abs(u - z) * 100}%` }} />
         {def > min && def < max && <i class="sl-z" style={{ left: `${z * 100}%` }} />}
         <i class="sl-k" style={{ left: `${u * 100}%` }} />
