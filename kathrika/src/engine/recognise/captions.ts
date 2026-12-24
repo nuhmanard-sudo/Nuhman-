@@ -18,10 +18,6 @@ export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filte
   .filter((i) => !i.off && !i.muted && !(i.speed > QUIET) && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit && !assetOf(i.asset)?.rev);
 
 /**
- * Listens to everything that may be speech and writes it down in lines, each at the moment it is said in the film. `on` hears how far it is, and how many
- * lines there are so far. Clips that play faster or slower are understood from their sound as it was recorded.
- */
-/**
  * The sides to listen to: both as one, or the louder one alone where they take each other away. That is one voice whose two sides were recorded the wrong
  * way round to each other: as one it would be silence, although the film plays it.
  */
@@ -35,6 +31,10 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
   return both < each[top] / 2 ? [ch[top]] : ch;
 }
 
+/**
+ * Listens to everything that may be speech and writes it down in lines, each at the moment it is said in the film. `on` hears how far it is, and how many
+ * lines there are so far. Clips that play faster or slower are understood from their sound as it was recorded.
+ */
 export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number }> {
   const jobs: { i: Speaker; pcm: Awaited<ReturnType<typeof ensurePcm>>; ps: [number, number][] }[] = [];
   for (const i of speakers(p)) {

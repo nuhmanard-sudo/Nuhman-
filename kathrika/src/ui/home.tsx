@@ -32,7 +32,8 @@ async function readProject(id: string): Promise<Project | null | undefined> {
 export function Home() {
   const every = drafts.value, menu = useSignal<string | null>(null), picked = useSignal<readonly string[] | null>(null), words = useSignal<string | null>(null), bin = useSignal(false), q = words.value?.trim().toLowerCase() ?? '', list = q ? every.filter((d) => d.name.toLowerCase().includes(q)) : every, many = picked.value;
   useEffect(() => { void loadDrafts(); }, []);
-  const open = async (d: Draft) => { const p = await readProject(d.id); if (p) openProject(p); else say('no_open'); };
+  // a project that is no longer there cannot be opened by trying once more: the list is read anew, and its tile goes
+  const open = async (d: Draft) => { const p = await readProject(d.id); if (p) openProject(p); else if (p === null) say('no_open'); else void loadDrafts(); };
   const toBin = async (ids: string[]) => { menu.value = null; picked.value = null; await binProjects(ids); say('binned', { label: t('undo'), run: () => void unbin(ids) }); };
   const tap = (d: Draft) => { const l = picked.peek(); if (!l) return void open(d); picked.value = l.includes(d.id) ? l.filter((x) => x !== d.id) : [...l, d.id]; };
   const from = (f: (l: File[]) => unknown, accept = PICTURES, many = true) => async () => { const l = await chooseFiles(accept, many); if (l.length) void f(l); };
