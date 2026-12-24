@@ -1,7 +1,7 @@
 /** Every edit, as a pure function from one project to the next. Undo is simply keeping the old one. */
 import {
-  clamp, compId, covers, cutAnew, duration, every, FASTEST, freeLane, kfValue, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, SLOWEST, srcSpan, srcTime, strengthAt, tfAt, transDur, uid,
-  type AnyItem, type AudioItem, type Cut, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type Project, type Transform, type TransRef,
+  clamp, compId, covers, cutAnew, duration, ease, every, FASTEST, freeLane, kfValue, lerp, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, rampAt, SLOWEST, srcSpan, srcTime, strengthAt, TF0, tfAt, timeOf, transDur, uid,
+  type AnyItem, type AudioItem, type Cut, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type NamedEase, type Project, type TextItem, type Transform, type TransRef,
 } from './model';
 import { tidy } from './collage';
 import { assetOf, isLoop, isStill } from './media/assets';
@@ -33,11 +33,16 @@ export function patch<T extends AnyItem = AnyItem>(p: Project, id: Id, f: (i: T)
   return next === at.item ? p : settle(p, put(p, at, next));
 }
 
-/** Long music beds stay where they are; everything else can travel with the clip it sits on. */
-const rides = (i: AnyItem) => i.kind !== 'audio' || (!i.asset.startsWith('music:') && i.dur <= 20);
+/** What is said or heard in the clip's own footage: captions, and its sound once that was taken off it. Where the footage goes, these go. */
+const ofClip = (i: AnyItem, c: MediaItem): boolean => (i.kind === 'text' ? !!i.cap : i.kind === 'audio' && (i.asset === c.asset || (!!i.sub && !!c.sub)));
+/** Music beds and other long sounds stay where they are; everything else can travel with the clip it sits on. */
+const rides = (i: AnyItem, c: MediaItem): boolean => i.kind !== 'audio' || (!i.asset.startsWith('music:') && i.dur <= 20) || ofClip(i, c) || (!!i.group && i.group === c.group);
 
-/** Closes gaps on the main track, moves attached layers along, and keeps items on a lane from overlapping. */
-export function settle(prev: Project, next: Project): Project {
+/**
+ * Closes gaps on the main track, moves attached layers along, and keeps items on a lane from overlapping. `how`: where the moments of a clip that was changed lie now,
+ * in seconds from its beginning.
+ */
+export function settle(prev: Project, next: Project, how?: { id: Id; at(t: number): number }): Project {
   let main = next.main;
   const last = main[main.length - 1];
   if (last?.trans) { main = [...main.slice(0, -1), { ...last, trans: undefined }]; }
@@ -49,20 +54,21 @@ export function settle(prev: Project, next: Project): Project {
   if (next.link && prev.main !== next.main && prev.main.length) {
     const old = new Map<Id, AnyItem>([...prev.layers, ...prev.audio].map((x) => [x.id, x]));
     const now = new Map(main.map((c) => [c.id, c]));
-    const ride = <T extends AnyItem>(i: T): T => {
-      const was = old.get(i.id);
-      if (!was || was.start !== i.start || !rides(i)) return i;
-      const host = prev.main.find((c) => covers(c, i.start + 1e-4));
-      const to = host && now.get(host.id);
-      if (!host || !to) return i;
-      let d = to.start - host.start;
-      // the clip lost or gained time at its beginning: stay with the same moment of the picture
-      if (Math.abs(to.in - host.in) > EPS && to.speed === host.speed && to.asset === host.asset) d -= (to.in - host.in) / meanSpeed(to);
-      return Math.abs(d) < 1e-6 ? i : { ...i, start: Math.max(0, i.start + d) };
+    const ride = <T extends AnyItem>(i: T): T[] => {
+      const host = old.get(i.id)?.start === i.start ? prev.main.find((c) => covers(c, i.start + 1e-4)) : undefined, to = host && now.get(host.id);
+      if (!host || !to || !rides(i, host)) return [i];
+      // the clip lost or gained time at its beginning, or runs at another speed: stay with the same moment of the picture
+      const at = how?.id === host.id ? how.at : Math.abs(to.in - host.in) > EPS && to.speed === host.speed && to.asset === host.asset ? (t: number) => t - (to.in - host.in) / meanSpeed(to) : (t: number) => t;
+      const from = i.start - host.start, a = at(from), end = from + i.dur, lost = a < -EPS && ofClip(i, host) ? -a : 0;
+      // words are read as long as they are spoken, and what was cut off the footage is neither seen nor heard any more
+      const dur = (isCap(i) && how?.id === host.id ? Math.max(MIN_DUR, at(Math.min(end, host.dur)) + Math.max(0, end - host.dur) - a) : i.dur) - lost;
+      if (lost && dur < MIN_DUR) return [];
+      const start = to.start + Math.max(0, a);
+      return Math.abs(start - i.start) < 1e-6 && Math.abs(dur - i.dur) < 1e-6 ? [i] : [{ ...(lost ? offFront(i, lost) : i), start, dur: Math.abs(dur - i.dur) < 1e-6 ? i.dur : dur }];
     };
-    const L = layers.map(ride), A = audio.map(ride);
-    if (L.some((x, i) => x !== layers[i])) layers = L;
-    if (A.some((x, i) => x !== audio[i])) audio = A;
+    const L = layers.flatMap(ride), A = audio.flatMap(ride);
+    if (L.length !== layers.length || L.some((x, i) => x !== layers[i])) layers = L;
+    if (A.length !== audio.length || A.some((x, i) => x !== audio[i])) audio = A;
   }
   return { ...next, main, layers: lanes(layers), audio: lanes(audio) };
 }
@@ -113,24 +119,81 @@ export function addAudio(p: Project, item: AudioItem): Project {
 
 /* ------------------------------------------------------------------ cutting */
 
+/** Where a named ease turns back or changes its formula. From one such place to the next it is a single stroke. */
+const KNOTS: Partial<Record<NamedEase, readonly number[]>> = {
+  inout: [0.5], backOut: [1 - (2 * 1.70158) / (3 * 2.70158)], bounceOut: [1, 1.5, 2, 2.25, 2.5, 2.625].map((x) => x / 2.75), elasticOut: Array.from({ length: 13 }, (_, i) => 0.05974 + 0.075 * i),
+};
+/** The part of an ease from `a` to `b` of its way, as an ease of its own. Null where a drawn curve cannot say it: when it ends about as high as it begins. */
+function easePart(e: Ease, a: number, b: number): Ease | null {
+  let n: readonly [number, number, number, number];
+  if (typeof e === 'object') {
+    // where on its line the curve is at `x`, and the handles of the piece between two such places
+    const way = (x: number) => { let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { const t = (lo + hi) / 2; if (3 * (1 - t) * (1 - t) * t * e[0] + 3 * (1 - t) * t * t * e[2] + t * t * t < x) lo = t; else hi = t; } return (lo + hi) / 2; };
+    const s = way(a), t = way(b), of = (p: number, q: number) => (u: number, v: number, w: number) => { const m = lerp(p, q, u); return lerp(lerp(lerp(0, p, u), m, v), lerp(m, lerp(q, 1, u), v), w); };
+    const X = of(e[0], e[2]), Y = of(e[1], e[3]), x = X(s, s, s), y = Y(s, s, s), w = X(t, t, t) - x, tall = Y(t, t, t) - y;
+    if (Math.abs(tall) < 1e-3 || w < 1e-6) return null;
+    n = [(X(s, s, t) - x) / w, (Y(s, s, t) - y) / tall, (X(s, t, t) - x) / w, (Y(s, t, t) - y) / tall];
+  } else {
+    // one with the same heights at both ends, and as steep there
+    const D = 1e-3, y = (u: number) => ease(e, lerp(a, b, u)), tall = y(1) - y(0);
+    if (Math.abs(tall) < 1e-3) return null;
+    n = [1 / 3, (4 * y(D) - 3 * y(0) - y(2 * D)) / (6 * D * tall), 2 / 3, 1 - (3 * y(1) - 4 * y(1 - D) + y(1 - 2 * D)) / (6 * D * tall)];
+    if (Math.abs(n[1]) + Math.abs(n[3]) < 1e-4) return 'in';
+    if (Math.abs(n[1] - 1) + Math.abs(n[3] - 1) < 1e-4) return 'out';
+  }
+  return n.every((x) => Math.abs(x) < 9) ? n : null;
+}
+/** Keyframes that go the way from `p` to `n`, between two shares of it, exactly as it was. The one at the end is not among them. */
+function along(p: Keyframe, n: Keyframe, from: number, to: number): Keyframe[] {
+  const e = p.e ?? 'inout', at = (x: number, by: Ease): Keyframe => ({ t: lerp(p.t, n.t, x), v: lerp(p.v, n.v, ease(e, x)), e: by });
+  if (e === 'linear' || e === 'hold') return [at(from, e)];
+  const part = (a: number, b: number): Keyframe[] => { const by = easePart(e, a, b), m = (a + b) / 2; return by || b - a < 1 / 64 ? [at(a, by ?? 'linear')] : [...part(a, m), ...part(m, b)]; };
+  const ways = [from, ...(typeof e === 'string' ? KNOTS[e] ?? [] : []).filter((x) => x > from + 1e-6 && x < to - 1e-6), to];
+  return ways.slice(1).flatMap((b, i) => part(ways[i], b));
+}
+/** Keyframes on both sides of a cut: everything moves on as if there were none. */
 const splitKeys = (kf: Keyframes | undefined, at: number, base: (k: KfProp) => number): [Keyframes | undefined, Keyframes | undefined] => {
   if (!kf) return [undefined, undefined];
-  const a: Keyframes = {}, b: Keyframes = {};
+  const a: Keyframes = {}, b: Keyframes = {}, late = (l: Keyframe[]) => l.map((x) => ({ ...x, t: x.t - at }));
   for (const k of Object.keys(kf) as KfProp[]) {
     const ks = kf[k]!;
     if (!ks.length) continue;
-    const v = kfValue(ks, at, base(k));
-    const l = ks.filter((x) => x.t < at - EPS), r = ks.filter((x) => x.t > at + EPS);
-    a[k] = r.length ? [...l, { t: at, v }] : l.length ? l : [{ t: 0, v }];
-    b[k] = l.length ? [{ t: 0, v, e: l[l.length - 1].e }, ...r.map((x) => ({ ...x, t: x.t - at }))] : r.length ? r.map((x) => ({ ...x, t: x.t - at })) : [{ t: 0, v }];
+    const v = kfValue(ks, at, base(k)), here = ks.find((x) => Math.abs(x.t - at) <= EPS);
+    const l = ks.filter((x) => x.t < at - EPS), r = ks.filter((x) => x.t > at + EPS), p = l[l.length - 1], n = r[0];
+    if (p && n && !here) { const u = (at - p.t) / (n.t - p.t); a[k] = [...l.slice(0, -1), ...along(p, n, 0, u), { t: at, v }]; b[k] = late([...along(p, n, u, 1), ...r]); b[k]![0].t = 0; continue; }
+    a[k] = r.length || here ? [...l, { t: at, v }] : l;
+    b[k] = here ? [{ t: 0, v, e: here.e }, ...late(r)] : r.length ? late(r) : [{ t: 0, v }];
   }
   return [a, b];
 };
-const splitCurve = (c: [number, number][], u: number): [[number, number][], [number, number][]] => {
-  const at = (x: number) => { let i = 1; while (i < c.length - 1 && c[i][0] < x) i++; const [x0, v0] = c[i - 1], [x1, v1] = c[i]; const k = clamp((x - x0) / Math.max(1e-6, x1 - x0), 0, 1); return Math.exp(Math.log(v0) + (Math.log(v1) - Math.log(v0)) * k); };
-  const v = at(u);
-  return [[...c.filter((q) => q[0] < u - 1e-4).map((q) => [q[0] / u, q[1]] as [number, number]), [1, v]], [[0, v], ...c.filter((q) => q[0] > u + 1e-4).map((q) => [(q[0] - u) / (1 - u), q[1]] as [number, number])]];
-};
+/** The ramp of a longer or shorter piece of the footage. `a` and `b` are its new ends, in shares of the old piece: what was there keeps its speed, what is added goes on as fast as the ramp began or ended. */
+const rampOf = (c: [number, number][], a: number, b: number): [number, number][] => [[0, rampAt(c, a)], ...c.filter(([x]) => x > a + 1e-6 && x < b - 1e-6).map(([x, v]): [number, number] => [(x - a) / (b - a), v]), [1, rampAt(c, b)]];
+const rampIn = (i: AnyItem): [number, number][] | undefined => (i.kind === 'media' && i.curve?.length && !isStill(assetOf(i.asset)) ? i.curve : undefined);
+
+/** An item without its first `d` seconds, or with so much more of its file before them when `d` is less than 0. It ends where it ended. */
+function offFront<T extends AnyItem>(i: T, d: number): T {
+  const n = { ...i, start: i.start + d, dur: i.dur - d } as AnyItem, c = rampIn(i);
+  if (c) {
+    const m = i as MediaItem, N = n as MediaItem;
+    N.in = Math.max(0, d > 0 ? srcTime(m, d) : m.in + d * rampAt(c, 0));
+    N.curve = rampOf(c, (N.in - m.in) / srcSpan(m), 1);
+  } else if ((n.kind === 'media' || n.kind === 'audio') && !isStill(assetOf(n.asset))) n.in = Math.max(0, n.in + d * n.speed);
+  if ('kf' in n && n.kf) n.kf = Object.fromEntries(Object.entries(n.kf).map(([k, ks]) => [k, ks!.map((x) => ({ ...x, t: x.t - d }))]));
+  return n as T;
+}
+/** An item that lasts so long. Its beginning stays as it is. */
+function toLast<T extends AnyItem>(i: T, dur: number): T {
+  const c = rampIn(i), m = i as MediaItem;
+  if (!c) return { ...i, dur };
+  const span = srcSpan(m);
+  return { ...i, dur, curve: rampOf(c, 0, (dur < i.dur ? srcTime(m, dur) - m.in : span + (dur - i.dur) * rampAt(c, 1)) / span) };
+}
+/** How long an item can become at its end: as long as there is footage. */
+function longest(i: AnyItem): number {
+  if ((i.kind !== 'media' && i.kind !== 'audio') || isStill(assetOf(i.asset)) || i.asset.startsWith('music:')) return 3600;
+  const c = rampIn(i), all = assetOf(i.asset)?.dur ?? 1e9;
+  return c ? i.dur + (all - i.in - srcSpan(i)) / rampAt(c, 1) : (all - i.in) / i.speed;
+}
 
 /** Cuts an item in two at time `t`. Null when the cut would leave a sliver. */
 export function split(p: Project, id: Id, t: number): { p: Project; right: Id } | null {
@@ -144,7 +207,7 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
   if ('anim' in item && item.anim) { (a as MediaItem).anim = { ...item.anim, out: undefined }; (b as MediaItem).anim = { ...item.anim, in: undefined }; }
   if (item.kind === 'media' || item.kind === 'audio') {
     const A = a as MediaItem, B = b as MediaItem, mid = srcTime(item, at);
-    if (item.kind === 'media' && item.curve?.length) { const [x, y] = splitCurve(item.curve, clamp((mid - item.in) / srcSpan(item), 0.01, 0.99)); A.curve = x; B.curve = y; A.dur = (mid - item.in) / meanSpeed(A); B.dur = (item.in + srcSpan(item) - mid) / meanSpeed(B); }
+    if (item.kind === 'media' && item.curve?.length) { const u = clamp((mid - item.in) / srcSpan(item), 1e-5, 1 - 1e-5); A.curve = rampOf(item.curve, 0, u); B.curve = rampOf(item.curve, u, 1); A.dur = (mid - item.in) / meanSpeed(A); B.dur = (item.in + srcSpan(item) - mid) / meanSpeed(B); }
     if (item.kind !== 'media' || !isStill(assetOf(item.asset)) || isLoop(item.asset)) B.in = mid;
     A.fadeOut = undefined; B.fadeIn = undefined;
     delete (A as Partial<MediaItem>).trans; delete B.slot;
@@ -154,10 +217,10 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
 
 /** Cuts one item at several places at once. Gives back the pieces in order. */
 export function splitMany(p: Project, id: Id, times: number[]): { p: Project; ids: Id[] } {
-  const ids = [id];
+  const ids = [id], start = (q: Project) => find(q, id)?.item.start ?? 0, from = start(p);
   let q = p;
-  // from the back, so the earlier cutting places stay where they are
-  for (const t of [...times].sort((a, b) => b - a)) { const s = split(q, id, t); if (s) { q = s.p; ids.splice(1, 0, s.right); } }
+  // from the back, so the earlier cutting places stay where they are. The clip itself moves when its first piece is too short for the transition before it
+  for (const t of [...times].sort((a, b) => b - a)) { const s = split(q, id, start(q) + t - from); if (s) { q = s.p; ids.splice(1, 0, s.right); } }
   return { p: q, ids };
 }
 
@@ -172,13 +235,65 @@ export function splitAll(p: Project, t: number, only?: ReadonlySet<Id>): Project
 export function keepOnly(p: Project, id: Id, keep: [number, number][]): Project {
   const f = find(p, id);
   if (!f || !keep.length) return p;
-  const { start, dur } = f.item, cuts = keep.flat().filter((x) => x > MIN_DUR && x < dur - MIN_DUR).map((x) => start + x);
-  const { p: q, ids } = splitMany(p, id, cuts);
-  // nothing has moved yet, so the middle of each piece tells which stretch it came from
-  const parts = ids.map((x) => find(q, x)!.item), stays = (i: AnyItem) => { const m = i.start + i.dur / 2 - start; return keep.some(([a, b]) => m >= a && m <= b); };
-  let r = remove(q, parts.filter((x) => !stays(x)).map((x) => x.id));
-  if (f.where !== 'main') { let t = start; for (const x of parts) if (stays(x)) { r = move(r, x.id, t); t += x.dur; } }
+  const { start, dur } = f.item, { p: q, ids } = splitMany(p, id, keep.flat().filter((x) => x > MIN_DUR && x < dur - MIN_DUR).map((x) => start + x));
+  // the pieces one after the other: the middle of each tells which stretch it came from
+  let at = 0;
+  const parts = ids.map((x) => find(q, x)!.item), stay = parts.filter((x) => { const m = at + x.dur / 2; at += x.dur; return keep.some(([a, b]) => m >= a && m <= b); }), gone = new Set(parts.filter((x) => !stay.includes(x)).map((x) => x.id));
+  if (!stay.length) return p;
+  if (f.where !== 'main') {
+    let r = remove(q, [...gone]), t = start;
+    for (const x of stay) { r = move(r, x.id, t); t += x.dur; }
+    // the captions of a voice of its own go with it, unless a clip under them is speaking as well
+    const row = p.link && became(parts, stay.map((x) => find(r, x.id)!.item));
+    return row ? settle(r, { ...r, layers: follow(p, r.layers, row, (c) => !parts.some((x) => covers(x, c.start + 1e-4)) || p.main.some((m) => covers(m, c.start + 1e-4) && !m.muted && m.vol > 0 && !!assetOf(m.asset)?.audio)) }) : r;
+  }
+  const clip = f.item as MediaItem, last = stay[stay.length - 1].id;
+  let r = closeUp(q, settle(q, { ...q, main: q.main.filter((x) => !gone.has(x.id)).map((x) => (x.id === last && clip.trans && !x.trans ? { ...x, trans: clip.trans } : x)) }), true);
+  // its sound, taken off it and still in step with it, loses the same stretches
+  if (p.link) for (const a of p.audio) if (ofClip(a, clip) && Math.abs(a.start - clip.start) < 0.05 && Math.abs(a.in - clip.in) < 0.05 && a.speed === clip.speed && !clip.curve) r = keepOnly(r, a.id, keep);
   return r;
+}
+
+interface Became { /** Where a moment lies now. One that is gone: where what follows it begins. */ at(t: number): number; /** The first moment from here on that is still there. */ next(t: number): number }
+/** What became of a row of clips of which some are gone, or end earlier. Null when it is all still there. */
+function became(before: AnyItem[], after: AnyItem[]): Became | null {
+  const now = new Map(after.map((c) => [c.id, c])), end = (c: AnyItem) => c.start + c.dur, less = before.filter((c) => (now.get(c.id)?.dur ?? 0) < c.dur - EPS);
+  if (!less.length || !after.length) return null;
+  const last = before[before.length - 1], open = !less.includes(last);
+  return {
+    at(t) {
+      let to = before[0].start;
+      for (const c of before) {
+        const n = now.get(c.id);
+        if (n && t < end(c) - 1e-6) return n.start + clamp(t - c.start, 0, n.dur);
+        if (n) to = end(n);
+      }
+      return to + (open ? Math.max(0, t - end(last)) : 0); // what reaches beyond the last clip still does, unless that one lost its end
+    },
+    next: (t) => Math.min(...before.map((c) => { const n = now.get(c.id); return n && c.start + Math.min(n.dur, c.dur) > t + 1e-6 ? Math.max(t, c.start) : 1e9; })),
+  };
+}
+const isCap = (i: AnyItem | undefined): i is TextItem => i?.kind === 'text' && !!i.cap;
+/** Captions go with the words they are about: those of what is gone go too, and one that reaches into what stays keeps that part. `stays` are those whose words are still said where they were. */
+const follow = (p: Project, layers: LayerItem[], row: Became, stays: (c: TextItem) => boolean): LayerItem[] => layers.flatMap((x): LayerItem[] => {
+  const i = isCap(x) && p.layers.find((l) => l.id === x.id);
+  if (!isCap(x) || !i || !isCap(i) || stays(i)) return [x];
+  // it ends with its last word, not with the beginning of what comes after that
+  const from = row.next(i.start), z = i.start + i.dur - 1e-4, start = row.at(i.start), dur = row.at(z) + (row.next(z) > z ? 0 : 1e-4) - start;
+  if (Math.abs(start - x.start) < 1e-6 && Math.abs(dur - x.dur) < 1e-6) return [x];
+  return from > z || dur < MIN_DUR ? [] : [{ ...(from > i.start ? offFront(i, from - i.start) : i), lane: x.lane, start, dur }];
+});
+/**
+ * `r` is `p` without some of its main clips, or with some that end earlier. Captions go with them, unless the clip's sound was taken off it and is still there.
+ * `pauses`: what went were pauses in one clip. Then the sound loses them as well, and whatever else began in one of them begins with what follows it.
+ */
+function closeUp(p: Project, r: Project, pauses = false): Project {
+  const row = p.link && became(p.main, r.main);
+  if (!row) return r;
+  const under = (i: AnyItem) => p.main.find((c) => covers(c, i.start + 1e-4)), was = new Map<Id, AnyItem>([...p.layers, ...p.audio].map((x) => [x.id, x]));
+  const later = <T extends AnyItem>(x: T): T => { const i = was.get(x.id), c = i && !isCap(i) && under(i); return c && pauses && !isMain(r, c.id) && rides(i, c) ? { ...x, start: row.at(i.start) } : x; };
+  const layers = follow(p, r.layers, row, (i) => { const c = under(i); return !c || (!pauses && p.audio.some((a) => ofClip(a, c) && covers(a, i.start + 1e-4))); });
+  return settle(r, { ...r, layers: layers.map(later), audio: r.audio.map(later) });
 }
 
 /** Earliest and latest place an edge can go. */
@@ -187,9 +302,9 @@ export function trimRange(p: Project, id: Id, side: 'l' | 'r'): [number, number]
   if (!f) return [0, 0];
   const i = f.item, end = i.start + i.dur;
   const timed = i.kind === 'media' || i.kind === 'audio' ? i : null;
-  const a = timed ? assetOf(timed.asset) : undefined, still = !timed || isStill(a), sp = timed ? meanSpeed(timed) : 1;
+  const still = !timed || isStill(assetOf(timed.asset)), c = rampIn(i), sp = c ? rampAt(c, 0) : timed?.speed ?? 1;
   if (side === 'l') return [still ? (f.where === 'main' ? end - 600 : 0) : Math.max(f.where === 'main' ? -1e9 : 0, i.start - timed!.in / sp), end - MIN_DUR];
-  return [i.start + MIN_DUR, still || timed!.asset.startsWith('music:') ? i.start + 3600 : i.start + ((a?.dur ?? 1e9) - timed!.in) / sp];
+  return [i.start + MIN_DUR, i.start + longest(i)];
 }
 
 /** Drags one edge to time `t`. A main-track clip always keeps its place and the rest closes up. */
@@ -199,18 +314,15 @@ export function trim(p: Project, id: Id, side: 'l' | 'r', t: number): Project {
   const [lo, hi] = trimRange(p, id, side);
   t = clamp(t, lo, hi);
   const i = f.item;
-  if (side === 'r') return Math.abs(t - i.start - i.dur) < 1e-6 ? p : settle(p, put(p, f, { ...i, dur: t - i.start }));
+  if (side === 'r') return Math.abs(t - i.start - i.dur) < 1e-6 ? p : closeUp(p, settle(p, put(p, f, toLast(i, t - i.start))));
   const d = t - i.start;
-  if (Math.abs(d) < 1e-6) return p;
-  const n = { ...i, start: t, dur: i.dur - d } as AnyItem;
-  if (n.kind === 'media' || n.kind === 'audio') if (!isStill(assetOf(n.asset))) n.in = Math.max(0, n.in + d * meanSpeed(n));
-  if ('kf' in n && n.kf) n.kf = Object.fromEntries(Object.entries(n.kf).map(([k, ks]) => [k, ks!.map((x) => ({ ...x, t: x.t - d }))]));
-  return settle(p, put(p, f, n));
+  return Math.abs(d) < 1e-6 ? p : settle(p, put(p, f, { ...offFront(i, d), start: t }), { id, at: (x) => x - d });
 }
 
 export function remove(p: Project, ids: Id[]): Project {
-  const gone = new Set(ids);
-  return settle(p, { ...p, main: p.main.filter((x) => !gone.has(x.id)), layers: p.layers.filter((x) => !gone.has(x.id)), audio: p.audio.filter((x) => !gone.has(x.id)) });
+  const gone = new Set(ids), stay = <T extends AnyItem>(l: T[]) => l.filter((x) => !gone.has(x.id)), main = stay(p.main);
+  const r = settle(p, { ...p, main: main.length < p.main.length ? main : p.main, layers: stay(p.layers), audio: stay(p.audio) });
+  return main.length < p.main.length ? closeUp(p, r) : r;
 }
 
 /* ------------------------------------------------------------------ moving */
@@ -231,6 +343,20 @@ export function move(p: Project, id: Id, start: number, lane?: number): Project 
   const want = Math.max(0, lane ?? f.item.lane), group = (p[f.where] as AnyItem[]).filter((x) => x.id !== id && groupOf(x) === groupOf(f.item));
   const clash = group.some((x) => x.lane === want && x.start < start + f.item.dur - EPS && x.start + x.dur > start + EPS);
   return settle(p, put(p, f, { ...f.item, start, lane: clash ? freeLane(group, start, f.item.dur) : want }));
+}
+
+/** Brings a layer in front of what lies right over it, or behind what lies right under it. Everything else keeps its order. */
+export function restack(p: Project, id: Id, d: 1 | -1): Project {
+  const i = p.layers.find((x) => x.id === id);
+  if (!i) return p;
+  const meets = (a: Item, b: Item) => a.start < b.start + b.dur - EPS && a.start + a.dur > b.start + EPS, rest = p.layers.filter((x) => x !== i && groupOf(x) === groupOf(i));
+  const there = rest.filter((x) => (x.lane - i.lane) * d > 0 && meets(x, i));
+  if (!there.length) return i.lane + d < 0 ? p : move(p, id, i.start, i.lane + d);
+  const to = d > 0 ? Math.min(...there.map((x) => x.lane)) : Math.max(...there.map((x) => x.lane)), pass = there.filter((x) => x.lane === to);
+  // they change places, unless something between the two is in the way of that: then it gets a row of its own
+  const free = pass.every((x) => !rest.some((y) => !pass.includes(y) && (y.lane - i.lane) * d >= 0 && (to - y.lane) * d >= 0 && meets(x, y)));
+  const lane = (x: LayerItem) => (x === i ? (free ? to : to + d / 2) : free && pass.includes(x) ? i.lane : x.lane), rows = [...new Set([i, ...rest].map(lane))].sort((a, b) => a - b);
+  return settle(p, { ...p, layers: p.layers.map((x) => (x === i || rest.includes(x) ? { ...x, lane: rows.indexOf(lane(x)) } : x)) });
 }
 
 /** Everything that moves together with these items. */
@@ -332,6 +458,11 @@ export function pasteLook(p: Project, src: AnyItem, ids: Id[], parts: LookPart[]
 
 /* ------------------------------------------------------------------ several items as one clip */
 
+/** The part of an item between two moments. `split` leaves slivers at the ends, which would push on everything that follows. `least`: how short it may get. */
+const within = <T extends AnyItem>(i: T, lo: number, hi: number, least = MIN_DUR): T => {
+  const end = i.start + i.dur, a = Math.max(i.start, Math.min(lo, end - least)), b = Math.min(end, Math.max(hi, a + least)), n = a > i.start + 1e-9 ? offFront(i, a - i.start) : i;
+  return { ...(b < end - 1e-9 ? toLast(n, b - a) : n), start: Math.max(lo, Math.min(a, hi - (b - a))) };
+};
 /** Puts the chosen items into one combined clip. Main clips in between come along; layers that reach beyond the clips are cut there and the rest stays outside. */
 export function combine(p: Project, ids: Id[]): { p: Project; id: Id } | null {
   const s = new Set(ids), at = p.main.flatMap((c, i) => (s.has(c.id) ? [i] : []));
@@ -340,19 +471,19 @@ export function combine(p: Project, ids: Id[]): { p: Project; id: Id } | null {
     const a = p.main[at[0]], b = p.main[at[at.length - 1]];
     for (const c of p.main.slice(at[0], at[at.length - 1] + 1)) s.add(c.id);
     lo = a.start; hi = b.start + b.dur;
-    for (const i of [...p.layers, ...p.audio] as AnyItem[]) if (s.has(i.id)) {
-      q = split(q, i.id, hi)?.p ?? q;
-      const l = split(q, i.id, lo);
-      if (l) { q = l.p; s.delete(i.id); s.add(l.right); }
-    }
-    for (const i of [...q.layers, ...q.audio] as AnyItem[]) { const m = i.start + i.dur / 2; if (m < lo || m > hi) s.delete(i.id); }
   } else {
-    const mine = all(p).filter((i) => s.has(i.id));
-    if (!mine.length) return null;
-    lo = Math.min(...mine.map((i) => i.start)); hi = Math.max(...mine.map((i) => i.start + i.dur));
+    // sounds, effects and filters have no picture of their own to combine: they go as far as the pictures and words do
+    const seen = p.layers.filter((i) => s.has(i.id) && (i.kind === 'media' || i.kind === 'text' || i.kind === 'sticker'));
+    if (!seen.length) return null;
+    lo = Math.min(...seen.map((i) => i.start)); hi = Math.max(...seen.map((i) => i.start + i.dur));
   }
-  if (!all(q).some((i) => s.has(i.id) && i.kind !== 'audio')) return null; // sounds alone have no picture to combine
-  const take = <T extends AnyItem>(l: T[]) => l.filter((i) => s.has(i.id)).map((i) => ({ ...i, start: Math.max(0, i.start - lo) }));
+  for (const i of [...p.layers, ...p.audio] as AnyItem[]) if (s.has(i.id)) {
+    q = split(q, i.id, hi)?.p ?? q;
+    const l = split(q, i.id, lo);
+    if (l) { q = l.p; s.delete(i.id); s.add(l.right); }
+  }
+  for (const i of [...q.layers, ...q.audio] as AnyItem[]) { const m = i.start + i.dur / 2; if (m < lo || m > hi) s.delete(i.id); }
+  const take = <T extends AnyItem>(l: T[]) => l.filter((i) => s.has(i.id)).map((i) => { const n = within(i, lo, hi); return { ...n, start: Math.max(0, n.start - lo) }; });
   const base: Project = { v: 1, id: uid('n'), name: '', created: Date.now(), updated: Date.now(), w: p.w, h: p.h, fps: p.fps, bg: p.bg, main: [], layers: take(q.layers), audio: take(q.audio), link: true };
   const sub = settle(base, { ...base, main: take(q.main) });
   const c = newMedia(compId(sub, hasSound(sub)), duration(sub), { sub }), rest = <T extends AnyItem>(l: T[]) => l.filter((i) => !s.has(i.id));
@@ -369,7 +500,8 @@ export function setInner(p: Project, id: Id, sub: Project): Project {
   const d = duration(sub), used = srcSpan(c);
   if (d < MIN_DUR) return remove(p, [id]);
   const all = c.in < 0.02 && Math.abs(used - duration(c.sub)) < 0.05, from = all ? 0 : Math.min(c.in, d - MIN_DUR), dur = Math.max(MIN_DUR, (all ? d : Math.min(used, d - from)) / meanSpeed(c));
-  return patch<MediaItem>(p, id, (m) => ({ ...m, sub, asset: compId(sub, hasSound(sub)), in: from, dur }));
+  const most = (d - from) / dur; // so little can be left inside that the clip may no longer be as fast as it was
+  return patch<MediaItem>(p, id, (m) => ({ ...m, sub, asset: compId(sub, hasSound(sub)), in: from, dur, speed: !m.curve && most < m.speed - 1e-6 ? most : m.speed }));
 }
 /** The same timeline with every item put through `f`, also those inside combined clips. `heard` is true for what only gives its sound. What stays as it is keeps its identity. */
 export function mapItems(p: Project, f: <T extends AnyItem>(i: T, heard: boolean) => T, heard = false): Project {
@@ -402,14 +534,17 @@ export const hasSound = (sub: Project) => sub.audio.length > 0 || [...sub.main, 
 export function uncombine(p: Project, id: Id): { p: Project; ids: Id[] } | null {
   const f = find(p, id), c = f?.item;
   if (!f || c?.kind !== 'media' || !c.sub) return null;
-  const lo = c.in, hi = c.in + srcSpan(c), out = (i: AnyItem) => { const m = i.start + i.dur / 2; return m < lo || m > hi; };
+  const lo = c.in, hi = c.in + srcSpan(c), mid = (i: AnyItem) => { const m = i.start + i.dur / 2; return m >= lo && m <= hi; };
   let q: Project = { ...c.sub, link: false };
   for (const i of all(q)) for (const t of [hi, lo]) q = split(q, i.id, t)?.p ?? q;
-  const late = <T extends AnyItem>(l: T[]) => l.filter((i) => !out(i)).map((i) => ({ ...i, start: Math.max(0, i.start - lo) }));
-  const layers = late(q.layers), audio = late(q.audio), main = settle(q, { ...q, main: q.main.filter((i) => !out(i)) }).main;
+  const late = <T extends AnyItem>(l: T[], least?: number) => l.map((i) => { const n = within(i, lo, hi, least); return { ...n, start: Math.max(0, n.start - lo) }; });
+  // on the main track even the last bit of a clip counts, or all that follows would move up by it
+  const layers = late(q.layers.filter(mid)), audio = late(q.audio.filter(mid)), main = settle(q, { ...q, main: late(q.main.filter((i) => Math.min(hi, i.start + i.dur) - Math.max(lo, i.start) > 0.02), 0.02) }).main;
   const shape = { layers, audio, w: q.w, h: q.h };
   if (f.where !== 'main') return pasteIn({ ...p, layers: p.layers.filter((x) => x.id !== id) }, { ...shape, main: [], layers: [...main.map((m) => ({ ...m, trans: undefined })), ...layers] }, c.start);
-  const n = main.map((m, i) => ({ ...m, id: uid('m'), trans: i < main.length - 1 ? m.trans : c.trans })), list = [...p.main];
+  // where nothing lies on the main track in it, as in a split screen, its ground was seen: that stays, or everything behind it would move up
+  const bare = hi - lo - mainEnd({ ...q, main }), ground = q.bg.t === 'color' ? newMedia(`color:${q.bg.c}`, bare) : newMedia('color:#000000', bare, { bg: q.bg, tf: { ...TF0, opacity: 0 } }), clips = bare > MIN_DUR ? [...main, ground] : main;
+  const n = clips.map((m, i) => ({ ...m, id: uid('m'), trans: i < clips.length - 1 ? m.trans : c.trans })), list = [...p.main];
   list.splice(f.index, 1, ...n);
   const r = pasteIn(settle(p, { ...p, main: list }), { ...shape, main: [] }, c.start);
   return { p: r.p, ids: [...n.map((x) => x.id), ...r.ids] };
@@ -452,22 +587,22 @@ const scaleKeys = (kf: Keyframes | undefined, k: number): Keyframes | undefined 
 
 /** New playback speed for the same piece of footage, so the clip gets shorter or longer. */
 export function setSpeed(p: Project, id: Id, speed: number, curve?: [number, number][]): Project {
-  return patch<MediaItem | AudioItem>(p, id, (i) => {
-    if (isStill(assetOf(i.asset))) return isLoop(i.asset) ? { ...i, speed: clamp(speed, SLOWEST, QUIET) } as MediaItem : i;
-    // a short clip cannot be so fast that nothing is left of it
-    const span = srcSpan(i), n = { ...i, speed: clamp(speed, SLOWEST, clamp(span / MIN_DUR, 1, FASTEST)) } as MediaItem;
-    if (i.kind === 'media') n.curve = curve?.length ? curve : undefined;
-    n.dur = Math.max(MIN_DUR, span / meanSpeed(n));
-    if (i.kind === 'media') n.kf = scaleKeys(i.kf, n.dur / i.dur);
-    return n as MediaItem | AudioItem;
-  });
+  const f = find(p, id), i = f?.item;
+  if (!f || (i?.kind !== 'media' && i?.kind !== 'audio')) return p;
+  if (isStill(assetOf(i.asset))) return isLoop(i.asset) ? patch(p, id, (x) => ({ ...x, speed: clamp(speed, SLOWEST, QUIET) }) as AnyItem) : p;
+  // a short clip cannot be so fast that nothing is left of it
+  const span = srcSpan(i), n = { ...i, speed: clamp(speed, SLOWEST, clamp(span / MIN_DUR, 1, FASTEST)) } as MediaItem;
+  if (i.kind === 'media') n.curve = curve?.length ? curve : undefined;
+  n.dur = Math.max(MIN_DUR, span / meanSpeed(n));
+  if (i.kf) n.kf = scaleKeys(i.kf, n.dur / i.dur);
+  return settle(p, put(p, f, n), { id, at: (t) => timeOf(n, srcTime(i, t)) });
 }
 
 /** Swaps the file but keeps timing, place, look and animation. */
 export function replaceAsset(p: Project, id: Id, asset: Id, start = 0): Project {
   const a = assetOf(asset);
   return patch<MediaItem>(p, id, (i) => {
-    const n: MediaItem = { ...i, asset, in: 0, crop: undefined, slot: undefined, curve: undefined, speed: 1, cut: cutAnew(i.cut) };
+    const n: MediaItem = { ...i, asset, sub: undefined, in: 0, crop: undefined, slot: undefined, curve: undefined, speed: 1, cut: cutAnew(i.cut) };
     if (a && !isStill(a)) {
       n.in = clamp(start, 0, Math.max(0, a.dur - MIN_DUR));
       n.curve = i.curve; n.speed = i.curve ? 1 : i.speed;
@@ -484,7 +619,7 @@ export function freeze(p: Project, id: Id, t: number, still: Id, dur = 2, cut?: 
   const c = find(p, id)?.item as MediaItem | undefined;
   if (!c) return { p, id };
   const lt = t - c.start; // everything that moves stops where it is
-  const img: MediaItem = { ...c, id: uid('m'), asset: still, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, lt), mask: maskAt(c, lt), str: hasKeys(c, 'str') ? strengthAt(c, lt) : c.str, slot: undefined, cut };
+  const img: MediaItem = { ...c, id: uid('m'), asset: still, sub: undefined, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, lt), mask: maskAt(c, lt), str: hasKeys(c, 'str') ? strengthAt(c, lt) : c.str, slot: undefined, cut };
   const s = split(p, id, t), q = s?.p ?? p;
   if (isMain(p, id)) { const at = q.main.findIndex((x) => x.id === id); return { p: insertMain(q, [img], s ? at + 1 : t - c.start < c.dur / 2 ? at : at + 1), id: img.id }; }
   const later = s && find(q, s.right);
@@ -630,17 +765,18 @@ export const setTransAll = (p: Project, tr: TransRef | undefined): Project => se
 export function cutToBeats(p: Project, beats: number[], every: number): Project {
   const marks = beats.filter((_, i) => i % every === 0);
   if (marks.length < 2 || !p.main.length) return p;
-  let t = 0;
+  let t = 0, before = 0;
   const main = p.main.map((c, i) => {
-    const a = assetOf(c.asset), over = transDur(c, p.main[i + 1]);
-    const room = isStill(a) ? 1e9 : ((a?.dur ?? 1e9) - c.in) / meanSpeed(c);
-    const ok = marks.filter((m) => m - t > Math.max(0.25, over) && m + over / 2 - t <= room);
-    if (!ok.length) { t += c.dur - over; return c; }
-    const n = { ...c, dur: ok[0] + over / 2 - t, anim: c.anim };
-    t = ok[0] - over / 2;
-    return n;
+    const from = t, over = transDur(c, p.main[i + 1]), room = longest(c);
+    // a clip shorter than twice the transition at either end would shorten that one, and no cut after it would fall on its beat
+    const least = Math.max(0.25, 2 * over, 2 * before) - 1e-6, ok = marks.find((m) => { const d = m + over / 2 - from; return d >= least && d <= room; });
+    before = over;
+    if (ok === undefined) { t += c.dur - over; return c; }
+    t = ok - over / 2;
+    const n = toLast(c, ok + over / 2 - from);
+    return c.trans && over ? { ...n, trans: { ...c.trans, dur: over } } : n;
   });
-  return settle(p, { ...p, main });
+  return closeUp(p, settle(p, { ...p, main }));
 }
 
 /** Copies one part of a clip's look onto every clip of the main track. `now` are values that keyframes give it at the moment. */

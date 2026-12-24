@@ -463,7 +463,8 @@ export function every(p: Project, f: (i: AnyItem, p: Project) => void): void {
 const CURVE_N = 240;
 const curveCache = new WeakMap<[number, number][], { out: Float64Array; mean: number }>();
 
-function speedAt(pts: [number, number][], x: number): number {
+/** Speed of a ramp at `x`, a share of its piece of footage. Before its beginning and behind its end it runs on as fast as there. */
+export function rampAt(pts: [number, number][], x: number): number {
   if (x <= pts[0][0]) return pts[0][1];
   for (let i = 1; i < pts.length; i++) {
     if (x <= pts[i][0]) {
@@ -480,7 +481,7 @@ function curveTable(pts: [number, number][]) {
   let c = curveCache.get(pts);
   if (!c) {
     const out = new Float64Array(CURVE_N + 1);
-    for (let i = 1; i <= CURVE_N; i++) out[i] = out[i - 1] + 1 / (CURVE_N * Math.max(0.05, speedAt(pts, (i - 0.5) / CURVE_N)));
+    for (let i = 1; i <= CURVE_N; i++) out[i] = out[i - 1] + 1 / (CURVE_N * Math.max(0.05, rampAt(pts, (i - 0.5) / CURVE_N)));
     c = { out, mean: 1 / out[CURVE_N] };
     curveCache.set(pts, c);
   }
@@ -512,7 +513,16 @@ export function srcTime(c: Timed, t: number): number {
 /** Momentary speed `t` seconds into the clip. */
 export function speedNow(c: Timed, t: number): number {
   if (!c.curve?.length) return c.speed;
-  return speedAt(c.curve, clamp((srcTime(c, t) - c.in) / Math.max(1e-6, srcSpan(c)), 0, 1));
+  return rampAt(c.curve, clamp((srcTime(c, t) - c.in) / Math.max(1e-6, srcSpan(c)), 0, 1));
+}
+/** The other way round: how many seconds into the clip this moment of its source is seen. Less than 0, or more than the clip's length, for one that was cut off. */
+export function timeOf(c: Timed, s: number): number {
+  const from = s - c.in, span = srcSpan(c);
+  if (!c.curve?.length) return from / c.speed;
+  if (from <= 0) return from / rampAt(c.curve, 0);
+  if (from >= span) return c.dur + (from - span) / rampAt(c.curve, 1);
+  const { out } = curveTable(c.curve), x = (from / span) * CURVE_N, i = Math.min(CURVE_N - 1, Math.floor(x));
+  return (out[i] + (out[i + 1] - out[i]) * (x - i)) * span;
 }
 
 /* ------------------------------------------------------------------ factories */

@@ -85,11 +85,12 @@ export function trimTo(side: 'l' | 'r') {
   const items = acted(p), can = items.filter((i) => at >= i.start + MIN_DUR && at <= i.start + i.dur - MIN_DUR), free = can.filter((i) => !i.lock);
   if (!free.length) return say(!items.length ? 'nothing_here' : can.length ? 'is_locked' : 'split_edge');
   haptic(14);
+  const m = free.find((i) => isMain(p, i.id));
   let q = p;
-  for (const i of free) q = trim(q, i.id, side, at);
+  // the main clip last: what lies on it is cut at the line first, and then moves back with it
+  for (const i of [...free.filter((x) => x !== m), ...(m ? [m] : [])]) q = trim(q, i.id, side, at);
   edit(q);
   // on the main track the rest closes up, so the same picture is now at the clip's start
-  const m = free.find((i) => isMain(p, i.id));
   if (side === 'l' && m) thePlayer()?.seek(find(q, m.id)!.item.start + 0.001);
 }
 export function splitEverything() {

@@ -4,7 +4,7 @@ import {
   type AnyItem, type AudioItem, type BeatPlan, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
@@ -317,10 +317,7 @@ export function shiftClip(d: number) {
 /** Brings a layer in front of its neighbours or behind them. */
 export function stackLayer(d: 1 | -1) {
   const p = project.peek(), i = selected.peek();
-  if (!p || !i || isMain(p, i.id)) return;
-  const other = p.layers.find((x) => x.id !== i.id && x.kind === i.kind && x.lane === i.lane + d && x.start < i.start + i.dur && x.start + x.dur > i.start);
-  if (other) edit({ ...p, layers: p.layers.map((x) => (x.id === i.id ? { ...x, lane: other.lane } : x.id === other.id ? { ...x, lane: i.lane } : x)) });
-  else if (i.lane + d >= 0) edit(move(p, i.id, i.start, i.lane + d));
+  if (p && i) edit(restack(p, i.id, d));
 }
 
 export async function freezeSel() {

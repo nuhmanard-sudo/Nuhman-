@@ -173,7 +173,7 @@ const day = num(0, 1e14);
 const line = thing<Project>({
   v: must(step<1>(1)), id: must(key), name: must(name, ''), created: must(day, 0), updated: must(day, 0), w: must(count(16, 8192)), h: must(count(16, 8192)), fps: must(num(1, 240), 30), bg: must(ground, { t: 'color', c: '#000000' }),
   main: must(list(counted(media), MOST)), layers: must(list(counted(layer), MOST)), audio: must(list(counted(audio), MOST)), link: must(flag, true), cover: thing<NonNullable<Project['cover']>>({ t: must(time, 0), asset: own, sub: inside }),
-  markers: list(thing<Marker>({ t: must(time), c: must(colour), name }), 5000), template: key, photo: flag, trash: day, collage: thing<Collage>({ id: must(key), gap: must(strong, 0), pad: must(strong, 0), round: must(strong, 0) }),
+  markers: list(thing<Marker>({ t: must(time), c: must(colour), name }), 5000), template: key, photo: flag, trash: day, collage: thing<Collage>({ id: must(like(/^[\w+-]{1,80}$/)), gap: must(strong, 0), pad: must(strong, 0), round: must(strong, 0) }),
   beat: thing<BeatPlan>({ music: must(sound), pace: must(num(0, 1000)), join: must(key), clips: must(list(own, MOST)), seed: must(num(-1e12, 1e12)) }),
 });
 /** Clips sit end to end, and each item has a name of its own. */
