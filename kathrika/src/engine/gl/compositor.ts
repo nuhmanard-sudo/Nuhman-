@@ -26,6 +26,8 @@ export interface FrameIn {
   ver?: number | string;
   /** Quarter turns still to be applied, clockwise. */
   rot?: 0 | 1 | 2 | 3;
+  /** Mirrored after that, as the file says. */
+  mirror?: boolean;
   /** Still pictures get mipmaps for clean downscaling. */
   still?: boolean;
   /** Share of its full size that `src` really has, when a photo was read smaller. */
@@ -351,7 +353,7 @@ export class Compositor {
     const part = shownPart(c, sw, sh, box);
     const str = strengthAt(c, local), look = { crop: c.crop, flipX: c.tf.flipX, flipY: c.tf.flipY, stab: f.stab };
     const l: Layer = { w: box.w, h: box.h, pic: null, from: sceneT, make: { tex, w: lw, h: lh, c: this.o.original ? {} : c, str, big: !!this.o.fine && dense < 0.87, extra: {
-      uMap: pictureMap(part, sw, sh, { ...look, rot: f.rot }), uGain: f.gain ?? 0, uPoints: [f.w * (f.real ?? 1), f.h * (f.real ?? 1)],
+      uMap: pictureMap(part, sw, sh, { ...look, rot: f.rot, mirror: f.mirror }), uGain: f.gain ?? 0, uPoints: [f.w * (f.real ?? 1), f.h * (f.real ?? 1)],
       ...(tex2 ? { uTex2: tex2, uMix: mix } : {}),
       ...(c.chroma && !this.o.original ? { uKey: [...hex(c.chroma.color), 1], uKeyB: [c.chroma.sim * 0.45, c.chroma.smooth * 0.35, c.chroma.spill, 0] } : {}),
     } } };

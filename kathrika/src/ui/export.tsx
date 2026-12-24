@@ -5,7 +5,7 @@ import { duration, type Project } from '@/engine/model';
 import { mediaBox } from '@/engine/gl/compositor';
 import { assetOf } from '@/engine/media/assets';
 import { coverShot } from '@/engine/cover';
-import { bitrateFor, canHevc, Cancelled, estimate, exportFrame, exportProject, sizeFor, wayOf, type ExportOpts, type Result } from '@/engine/export/export';
+import { bitrateFor, canHevc, Cancelled, easier, estimate, exportFrame, exportProject, sizeFor, wayOf, type ExportOpts, type Result } from '@/engine/export/export';
 import { letGo } from '@/engine/export/filmFile';
 import { inMp4 } from '@/engine/export/ways';
 import { NoRoom, timesAway } from '@/engine/stop';
@@ -33,8 +33,6 @@ const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kat
 /** Free room that is needed until a file is in the gallery, in times its size, unless the phone knows better: once here, once on its way there and once in it. */
 const COPIES = 3;
 const SIZES = [480, 720, 1080, 1440, 2160], sizeName = (s: number) => (s === 2160 ? '4K' : s === 1440 ? '2K' : `${s}p`), filmName = (s: number, fps: number, both = fps > 30) => (both ? `${sizeName(s)}\u00a0${fps}` : sizeName(s));
-/** The next easier film, for a phone that could not finish this one. */
-const easier = (short: number, fps: number) => (short > 1080 ? { short: 1080, fps } : fps > 30 ? { short, fps: 30 } : short > 480 ? { short: short > 720 ? 720 : 480, fps } : null);
 
 /** Short side at which every point of the sharpest photo or video in it is still seen. 0 without any. */
 function detail(p: Project, videos: boolean): number {
@@ -224,7 +222,7 @@ export function ExportScreen() {
           <div class="xp-b">
             {!url.value ? null : r.mime.startsWith('image') ? <div class={`xp-v ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(ratio) }}><img src={url.value} alt="" /></div> : <Watch r={r} url={url.value} ratio={ratio} pic={shot.pic} />}
             <p class="hint">{r.w ? `${r.w} × ${r.h} · ` : ''}{size(r.blob.size)} · {r.ext.toUpperCase()}{k === 'video' && took.value > 0 && <><br />{t('took').replace('{n}', clock(took.value))}</>}</p>
-            {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.join(', ')}</p>}
+            {!!r.missing.length && <p class="hint bad">{t('missing_files')}: {r.missing.map((n) => n || t('file_unknown')).join(', ')}</p>}
             {!!r.silent?.length && <p class="hint bad">{t('sound_lost')}: {r.silent.join(', ')}</p>}
             {!!r.uncut?.length && <p class="hint bad">{t('cut_left')}: {r.uncut.join(', ')}</p>}
             {names && <Credits p={p} />}

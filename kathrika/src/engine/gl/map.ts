@@ -8,6 +8,8 @@ const mul = (a: M3, b: M3): M3 => [0, 3, 6].flatMap((r) => [0, 1, 2].map((c) => 
 /** Quarter turns: from the turned picture back to the one before. */
 const TURN: M3[] = [ID, [0, 1, 0, -1, 0, 1, 0, 0, 1], [-1, 0, 1, 0, -1, 1, 0, 0, 1], [0, -1, 1, 1, 0, 0, 0, 0, 1]];
 
+const MIRROR: M3 = [-1, 0, 1, 0, 1, 0, 0, 0, 1];
+
 /** Turned by `r` around the middle, `z` times larger and moved, in a picture `a` times as wide as high. */
 function spin(r: number, z: number, a: number, dx = 0, dy = 0): M3 {
   const c = Math.cos(r) / z, s = Math.sin(r) / z;
@@ -24,7 +26,7 @@ export type Part = { x: number; y: number; w: number; h: number };
 export const toView = (r: Part, n: number): Part => { for (; n > 0; n--) r = { x: 1 - r.y - r.h, y: r.x, w: r.h, h: r.w }; return r; };
 export const toSource = (r: Part, n: number): Part => toView(r, (4 - n) % 4);
 
-export interface Look { crop?: Crop; flipX?: boolean; flipY?: boolean; /** Turns stored in the file. */ rot?: number; /** Shift, turn and size that keep it steady. */ stab?: readonly number[] }
+export interface Look { crop?: Crop; flipX?: boolean; flipY?: boolean; /** Turns stored in the file. */ rot?: number; /** The file says that the turned picture is seen in a mirror, as phones do with films of the front camera. */ mirror?: boolean; /** Shift, turn and size that keep it steady. */ stab?: readonly number[] }
 /**
  * `part` is what shows of the upright picture, `sw` x `sh` its size. The part is cut from the straightened picture,
  * so the crop screen shows exactly what comes out.
@@ -32,11 +34,12 @@ export interface Look { crop?: Crop; flipX?: boolean; flipY?: boolean; /** Turns
 export function pictureMap(part: Part, sw: number, sh: number, l: Look): M3 {
   const turn = l.crop?.turn ?? 0, tilt = ((l.crop?.tilt ?? 0) * Math.PI) / 180, { kx = 0, ky = 0 } = l.crop ?? {}, a = turn % 2 ? sh / sw : sw / sh;
   let { x, y, w, h } = toView(part, turn), m = TURN[(l.rot ?? 0) % 4];
+  if (l.mirror) m = mul(m, MIRROR);
   if (l.flipX) x = 1 - x - w;
   if (l.flipY) y = 1 - y - h;
   if (l.stab) m = mul(m, spin(l.stab[2], l.stab[3], sw / sh, l.stab[0], l.stab[1]));
   m = mul(m, TURN[turn]);
-  if (l.flipX) m = mul(m, [-1, 0, 1, 0, 1, 0, 0, 0, 1]);
+  if (l.flipX) m = mul(m, MIRROR);
   if (l.flipY) m = mul(m, [1, 0, 0, 0, -1, 1, 0, 0, 1]);
   if (tilt) m = mul(m, spin(-tilt, Math.cos(tilt) + Math.max(a, 1 / a) * Math.abs(Math.sin(tilt)), a));
   if (kx || ky) m = mul(m, lean(kx, ky));

@@ -1,5 +1,5 @@
 /** Exact frames for export, decoded in order. Falls back to seeking a <video> when the browser cannot decode the file directly. */
-import { VideoSampleSink, type VideoSample } from 'mediabunny';
+import { EncodedPacketSink, VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { covers, every, inner, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
 import { cutAll, cutAt, cutClips, cutMoment } from '../cut/cut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
@@ -7,6 +7,7 @@ import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, s
 import { stillFrame } from './live';
 import { route, Sides } from './sides';
 import { needsWatching, readings, watchClip, type Job } from './watch';
+import { sceneById } from '@/data';
 import { Cancelled, Dead, NoAnswer, onScreen, within } from '../stop';
 
 /** Asked for a moment later than the frame begins, so rounding never picks the one before. */
@@ -22,11 +23,16 @@ interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; /
 /** What a clip is, for the report: its kind, its size and how many pictures a second it has. A clip of 60 a second has twice as many to decode as one of 30. */
 const called = (m: MediaItem, kind: string, w: number, h: number) => { const fps = assetOf(m.asset)?.fps; return `${kind} ${w}x${h}${fps ? ` of ${Math.round(fps)} a second` : ''}`; };
 
+/** From when on a file has pictures. One that was cut out of a longer film without care begins with some that need an earlier one, which is not there: nobody can read those, whatever the file says about them. */
+const firstPicture = async (track: InputVideoTrack) => (await new EncodedPacketSink(track).getFirstKeyPacket({ verifyKeyPackets: true }).catch(() => null))?.timestamp ?? (await track.getFirstTimestamp());
+/** Which way up and which way round the file says that its pictures are. */
+const turned = (s: VideoSample) => ({ rot: ((s.rotation / 90) % 4) as 0 | 1 | 2 | 3, mirror: s.flip });
+
 async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | null> {
   const track = await videoIn(openInput(await blobOf(m.asset)));
   if (!track || !(await track.canDecode())) return null;
-  const first = await track.getFirstTimestamp();
-  const it = new VideoSampleSink(track).samplesAtTimestamps(times.map((t) => Math.max(first, t + SLIP)));
+  const first = await firstPicture(track);
+  const it = new VideoSampleSink(track).samplesAtTimestamps(times.map((t) => Math.max(first, t) + SLIP));
   let cur: VideoSample | null = null, pic: ReturnType<VideoSample['toCanvasImageSource']> | null = null, ver = 0;
   const drop = () => { if (pic instanceof VideoFrame) pic.close(); pic = null; cur?.close(); cur = null; };
   return {
@@ -38,7 +44,7 @@ async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | nul
     },
     frame() {
       if (!cur || !pic) return null;
-      return { key: 'x:' + m.id, w: cur.squarePixelWidth, h: cur.squarePixelHeight, src: pic as TexImageSource, ver, rot: ((cur.rotation / 90) % 4) as 0 | 1 | 2 | 3 };
+      return { key: 'x:' + m.id, w: cur.squarePixelWidth, h: cur.squarePixelHeight, src: pic as TexImageSource, ver, ...turned(cur) };
     },
     at: () => cur?.timestamp ?? 0,
     close() { drop(); it.return().catch(() => {}); },
@@ -51,7 +57,7 @@ async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
   const track = await videoIn(openInput(await blobOf(m.asset)));
   if (!track || !(await track.canDecode())) return null;
   type One = { s: VideoSample; pic: ReturnType<VideoSample['toCanvasImageSource']>; n: number; ver: number };
-  const it = new VideoSampleSink(track).samples(Math.max(await track.getFirstTimestamp(), start));
+  const it = new VideoSampleSink(track).samples(Math.max(await firstPicture(track), start));
   let a: One | null = null, b: One | null = null, n = 0, now = start, over = false;
   const drop = (o: One | null) => { if (o?.pic instanceof VideoFrame) o.pic.close(); o?.s.close(); };
   const more = async () => { const r = await it.next(); if (r.done || !r.value) { over = true; return null; } return { s: r.value, pic: r.value.toCanvasImageSource(), n: ++n, ver: ++serial }; };
@@ -65,7 +71,7 @@ async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
     frame() {
       if (!a) return null;
       // two names in turn, so that each frame is sent to the graphics chip only once
-      const f: FrameIn = { key: `x:${m.id}:${a.n % 2}`, w: a.s.squarePixelWidth, h: a.s.squarePixelHeight, src: a.pic as TexImageSource, ver: a.ver, rot: ((a.s.rotation / 90) % 4) as 0 | 1 | 2 | 3 };
+      const f: FrameIn = { key: `x:${m.id}:${a.n % 2}`, w: a.s.squarePixelWidth, h: a.s.squarePixelHeight, src: a.pic as TexImageSource, ver: a.ver, ...turned(a.s) };
       if (b) { f.then = { key: `x:${m.id}:${b.n % 2}`, src: b.pic as TexImageSource, ver: b.ver }; f.mix = Math.max(0, Math.min(1, (now - a.s.timestamp) / Math.max(1e-4, b.s.timestamp - a.s.timestamp))); }
       return f;
     },
@@ -92,6 +98,9 @@ async function elementReader(m: MediaItem): Promise<Reader> {
 /** Time in the file at time `t` of the timeline, or null when the picture is not on screen. */
 const through = (r: MediaItem[], t: number): number | null => { for (const m of r) { if (!covers(m, t)) return null; t = srcTime(m, t - m.start); } return t; };
 
+/** Whether there is anything to show of a clip: its file, or what the app draws itself. */
+const hasPicture = (m: MediaItem) => !!m.sub || m.asset.startsWith('color:') || (m.asset.startsWith('scene:') ? !!sceneById(m.asset.slice(6).split('?')[0]) : ['video', 'image'].includes(assetOf(m.asset)?.kind ?? ''));
+
 /** A photo as the background, the way the compositor asks for it. */
 const behind = (asset: Id): MediaItem => ({ kind: 'media', id: 'bg', asset, start: 0, dur: 1e9, lane: 0, in: 0, speed: 1, keepPitch: true, vol: 0, fit: 'fill', tf: TF0 });
 
@@ -102,7 +111,7 @@ export class ExportFrames {
   /** Photos that are needed all the time, and those that are kept for now. */
   private always: Id[] = [];
   private kept = new Set<Id>();
-  /** Files that could not be read at all, by name, and since when. */
+  /** Files that could not be read at all, by name, and since when. One that is not in the library any more has no name. */
   readonly missing = new Map<string, number>();
   private t = 0;
   /** Clips that were read well. */
@@ -130,7 +139,7 @@ export class ExportFrames {
     try { return await within(20000, ensureBitmap(m.asset, this.sides.of(m)), 'a photo'); } catch { this.sides.most(m, LIVE_SIDE); }
     try { await within(20000, ensureBitmap(m.asset), 'a photo'); } catch { this.failed.add(m.asset); this.miss(m); }
   }
-  private miss(m: MediaItem) { const name = assetOf(m.asset)?.name ?? m.asset; if (!this.missing.has(name)) this.missing.set(name, this.t); }
+  private miss(m: MediaItem) { const name = assetOf(m.asset)?.name ?? ''; if (!this.missing.has(name)) this.missing.set(name, this.t); }
 
   /** Loads what is needed all the time. Photos come when it is their turn: those of a long slideshow would not fit into a phone's memory together. */
   async stills(job: Job = { on: () => {}, stop: new AbortController().signal }, cut = true) {
@@ -171,6 +180,7 @@ export class ExportFrames {
     const near = shown(this.p, t, SOON), now = near.filter((s) => !s.wait), vids = now.filter((s) => assetOf(s.m.asset)?.kind === 'video'), on = new Set(vids.map((s) => s.m.id));
     const photos = (l: typeof near) => l.flatMap(({ m }) => [...(assetOf(m.asset)?.kind === 'image' ? [m] : []), ...(m.bg?.t === 'image' ? [behind(m.bg.asset)] : [])]), soon = photos(near);
     this.keep(soon.map((m) => m.asset));
+    for (const { m } of now) if (!hasPicture(m)) this.miss(m); // named at the end, and nobody waits for it
     await Promise.all(photos(now).map((m) => this.photo(m)));
     for (const m of soon) void this.photo(m);
     for (const [id, r] of this.readers) if (!on.has(id)) { r.close(); this.readers.delete(id); }

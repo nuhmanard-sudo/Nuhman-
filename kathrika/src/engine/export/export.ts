@@ -36,12 +36,18 @@ export function sizeFor(p: { w: number; h: number }, short: number): [number, nu
 const BPP: Record<Quality, number> = { small: 0.065, normal: 0.115, high: 0.19 };
 /** Bits per second. Higher frame rates need less per frame because neighbouring frames are alike. */
 export const bitrateFor = (w: number, h: number, fps: number, q: Quality) => Math.round(w * h * 30 * BPP[q] * (fps / 30) ** 0.7);
-/** HEVC needs about 60 % of the bits for the same picture. */
-const rateOf = (w: number, h: number, o: ExportOpts) => (o.mbps ? Math.round(o.mbps * 1e6) : Math.round(bitrateFor(w, h, o.fps, o.quality) * (o.hevc ? 0.6 : 1)));
+/** HEVC needs about 60 % of the bits for the same picture. An own bitrate stays as it was chosen. */
+const rateOf = (w: number, h: number, o: ExportOpts, codec?: string) => (o.mbps ? Math.round(o.mbps * 1e6) : Math.round(bitrateFor(w, h, o.fps, o.quality) * (codec === 'hevc' ? 0.6 : 1)));
 export const estimate = (p: Project, o: ExportOpts): number => {
   const [w, h] = sizeFor(p, o.short), d = (o.to ?? duration(p)) - (o.from ?? 0);
-  return o.kind === 'audio' ? (d * 192000) / 8 : o.kind === 'gif' ? w * h * o.fps * d * 0.32 : (d * (rateOf(w, h, o) + 192000)) / 8;
+  return o.kind === 'audio' ? (d * 192000) / 8 : o.kind === 'gif' ? w * h * o.fps * d * 0.32 : (d * (rateOf(w, h, o, o.hevc ? 'hevc' : undefined) + 192000)) / 8;
 };
+/** The next easier film, for a phone that could not finish this one. */
+export const easier = (short: number, fps: number) => (short > 1080 ? { short: 1080, fps } : fps > 30 ? { short, fps: 30 } : short > 480 ? { short: short > 720 ? 720 : 480, fps } : null);
+/** A picture of a GIF stays for whole hundredths of a second: how many the one with this number gets, so that all together last as long as they should. */
+export const gifDelay = (i: number, fps: number) => Math.max(2, Math.round(((i + 1) * 100) / fps) - Math.round((i * 100) / fps));
+/** This phone cannot write sound into this kind of film. */
+class Mute extends Error { constructor() { super('no sound in this kind of film'); } }
 
 export function fontsIn(p: Project): { id: string; weight: number; text?: string }[] {
   const out: { id: string; weight: number; text?: string }[] = [], said: string[] = [];
@@ -62,13 +68,17 @@ export async function wayOf(p: { w: number; h: number }, o: ExportOpts): Promise
 export async function exportProject(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
   const me = {}, quit = new AbortController(), end = () => quit.abort();
   hold(me, sounds(p));
+  // nobody who stops it waits for what is on its way just then: a long sound that is being cleaned, or a chip that does not answer
+  const given = new Promise<never>((_, no) => { quit.signal.addEventListener('abort', () => no(new Cancelled()), { once: true }); });
+  given.catch(() => {});
   stop.addEventListener('abort', end);
   if (stop.aborted) end();
   // whatever still waits for something after this was given up lets go of its things as soon as it wakes up
-  try { return await attended(180, make(p, o, (x) => { alive(); on(x); }, quit.signal)); } finally { end(); stop.removeEventListener('abort', end); release(me); }
+  try { return await attended(180, Promise.race([given, make(p, o, (x) => { alive(); on(x); }, quit.signal)])); } finally { end(); stop.removeEventListener('abort', end); release(me); }
 }
 async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
   const check = () => { if (stop.aborted) throw new Cancelled(); };
+  check();
   const from = o.from ?? 0, to = Math.min(o.to ?? Infinity, duration(p));
   const len = to - from;
   if (len <= 0) throw new Error('empty');
@@ -76,7 +86,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
   // reading the sounds, then writing them as one
   if (o.kind !== 'gif') await prepareSounds(p, (d, n) => on({ stage: 'sound', done: (d / n) / 2 }));
   check();
-  const list = sounds(p), sing = (mp4: boolean, done: (share: number) => void, had: Song | null = null) => writeSound(mp4, Math.round(len * SR), (at, k) => mix(list, Math.round(from * SR) + at, k), done, check, had);
+  const list = sounds(p), audible = list.some((s) => s.start < to && s.start + s.dur > from), sing = (mp4: boolean, done: (share: number) => void, had: Song | null = null) => writeSound(mp4, Math.round(len * SR), (at, k) => mix(list, Math.round(from * SR) + at, k), done, check, had);
   if (o.kind === 'audio') {
     const s = await sing(true, (done) => on({ stage: 'render', done }));
     if (!s) throw new Error('no-audio-encoder');
@@ -117,20 +127,37 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
    * from phone to phone: the report of a problem says it.
    */
   const spent = { get: 0, draw: 0, snap: 0, enc: 0, sound: 0, n: 0 };
+  /** Whether `draw` has put anything new on the canvas: a picture that is tried again finds what the first try has drawn. */
+  let news = true;
+  /**
+   * What is not ready yet, as a photo or the letters of a font, mostly is a moment later, and the picture is drawn again. A hundred times in a row in all: what has not come by then
+   * will not come for the pictures after this one either, and waiting for it with every single one would make the film take many times as long.
+   */
+  let patience = 100;
+  const paint = async (q: Project, t: number, f: ExportFrames) => {
+    for (let k = 0; ; k++) {
+      const ok = comp.render(q, t, f.provider, { lut: lutOf, lazy: true, fine: true });
+      news ||= comp.fresh;
+      if (ok && k) patience = 100;
+      if (ok || k > 3 || f.missing.size || patience < 1) return;
+      patience--;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  };
   /** Draws frame i at full quality. */
   const draw = async (i: number) => {
     check();
+    news = false;
     if (document.hidden) { const t = performance.now(); await onScreen(); idle += performance.now() - t; check(); }
     const t = from + i / o.fps;
     if (shot && front && t < COVER_TIME) {
       await front.prepare(shot.at);
-      for (let k = 0; !comp.render(shot.p, shot.at, front.provider, { lut: lutOf, lazy: true, fine: true }) && k < 4; k++) await new Promise((r) => setTimeout(r, 30));
-      return;
+      return paint(shot.p, shot.at, front);
     }
     const t0 = performance.now();
     await frames.prepare(t);
     const t1 = performance.now();
-    for (let k = 0; !comp.render(p, t, frames.provider, { lut: lutOf, lazy: true, fine: true }) && k < 4 && !frames.missing.size; k++) await new Promise((r) => setTimeout(r, 30));
+    await paint(p, t, frames);
     spent.get += t1 - t0; spent.draw += performance.now() - t1;
     if (gone()) throw new Error('gpu');
   };
@@ -146,14 +173,14 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     await front?.stills({ on: () => {}, stop });
     began = paused = performance.now();
     if (o.kind === 'gif') {
-      const gif = new GifWriter(w, h), delay = Math.max(2, Math.round(100 / o.fps));
+      const gif = new GifWriter(w, h);
       const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
       const x = c2.getContext('2d', { willReadFrequently: true })!;
-      for (let i = 0; i < n; i++) { await draw(i); x.drawImage(comp.canvas as HTMLCanvasElement, 0, 0); gif.add(x.getImageData(0, 0, w, h).data, delay); await report(i + 1); }
+      for (let i = 0; i < n; i++) { await draw(i); x.drawImage(comp.canvas as HTMLCanvasElement, 0, 0); gif.add(x.getImageData(0, 0, w, h).data, gifDelay(i, o.fps)); await report(i + 1); }
       return { blob: gif.finish(), ext: 'gif', mime: 'image/gif', w, h, missing: [...frames.missing.keys()], uncut: [...frames.uncut] };
     }
 
-    let why: unknown = new Error('no-encoder'), doubted: Way | null = null;
+    let why: unknown = new Error('no-encoder'), doubted: Way | null = null, mute: Way | null = null;
     const silent = new Map<string, number>();
     // The chip, the chip with pictures on their side, and the program are three encoders, and the silence of one says nothing about the others: the way
     // that the program takes is the one that made this phone's films until now, and it has to get its turn when the chip does not answer
@@ -165,6 +192,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       for (let k = 0; k < 3; k++) try { return await write(way); } catch (e) {
         if (e instanceof Cancelled || e instanceof Dead || e instanceof NoRoom || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
         console.warn('this encoder did not finish the film', JSON.stringify(way), String(e));
+        if (e instanceof Mute) { mute ??= way; failed.push(`${named(way)}: ${e.message}`); break; }
         why = e;
         // of those whose film did not look right, an upright one is trusted before one that lies on its side
         if (e instanceof Wrong && (!doubted || (doubted.side && !way.side))) doubted = way;
@@ -176,19 +204,24 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     }
     // Every encoder seems to be wrong? Then this phone rather has trouble with reading pictures back.
     if (doubted) return await write(doubted, false);
+    // Left is a kind of film that gets no sound on this phone, as WebM on iPhones before iOS 26. The usual kind in a smaller size is better, which the page
+    // offers. Where there is none, the film is recorded with its sound while it plays, and only a phone that cannot do that either makes it without
+    if (mute && ways.some(inMp4) && easier(o.short, o.fps)) throw why;
+    if (mute && !recorderKind()) return await write(mute, true, true);
     // Only ways on their side were there, and none of them wrote the film. Without them this phone has no encoder at all for a film of this size, and such
     // a film is recorded while it plays: that is done now, as it was before films could lie on their side
-    if (!ways.every((x) => x.side)) throw why;
-    console.warn('no encoder wrote the film on its side, so it is recorded while it plays', failed.join('; '));
+    if (!mute && !ways.every((x) => x.side)) throw why;
+    console.warn('no encoder wrote the film, so it is recorded while it plays', failed.join('; '));
   } finally { frames.close(); front?.close(); comp.dispose(); }
   return record(p, o, w, h, bitrate, from, to, on, stop);
 
   /** Writes the film with one encoder. Fails when that one gives up at once although it had said yes, as some phones' do, or again and again. */
-  async function write(way: Way, prove = true): Promise<Result> {
-    const mp4 = inMp4(way);
+  async function write(way: Way, prove = true, quiet = false): Promise<Result> {
+    const mp4 = inMp4(way), bitrate = rateOf(w, h, o, way.codec);
     comp.resize(w, h, !!way.side);
     if (!fits(comp, !!way.side)) throw new Error('gpu-size');
     heard = await sing(mp4, (done) => on({ stage: 'sound', done: 0.5 + done / 2 }), heard);
+    if (!heard && audible && !quiet) throw new Mute();
     const sink = await sinkFor((len * bitrate) / 8), buffer = sink ? null : new BufferTarget();
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: sink ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
     const reel = new Reel(way, bitrate, o.fps, () => (mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat()), prove);
@@ -206,7 +239,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
           await draw(i);
           const when = { timestamp: i / o.fps, duration: 1 / o.fps }, t0 = performance.now();
           // where nothing has changed the same picture is handed over once more, without reading it from the graphics chip again
-          if (pic && !comp.fresh) { pic.setTimestamp(when.timestamp); pic.setDuration(when.duration); } else { pic?.close(); pic = new VideoSample(comp.canvas as HTMLCanvasElement, when); }
+          if (pic && !news) { pic.setTimestamp(when.timestamp); pic.setDuration(when.duration); } else { pic?.close(); pic = new VideoSample(comp.canvas as HTMLCanvasElement, when); }
           if (gone()) throw new Error('gpu');
           reel.note(i, comp.canvas as HTMLCanvasElement, i === n - 1);
           const t1 = performance.now();
@@ -250,48 +283,52 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     const chips = chip === null ? 'not known' : chip ? 'yes' : `no${side === null ? '' : side ? ', but for pictures on their side' : ', nor for pictures on their side'}`;
     // the clips' pictures, the drawing, the picture taken off the chip, the encoder, the sound: as said above
     const pace = `${(spent.n / Math.max(0.001, secs)).toFixed(1)} pictures a second; of each ${each(spent.get)} ms for the clips, ${each(spent.draw)} to draw, ${each(spent.snap)} off the chip, ${each(spent.enc)} at the encoder, ${each(spent.sound)} for the sound; encoder chip for this size: ${chips}; clips: ${[...frames.how].join('; ') || 'none'}`;
-    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], pace, way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
+    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: quiet ? [...new Set(list.map((s) => assetOf(s.asset)?.name || s.asset))] : lostSounds(p), uncut: [...frames.uncut], pace, way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
   }
 }
 
 /** The phone gets a moment to put things in order. */
 const rest = (n = 1) => new Promise<void>((r) => { setTimeout(r, 250 * n); });
 
+/** What this browser can record a film as, while it plays. */
+const recorderKind = () => ['video/mp4;codecs=avc1.42E028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t));
 /** For browsers without a video encoder: plays the project once and records it. Takes as long as the video. */
 async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: number, from: number, to: number, on: Progress, stop: AbortSignal): Promise<Result> {
-  const type = ['video/mp4;codecs=avc1.42E028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t));
+  const type = recorderKind();
   if (!type) throw new Error('no-encoder');
   const uncut: string[] = [];
   await cutAll(cutClips(p), { on: (done) => on({ stage: 'cut', done }), stop, rest: onScreen }, (m) => uncut.push(assetOf(m.asset)?.name ?? m.asset));
   await loadFonts(fontsIn(p));
   const canvas = document.createElement('canvas');
   const player = new Player(canvas, { size: [w, h] });
+  let rec: MediaRecorder | null = null;
   try {
     player.setProject(p);
     const stream = (canvas as HTMLCanvasElement & { captureStream(f?: number): MediaStream }).captureStream(o.fps);
     const sound = player.tap();
     if (sound) stream.addTrack(sound);
-    const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bitrate, audioBitsPerSecond: 192000 });
+    const tape = (rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bitrate, audioBitsPerSecond: 192000 }));
     const parts: Blob[] = [];
-    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-    const ended = new Promise<void>((r) => { rec.onstop = () => r(); });
+    tape.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+    const ended = new Promise<void>((r) => { tape.onstop = () => r(); });
     player.until = to;
     await player.play(from);
-    rec.start(1000);
+    if (stop.aborted) throw new Cancelled(); // it takes a moment until the clips play
+    tape.start(1000);
     await new Promise<void>((ok, no) => {
       const u = player.time.subscribe((t) => on({ stage: 'render', done: (t - from) / (to - from), left: to - t }));
       // the player stops while another app is on the screen, and the recording has to wait as well
-      const turn = () => { if (document.hidden) { if (rec.state === 'recording') rec.pause(); } else if (rec.state === 'paused') void player.play(player.time.peek()).then(() => rec.resume(), no); };
-      const v = player.playing.subscribe((x) => { if (!x && !document.hidden && rec.state !== 'paused') end(ok); });
+      const turn = () => { if (document.hidden) { if (tape.state === 'recording') tape.pause(); } else if (tape.state === 'paused') void player.play(player.time.peek()).then(() => tape.resume(), no); };
+      const v = player.playing.subscribe((x) => { if (!x && !document.hidden && tape.state !== 'paused') end(ok); });
       const end = (then: () => void) => { u(); setTimeout(() => v()); document.removeEventListener('visibilitychange', turn); then(); };
       document.addEventListener('visibilitychange', turn);
       stop.addEventListener('abort', () => end(() => no(new Cancelled())), { once: true });
     });
-    rec.stop();
+    tape.stop();
     await within(60000, ended, 'the recorder');
     const mime = type.split(';')[0];
     return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [], silent: lostSounds(p), uncut };
-  } finally { player.dispose(); }
+  } finally { if (rec && rec.state !== 'inactive') rec.stop(); player.dispose(); }
 }
 
 /** One frame as a picture. `textOnly` keeps text and stickers on a see-through background. */

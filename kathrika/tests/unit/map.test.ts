@@ -42,6 +42,18 @@ describe('from the shown picture to its file', () => {
       for (const [u, v] of [[0, 0], [0.5, 0.5], [0.9, 0.2]]) near(through(m, u, v), byHand(part, l, u, v));
     }
   });
+  it('shows a file that says so mirrored, after it was turned the way it says', () => {
+    // where the four corners of the upright picture lie in a file that is shown turned to the right by a quarter, and then mirrored: the front camera's way
+    const corners = (rot: number, mirror: boolean) => [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => through(pictureMap(ALL, W, H, { rot, mirror }), u, v).map((q) => Math.round(q) + 0));
+    for (const rot of [0, 1, 2, 3]) { const [a, b, c, d] = corners(rot, false); expect(corners(rot, true)).toEqual([b, a, d, c]); }
+    expect(corners(0, true)).toEqual([[1, 0], [0, 0], [1, 1], [0, 1]]);
+    // a crop, a tilt and mirroring by hand all come on top of that: they belong to the picture as it is seen
+    const l: Look = { crop: { x: 0.2, y: 0.1, w: 0.5, h: 0.4, turn: 0 }, flipX: true, rot: 1 }, part = { x: 0.2, y: 0.1, w: 0.5, h: 0.4 };
+    for (const [u, v] of [[0, 0], [0.3, 0.8], [1, 0.5]]) {
+      const seen = byHand(part, { ...l, rot: 0 }, u, v), file = through(pictureMap(part, W, H, { ...l, mirror: true }), u, v);
+      near(file, through(pictureMap(ALL, W, H, { rot: 1 }), 1 - seen[0], seen[1]));
+    }
+  });
   it('goes back the same way', () => {
     const m = pictureMap({ x: 0.1, y: 0.05, w: 0.8, h: 0.75 }, 1600, 900, { crop: { x: 0.1, y: 0.2, w: 0.6, h: 0.5, turn: 3, tilt: 9, kx: 30, ky: -20 }, flipX: true }), b = inverse(m);
     for (const [u, v] of [[0, 0], [0.3, 0.8], [1, 0.5]]) { const [x, y] = through(b, ...through(m, u, v)); expect(x).toBeCloseTo(u, 6); expect(y).toBeCloseTo(v, 6); }

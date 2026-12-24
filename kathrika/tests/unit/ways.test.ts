@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { sizeFor } from '../../src/engine/export/export';
+import { bitrateFor, easier, estimate, gifDelay, sizeFor } from '../../src/engine/export/export';
+import { newMedia, newProject } from '../../src/engine/model';
 import { asked, inMp4, levelOf, named, onChip, track, waysFor } from '../../src/engine/export/ways';
 
 type Config = { codec: string; width: number; height: number; bitrate?: number; framerate?: number; bitrateMode?: string; hardwareAcceleration?: string };
@@ -152,5 +153,30 @@ describe('which encoder writes a film', () => {
     const [w, h] = sizeFor({ w: 2350, h: 1000 }, 2160);
     expect(w).toBe(4096);
     expect(Math.abs(w / h - 2.35)).toBeLessThan(0.01);
+  });
+});
+
+describe('what is told and offered about a film', () => {
+  const p = newProject({ w: 1080, h: 1920, main: [newMedia('color:#000000', 10)] }), o = { kind: 'video' as const, short: 1080, fps: 30, quality: 'normal' as const };
+
+  test('HEVC is expected to be smaller, an own bitrate as large as it was chosen', () => {
+    const full = bitrateFor(1080, 1920, 30, 'normal'), sound = 192000;
+    expect(estimate(p, o)).toBeCloseTo((10 * (full + sound)) / 8, 0);
+    expect(estimate(p, { ...o, hevc: true })).toBeCloseTo((10 * (full * 0.6 + sound)) / 8, 0);
+    expect(estimate(p, { ...o, hevc: true, mbps: 20 })).toBe(estimate(p, { ...o, mbps: 20 }));
+  });
+
+  test('a phone that cannot finish a film is offered one easier film after the other', () => {
+    const steps: string[] = [];
+    for (let s: { short: number; fps: number } | null = { short: 2160, fps: 60 }; s; s = easier(s.short, s.fps)) steps.push(`${s.short}/${s.fps}`);
+    expect(steps).toEqual(['2160/60', '1080/60', '1080/30', '720/30', '480/30']);
+  });
+
+  test('the pictures of a GIF last as long as the film, whatever their number', () => {
+    for (const fps of [10, 12, 15, 20, 24, 25, 30]) {
+      const all = Array.from({ length: fps * 6 }, (_, i) => gifDelay(i, fps));
+      expect(all.reduce((a, b) => a + b, 0)).toBe(600);
+      expect(Math.max(...all) - Math.min(...all)).toBeLessThan(2);
+    }
   });
 });
