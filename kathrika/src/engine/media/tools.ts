@@ -44,15 +44,18 @@ async function backwards(id: Id, from: number, to: number, on: (done: number) =>
   let v = await videoIn(openInput(file));
   if (!v || !way || !(await v.canDecode())) throw new Error('cannot-reverse');
   const mp4 = inMp4(way);
+  // as many pictures as fit into memory are held at a time, and turned round: of a clip with 240 a second that is a very short piece
+  const room = clamp(Math.floor(110e6 / (w * h * 4)), 6, 60), pack = clamp(room / (a.fps ?? 30), 0.05, 0.8);
   // reading backwards means starting again at a key frame each time, so give files with few of them more first
   const keys = new EncodedPacketSink(v), k0 = await keys.getKeyPacket(from + 1e-3), k1 = k0 && (await keys.getNextKeyPacket(k0));
   if ((k1 ? k1.timestamp : to) - (k0?.timestamp ?? 0) > 2.6) {
-    file = await remake(file, { w, h, fps, bitrate, every: 0.4, from, to }, (d) => on(d * 0.45), stop); at0 = 0; share = 0.45;
+    at0 = Math.min(0, from - (await v.getFirstTimestamp())); share = 0.45; // the new file begins with its first picture, which may come later than the sound
+    file = await remake(file, { w, h, fps, bitrate, every: 0.4, from, to }, (d) => on(d * 0.45), stop);
     between.push(file);
     v = (await videoIn(openInput(file)))!;
   }
-  const len = to - from, pack = clamp(110e6 / (w * h * 4) / fps, 0.12, 0.8), first = await v.getFirstTimestamp();
-  const pics = new CanvasSink(v, { width: w, height: h, fit: 'fill' });
+  const len = to - from, first = await v.getFirstTimestamp();
+  const pics = new CanvasSink(v, { width: w, height: h, fit: 'fill', poolSize: room + 1 }); // they are used over and over
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const g = canvas.getContext('2d', { alpha: false })!;
@@ -61,15 +64,22 @@ async function backwards(id: Id, from: number, to: number, on: (done: number) =>
   const sink = await sinkFor((len * bitrate) / 8), buffer = sink ? null : new BufferTarget(), type = mp4 ? 'video/mp4' : 'video/webm';
   const out = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: sink ? false : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
   const video = new CanvasSource(canvas, { ...asked(way, bitrate, fps), keyFrameInterval: 0.5 });
-  out.addVideoTrack(video, track(way, fps));
+  out.addVideoTrack(video); // without a number of pictures a second, which the library would move every picture to
   const feed = soundIn(out, song);
   await out.start();
   try {
     await feed(Infinity);
     let end = 0;
-    for (let b = len; b > 1e-3; b -= pack) {
-      const lo = Math.max(0, b - pack), got: { c: HTMLCanvasElement | OffscreenCanvas; t: number; d: number }[] = [];
-      for await (const f of steadily(20000, pics.canvases(Math.max(first, at0 + lo), Math.max(first, at0 + b)), 'the video decoder')) { check(); const t = f.timestamp - at0; if (t < b - 1e-4) got.push({ c: f.canvas, t: Math.max(lo, t), d: f.duration }); }
+    for (let b = len, lo; b > 1e-3; b = lo) {
+      const got: { c: HTMLCanvasElement | OffscreenCanvas; t: number }[] = [];
+      lo = Math.max(0, b - pack);
+      for await (const f of steadily(20000, pics.canvases(Math.max(first, at0 + lo), Math.max(first, at0 + b)), 'the video decoder')) {
+        check();
+        const t = f.timestamp - at0;
+        if (t >= b - 1e-4) continue;
+        got.push({ c: f.canvas, t: Math.max(lo, t) });
+        if (got.length > room) { got.shift(); lo = got[0].t; } // livelier here than on the whole: what does not fit comes with the next piece
+      }
       for (let i = got.length - 1; i >= 0; i--) {
         const next = i + 1 < got.length ? got[i + 1].t : b, ts = len - next, d = next - got[i].t;
         if (d < 1e-4) continue;
