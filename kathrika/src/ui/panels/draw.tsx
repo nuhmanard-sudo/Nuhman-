@@ -36,7 +36,9 @@ export function add(s: Stroke) {
   if (i) return write(i, [...i.art!.strokes, s]);
   const a = trimArt([s]), k = Math.min(p.w, p.h) / 100;
   if (!a) return;
-  const n = newSticker('drawing', now(), room(), { art: { w: a.w, h: a.h, strokes: a.strokes }, tf: { ...TF0, x: (a.x * k) / p.w, y: (a.y * k) / p.h } });
+  // where the film is over it lies on the last seconds, whose picture is still there: behind them it would lie on black and make the film longer
+  const end = duration(p), late = end > 0 && end - now() <= 0.4, at = late ? Math.max(0, end - 3) : now();
+  const n = newSticker('drawing', at, late ? end - at : room(), { art: { w: a.w, h: a.h, strokes: a.strokes }, tf: { ...TF0, x: (a.x * k) / p.w, y: (a.y * k) / p.h } });
   edit(addLayer(p, n));
   sel.value = n.id;
 }

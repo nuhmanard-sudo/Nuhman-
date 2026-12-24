@@ -6,7 +6,7 @@ import { PATTERNS } from '@/engine/gl/compositor';
 import { assetOf, isStill } from '@/engine/media/assets';
 import { bezier, clamp, FASTEST, meanSpeed, newMedia, newProject, QUIET, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { applyAll, dropKeys, easeAt, find, hasKeys, keyTimes, patch, place, setEase, setProps, setSpeed, valueAt, type KeySet } from '@/engine/ops';
-import { cutTo, onCanvas, SHAPES, sourceSize } from '../geometry';
+import { cutTo, fitTo, onCanvas, SHAPES, sourceSize } from '../geometry';
 import { keySet, musicOver, rampToBeats, shapeFor } from '../actions';
 import { toSource, toView, type Part } from '@/engine/gl/map';
 import { Icon, VoiceArt } from '../icons';
@@ -302,7 +302,7 @@ export function PlacePanel() {
   return (
     <Sheet title={t('position')} onReset={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...dropKeys(x, 'place'), tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: tfAt(x, clamp(now() - x.start, 0, x.dur)).opacity } })))}>
       <Strip class="row acts">
-        {i.kind === 'media' && <Seg small opts={[['fit', t('fit')], ['fill', t('fill')]]} value={i.fit} onPick={(v) => { setClip({ fit: v }); setTf(i, { x: 0, y: 0, scale: 1 }); }} />}
+        {i.kind === 'media' && <Seg small opts={[['fit', t('fit')], ['fill', t('fill')]]} value={i.fit} onPick={(v) => { edit((p) => patch<MediaItem>(p, i.id, (x) => fitTo(p, x, v))); setTf(i, { x: 0, y: 0, scale: 1 }); }} />}
         <button type="button" class="pill" aria-label={t('mirror')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX || undefined } })))}><Icon n="flipx" s={18} /></button>
         <button type="button" class="pill" aria-label={t('head_down')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipY: !x.tf.flipY || undefined } })))}><Icon n="flipy" s={18} /></button>
         <button type="button" class="pill" onClick={() => setTf(i, { rot: ((f.rot + 90 + 180) % 360) - 180 })}><Icon n="rotate" s={18} />90°</button>

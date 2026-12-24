@@ -3,7 +3,7 @@ import { covers, srcTime, tfAt, type AnyItem, type LayerItem, type MediaItem, ty
 import { edgeRoom, mediaBox, shownPart, stickerSize } from '@/engine/gl/compositor';
 import { inverse, pictureMap, through } from '@/engine/gl/map';
 import { assetOf } from '@/engine/media/assets';
-import { find, setCanvas } from '@/engine/ops';
+import { find, isMain, setCanvas } from '@/engine/ops';
 import { readings } from '@/engine/media/watch';
 import { stickerById } from '@/data';
 import { thePlayer } from './state';
@@ -51,31 +51,38 @@ export function fileWay(p: Project, i: MediaItem, t: number): { to(x: number, y:
 }
 /** The shapes a picture can be cut to with its border, width over height. */
 export const SHAPES: Record<string, number> = { '1:1': 1, '4:5': 4 / 5, '3:4': 3 / 4, '9:16': 9 / 16, '4:3': 4 / 3, '16:9': 16 / 9 };
-/** The shape a picture was cut to. That is exact, while the windows of most templates only come near one: they are rounded shares of the canvas. */
-const shapeOf = (p: Project, i: MediaItem): number | undefined => (i.frame && i.cell === undefined ? Object.values(SHAPES).find((a) => Math.abs((i.frame![0] * p.w) / (i.frame![1] * p.h) - a) < 1e-6) : undefined);
+/** The shape of a window, if it is exactly one of these. What a person cut is, while the windows of most templates only come near one: they are rounded shares of the canvas. */
+const shapeOf = (p: Project, i: MediaItem): number | undefined => (i.frame ? Object.values(SHAPES).find((a) => Math.abs((i.frame![0] * p.w) / (i.frame![1] * p.h) - a) < 1e-6) : undefined);
 /** Height of the largest window of a shape in the whole picture, as it lies there without one. */
 const most = (p: Project, i: MediaItem, a: number): number => { const b = mediaBox({ ...i, frame: undefined }, ...sourceSize(p, i), p.w, p.h); return Math.min(b.w / a, b.h); };
 const windowOf = (p: Project, a: number, h: number): [number, number] => [(h * a) / p.w, h / p.h];
+/** A window that belongs to a design: one of a collage, also of one that was taken apart, or what a template or a title brought along. That lies over the film with a picture that fills it, and is
+ *  smaller than the picture allows, while what a person cuts is as large as it can be. A film from an own template, the inside of a combined clip and what was pasted do not say where their
+ *  windows come from, so this has to do as the sign. */
+const designed = (p: Project, i: MediaItem): boolean => { const a = shapeOf(p, i); return !!i.frame && !isMain(p, i.id) && (i.cell !== undefined || (i.fit === 'fill' && (!a || i.frame[1] * p.h < most(p, i, a) * 0.999))); };
 
-/** The window that cuts a picture to a shape: out of the whole picture, whatever it was cut to before, or it would get smaller with every shape that is tried. Only what a template or a title
- *  brought along, such as a small card, stays about as large as it is. */
+/** The window that cuts a picture to a shape: out of the whole picture, whatever it was cut to before, or it would get smaller with every shape that is tried. Only what belongs to a design, such as
+ *  a small card, stays about as large as it is. */
 export function cutTo(p: Project, i: MediaItem, a: number): [number, number] {
-  const b = shapeOf(p, i), w = (i.frame?.[0] ?? 0) * p.w, h = (i.frame?.[1] ?? 0) * p.h, side = Math.max(w, h);
-  if (i.frame && !b) return windowOf(p, a, Math.min(w / a, h));
-  if (b && h < most(p, i, b) * 0.999 && (p.template || assetOf(i.asset)?.kind === 'scene')) return windowOf(p, a, Math.min(side / a, side));
-  return windowOf(p, a, most(p, i, a));
+  if (!designed(p, i)) return windowOf(p, a, most(p, i, a));
+  const w = i.frame![0] * p.w, h = i.frame![1] * p.h, side = Math.max(w, h);
+  return windowOf(p, a, shapeOf(p, i) ? Math.min(side / a, side) : Math.min(w / a, h));
 }
-/** Another canvas. A picture that was cut to a shape keeps it, and as much of the whole picture as before. The windows of collages and templates lie side by side and are meant as shares of the
- *  canvas. `was` is the project before, if more than its canvas has changed. */
+/** Fit or Fill. A window as large as the picture allows goes along with the picture; any other one stays. */
+export function fitTo(p: Project, i: MediaItem, fit: MediaItem['fit']): MediaItem {
+  const a = shapeOf(p, i), n = { ...i, fit };
+  return a && Math.abs((i.frame![1] * p.h) / most(p, i, a) - 1) < 1e-3 ? { ...n, frame: windowOf(p, a, most(p, n, a)) } : n;
+}
+/** Another canvas. A picture that was cut to a shape keeps it, and as much of the whole picture as before; so do the plates of a title, as its words keep their size. The other windows of a design
+ *  lie side by side and are meant as shares of the canvas. `was` is the project before, if more than its canvas has changed. */
 export function onCanvas(p: Project, w: number, h: number, was = p): Project {
   const q = setCanvas(p, w, h);
   const keep = <T extends AnyItem>(i: T): T => {
     if (i.kind !== 'media' || !i.frame) return i;
     const o = find(was, i.id)!.item as MediaItem, a = shapeOf(was, o);
     // a photo that fills its canvas goes on doing so
-    if (!a || (was.photo && Math.min(...i.frame) > 0.99)) return i;
-    const part = Math.min(1, (o.frame![1] * was.h) / most(was, o, a));
-    return was.template && part < 0.999 ? i : { ...i, frame: windowOf(q, a, most(q, i, a) * part) };
+    if (!a || (was.photo && Math.min(...i.frame) > 0.99) || (designed(was, o) && !o.title)) return i;
+    return { ...i, frame: windowOf(q, a, most(q, i, a) * Math.min(1, (o.frame![1] * was.h) / most(was, o, a))) };
   };
   return { ...q, main: q.main.map(keep), layers: q.layers.map(keep) };
 }
