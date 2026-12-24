@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { EFFECTS, FILTERS } from '@/data';
 import { Compositor } from '@/engine/gl/compositor';
 import { canFilm, closeCamera, film, openCamera, setLens, snap, type Camera } from '@/engine/media/camera';
-import { deleteAsset, importFile, type Asset, type Look } from '@/engine/media/assets';
+import { coming, deleteAsset, importFile, type Asset, type Look } from '@/engine/media/assets';
 import { newMedia, newProject, type Crop } from '@/engine/model';
 import { haptic, native, stayAwake } from '@/platform';
 import { importAll } from './actions';
@@ -66,7 +66,7 @@ export function CameraScreen() {
     // phones take the camera away from apps that are not on the screen
     const hide = () => { if (document.hidden) { clearInterval(counting.current); count.value = 0; void stop(); } else if (!cam.peek() || cam.peek()!.stream.getVideoTracks()[0].readyState === 'ended') void open(); };
     document.addEventListener('visibilitychange', hide);
-    return () => { gone = true; rest(); document.removeEventListener('visibilitychange', hide); clearInterval(counting.current); asked.current++; rec.current?.drop(); closeCamera(cam.peek()); };
+    return () => { gone = true; rest(); document.removeEventListener('visibilitychange', hide); clearInterval(counting.current); asked.current++; rec.current?.drop(); closeCamera(cam.peek()); coming.clear(); };
   }, []);
   useEffect(() => { if (!from.value) return; const k = setInterval(() => { sec.value = (performance.now() - from.peek()) / 1000; }, 100); return () => clearInterval(k); }, [from.value]);
   useEffect(() => { try { localStorage.setItem('kathrika.script', JSON.stringify(script.value)); } catch { /* kept until the app closes */ } }, [script.value]);
@@ -77,7 +77,7 @@ export function CameraScreen() {
     try {
       const b = await get, now = new Date(), name = `${t('camera')} ${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.${kind === 'photo' ? 'jpg' : b.type.includes('mp4') ? 'mp4' : 'webm'}`;
       const a = await importFile(b, name, ({ w, h }) => { const crop = cropTo(sh, w, h); return l.filter || l.fx || crop ? { look: { ...l, crop } } : {}; });
-      if (takes.peek().some((x) => x.k === k)) takes.value = takes.peek().map((x) => (x.k === k ? { k, a } : x)); else await deleteAsset(a.id);
+      if (takes.peek().some((x) => x.k === k)) { coming.add(a.id); takes.value = takes.peek().map((x) => (x.k === k ? { k, a } : x)); } else await deleteAsset(a.id);
     } catch (e) { console.error(e); takes.value = takes.peek().filter((x) => x.k !== k); say('cam_failed'); }
   };
   const stop = async () => { const r = rec.current; if (!r) return; rec.current = null; from.value = 0; haptic(12); await keep(r.stop(), 'video'); };
@@ -103,9 +103,9 @@ export function CameraScreen() {
     for (const x of l) if (x.a) await deleteAsset(x.a.id);
   };
   leaveCamera.value = () => { if (writing.peek()) writing.value = false; else if (strip.peek()) strip.value = ''; else if (rec.current) void stop(); else void leave(); };
-  const finish = () => { const l = takes.peek().map((x) => x.a).filter((a) => !!a); filming.value = null; if (l.length) job.done(l); };
+  const finish = (more: Asset[] = []) => { const l = [...takes.peek().flatMap((x) => x.a ?? []), ...more]; filming.value = null; if (l.length) job.done(l); };
   /** The phone's own camera app, for places where this page may not use the camera. */
-  const other = async (accept: string) => { const l = await importAll(await chooseFiles(accept, false, true)); if (l.length) { filming.value = null; job.done(l); } };
+  const other = async (accept: string) => { const l = await importAll(await chooseFiles(accept, false, true)); for (let n = 0; n < 50 && takes.peek().some((x) => !x.a); n++) await new Promise((r) => { setTimeout(r, 200); }); if (l.length) finish(l); };
 
   const saving = takes.value.some((x) => !x.a), total = takes.value.reduce((s, x) => s + (x.a?.dur ?? 0), 0), [w, h] = size.value, c = cropTo(shape.value, w, h), mirror = cam.value?.front, s = script.value;
   const Top = ({ n, label, v, act, on: lit }: { n: IconName; label: string; v?: string; act(): void; on?: boolean }) => <button type="button" class={`cam-t ${lit ? 'on' : ''}`} aria-label={label} aria-pressed={lit} onClick={act}><Icon n={n} s={22} />{v && <small>{v}</small>}</button>;
@@ -123,7 +123,10 @@ export function CameraScreen() {
       {!!count.value && <div class="cam-n" key={count.value}>{count.value}</div>}
       {bad.value && (
         <div class="cam-e"><Icon n="swapcam" s={40} /><p>{t(bad.value)}</p>
-          <Strip class="row acts"><button type="button" class="btn pri" onClick={() => void open()}>{t('try_again')}</button></Strip>
+          <Strip class="row acts">
+            {!!takes.value.length && <button type="button" class="btn pri" disabled={saving} onClick={() => finish()}><Icon n="check" s={19} w={2.2} />{t('cam_use').replace('{n}', `${takes.value.length}`)}</button>}
+            <button type="button" class={`btn ${takes.value.length ? '' : 'pri'}`} onClick={() => void open()}>{t('try_again')}</button>
+          </Strip>
           {!(native() && bad.value === 'cam_denied') && <Strip class="row acts"><button type="button" class="pill" onClick={() => void other('video/*')}><Icon n="video" s={18} />{t('cam_app_v')}</button><button type="button" class="pill" onClick={() => void other('image/*')}><Icon n="image" s={18} />{t('cam_app_p')}</button></Strip>}
         </div>
       )}
@@ -151,7 +154,7 @@ export function CameraScreen() {
             {calm ? <button type="button" class="cam-s" aria-label={t('filters')} onClick={() => { strip.value = strip.peek() ? '' : 'filter'; }}><Icon n="filter" s={25} /><small>{t('filters')}</small></button> : <i />}
             {calm && takes.value.length ? <button type="button" class="cam-s" aria-label={t('del_take')} onClick={() => void undo()}><Icon n="bksp" s={25} /><small>{takes.value.length}{total > 0 && ` · ${clock(total)}`}</small></button> : <i />}
             <button type="button" class={`cam-go ${mode.value === 'photo' ? 'still' : ''} ${on || count.value ? 'live' : ''}`} aria-label={t(on ? 'stop' : mode.value === 'photo' ? 'take_photo' : 'record')} disabled={!cam.value} onClick={press}><i /></button>
-            {calm && takes.value.length ? <button type="button" class="cam-ok" aria-label={t('done')} disabled={saving} onClick={finish}>{saving ? <i class="spin" /> : <Icon n="check" s={26} w={2.4} />}</button> : <i />}
+            {calm && takes.value.length ? <button type="button" class="cam-ok" aria-label={t('done')} disabled={saving} onClick={() => finish()}>{saving ? <i class="spin" /> : <Icon n="check" s={26} w={2.4} />}</button> : <i />}
             {calm ? <button type="button" class="cam-s" aria-label={t('flip_cam')} onClick={() => { front.value = !front.peek(); }}><Icon n="swapcam" s={26} /><small>{t('flip_cam')}</small></button> : <i />}
           </div>
           {calm && <Seg small opts={[['video', t('as_video')], ['photo', t('as_photo')]]} value={mode.value} onPick={(v) => { mode.value = v; }} />}

@@ -3,7 +3,7 @@
  * simulated phone with 4 GB of memory nothing over 168 MB could be read back, and an iPhone keeps all of it in memory. A file has the room of the whole phone.
  */
 import { StreamTarget, type StreamTargetChunk } from 'mediabunny';
-import { db, freeBytes } from '@/lib/db';
+import { db, freeBytes, MUCH } from '@/lib/db';
 import { NoRoom, within } from '../stop';
 import { blobTarget } from './blobTarget';
 import type { Answer, Order } from './filmFile.worker';
@@ -49,7 +49,7 @@ const insist = async (job: () => Promise<boolean>, times = 5): Promise<boolean> 
   return false;
 };
 /** How much the browser believes that the page has in files. Only Chrome tells. */
-const listed = async (): Promise<number> => ((await navigator.storage.estimate()) as { usageDetails?: { fileSystem?: number } }).usageDetails?.fileSystem ?? 0;
+const listed = async (): Promise<number> => ((await navigator.storage.estimate?.()) as { usageDetails?: { fileSystem?: number } } | undefined)?.usageDetails?.fileSystem ?? 0; // iOS 16 cannot be asked at all
 /**
  * Takes a film's file away, and says whether it is gone. It is emptied first, in the same way as it was filled. Chrome has a list of how much a page has stored, and what is written
  * by a worker does not get into it, but a file that is deleted is taken off with its full size. The list then says less than nothing, and older versions (133, for one) read that as
@@ -83,11 +83,22 @@ async function lasting(): Promise<boolean> {
 }
 
 /** The files behind films that are finished. */
-const behind = new WeakMap<Blob, () => Promise<void>>();
+const behind = new WeakMap<Blob, () => Promise<void>>(), names = new WeakMap<Blob, string>();
 /** Whether it lies in such a file. To stay it has to be stored somewhere else. */
 export const inFile = (b: Blob) => behind.has(b);
 /** The same for a film that is put together from such a file and more. `drop` gives the file back. */
 export const liesIn = (b: Blob, drop: () => Promise<void>): Blob => { behind.set(b, drop); return b; };
+/** What the file is called in which it lies, and nothing else in that file. After the next start `openFilm` finds it by that. */
+export const filmName = (b: Blob) => names.get(b);
+export async function openFilm(name: string, type: string): Promise<Blob | null> {
+  mine.add(name);
+  try {
+    const f = await (await (await folder()).getFileHandle(name)).getFile(), b = f.slice(0, f.size, type);
+    if (!f.size) throw new Error('empty');
+    behind.set(b, async () => { await remove(name); }); names.set(b, name);
+    return b;
+  } catch { mine.delete(name); return null; }
+}
 /** Nobody needs this film any more. If it lies in a file of its own that goes now, and the film cannot be read after that. */
 export async function letGo(b?: Blob | null): Promise<void> { await (b && behind.get(b)?.()); }
 
@@ -96,7 +107,7 @@ export const sinkFor = async (size: number): Promise<Sink | null> => (size > rul
 /** Makes a film, and begins once more when the file for it breaks. The second time it gets none. */
 export const twice = <T,>(make: () => Promise<T>): Promise<T> => make().catch((e: unknown) => { if (e instanceof FileLost) return make(); throw e; });
 
-/** Null where the browser has no such files, as for a page inside another page, and where `small`, the size of what memory could hold as well, would take the phone's last room. `again` keeps the room for a second copy of what is in it. */
+/** Null where the browser has no such files, as for a page inside another page, and where `small`, the size of what memory could hold as well, would take the phone's last room. `again` keeps the room for a second copy of what is in it, and for what the storage wants to be left beside that one. */
 export async function filmFile({ small = 0, again = false } = {}): Promise<FilmFile | null> {
   if (!works || typeof Worker === 'undefined' || !navigator.storage?.getDirectory) return null;
   if ((small && ((await freeBytes()) ?? Infinity) < small * 2 + LEAVE) || !(await lasting())) return null;
@@ -121,7 +132,7 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
   try { await order({ op: 'open', folder: FOLDER, name }, [], 8000); } catch (e) { lost(e); open = false; leave(); void remove(name); return null; }
   const write = async (data: Uint8Array<ArrayBuffer>, at: number) => {
     const end = at + data.length;
-    if (end >= looked) { looked = end + LOOK; if (((await freeBytes()) ?? Infinity) < LEAVE + (again ? end : 0)) throw new NoRoom(); }
+    if (end >= looked) { looked = end + LOOK; if (((await freeBytes()) ?? Infinity) < (again ? end + MUCH + 3 * LOOK : LEAVE)) throw new NoRoom(); } // it can grow by LOOK until it is looked at again
     const own = data.slice();
     try { await order({ op: 'write', at, data: own }, [own.buffer]); } catch (e) { throw lost(e); }
   };
@@ -134,7 +145,7 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
         open = false; leave();
         const f = await (await (await folder()).getFileHandle(name)).getFile(), b = f.slice(0, f.size, type);
         await b.slice(Math.max(0, b.size - 1)).arrayBuffer();
-        behind.set(b, drop);
+        behind.set(b, drop); names.set(b, name);
         return b;
       } catch (e) { const why = lost(e); await drop(); throw why; }
     },

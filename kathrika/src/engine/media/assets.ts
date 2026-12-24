@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { db, renewed } from '@/lib/db';
-import { inFile, letGo } from '../export/filmFile';
+import { filmName, inFile, letGo, openFilm } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
 import { onDuty, steadily, within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
@@ -30,6 +30,8 @@ export interface Asset {
   look?: Look;
   /** Who made it, for a work from the internet. */
   credit?: Credit;
+  /** Only in what is stored: the page's own file in which it lies until there is a copy of it (filmFile.ts). */
+  film?: string;
 }
 export type Look = Pick<MediaItem, 'filter' | 'fx' | 'crop'>;
 
@@ -46,11 +48,19 @@ const loops = new Map<Id, Loop>();
 
 const setAsset = (a: Asset) => { const m = new Map(assets.peek()); m.set(a.id, a); assets.value = m; };
 
-export async function loadAssets(): Promise<void> {
-  const list = await db.all<Asset>('assets').catch(() => []);
-  const m = new Map(assets.peek());
-  for (const a of list) if (!m.has(a.id)) m.set(a.id, a);
+/** Files that are in no project yet, but will be in a moment: the camera's takes. */
+export const coming = new Set<Id>();
+
+/** False when the library cannot be read now. */
+export async function loadAssets(): Promise<boolean> {
+  const got = await db.most<Asset>('assets').catch(() => null), m = new Map(assets.peek()), late: [Asset, string][] = [];
+  if (!got) return false;
+  for (const { film, ...a } of got.list) if (!m.has(a.id)) { m.set(a.id, a); if (film) late.push([a, film]); }
   assets.value = m;
+  // recordings of which no copy had been made yet when the app was closed
+  const there = late.length ? await db.keys('blobs').catch(() => null) : null;
+  if (there) for (const [a, film] of late) { const f = there.includes(a.id) ? null : await openFilm(film, a.mime); if (f) copy(a, f); else await db.put('assets', a.id, a).catch(() => {}); }
+  return true;
 }
 
 /** Names and lengths of built-in sounds, filled in when the sound library loads. */
@@ -74,6 +84,8 @@ export const isLoop = (id: Id) => id.startsWith('scene:') || !!assetOf(id)?.loop
 
 /** Files that are still the phone's own, until a copy of them is stored here. The phone may delete them or give them a new date, and then they cannot be read any more. */
 const lent = new Map<Id, Promise<void>>();
+/** How many of them there are. When the app is closed now, they are gone. */
+export const copying = signal(0);
 const opens = (b: Blob) => b.slice(0, 1).arrayBuffer().then(() => true, () => false);
 /** The same contents from somewhere else, from now on. */
 function exchange(id: Id, b: Blob) {
@@ -97,6 +109,13 @@ renewed.subscribe((n) => { if (n) void (async () => { for (const id of [...blobs
 
 /** When this file is stored here. */
 export const settled = async (id: Id): Promise<void> => { await lent.get(id); };
+/** Which of these files are not here at all, for example because the app was closed while they were being copied. */
+export async function absent(ids: Iterable<Id>): Promise<Id[]> {
+  const l = [...ids].filter((id) => !id.includes(':') && !blobs.has(id));
+  if (!l.length) return l;
+  const there = new Set(await db.keys('blobs'));
+  return l.filter((id) => !there.has(id) && !blobs.has(id));
+}
 export async function blobOf(id: Id): Promise<Blob> {
   let b = blobs.get(id);
   if (b && lent.has(id) && !(await opens(b))) { if (!db.waits('blobs', id)) await lent.get(id); b = blobs.get(id); }
@@ -185,20 +204,29 @@ export async function importFile(file: Blob, name = (file as File).name ?? 'file
   }
   if (typeof extra === 'function') a = { ...a, ...extra(a) };
   setAsset(a);
-  if (!keep) return a;
-  const kept = store(a, file);
-  if (file instanceof File || inFile(file)) lent.set(id, kept.finally(() => lent.delete(id)));
+  if (keep) copy(a, file);
   return a;
 }
 
+function copy(a: Asset, file: Blob) {
+  blobs.set(a.id, file);
+  const kept = store(a, file);
+  if (!(file instanceof File || inFile(file))) return;
+  lent.set(a.id, kept.finally(() => { lent.delete(a.id); copying.value = lent.size; }));
+  copying.value = lent.size;
+}
 async function store(a: Asset, file: Blob): Promise<void> {
+  const film = filmName(file), gone = () => !assets.peek().has(a.id);
   try {
-    await db.put('blobs', a.id, file);
-    if (!assets.peek().has(a.id)) { void letGo(file); return void db.del('blobs', a.id).catch(() => {}); } // deleted in the meantime
-    await db.put('assets', a.id, a);
+    // what it is comes first: if the app is closed before the copy is made, the clip is missing by its name, and a recording is still there in its own file
+    await db.put('assets', a.id, film ? { ...a, film } : a);
+    if (!gone()) await db.put('blobs', a.id, file);
+    if (gone()) return void letGo(file); // deleted in the meantime
     await db.stored('blobs', a.id);
+    if (film && !gone()) await db.put('assets', a.id, a);
   } catch {
     const other = await lost(file).catch(() => undefined);
+    if (gone()) return;
     if (!other) return setAsset({ ...a, temp: true });
     exchange(a.id, other);
     return store(a, other);
@@ -208,10 +236,13 @@ async function store(a: Asset, file: Blob): Promise<void> {
   if (mine && blobs.has(a.id) && (await opens(mine))) { exchange(a.id, mine); setTimeout(() => void letGo(file), (60 + a.dur) * 1000); } // somebody may still be reading it, for its sound or its pictures
 }
 
-/** Takes in a file that is described already, from a backup. */
-export async function putAsset(a: Asset, file: Blob) {
-  const n: Asset = { ...a, temp: undefined };
-  try { await db.put('blobs', a.id, file); await db.put('assets', a.id, n); setAsset(n); } catch { blobs.set(a.id, file); setAsset({ ...a, temp: true }); }
+/** Takes in a file that is described already, from a backup. False when it cannot be stored: then it is gone after closing the app. */
+export async function putAsset({ temp: _, film: _f, ...a }: Asset, file: Blob): Promise<boolean> {
+  let ok = true;
+  try { await db.put('assets', a.id, a); await db.put('blobs', a.id, file); blobs.delete(a.id); } catch { ok = false; blobs.set(a.id, file); }
+  setAsset(ok ? a : { ...a, temp: true });
+  moved.value = { id: a.id };
+  return ok;
 }
 
 export async function deleteAsset(id: Id) {

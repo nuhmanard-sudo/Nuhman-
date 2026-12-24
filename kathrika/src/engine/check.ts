@@ -194,7 +194,7 @@ export const goodProject: Check<Project> = (v) => { room = MOST; deep = 0; retur
 const page = like(/^https?:\/\/[^\s"'<>]{1,1000}$/), picture = like(/^data:image\/(jpeg|png|webp|gif);base64,[\w+/=]{0,600000}$/);
 export const goodPicture = picture;
 /** What is written about a file. The file itself is read as carefully as any other. */
-export const goodAsset = thing<Asset>({
+export const goodAsset = thing<Omit<Asset, 'film'>>({
   id: must(own), kind: must(among<Asset['kind']>({ video: 1, image: 1, audio: 1, scene: 1, lut: 1 })), name: must(name, ''), mime: must(like(/^[\w.+/-]{0,100}$/), ''), size: must(num(0, 1e13), 0), w: must(num(0, 1e5), 0), h: must(num(0, 1e5), 0), dur: must(num(0, 1e7), 0),
   fps: num(0, 1000), loop: num(0, 1e5), audio: flag, created: must(day, 0), thumb: picture, temp: flag, rev: thing<NonNullable<Asset['rev']>>({ of: must(own), from: must(num(0, 1e7)), to: must(num(0, 1e7)) }), look: thing<Look>({ filter, fx: effects, crop }),
   credit: thing<Credit>({ title: must(name, ''), by: must(name, ''), lic: must(words(100), ''), terms: page, page, src: must(page, '') }),
