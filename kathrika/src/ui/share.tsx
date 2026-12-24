@@ -5,14 +5,14 @@ import type { Asset } from '@/engine/media/assets';
 import { uid, type Id, type Project } from '@/engine/model';
 import { NoRoom } from '@/engine/stop';
 import { db } from '@/lib/db';
-import { canShare, saveFile, shareFile } from '@/platform';
+import { canShare, saveFile, shareFile, stayAwake } from '@/platform';
 import { size } from './clock';
 import { chooseFiles } from './files';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { backup, BY, Foreign, forOthers, openParcel, packGift, takeIn, type Gift } from './parcel';
-import { asTemplate, keepTemplates, ownPictures, ownTemplates, templateOf, type OwnTemplate } from './projects';
-import { busy, confirmBox, prefs, say, sayKept, screen, setPref } from './state';
+import { asTemplate, changeTemplates, ownPictures, templateOf, type OwnTemplate } from './projects';
+import { busy, confirmBox, prefs, say, sayKept, screen, setPref, tellBox } from './state';
 import { chosen, goTemplates } from './templates';
 
 /** A project about to be kept as a template, or a template about to be sent. */
@@ -26,13 +26,19 @@ const fileName = (kind: string, name: string) => `Kathrika ${kind}${name.replace
 
 /** Saves a backup of some projects, or of everything. */
 export async function saveBackup(ids: Id[] | null, name = '') {
-  busy.value = { text: t('packing'), done: 0 };
+  const at = (what: 'packing' | 'saving') => (done: number) => { busy.value = { text: t(what), done }; };
+  at('packing')(0);
+  const sleep = await stayAwake();
   try {
-    const b = await backup(ids, (done) => { busy.value = { text: t('packing'), done }; }), day = new Date().toLocaleDateString('sv');
+    const { file, lost, unread } = await backup(ids, at('packing')), day = new Date().toLocaleDateString('sv');
+    at('saving')(0); // a phone needs a while for a big one, and whoever closes the app now has none
+    const r = await saveFile(file, `${fileName('', name) === 'Kathrika' ? 'Kathrika backup' : fileName('', name)} ${day}.zip`, at('saving'));
     busy.value = null;
-    sayKept(await saveFile(b, `${fileName('', name) === 'Kathrika' ? 'Kathrika backup' : fileName('', name)} ${day}.zip`), 'backup_saved');
-  } catch (e) { console.error(e); busy.value = null; say(e instanceof RangeError ? 'backup_big' : 'save_failed'); }
+    if ((r === 'saved' || r === 'shared') && (lost.length || unread)) tellBox(t('backup_gaps'), gaps('files_unread', lost, unread)); else sayKept(r, 'backup_saved');
+  } catch (e) { console.error(e); busy.value = null; say(e instanceof RangeError ? 'backup_big' : 'save_failed', undefined, 5000); } finally { sleep(); }
 }
+/** What is missing: files by their names, and a number of projects. */
+const gaps = (what: 'files_unread' | 'files_gone', lost: string[], unread: number) => [lost.length && `${t(what)} ${[...new Set(lost)].slice(0, 12).join(', ')}${lost.length > 12 ? ' …' : ''} (${lost.length})`, unread && `${t('projects_unread')} ${unread}`].filter(Boolean).join('\n\n');
 
 /* ------------------------------------------------------------------ opening what was sent */
 
@@ -48,14 +54,14 @@ export async function openFile(f: Blob, sent = false) {
     busy.value = { text: t('unpacking'), done: 0 };
     const got = await takeIn(o, (done) => { busy.value = { text: t('unpacking'), done }; }), all = [...got.templates, ...got.had];
     busy.value = null;
-    if (got.projects) { if (sent) screen.value = 'home'; return say(`${t('restored')} ${got.projects}`); }
-    if (!all.length) return say('backup_bad', undefined, 5000);
-    goTemplates('mine');
-    if (all.length === 1) chosen.value = templateOf(all[0]);
-    say(got.templates.length ? 'tpl_got' : 'tpl_had');
+    const says = got.projects || got.unread ? `${t('restored')} ${got.projects}` : t(got.templates.length ? 'tpl_got' : all.length ? 'tpl_had' : 'taken_in');
+    if (got.projects || got.unread) { if (sent) screen.value = 'home'; }
+    else if (all.length) { goTemplates('mine'); if (all.length === 1) chosen.value = templateOf(all[0]); }
+    else if (o.b.shared || !(o.b.looks || o.b.stickers?.length || o.b.fonts.length)) return say('backup_bad', undefined, 5000);
+    if (got.lost.length || got.unread) tellBox(says, gaps('files_gone', got.lost, got.unread)); else say(says);
   } catch (e) {
     console.error(e); busy.value = null;
-    say(e instanceof Foreign && e.newer ? 'newer' : e instanceof NoRoom ? 'no_space' : 'backup_bad', undefined, 5000);
+    say(e instanceof Foreign ? (e.newer ? 'newer' : 'backup_bad') : e instanceof NoRoom ? 'no_space' : 'open_failed', undefined, 5000);
   }
 }
 
@@ -76,7 +82,7 @@ function Keep({ p }: { p: Project }) {
   const keep = async () => {
     const maker = by.peek().trim();
     setPref({ maker });
-    const ok = await keepTemplates([{ id: uid('t'), name: name.peek().trim() || t('untitled'), by: maker || undefined, p: asTemplate(p, stay.peek()) }, ...ownTemplates.peek()]);
+    const x: OwnTemplate = { id: uid('t'), name: name.peek().trim() || t('untitled'), by: maker || undefined, p: asTemplate(p, stay.peek()) }, ok = await changeTemplates((l) => [x, ...l]);
     close();
     if (ok) say('tpl_kept', { label: t('see_all'), run: () => goTemplates('mine') }); else say('save_failed', undefined, 5000);
   };
@@ -117,7 +123,7 @@ function Send({ x }: { x: OwnTemplate }) {
   const b = ready.value?.b, name = `${fileName('template ', x.name)}.zip`, share = canShare(new Blob(['PK'], { type: 'application/zip' }), name);
   const send = async () => {
     if (!b) return;
-    if (!x.got && who !== (x.by ?? '')) { setPref({ maker: who }); await keepTemplates(ownTemplates.peek().map((y) => (y.id === x.id ? { ...y, by: who || undefined } : y))); }
+    if (!x.got && who !== (x.by ?? '')) { setPref({ maker: who }); await changeTemplates((l) => l.map((y) => (y.id === x.id ? { ...y, by: who || undefined } : y))); }
     const r = share ? await shareFile(b, name) : await saveFile(b, name);
     if (r === 'cancelled') return;
     if (!share || r !== 'shared') { if (!sayKept(r)) return; }

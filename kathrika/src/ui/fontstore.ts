@@ -9,7 +9,8 @@ export interface MyFont { id: string; name: string; file: string; enc: ImportedF
 export const myFonts = signal<MyFont[]>([]);
 
 export async function loadMyFonts() {
-  const list = await db.all<MyFont>('fonts').catch(() => []);
+  const list = await db.most<MyFont>('fonts').then((r) => r.list, () => null);
+  if (!list) return; // cannot be read now
   for (const f of list) if (!f.can) { // kept by an earlier version, which only asked for Malayalam and English
     try { f.can = importFont(new Uint8Array(f.raw), f.file, f.enc).can; } catch { f.can = ['ml', 'latin']; }
     void db.put('fonts', f.id, f).catch(() => {});

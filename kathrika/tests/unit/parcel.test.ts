@@ -6,7 +6,7 @@ import { db } from '@/lib/db';
 import { openZip, packZip } from '@/lib/zip';
 import { myFonts, type MyFont } from '@/ui/fontstore';
 import { backup, fontsOf, Foreign, forOthers, openParcel, packGift, takeIn } from '@/ui/parcel';
-import { asTemplate, keepTemplates, ownPictures, ownTemplates, templateOf, type OwnTemplate } from '@/ui/projects';
+import { asTemplate, changeTemplates, ownPictures, ownTemplates, templateOf, type OwnTemplate } from '@/ui/projects';
 import { fillTemplate, makerOf } from '@/ui/templates';
 import type { TemplateDef } from '@/data/templates';
 
@@ -16,7 +16,7 @@ const font = (id: string, name: string): MyFont => ({ id, name, file: `${name}.t
 async function newPhone() {
   for (const id of [...assets.peek().keys()]) await deleteAsset(id);
   for (const k of ['projects', 'kv', 'fonts'] as const) for (const id of await db.keys(k)) await db.del(k, id);
-  ownTemplates.value = []; myFonts.value = [];
+  await changeTemplates(() => []); myFonts.value = [];
 }
 const none = () => {};
 
@@ -93,7 +93,7 @@ describe('templates for other people', () => {
   it('never replaces a file or a template that is here already', async () => {
     const z = await pack({ ...keep(wedding()), name: 'Another name' });
     await newPhone();
-    await put('xlogo', 'image', 'my own logo', { mime: 'image/gif', loop: 1 }); await keepTemplates([{ id: 't1', name: 'Mine', p: newProject() }]);
+    await put('xlogo', 'image', 'my own logo', { mime: 'image/gif', loop: 1 }); await changeTemplates(() => [{ id: 't1', name: 'Mine', p: newProject() }]);
     await takeIn(await openParcel(z), none);
     expect(assets.peek().get('xlogo')!.name).toBe('my own logo'); expect(ownTemplates.peek().map((x) => x.name)).toEqual(['Mine']);
   });
@@ -120,13 +120,15 @@ describe('backups', () => {
     const p = { ...wedding(), id: 'p1' }, q = newProject({ id: 'p2', name: 'Binned', trash: 5 });
     p.layers = [...p.layers, { ...newMedia('scene:rain', 2, { start: 0 }), mask: { type: 'text', x: 0, y: 0, w: 1, h: 1, rot: 0, feather: 0, round: 0, invert: false, text: 'ഓ', font: 'my2' } } as MediaItem];
     myFonts.value = [font('my1', 'Meera FML'), font('my2', 'Karthika FML'), font('my3', 'Not used')];
-    await db.put('projects', 'p1', p); await db.put('projects', 'p2', q); await db.put('kv', 'thumb:p1', 'data:image/jpeg;base64,AAAA'); await keepTemplates([keep(p)]);
-    const one = await openParcel(await backup(['p1'], none));
+    await db.put('projects', 'p1', p); await db.put('projects', 'p2', q); await db.put('kv', 'thumb:p1', 'data:image/jpeg;base64,AAAA'); await changeTemplates(() => [keep(p)]);
+    for (const f of myFonts.peek()) await db.put('fonts', f.id, f);
+    const { file: some, lost, unread } = await backup(['p1'], none), one = await openParcel(some);
+    expect([lost, unread]).toEqual([[], 0]);
     expect(one.b.fonts.map((f) => f.id).sort()).toEqual(['my1', 'my2']); expect(one.b.templates).toBeUndefined();
-    const all = await backup(null, none);
+    const { file: all } = await backup(null, none);
     await newPhone();
     const got = await takeIn(await openParcel(all), none);
-    expect([got.projects, got.templates.map((x) => x.got)]).toEqual([1, [undefined]]);
+    expect([got.projects, got.templates.map((x) => x.got), got.lost, got.unread]).toEqual([1, [undefined], [], 0]);
     expect(await db.get('projects', 'p1')).toEqual(p); expect(await db.get('kv', 'thumb:p1')).toBe('data:image/jpeg;base64,AAAA');
     expect([...assets.peek().keys()].sort()).toEqual(['xcube', 'xfilm', 'xlogo', 'xphoto', 'xsong']); expect((await db.keys('fonts')).length).toBe(3);
     // the same once more changes nothing, a project that was changed since stays and the old one comes beside it

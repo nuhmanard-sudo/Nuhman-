@@ -12,7 +12,7 @@ import { startFilming } from '../camera';
 import { Icon } from '../icons';
 import { t } from '../i18n';
 import { inUse } from '../projects';
-import { confirmBox, edit, now, panel, project, selected, thePlayer } from '../state';
+import { confirmBox, edit, now, panel, project, say, selected, thePlayer } from '../state';
 import { Item, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
 import { clock } from '../timeline';
@@ -39,7 +39,8 @@ export function MediaPanel() {
   const android = native() === 'android';
   const tap = (id: string) => { if (!many) return use([assetOf(id)!]); picked.value = picked.value.includes(id) ? picked.value.filter((x) => x !== id) : [...picked.value, id]; };
   const drop = async (a: Asset) => {
-    if (!(await inUse(a.id)) && (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true))) await deleteAsset(a.id);
+    if (await inUse(a.id)) return say('file_used', undefined, 5000);
+    if (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true)) await deleteAsset(a.id);
   };
   const scenes = useMemo(() => new Map(SCENES.map((s) => [s.id, demo('scene:' + s.id, {}, 6)])), []);
   return (

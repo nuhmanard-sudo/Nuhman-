@@ -17,7 +17,7 @@ import { nameOf, t, type Str } from '../i18n';
 import { clipAtHead, confirmBox, edit, panel, project, say, seal, sel, selected, thePlayer } from '../state';
 import { endOf, snapOf, StickerThumb, Thumb } from '../thumbs';
 import { Item, starsFirst, useShelf } from '../shelf';
-import { dropLook, keepLook, myLooks, myStickers, setStickers, type ColorLook } from '../mine';
+import { addStickers, dropLook, dropSticker, keepLook, myLooks, myStickers, type ColorLook } from '../mine';
 import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, TileName, Toggle } from '../widgets';
 
 const S = 68;
@@ -171,7 +171,7 @@ export function StickerPanel() {
     );
   }
   /** Pictures from the phone: they stay in this list, and one alone is put to use at once. */
-  const pickOwn = async () => { const l = (await importAll(await chooseFiles('image/*', true))).filter((a) => a.kind === 'image'); if (!l.length) return; setStickers([...l.map((a) => a.id), ...myStickers.peek()]); if (l.length === 1) addOver(l, 0.4); };
+  const pickOwn = async () => { const l = (await importAll(await chooseFiles('image/*', true))).filter((a) => a.kind === 'image'); if (!l.length) return; void addStickers(l.map((a) => a.id)); if (l.length === 1) addOver(l, 0.4); };
   const tap = (id: string, text?: string) => { if (own && panel.value?.tab === 'swap') { put({ sticker: id, text, color: undefined }); panel.value = null; } else { addSticker(id, text); panel.value = { id: 'sticker' }; } };
   return (
     <Sheet title={t('sticker')} tall tabs={shelf.tabs}>
@@ -180,7 +180,7 @@ export function StickerPanel() {
       {shelf.at === 'mine' ? (
         <div class="grid">
           <button type="button" class="cell pickbig" onClick={() => void pickOwn()}><span class="cell-p"><Icon n="plus" s={26} /></span><TileName name={t('from_phone')} /></button>
-          {myStickers.value.flatMap((id) => assetOf(id) ?? []).map((a) => <Cell key={a.id} name={a.name} onClick={() => addOver([a], 0.4)} hold={() => void confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true).then((y) => { if (y) setStickers(myStickers.peek().filter((x) => x !== a.id)); })}><img src={a.thumb} alt="" loading="lazy" class="stk" /></Cell>)}
+          {myStickers.value.flatMap((id) => assetOf(id) ?? []).map((a) => <Cell key={a.id} name={a.name} onClick={() => addOver([a], 0.4)} hold={() => void confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true).then((y) => { if (y) void dropSticker(a.id); })}><img src={a.thumb} alt="" loading="lazy" class="stk" /></Cell>)}
         </div>
       ) : shelf.at === 'emoji' ? (
         <>

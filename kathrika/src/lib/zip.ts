@@ -17,14 +17,18 @@ export interface ZipEntry { name: string; data: Blob }
 /** Sizes and places are 32-bit numbers in plain zip files. */
 export const ZIP_MOST = 4e9;
 
-export async function packZip(files: ZipEntry[], on: (share: number) => void = () => {}): Promise<Blob> {
+/** `without`: a file that cannot be read is left out, and this is told its name. Otherwise there is no zip then. */
+export async function packZip(files: ZipEntry[], on: (share: number) => void = () => {}, without?: (name: string) => void): Promise<Blob> {
   const total = files.reduce((s, f) => s + f.data.size, 0) || 1, now = new Date(), parts: BlobPart[] = [], index: BlobPart[] = [];
   if (total > ZIP_MOST) throw new RangeError('zip');
   const day = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate(), time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
-  let at = 0, done = 0, listed = 0;
+  let at = 0, done = 0, listed = 0, many = 0;
   for (const { name, data } of files) {
     let crc = 0;
-    for (let p = 0; p < data.size; p += 4 << 20) { crc = crc32(new Uint8Array(await data.slice(p, p + (4 << 20)).arrayBuffer()), crc); done += Math.min(4 << 20, data.size - p); on(done / total); }
+    try {
+      for (let p = 0; p < data.size; p += 4 << 20) { crc = crc32(new Uint8Array(await data.slice(p, p + (4 << 20)).arrayBuffer()), crc); done += Math.min(4 << 20, data.size - p); on(done / total); }
+    } catch (e) { if (!without) throw e; console.warn('left out of a zip', e); without(name); continue; }
+    many++;
     const n = new TextEncoder().encode(name), same = (v: DataView, o: number) => { v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 4, 0, true); v.setUint16(o + 6, time, true); v.setUint16(o + 8, day, true); v.setUint32(o + 10, crc, true); v.setUint32(o + 14, data.size, true); v.setUint32(o + 18, data.size, true); v.setUint16(o + 22, n.length, true); };
     const head = new DataView(new ArrayBuffer(30)), entry = new DataView(new ArrayBuffer(46));
     head.setUint32(0, 0x04034b50, true); same(head, 4);
@@ -33,7 +37,7 @@ export async function packZip(files: ZipEntry[], on: (share: number) => void = (
     at += 30 + n.length + data.size; listed += 46 + n.length;
   }
   const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, listed, true); end.setUint32(16, at, true);
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, many, true); end.setUint16(10, many, true); end.setUint32(12, listed, true); end.setUint32(16, at, true);
   return new Blob([...parts, ...index, end.buffer], { type: 'application/zip' });
 }
 

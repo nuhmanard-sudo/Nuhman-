@@ -133,6 +133,8 @@ const step = (from: Project[], to: Project[]) => {
 };
 export const undo = () => step(past, future);
 export const redo = () => step(future, past);
+/** The open project as it is, as it was, and as it may be again by undo and redo. */
+export const states = (): Project[] => { const p = project.peek(); return [...(p ? [p] : []), ...past, ...future, ...levels.peek().flatMap((l) => [l.host, ...l.past, ...l.future])]; };
 
 /* ------------------------------------------------------------------ editing inside something */
 
@@ -188,6 +190,7 @@ export async function closeProject() {
   await saveNow();
   thePlayer()?.pause();
   view.value = null; project.value = null; chooseNone(); panel.value = null;
+  past.length = future.length = 0; tag = ''; flags();
   screen.value = 'home';
   isOpen(null);
 }
@@ -271,10 +274,13 @@ export function sayKept(r: SaveResult, good: Str = 'saved'): boolean {
   return ok;
 }
 
-export interface Ask { title: string; text?: string; input?: { value: string; hint?: string }; ok: string; danger?: boolean; done(v: string | null): void }
+export interface Ask { title: string; text?: string; input?: { value: string; hint?: string }; ok: string; danger?: boolean; /** There is nothing to choose, only to read. */ only?: boolean; done(v: string | null): void }
 export const ask = signal<Ask | null>(null);
 export const confirmBox = (title: string, ok: string, danger = false) => new Promise<boolean>((r) => { ask.value = { title, ok, danger, done: (v) => r(v !== null) }; });
 export const promptBox = (title: string, value: string, ok = t('ok'), text?: string) => new Promise<string | null>((r) => { ask.value = { title, text, ok, input: { value }, done: r }; });
+
+/** Something that has to be read, and does not go away by itself. */
+export const tellBox = (title: string, text: string) => { ask.value = { title, text, ok: t('ok'), only: true, done: () => {} }; };
 
 /** Long job with a progress bar over the editor. */
 export const busy = signal<{ text: string; done?: number; stop?: () => void } | null>(null);

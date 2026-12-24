@@ -94,7 +94,7 @@ function WorkRow({ w, use, fav }: { w: Work; use(): void; fav?: boolean }) {
 function Mine({ open, use }: { open(accept: string): void; use(a: Asset): void }) {
   const mine = [...assets.value.values()].filter((a) => a.kind === 'audio').sort((a, b) => b.created - a.created);
   const drop = async (a: Asset) => {
-    if (await inUse(a.id)) return say('sound_used');
+    if (await inUse(a.id)) return say('file_used', undefined, 5000);
     if (await confirmBox(`${t('delete')}: ${a.name}?`, t('delete'), true)) { if (hearing.peek() === a.id) hush(); await deleteAsset(a.id); }
   };
   return (

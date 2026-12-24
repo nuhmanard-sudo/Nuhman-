@@ -1,16 +1,17 @@
 /** Files that carry work from one phone to another: backups with everything in them, and templates for other people. */
 import { among, count, flag, goodAsset, goodPicture, goodProject, key, list, LOOKS, must, num, textStyle, thing, words, type Check, type Table } from '@/engine/check';
-import { assetOf, assets, blobOf, deleteAsset, putAsset, type Asset } from '@/engine/media/assets';
+import { assetOf, assets, blobOf, deleteAsset, loadAssets, putAsset, type Asset } from '@/engine/media/assets';
 import { plainCopy, soundOf } from '@/engine/media/plain';
 import { every, uid, type Id, type Project } from '@/engine/model';
-import { assetIds, mapItems, mediaIn } from '@/engine/ops';
+import { assetIds, mapItems, mediaIn, shownIds } from '@/engine/ops';
 import { NoRoom } from '@/engine/stop';
 import type { ScriptId } from '@/engine/text/scripts';
 import { db, freeBytes } from '@/lib/db';
 import { openZip, packZip, type ZipEntry } from '@/lib/zip';
 import { loadMyFonts, myFonts, type MyFont } from './fontstore';
-import { addLooks, myLooks, myStickers, setStickers, storeLooks, type ColorLook, type Looks, type TextLook, type TransLook } from './mine';
-import { allProjects, keepTemplates, made, ownTemplates, unbin, type Letters, type OwnTemplate } from './projects';
+import { t } from './i18n';
+import { addLooks, addStickers, allLooks, allStickers, type ColorLook, type Looks, type TextLook, type TransLook } from './mine';
+import { allTemplates, changeTemplates, made, ownTemplates, unbin, withSources, type Letters, type OwnTemplate } from './projects';
 import { loadDrafts } from './state';
 
 type FontNote = Omit<MyFont, 'data' | 'raw'>;
@@ -22,7 +23,7 @@ interface Parcel {
 }
 const HEAD = 'kathrika.json';
 /** Throws a RangeError when it becomes too big for a zip file. */
-const wrap = (p: Omit<Parcel, 'app' | 'v'>, files: ZipEntry[], on?: (share: number) => void) => packZip([{ name: HEAD, data: new Blob([JSON.stringify({ app: 'kathrika', v: 1, ...p } satisfies Parcel)]) }, ...files], on);
+const wrap = (p: Omit<Parcel, 'app' | 'v'>, files: ZipEntry[], on?: (share: number) => void, without?: (name: string) => void) => packZip([{ name: HEAD, data: new Blob([JSON.stringify({ app: 'kathrika', v: 1, ...p } satisfies Parcel)]) }, ...files], on, without);
 
 /** Every font that writes something in a project. */
 export function fontsOf(p: Project): Set<string> {
@@ -36,18 +37,31 @@ export function fontsOf(p: Project): Set<string> {
 
 /* ------------------------------------------------------------------ backups */
 
-/** Everything the given projects need in one file: photos, videos, sounds and added fonts too. Without `ids`: all projects, templates and looks. */
-export async function backup(ids: Id[] | null, on: (share: number) => void): Promise<Blob> {
-  const projects = (await allProjects()).filter((p) => (ids ? ids.includes(p.id) : !p.trash)), templates = ids ? undefined : ownTemplates.peek(), looks = ids ? undefined : myLooks.peek(), from = [...projects, ...(templates ?? []).map((x) => x.p)];
-  const need = new Set(from.flatMap((p) => [...assetIds(p)])), letters = new Set(from.flatMap((p) => [...fontsOf(p)])), thumbs: Record<Id, string> = {}, files: ZipEntry[] = [], here: Asset[] = [];
+/** A backup, and what is missing in it because it could not be read: the names of files, and how many projects. */
+export interface Packed { file: Blob; lost: string[]; unread: number }
+/** Everything the given projects need in one file: photos, videos, sounds and added fonts too. Without `ids`: all projects, templates and looks. Fails when it cannot tell what there is: a
+ *  backup without somebody's work must not look like a good one. */
+export async function backup(ids: Id[] | null, on: (share: number) => void): Promise<Packed> {
+  const got = ids ? { list: await Promise.all(ids.map((id) => db.get<Project>('projects', id))), lost: [] } : await db.most<Project>('projects'), projects = got.list.filter((p) => !!p && (!!ids || !p.trash)) as Project[];
+  if ((ids && projects.length < ids.length) || !(await loadAssets())) throw new Error('not everything is there');
+  const [templates, looks, stickers] = ids ? [] : await Promise.all([allTemplates(), allLooks(), allStickers()]), from = [...projects, ...(templates ?? []).map((x) => x.p)];
+  const need = new Set(from.flatMap((p) => [...assetIds(p)])), shown = new Set(from.flatMap((p) => [...shownIds(p)])), letters = new Set(from.flatMap((p) => [...fontsOf(p)])), thumbs: Record<Id, string> = {}, files: ZipEntry[] = [], here: Asset[] = [], lost: string[] = [];
   for (const l of looks?.color ?? []) if (l.lut) need.add(l.lut.asset);
-  const stickers = ids ? undefined : myStickers.peek();
   for (const id of stickers ?? []) need.add(id);
   for (const p of projects) { const s = await db.get<string>('kv', 'thumb:' + p.id).catch(() => undefined); if (s) thumbs[p.id] = s; }
-  for (const id of need) { const a = assets.peek().get(id), b = a && made(id) ? await blobOf(id).catch(() => null) : null; if (a && b) { here.push(a); files.push({ name: `files/${id}`, data: b }); } }
+  const unknown = t('file_unknown');
+  for (const id of withSources(need)) {
+    if (!made(id)) continue;
+    const a = assets.peek().get(id), b = a && (await blobOf(id).catch(() => null));
+    if (a && b) { here.push(a); files.push({ name: `files/${id}`, data: b }); } else if (a || shown.has(id)) lost.push(a?.name || unknown);
+  }
+  const letter = async () => (await db.keys('fonts')).filter((k) => (!ids || letters.has(k)) && !myFonts.peek().some((f) => f.id === k));
+  if ((await letter()).length) await loadMyFonts();
+  lost.push(...(await letter()).map(() => t('font')));
   const fonts = myFonts.peek().filter((f) => !ids || letters.has(f.id));
   for (const f of fonts) files.push({ name: `fonts/${f.id}`, data: new Blob([f.data]) }, { name: `fonts/${f.id}.raw`, data: new Blob([f.raw]) });
-  return wrap({ projects, thumbs, assets: here, fonts: fonts.map(({ data: _, raw: _r, ...f }) => f), templates, looks, stickers }, files, on);
+  const file = await wrap({ projects, thumbs, assets: here, fonts: fonts.map(({ data: _, raw: _r, ...f }) => f), templates, looks, stickers }, files, on, (n) => lost.push(here.find((a) => n === `files/${a.id}`)?.name || unknown));
+  return { file, lost, unread: got.lost.length };
 }
 
 /* ------------------------------------------------------------------ templates for other people */
@@ -70,7 +84,7 @@ export interface Gift {
 export async function forOthers(x: OwnTemplate, stop?: AbortSignal): Promise<Gift> {
   const open = mapItems(x.p, (i, heard) => (i.kind === 'media' && !i.sub && !heard && i.slot !== undefined ? { ...i, asset: `scene:${STANDINS[i.slot % STANDINS.length]}`, crop: undefined } : i));
   const stay = new Set(mediaIn(x.p).filter((m) => m.slot !== undefined && made(m.asset)).map((m) => m.asset)), seen = new Set(mediaIn(open).map((m) => m.asset)), files: Gift['files'] = [], lost: string[] = [], other = new Map<Id, Id>();
-  for (const id of assetIds(open)) {
+  for (const id of shownIds(open)) {
     if (!made(id)) continue;
     stop?.throwIfAborted();
     const a = assetOf(id), about = { name: a?.name ?? '', created: 0, credit: a?.credit };
@@ -125,39 +139,46 @@ export async function openParcel(file: Blob): Promise<Opened> {
     const head = zip.get(HEAD);
     if (!head || head.size > 300e6) throw new Foreign();
     raw = JSON.parse(await head.text());
-  } catch (e) { console.warn(e); throw new Foreign(); }
+  } catch (e) { console.warn(e); throw e instanceof DOMException ? e : new Foreign(); } // that one says that the file cannot be read, not what is in it
   const b = parcel(raw), v = raw as { app?: unknown; v?: unknown } | null;
   if (!b) throw new Foreign(v?.app === 'kathrika' && typeof v.v === 'number' && v.v > 1);
   return { b: b.shared ? { ...b, projects: [], thumbs: {}, fonts: [], looks: undefined, stickers: undefined } : b, zip };
 }
 
-export interface Taken { projects: number; /** New here. */ templates: OwnTemplate[]; /** Were here already. */ had: OwnTemplate[] }
+export interface Taken {
+  projects: number; /** New here. */ templates: OwnTemplate[]; /** Were here already. */ had: OwnTemplate[];
+  /** Names of files that are missing now: there was none in the parcel, or it could not be stored. */
+  lost: string[]; /** How many projects in it are damaged. */ unread: number;
+}
 /** Takes everything in a parcel over to this phone, or nothing at all when there is no room for it. Nothing that is here already is replaced: a project that was
  *  changed since comes back as a second one. */
 export async function takeIn({ b, zip }: Opened, on: (share: number) => void): Promise<Taken> {
   const mine = ownTemplates.peek(), had = mine.filter((x) => b.templates?.some((y) => y.id === x.id)), fresh = (b.templates ?? []).filter((x, i, l) => !had.some((y) => y.id === x.id) && l.findIndex((y) => y.id === x.id) === i);
   // of a file for other people, only what its new templates use
-  const need = b.shared && new Set(fresh.flatMap((x) => { const p = goodProject(x.p); return p ? [...assetIds(p)] : []; })), list_ = b.assets.filter((a) => made(a.id) && !assets.peek().has(a.id) && (!need || need.has(a.id)));
+  const need = b.shared && new Set(fresh.flatMap((x) => { const p = goodProject(x.p); return p ? [...assetIds(p)] : []; })), was = assets.peek(), files = new Set(await db.keys('blobs')), lost: string[] = [];
+  // what is written about a file may be here without the file itself
+  const list_ = b.assets.filter((a) => made(a.id) && !(files.has(a.id) && was.has(a.id) && !was.get(a.id)!.temp) && (!need || need.has(a.id)));
   const total = [...list_.map((a) => `files/${a.id}`), ...b.fonts.map((f) => `fonts/${f.id}`)].reduce((s, n) => s + (zip.get(n)?.size ?? 0), 0);
   if (((await freeBytes()) ?? Infinity) < total + 50e6) throw new NoRoom();
   for (const [n, a] of list_.entries()) {
     const data = zip.get(`files/${a.id}`);
     on(n / (list_.length + 1));
-    if (!data) continue;
-    await putAsset(b.shared ? { ...a, created: Date.now() } : a, new Blob([await data.arrayBuffer()], { type: a.mime }));
+    // the browser copies it bit by bit: read as a whole, a long video would not fit into memory
+    if (!data || !(await putAsset(b.shared ? { ...a, created: Date.now() } : a, data.slice(0, data.size, a.mime)))) { lost.push(a.name || t('file_unknown')); continue; }
     // where nobody knows how much is free, this shows when it is not enough
-    if (db.waits('blobs', a.id)) { for (const x of list_.slice(0, n + 1)) await deleteAsset(x.id); throw new NoRoom(); }
+    if (db.waits('blobs', a.id)) { for (const x of list_.slice(0, n + 1)) if (!was.has(x.id)) await deleteAsset(x.id); throw new NoRoom(); }
   }
   for (const f of b.fonts) {
     const data = zip.get(`fonts/${f.id}`), raw = zip.get(`fonts/${f.id}.raw`);
-    if (data && !myFonts.peek().some((x) => x.id === f.id)) await db.put('fonts', f.id, { ...f, data: await data.arrayBuffer(), raw: await (raw ?? data).arrayBuffer() }).catch(() => {});
+    if (!myFonts.peek().some((x) => x.id === f.id)) try { await db.put('fonts', f.id, { ...f, data: await data!.arrayBuffer(), raw: await (raw ?? data!).arrayBuffer() }); } catch (e) { console.warn(e); lost.push(f.name); }
   }
   if (b.fonts.length) await loadMyFonts();
-  const here = new Map(b.projects.length ? (await allProjects()).map((p) => [p.id, p]) : []);
-  let n = 0;
+  // one that is here but cannot be read any more is replaced
+  const here = new Map(b.projects.length ? (await db.most<Project>('projects')).list.map((p) => [p.id, p]) : []);
+  let n = 0, unread = 0;
   for (const x of b.projects) {
     const p = goodProject(x);
-    if (!p) continue;
+    if (!p) { unread++; continue; }
     n++;
     const old = here.get(p.id);
     if (old && old.updated === p.updated) { if (old.trash) await unbin([p.id]); continue; }
@@ -166,9 +187,9 @@ export async function takeIn({ b, zip }: Opened, on: (share: number) => void): P
     if (thumb) await db.spare('kv', 'thumb:' + to, thumb).catch(() => {});
   }
   const more = fresh.flatMap((x) => { const p = goodProject(x.p); return p ? [{ ...x, p, ...(b.shared && { got: true }) }] : []; });
-  if (more.length) await keepTemplates(b.shared ? [...more, ...mine] : [...mine, ...more]);
-  if (b.looks) { addLooks(b.looks); await storeLooks(); }
-  if (b.stickers?.length) setStickers([...myStickers.peek(), ...b.stickers.filter((s) => assets.peek().has(s))]);
+  if (more.length) await changeTemplates((l) => { const add = more.filter((x) => !l.some((y) => y.id === x.id)); return b.shared ? [...add, ...l] : [...l, ...add]; });
+  if (b.looks) await addLooks(b.looks);
+  if (b.stickers?.length) await addStickers(b.stickers.filter((s) => assets.peek().has(s)), true);
   if (n) await loadDrafts();
-  return { projects: n, templates: more, had };
+  return { projects: n, templates: more, had, lost, unread };
 }

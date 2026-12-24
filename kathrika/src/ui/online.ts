@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { creditText, mustName, parseMusic, type Credit, type Work } from '@/data/audio/online';
 import { assetOf, assets, importFile, type Asset } from '@/engine/media/assets';
 import type { Project } from '@/engine/model';
-import { assetIds } from '@/engine/ops';
+import { shownIds } from '@/engine/ops';
 import { fetchFile, NetError } from '@/platform';
 import { t } from './i18n';
 import { soundError } from './listen';
@@ -45,5 +45,5 @@ export async function take(w: Work): Promise<Asset | null> {
 }
 
 /** The works in a project whose makers have to be named, each once. */
-export const creditsOf = (p: Project): Credit[] => { const l = [...assetIds(p)].flatMap((id) => assetOf(id)?.credit ?? []).filter(mustName); return l.filter((c, i) => l.findIndex((x) => x.src === c.src) === i); };
+export const creditsOf = (p: Project): Credit[] => { const l = [...shownIds(p)].flatMap((id) => assetOf(id)?.credit ?? []).filter(mustName); return l.filter((c, i) => l.findIndex((x) => x.src === c.src) === i); };
 export const creditsText = (l: Credit[]) => l.map(creditText).join('\n\n');

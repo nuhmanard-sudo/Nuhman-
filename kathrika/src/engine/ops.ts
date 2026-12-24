@@ -790,12 +790,18 @@ export function applyAll(p: Project, id: Id, keys: (keyof MediaItem)[], now: Par
 /** Changes the canvas. Text and stickers keep their size relative to the short side, so nothing jumps. */
 export const setCanvas = (p: Project, w: number, h: number): Project => tidy({ ...p, w, h });
 
-/** Asset ids a project needs, for clean-up and backup. */
-export function assetIds(p: Project): Set<Id> {
+/** Asset ids of everything that a project shows or lets hear. */
+export function shownIds(p: Project): Set<Id> {
   const s = new Set<Id>(), back = (b: Project['bg'] | undefined) => { if (b?.t === 'image') s.add(b.asset); };
   back(p.bg);
   if (p.cover?.asset) s.add(p.cover.asset);
-  if (p.cover?.sub) for (const id of assetIds(p.cover.sub)) s.add(id);
+  if (p.cover?.sub) for (const id of shownIds(p.cover.sub)) s.add(id);
   every(p, (i, q) => { back(q.bg); if ('asset' in i && !i.asset.startsWith('comp:')) s.add(i.asset); if ('lut' in i && i.lut) s.add(i.lut.asset); if (i.kind === 'media') back(i.bg); });
+  return s;
+}
+/** Asset ids a project needs, for clean-up and backup: also the pictures and the song from which a beat video is made again, and not all of them are in it at every pace. */
+export function assetIds(p: Project): Set<Id> {
+  const s = shownIds(p), hold = (q: Project) => { if (q.beat) for (const id of [q.beat.music, ...q.beat.clips]) s.add(id); };
+  hold(p); every(p, (_, q) => hold(q));
   return s;
 }

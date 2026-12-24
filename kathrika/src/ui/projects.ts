@@ -1,47 +1,49 @@
 /** Looking after what the person made: copies, the bin, own templates, and clearing files nobody uses any more. */
-import { signal } from '@preact/signals';
 import type { TemplateDef } from '@/data/templates';
-import { assetOf, assets, deleteAsset, type Asset } from '@/engine/media/assets';
-import { cutAnew, uid, type AnyItem, type Id, type MediaItem, type Project } from '@/engine/model';
-import { assetIds, mapItems, mediaIn } from '@/engine/ops';
+import { assetOf, assets, coming, deleteAsset, type Asset } from '@/engine/media/assets';
+import { cutAnew, newProject, uid, type AnyItem, type Id, type MediaItem, type Project } from '@/engine/model';
+import { assetIds, mapItems, mediaIn, type Copied } from '@/engine/ops';
 import { db } from '@/lib/db';
+import { kept } from '@/lib/kept';
 import { myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
 import { myLooks, myStickers, type Looks } from './mine';
-import { loadDrafts, promptBox, whole } from './state';
+import { clipboard, loadDrafts, promptBox, states } from './state';
 
 /** Days a deleted project can still be brought back. */
 export const BIN_DAYS = 30;
 /** Taken or added by the person, not something that comes with the app. */
 export const made = (id: Id) => !/^(sfx|music|scene|color|comp|snap):/.test(id);
-export const allProjects = () => db.all<Project>('projects').catch(() => [] as Project[]);
 
 /* ------------------------------------------------------------------ files that are still needed */
 
 /** Fails when it cannot be told, so that nothing is deleted that somebody still needs. */
 async function needed(): Promise<Set<Id>> {
-  const s = new Set<Id>(), add = (p: Project | null) => { if (p) for (const id of assetIds(p)) s.add(id); };
+  const s = new Set<Id>(coming), add = (p: Project) => { for (const id of assetIds(p)) s.add(id); };
   // also what is stored: it may not have been read into memory yet
-  const [all, templates, looks, stickers] = await Promise.all([db.all<Project>('projects'), db.get<OwnTemplate[]>('kv', 'templates'), db.get<Partial<Looks>>('kv', 'looks'), db.get<Id[]>('kv', 'stickers')]);
-  for (const p of all) add(p);
-  add(whole());
+  const [all, templates, looks, stickers, copied] = await Promise.all([db.all<Project>('projects'), db.get<OwnTemplate[]>('kv', 'templates'), db.get<Partial<Looks>>('kv', 'looks'), db.get<Id[]>('kv', 'stickers'), db.get<Copied>('kv', 'clipboard')]);
+  for (const p of [...all, ...states()]) add(p);
   for (const x of [...ownTemplates.peek(), ...(templates ?? [])]) add(x.p);
   for (const l of [...myLooks.peek().color, ...(looks?.color ?? [])]) if (l.lut) s.add(l.lut.asset);
   for (const id of [...myStickers.peek(), ...(stickers ?? [])]) s.add(id);
-  return s;
+  for (const c of [clipboard.peek(), copied]) if (c) add({ ...newProject(), main: c.main, layers: c.layers, audio: c.audio });
+  return withSources(s);
 }
-/** Whether a project uses this file. When that cannot be told, it does. */
-export async function inUse(id: Id): Promise<boolean> {
-  const now = whole();
-  return (!!now && assetIds(now).has(id)) || db.all<Project>('projects').then((l) => l.some((p) => assetIds(p).has(id)), () => true);
+/** Also the files from which others were made: a second tap on "Reverse" goes back to the original. */
+export function withSources(ids: Set<Id>): Set<Id> {
+  for (const id of ids) { const r = assets.peek().get(id)?.rev; if (r) ids.add(r.of); } // comes to those that are added on the way too
+  return ids;
 }
+/** Whether something still needs this file. When that cannot be told, it does. */
+export const inUse = (id: Id): Promise<boolean> => needed().then((s) => s.has(id), () => true);
 /** Deletes those of the given files that nothing uses any more. */
 async function sweep(ids: Iterable<Id>) {
   const keep = await needed().catch(() => null);
   if (!keep) return;
   for (const id of new Set(ids)) if (made(id) && !keep.has(id)) await deleteAsset(id);
 }
-export async function unusedFiles(): Promise<Asset[]> { const keep = await needed(); return [...assets.peek().values()].filter((a) => made(a.id) && !keep.has(a.id)); }
+/** What nothing needs any more. A file that has only just come is on its way into a project. */
+export async function unusedFiles(): Promise<Asset[]> { const keep = await needed(); return [...assets.peek().values()].filter((a) => made(a.id) && !keep.has(a.id) && Math.abs(Date.now() - a.created) > 60e3); }
 export const clearUnused = async () => { const l = await unusedFiles(); for (const a of l) await deleteAsset(a.id); };
 
 /* ------------------------------------------------------------------ drafts */
@@ -63,13 +65,13 @@ export async function deleteForever(ids: Id[]) {
   for (const id of ids) {
     const p = await db.get<Project>('projects', id).catch(() => undefined);
     await db.del('projects', id).catch(() => {}); await db.del('kv', 'thumb:' + id).catch(() => {});
-    if (p) gone.push(...assetIds(p));
+    if (p) gone.push(...withSources(assetIds(p)));
   }
   await sweep(gone);
   await loadDrafts();
 }
 /** Runs when the app starts. */
-export async function emptyOldBin() { const old = (await allProjects()).filter((p) => p.trash && Date.now() - p.trash > BIN_DAYS * 864e5).map((p) => p.id); if (old.length) await deleteForever(old); }
+export async function emptyOldBin() { const old = (await db.most<Project>('projects').then((r) => r.list, () => [])).filter((p) => p.trash && Date.now() - p.trash > BIN_DAYS * 864e5).map((p) => p.id); if (old.length) await deleteForever(old); }
 
 /* ------------------------------------------------------------------ own templates */
 
@@ -84,10 +86,8 @@ export interface OwnTemplate {
   /** Fonts that only its maker had. */
   fonts?: Letters[];
 }
-export const ownTemplates = signal<OwnTemplate[]>([]);
-void db.get<OwnTemplate[]>('kv', 'templates').then((l) => { if (l) ownTemplates.value = [...ownTemplates.peek(), ...l]; }).catch(() => {});
-/** False when they could not be stored and will be gone when the app is closed. */
-export const keepTemplates = (l: OwnTemplate[]): Promise<boolean> => { ownTemplates.value = l; return db.put('kv', 'templates', l).then(() => true, () => false); };
+/** `changeTemplates` gives false when they could not be stored and will be gone when the app is closed. */
+export const { now: ownTemplates, change: changeTemplates, whole: allTemplates } = kept<OwnTemplate[]>('templates', []);
 
 /** The person's own pictures and videos in a project, in the order in which they are seen, and whether each looks like a part of the design: locked, or a logo or a frame that lies on top. */
 export function ownPictures(p: Project): { a: Asset; fixed: boolean }[] {
@@ -108,7 +108,7 @@ export function asTemplate(p: Project, stay: ReadonlySet<Id> = new Set()): Proje
     return n === undefined ? (i.slot === undefined ? i : { ...i, slot: undefined }) : { ...i, slot: n, ...(i.cut && { cut: cutAnew(i.cut) }) };
   }), id: uid('p') };
 }
-export async function dropTemplate(id: Id) { const x = ownTemplates.peek().find((y) => y.id === id); if (!x) return; await keepTemplates(ownTemplates.peek().filter((y) => y.id !== id)); await sweep(assetIds(x.p)); }
+export async function dropTemplate(id: Id) { const x = ownTemplates.peek().find((y) => y.id === id); if (!x) return; await changeTemplates((l) => l.filter((y) => y.id !== id)); await sweep(withSources(assetIds(x.p))); }
 
 /** The same project in other fonts. */
 export const withFonts = (p: Project, to: (id: string) => string): Project => mapItems(p, <T extends AnyItem>(i: T): T => {

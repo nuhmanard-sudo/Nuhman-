@@ -1,0 +1,116 @@
+/** Backups on phones on which something is wrong: they say what is missing, and bring back what is in them. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Asset } from '@/engine/media/assets';
+import type { Project } from '@/engine/model';
+import { fault, storage, type Rows } from './storage';
+
+beforeEach(() => { vi.resetModules(); vi.stubGlobal('window', globalThis); vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const file = (id: string, more: Partial<Asset> = {}): Asset => ({ id, kind: 'video', name: `${id}.mp4`, mime: 'video/mp4', size: 5, w: 800, h: 600, dur: 20, created: 5, ...more });
+const none = () => {};
+/** The app, opened anew: on the same phone with `kept`, otherwise on another one. */
+async function app(kept: Rows = new Map(), set: Partial<ReturnType<typeof storage>> = {}) {
+  vi.resetModules();
+  const phone = Object.assign(storage({ kept }), set), D = await import('@/lib/db'), A = await import('@/engine/media/assets'), P = await import('@/ui/projects'), M = await import('@/ui/mine'), S = await import('@/ui/state'), E = await import('@/engine/model'), Z = await import('@/ui/parcel');
+  await A.loadAssets().catch(none);
+  const film = (id: string, name: string, clips: string[], more: Partial<Project> = {}) => D.db.put('projects', id, E.newProject({ id, name, main: clips.map((c) => E.newMedia(c, 4)), ...more })), names = async () => (await D.db.all<Project>('projects')).map((p) => p.name).sort();
+  return { ...D, ...A, ...P, ...M, ...S, ...E, ...Z, phone, film, names };
+}
+const put = (a: Awaited<ReturnType<typeof app>>, id: string, more: Partial<Asset> = {}, b = new Blob([`inside ${id}`])) => a.putAsset(file(id, more), b);
+
+describe('making a backup', () => {
+  it('fails when the projects cannot be read, instead of giving an empty one', async () => {
+    vi.useFakeTimers();
+    const a = await app();
+    await a.film('p1', 'Wedding', ['scene:rain']);
+    a.phone.brim = true; a.phone.quit(); // the phone is full and the storage does not open just now
+    const got = a.backup(null, none).then(() => 'made', () => 'fails'), one = a.backup(['p1'], none).then(() => 'made', () => 'fails');
+    await vi.advanceTimersByTimeAsync(20e3);
+    expect([await got, await one]).toEqual(['fails', 'fails']);
+  });
+  it('fails when the lists, or the project itself, cannot be read', async () => {
+    const a = await app();
+    await a.film('p1', 'Wedding', ['scene:rain']); await a.addStickers(['xs1']);
+    a.phone.damaged.add('kv/stickers');
+    await expect(a.backup(null, none)).rejects.toThrow();
+    expect((await a.backup(['p1'], none)).unread).toBe(0);
+    a.phone.damaged.add('projects/p1'); await expect(a.backup(['p1'], none)).rejects.toThrow(); await expect(a.backup(['gone'], none)).rejects.toThrow();
+  });
+  it('goes on without a damaged project, and says how many are missing', async () => {
+    const a = await app();
+    for (const n of [1, 2, 3]) await a.film(`p${n}`, `film ${n}`, ['scene:rain']);
+    a.phone.damaged.add('projects/p2');
+    const { file: z, unread } = await a.backup(null, none), o = await a.openParcel(z);
+    expect([unread, o.b.projects.length]).toEqual([1, 2]);
+  });
+  it('names the files that cannot be read', async () => {
+    const a = await app(), { t } = await import('@/ui/i18n');
+    await put(a, 'xgood'); await put(a, 'xbad', { name: 'temple.mp4' }); await put(a, 'xnone', { name: 'song.mp3', kind: 'audio' });
+    await a.film('p1', 'Wedding', ['xgood', 'xbad', 'xnone', 'xunknown']);
+    a.phone.damaged.add('blobs/xbad'); a.phone.kept.get('blobs')!.delete('xnone');
+    const { file: z, lost } = await a.backup(['p1'], none), o = await a.openParcel(z);
+    expect([lost.sort(), o.b.assets.map((x) => x.id), o.b.projects.length]).toEqual([['temple.mp4', 'song.mp3', t('file_unknown')].sort(), ['xgood'], 1]);
+  });
+  it('leaves out a file that breaks while it is being read, and is a good one apart from that', async () => {
+    const a = await app(), bad = new Blob(['x'.repeat(50)]), slice = bad.slice.bind(bad);
+    await put(a, 'xgood');
+    Object.defineProperty(bad, 'slice', { value: (...l: [number, number]) => { const b = slice(...l); Object.defineProperty(b, 'arrayBuffer', { value: async () => { throw fault('NotReadableError', 'The requested file could not be read'); } }); return b; } });
+    await put(a, 'xbad', { name: 'temple.mp4' }, bad); await a.film('p1', 'Wedding', ['xgood', 'xbad']);
+    const { file: z, lost } = await a.backup(['p1'], none), o = await a.openParcel(z);
+    expect([lost, [...o.zip.keys()]]).toEqual([['temple.mp4'], ['kathrika.json', 'files/xgood']]);
+    const b = await app(), got = await b.takeIn(await b.openParcel(z), none);
+    expect([got.projects, got.lost, [...b.assets.peek().keys()]]).toEqual([1, ['temple.mp4'], ['xgood']]);
+  });
+});
+
+describe('opening a backup', () => {
+  it('brings back a clip of which only the description is left', async () => {
+    const kept: Rows = new Map(), a = await app(kept), big = new Blob([new Uint8Array(9e6).fill(7)]);
+    a.roomRules({ left: async () => 30e6 }); // the phone is full: the clip waits in memory, its description and the project are stored
+    await put(a, 'xfilm', {}, big); await a.film('p1', 'Wedding', ['xfilm']);
+    expect([a.waiting.value, [...kept.get('assets')!.keys()], [...kept.get('blobs')!.keys()]]).toEqual(['files', ['xfilm'], []]);
+    const { file: z } = await a.backup(['p1'], none);
+    const b = await app(kept); // the next day, with room again
+    expect(await b.absent(['xfilm'])).toEqual(['xfilm']);
+    const got = await b.takeIn(await b.openParcel(z), none);
+    expect([got.projects, got.lost, (await b.blobOf('xfilm')).size]).toEqual([1, [], 9e6]);
+  });
+  it('says which clip could not be stored, and brings back the rest', async () => {
+    const a = await app();
+    await put(a, 'xfilm', { name: 'temple.mp4' }); await put(a, 'xother'); await a.film('p1', 'Wedding', ['xfilm', 'xother']);
+    const { file: z } = await a.backup(null, none), b = await app(new Map(), { bad: (s) => s === 'blobs/xfilm' }), got = await b.takeIn(await b.openParcel(z), none);
+    expect([got.projects, got.lost, await b.names(), [...b.phone.kept.get('blobs')!.keys()], b.assets.peek().get('xfilm')?.temp]).toEqual([1, ['temple.mp4'], ['Wedding'], ['xother'], true]);
+  });
+  it('does not replace newer work because another project is damaged', async () => {
+    const a = await app();
+    await a.film('p1', 'as it was last week', ['scene:rain'], { updated: 1000 });
+    const { file: z } = await a.backup(null, none);
+    await a.film('p1', 'with a week of work', ['scene:rain'], { updated: 9000 }); await a.film('p2', 'Lecture', ['scene:rain'], { updated: 9500 });
+    a.phone.damaged.add('projects/p2');
+    expect((await a.takeIn(await a.openParcel(z), none)).projects).toBe(1);
+    a.phone.damaged.clear();
+    expect(await a.names()).toEqual(['Lecture', 'as it was last week', 'with a week of work']);
+  });
+  it('puts back a project that cannot be read any more', async () => {
+    const a = await app();
+    await a.film('p1', 'Wedding', ['scene:rain']);
+    const { file: z } = await a.backup(null, none);
+    a.phone.damaged.add('projects/p1'); await a.loadDrafts(); expect(a.unread.value).toEqual(['p1']);
+    await a.takeIn(await a.openParcel(z), none);
+    expect([a.unread.value, a.drafts.value.map((d) => d.name)]).toEqual([[], ['Wedding']]);
+  });
+  it('reads and writes long videos piece by piece', async () => {
+    const a = await app(), sizes: number[] = [], whole = Blob.prototype.arrayBuffer;
+    await put(a, 'xlong', {}, new Blob([new Uint8Array(30e6)])); await a.film('p1', 'Wedding', ['xlong']);
+    vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) { sizes.push(this.size); return whole.call(this); });
+    const { file: z } = await a.backup(null, none), b = await app(), got = await b.takeIn(await b.openParcel(z), none), film = await b.blobOf('xlong');
+    expect([got.lost, film.size, film.type]).toEqual([[], 30e6, 'video/mp4']);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(4 << 20);
+  });
+  it('tells a file that cannot be read now from one that is not its own', async () => {
+    const { openParcel, Foreign } = await app(), z = new Blob(['x'.repeat(3000)]), slice = z.slice.bind(z);
+    await expect(openParcel(z)).rejects.toBeInstanceOf(Foreign);
+    Object.defineProperty(z, 'slice', { value: (...l: [number, number]) => { const b = slice(...l); Object.defineProperty(b, 'arrayBuffer', { value: async () => { throw new DOMException('The file has gone', 'NotReadableError'); } }); return b; } });
+    await expect(openParcel(z)).rejects.not.toBeInstanceOf(Foreign);
+  });
+});
