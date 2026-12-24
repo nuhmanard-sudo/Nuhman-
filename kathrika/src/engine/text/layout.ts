@@ -37,16 +37,18 @@ const ctx = () => (measure ??= document.createElement('canvas').getContext('2d')
 
 /** Ink height of a font, from letters with typical risers and hangers, so centring is right for any font. */
 const metrics = new Map<string, { asc: number; desc: number }>();
-function metricsOf(u: FontUse, px: number, say?: ScriptId): { asc: number; desc: number } {
+/** Browsers give the height of ink in whole pixels. In large letters that is exact, whatever size is drawn first. */
+const LARGE = 400;
+function metricsOf(u: FontUse, say?: ScriptId): { asc: number; desc: number } {
   const key = `${u.key}/${say ?? ''}/${u.legacy?.enc ?? ''}`; // an own font can be told to be of another kind
   let m = u.ready ? metrics.get(key) : undefined;
   if (!m) {
     const c = ctx();
     let s = say ? SCRIPTS[say].say : 'കിമർAg';
-    c.font = u.css;
+    c.font = u.css.replace(/[\d.]+px/, `${LARGE}px`);
     if (u.legacy) s = clusters('കിതൃർമ').map((k) => { const e = encodeCluster(k, u.legacy!); return e ? codesToPua(e) : ''; }).join('') || 'A';
     const b = c.measureText(s);
-    m = { asc: b.actualBoundingBoxAscent / px, desc: b.actualBoundingBoxDescent / px };
+    m = { asc: b.actualBoundingBoxAscent / LARGE, desc: b.actualBoundingBoxDescent / LARGE };
     if (!(m.asc > 0.2 && m.asc < 3)) m = { asc: 0.8, desc: 0.25 };
     if (u.ready && !u.lost) metrics.set(key, m);
   }
@@ -85,7 +87,7 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
   const px = (st.size / 100) * short * fontScale(st.font, st.weight) * shrink;
   const u = useFont(st.font, st.weight, st.italic, px);
   const c = ctx();
-  const { asc: A, desc: D } = metricsOf(u, px);
+  const { asc: A, desc: D } = metricsOf(u);
   const asc = A * px, desc = D * px, lh = px * st.line, gap = st.spacing * px;
   const max = Math.max(px, st.width * W);
   // text that was made smaller to fit may come out a hair wider than planned; that is no reason to break a word
@@ -104,7 +106,7 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
     if (!g && !def.can.has('ml') && !def.legacy && /[\u0D00-\u0D7F]/.test(word)) g = 'ml'; // as large as in a Malayalam font, whatever the size of the chosen one
     if (!g && !(m && (m.k || m.font || m.weight))) return { u, asc, desc, id: st.font, tall: false };
     const help = g && helperFor(def, g, needs.get(g) ?? [g]), whole = g !== 'latin', by = help && whole ? help : id, tall = !!g && whole && g !== 'ml';
-    const q = (st.size / 100) * short * fontScale(by, wt) * shrink * (m?.k ?? 1), v = useFont(id, wt, st.italic, q, help, whole), e = metricsOf(v, q, tall ? needs.get(g!)![0] : undefined);
+    const q = (st.size / 100) * short * fontScale(by, wt) * shrink * (m?.k ?? 1), v = useFont(id, wt, st.italic, q, help, whole), e = metricsOf(v, tall ? needs.get(g!)![0] : undefined);
     ready &&= v.ready;
     return { u: v, asc: e.asc * q, desc: e.desc * q, id: by, tall };
   };

@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TEXT0, type Mark, type TextStyle } from '@/engine/model';
+import { loadFonts } from '@/engine/text/fonts';
 import { layoutText, type Unit } from '@/engine/text/layout';
 import { buildSprite, type Cell } from '@/engine/text/sprite';
 
@@ -8,12 +9,13 @@ import { buildSprite, type Cell } from '@/engine/text/sprite';
  * other, some signs hang down to 0.5, and Meera, once it is there, draws everything at 0.6 of that.
  */
 const CLOSE = ['To', 'AV', 'VA', 'וו'], HANGS = /[ൂൃ]|ട്ട/, there = new Set<string>();
-let online = true;
+let online = true, whole = false;
 const pen = new Proxy({ font: '' } as Record<string, unknown>, {
   get: (o, k: string) => (k === 'measureText' ? (s: string) => {
     const css = o.font as string, em = +/([\d.]+)px/.exec(css)![1] * (css.includes('k-meera') && there.has('k-meera') ? 0.6 : 1), l = [...s];
     const width = em * (l.length * 0.6 - l.filter((x, i) => CLOSE.includes(l[i - 1] + x)).length * 0.2);
-    return { width, actualBoundingBoxAscent: em * 0.7, actualBoundingBoxDescent: em * (HANGS.test(s) ? 0.5 : /g/.test(s) ? 0.2 : 0.05), actualBoundingBoxLeft: 0, actualBoundingBoxRight: width };
+    const up = em * 0.7, down = em * (HANGS.test(s) ? 0.5 : /g/.test(s) ? 0.2 : 0.05), rows = (y: number) => (whole ? Math.ceil(y) : y); // browsers count in whole pixels
+    return { width, actualBoundingBoxAscent: rows(up), actualBoundingBoxDescent: rows(down), actualBoundingBoxLeft: 0, actualBoundingBoxRight: width };
   } : k in o ? o[k] : () => {}),
 });
 beforeAll(() => {
@@ -103,6 +105,18 @@ describe('the ground behind words', () => {
     expect(lower(L, a)).toBeGreaterThan(L.lines[0].y + L.px * 0.5); expect(b.h).toBe(a.h); expect(c.h).toBeLessThan(a.h);
   });
   it('is told to the highlight', () => { expect(draw('പൂരം കേരളം').cells.map((c) => c.low > 0)).toEqual([true, true]); expect(draw('കേരളം').cells[0].low).toBeCloseTo(0); });
+});
+
+describe('the height of a font', () => {
+  it('is the same whichever size is drawn first', async () => {
+    whole = true;
+    try {
+      await loadFonts([{ id: 'gayathri', weight: 400 }]);
+      const [small, large] = [1.2, 40].map((size) => lay('മലയാളം', { font: 'gayathri', weight: 400, size }));
+      expect(small.ready && small.px < 20).toBe(true);
+      for (const l of [small, large]) { expect(l.asc / l.px).toBeCloseTo(0.7); expect(l.desc / l.px).toBeCloseTo(0.2); }
+    } finally { whole = false; }
+  });
 });
 
 describe('a font that could not be fetched at first', () => {
