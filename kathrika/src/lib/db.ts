@@ -57,13 +57,15 @@ function open(): Promise<IDBDatabase | null> {
   })());
 }
 
-async function run<T>(store: Store, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest, m: (map: Map<string, unknown>) => T): Promise<T> {
+/** `f` gives null when there is nothing to do any more. */
+async function run<T>(store: Store, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest | null, m: (map: Map<string, unknown>) => T): Promise<T> {
   for (let anew = false; ; anew = true) {
     const d = await open();
     if (!d) return m(mem.get(store)!);
     try {
       return await new Promise<T>((resolve, reject) => {
         const tx = d.transaction(store, mode), r = f(tx.objectStore(store));
+        if (!r) return resolve(undefined as T);
         tx.oncomplete = () => resolve(r.result as T);
         tx.onabort = () => reject(tx.error ?? new Error('storage'));
       });
@@ -74,13 +76,16 @@ async function run<T>(store: Store, mode: IDBTransactionMode, f: (s: IDBObjectSt
     }
   }
 }
-const write = (s: Store, k: string, v: unknown) => run<unknown>(s, 'readwrite', (o) => o.put(v, k), (m) => m.set(k, v));
+/** `still` is asked at the last moment, also when the storage had to be opened anew: what was replaced or deleted meanwhile must not come back. */
+const write = (s: Store, k: string, v: unknown, still: () => boolean) => run<unknown>(s, 'readwrite', (o) => (still() ? o.put(v, k) : null), (m) => { if (still()) m.set(k, v); });
 
 /* ------------------------------------------------------------------ what waits */
 
-interface Wait { s: Store; k: string; v: unknown; size: number; /** When a big file is tried again, and how long after that. */ at: number; rest: number; done: Promise<void>; end(): void }
+interface Wait { s: Store; k: string; v: unknown; size: number; /** Its turn. */ n: number; /** When a big file is tried again, and how long after that. */ at: number; rest: number; done: Promise<void>; end(): void }
 const waits = new Map<string, Wait>(), turns = new Map<string, number>();
 const at = (s: Store, k: string) => `${s}/${k}`, turn = (key: string) => { const n = (turns.get(key) ?? 0) + 1; turns.set(key, n); return n; };
+/** Whether nothing newer has come for the same place since that turn. */
+const newest = (key: string, n: number) => turns.get(key) === n;
 /** Something that the person has made is not stored yet, because there is no room for it: their work, or also files. */
 export const waiting = signal<'' | 'work' | 'files'>('');
 /** The room that was put aside for this has been used, so the phone is full, although everything is stored. */
@@ -89,7 +94,8 @@ export const brim = signal(false);
 /** From this size on a file is not tried again and again. */
 const BIG = 4e6;
 /** How much room is left alone: by everything, by small things that can be made anew, and by big files. A phone that is filled to the brim cannot do anything any more. */
-const LAST = 4e6, SOME = 20e6, MUCH = 100e6;
+const LAST = 4e6, SOME = 20e6;
+export const MUCH = 100e6;
 export interface RoomRules {
   /** Throws away what can be made anew, and says whether there was anything. */
   giveUp(): Promise<boolean>;
@@ -109,10 +115,10 @@ export const roomFor = async (sizes: number[]) => !sizes.some((s) => s > BIG) ||
 const useReserve = async () => { const had = await soonest(rules.reserve(), false); if (had) brim.value = true; return had; };
 
 const sizeOf = (v: unknown) => (v instanceof Blob ? v.size : 0);
-async function fit(s: Store, k: string, v: unknown, spare = false) {
+async function fit(s: Store, k: string, v: unknown, still = () => true, spare = false) {
   const size = sizeOf(v);
   if (((await freeBytes()) ?? Infinity) < size + (size > BIG ? MUCH : spare ? SOME : LAST)) throw new Error('no room');
-  await write(s, k, v);
+  await write(s, k, v, still);
 }
 /** The fault lies in what is to be stored: a file that cannot be read any longer. That will not get better. */
 const hopeless = (e: unknown) => named(e, /^(DataClone|NotReadable|NotFound)Error$/) || (named(e, /^DataError$/) && !/IOError/.test((e as Error).message)) || /preparing Blob/.test((e as Error | undefined)?.message ?? '');
@@ -123,19 +129,20 @@ function soon(ms: number) { clearTimeout(timer); timer = setTimeout(() => void w
 function away(key: string) { const w = waits.get(key); waits.delete(key); w?.end(); }
 
 async function put(s: Store, k: string, v: unknown): Promise<void> {
-  const key = at(s, k), n = turn(key);
+  const key = at(s, k), n = turn(key), still = () => newest(key, n);
   let gave = false;
   for (;;) {
-    try { await fit(s, k, v); if (turns.get(key) === n) away(key); break; } catch (e) {
+    try { await fit(s, k, v, still); if (still()) away(key); break; } catch (e) {
       if (hopeless(e)) throw e;
+      if (!still()) break; // there is something newer
       if (!gave && (gave = await rules.giveUp().catch(() => false))) continue;
       if (!gave && sizeOf(v) <= BIG && (await useReserve())) continue;
-      if (turns.get(key) !== n) break; // there is something newer
+      if (!still()) break;
       console.warn('no room to store', s, sizeOf(v), e);
       let end = () => {};
       const done = new Promise<void>((r) => { end = r; });
       away(key);
-      waits.set(key, { s, k, v, size: sizeOf(v), at: 0, rest: 15e3, done, end });
+      waits.set(key, { s, k, v, size: sizeOf(v), n, at: 0, rest: 15e3, done, end });
       if (gave) quiet = 3; // a browser takes a few seconds to free the room
       soon(gave ? 3000 : 5000);
       break;
@@ -148,9 +155,11 @@ async function put(s: Store, k: string, v: unknown): Promise<void> {
 export const writeWaiting = (now = false): Promise<boolean> => (trying ??= (async () => {
   if (broken) await open().catch(() => {});
   for (const [key, w] of [...waits].sort((a, b) => a[1].size - b[1].size)) {
-    if (waits.get(key) !== w || (!now && w.at > Date.now())) continue;
-    try { await fit(w.s, w.k, w.v).catch(async (e) => { if (hopeless(e) || w.size > BIG || !(await useReserve())) throw e; await fit(w.s, w.k, w.v); }); if (waits.get(key) === w) away(key); } catch (e) {
-      if (hopeless(e)) { console.warn('cannot be stored at all', w.s, w.size, e); if (waits.get(key) === w) away(key); continue; }
+    const still = () => waits.get(key) === w && newest(key, w.n);
+    if (!still() || (!now && w.at > Date.now())) continue;
+    try { await fit(w.s, w.k, w.v, still).catch(async (e) => { if (hopeless(e) || w.size > BIG || !still() || !(await useReserve())) throw e; await fit(w.s, w.k, w.v, still); }); if (still()) away(key); } catch (e) {
+      if (hopeless(e)) { console.warn('cannot be stored at all', w.s, w.size, e); if (still()) away(key); continue; }
+      if (!still()) continue;
       if (w.size <= BIG) break; // then nothing else fits either
       w.at = Date.now() + w.rest; w.rest = Math.min(w.rest * 2, 600e3);
     }
@@ -167,14 +176,25 @@ export const db = {
   /** Stores it, or keeps it waiting until there is room. */
   put,
   /** For what can be made anew: fails when there is no room. */
-  spare: (s: Store, k: string, v: unknown) => fit(s, k, v, true),
+  spare: (s: Store, k: string, v: unknown) => fit(s, k, v, undefined, true),
   /** Comes back when it is really stored, or has been replaced or deleted. */
   stored: async (s: Store, k: string): Promise<void> => { await waits.get(at(s, k))?.done; },
   waits: (s: Store, k: string) => waits.has(at(s, k)),
-  del: async (s: Store, k: string): Promise<void> => { const key = at(s, k); turn(key); away(key); await run(s, 'readwrite', (o) => o.delete(k), (m) => m.delete(k)); tell(); if (waits.size) soon(1500); },
+  del: async (s: Store, k: string): Promise<void> => { const key = at(s, k), n = turn(key); away(key); await run<unknown>(s, 'readwrite', (o) => (newest(key, n) ? o.delete(k) : null), (m) => m.delete(k)); tell(); if (waits.size) soon(1500); },
+  /** Everything. Fails when a single one cannot be read. */
   all: async <T>(s: Store): Promise<T[]> => {
     const l = await run<T[]>(s, 'readonly', (o) => o.getAll(), (m) => [...m.values()] as T[]), w = [...waits.values()].filter((x) => x.s === s);
     return w.length ? [...l.filter((x) => !w.some((y) => y.k === (x as { id?: string }).id)), ...w.map((y) => y.v as T)] : l;
+  },
+  /** Everything that can be read, and the keys of what cannot: one damaged record must not hide all the others. Fails when the storage gives no answer at all. */
+  most: async <T>(s: Store): Promise<{ list: T[]; lost: string[] }> => {
+    let why: unknown;
+    try { return { list: await db.all<T>(s), lost: [] }; } catch (e) { why = e; }
+    const list: T[] = [], lost: string[] = [];
+    for (const k of await db.keys(s)) try { const v = await db.get<T>(s, k); if (v !== undefined) list.push(v); } catch { lost.push(k); }
+    if (!list.length && !lost.length) throw why;
+    console.warn('cannot be read:', s, lost.length, 'of', list.length + lost.length, why);
+    return { list, lost };
   },
   keys: async (s: Store): Promise<string[]> => [...new Set([...(await run<IDBValidKey[]>(s, 'readonly', (o) => o.getAllKeys(), (m) => [...m.keys()])).map(String), ...[...waits.values()].filter((w) => w.s === s).map((w) => w.k)])],
 };

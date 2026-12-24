@@ -1,55 +1,12 @@
-/** The storage on a phone that is full. The browser's side is played here, the way Chromium behaves on a disk without any room. */
+/** The storage on a phone that is full, and one in which something is damaged. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storage } from './storage';
 
-const fault = (name: string, message = '') => Object.assign(new Error(message), { name });
-type Request = { result?: unknown; error?: unknown; onsuccess?(): void; onerror?(): void; onupgradeneeded?(): void };
-
-/** Writing without room breaks the connection. It stays broken, also when there is room again, until the storage is opened anew. */
-function phone() {
-  const kept = new Map<string, Map<string, unknown>>(), it = { kept, full: false, /** So full that it does not even open. */ brim: false, refuse: '', opened: 0, tried: [] as string[], /** The browser closes it, without having been asked for anything. */ quit: () => {}, of: (s: string) => Object.fromEntries(kept.get(s) ?? []) };
-  const later = (f: () => void) => void Promise.resolve().then(f);
-  const open = () => {
-    const r: Request = {};
-    later(() => {
-      if (it.refuse || it.brim) { r.error = fault(it.refuse || 'QuotaExceededError'); return r.onerror?.(); }
-      it.opened++;
-      let dead = false;
-      r.result = {
-        onclose: undefined as (() => void) | undefined, objectStoreNames: { contains: (s: string) => kept.has(s) }, createObjectStore: (s: string) => kept.set(s, new Map()), close() { dead = true; },
-        transaction(s: string) {
-          if (dead) throw fault('InvalidStateError', 'The database connection is closing.');
-          const tx: { error?: unknown; oncomplete?(): void; onabort?(): void } = {}, m = kept.get(s)!;
-          const ask = (f: () => unknown, writes = false) => {
-            const q: Request = {};
-            later(() => {
-              if (writes && it.full) { dead = true; tx.error = fault('UnknownError', 'FILE_ERROR_NO_SPACE'); return tx.onabort?.(); }
-              q.result = f(); tx.oncomplete?.();
-            });
-            return q;
-          };
-          const put = (v: unknown, k: string) => {
-            if (v === 'unreadable') { later(() => { tx.error = fault('DataError', 'Failed to write blobs (InvalidBlob)'); tx.onabort?.(); }); return {}; }
-            it.tried.push(k);
-            return ask(() => m.set(k, v), true);
-          };
-          return Object.assign(tx, { objectStore: () => ({ put, get: (k: string) => ask(() => m.get(k)), delete: (k: string) => ask(() => m.delete(k)), getAll: () => ask(() => [...m.values()]), getAllKeys: () => ask(() => [...m.keys()]) }) });
-        },
-      };
-      const d = r.result as { onclose?(): void };
-      it.quit = () => { dead = true; d.onclose?.(); };
-      if (!kept.size) r.onupgradeneeded?.();
-      r.onsuccess?.();
-    });
-    return r;
-  };
-  vi.stubGlobal('indexedDB', { open });
-  return it;
-}
 const big = (n: number) => new Blob([new Uint8Array(n)]);
 
 beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-const start = async () => ({ phone: phone(), ...(await import('@/lib/db')) });
+const start = async () => ({ phone: storage(), ...(await import('@/lib/db')) });
 
 describe('storage on a full phone', () => {
   it('opens itself anew after it has broken, and stores by itself what waited', async () => {
@@ -211,6 +168,86 @@ describe('storage on a full phone', () => {
     p.full = true;
     await expect(db.spare('kv', 'strip:1', 1)).rejects.toThrow();
     expect([waiting.value, await db.get('kv', 'strip:1')]).toEqual(['', undefined]);
+  });
+});
+
+describe('an older version and a newer one', () => {
+  it('leaves the newest there when the older one is tried again after copies were thrown away', async () => {
+    const { phone: p, db, roomRules } = await start();
+    let left = 1e6, done = () => {};
+    // small copies are deleted one after the other: after the first one there is room already
+    roomRules({ left: async () => left, giveUp: async () => { left = 50e6; await new Promise<void>((r) => { done = r; }); return true; } });
+    const old = db.put('projects', 'a', { id: 'a', n: 1 });
+    await vi.advanceTimersByTimeAsync(1);
+    await db.put('projects', 'a', { id: 'a', n: 2 }); // the next change, or on the way out of the project
+    done(); await old;
+    await vi.advanceTimersByTimeAsync(20e3);
+    expect(p.of('projects')).toEqual({ a: { id: 'a', n: 2 } });
+  });
+  it('does the same while what waits is written into the room that was put aside', async () => {
+    const { phone: p, db, roomRules, waiting, writeWaiting } = await start();
+    let left = 1e6, aside = false, done = () => {};
+    roomRules({ left: async () => left, reserve: async () => { if (!aside) return false; aside = false; left = 17e6; await new Promise<void>((r) => { done = r; }); return true; } });
+    await db.put('projects', 'a', { id: 'a', n: 1 });
+    expect(waiting.value).toBe('work');
+    aside = true;
+    const w = writeWaiting(true);
+    await vi.advanceTimersByTimeAsync(1);
+    await db.put('projects', 'a', { id: 'a', n: 2 });
+    done(); await w;
+    await vi.advanceTimersByTimeAsync(20e3);
+    expect([waiting.value, p.of('projects')]).toEqual(['', { a: { id: 'a', n: 2 } }]);
+  });
+  it('and when the newer one is already on its way', async () => {
+    const { phone: p, db, roomRules, waiting, writeWaiting } = await start();
+    let left = 1e6, slow = 0;
+    roomRules({ left: async () => { const now = left; if (slow) await new Promise((r) => { setTimeout(r, slow); }); return now; } });
+    await db.put('projects', 'a', { id: 'a', n: 1 });
+    expect(waiting.value).toBe('work');
+    left = 1e9; p.slow = 30;
+    slow = 15; const again = writeWaiting(true); // asks how much is free, and hears it later
+    slow = 0; const newer = db.put('projects', 'a', { id: 'a', n: 2 }); // is at the storage before that
+    await vi.advanceTimersByTimeAsync(200); await Promise.all([again, newer]);
+    expect([waiting.value, p.of('projects')]).toEqual(['', { a: { id: 'a', n: 2 } }]);
+  });
+  it('does not bring back what was deleted while it was still being stored', async () => {
+    const { phone: p, db, roomRules } = await start();
+    roomRules({ left: () => new Promise((r) => { setTimeout(() => r(5e9), 20); }) }); // a phone that needs a moment for its answer
+    const put = db.put('projects', 'a', { id: 'a' });
+    await db.del('projects', 'a');
+    await vi.advanceTimersByTimeAsync(50); await put;
+    expect(p.of('projects')).toEqual({});
+  });
+  it('stores what comes after a deletion', async () => {
+    const { phone: p, db } = await start();
+    await db.put('projects', 'a', { id: 'a', n: 1 });
+    p.slow = 20;
+    const gone = db.del('projects', 'a'), back = db.put('projects', 'a', { id: 'a', n: 2 });
+    await vi.advanceTimersByTimeAsync(100); await Promise.all([gone, back]);
+    expect(p.of('projects')).toEqual({ a: { id: 'a', n: 2 } });
+  });
+});
+
+describe('something that is damaged', () => {
+  it('does not hide what can be read', async () => {
+    const { phone: p, db } = await start();
+    for (const id of ['a', 'b', 'c']) await db.put('projects', id, { id });
+    p.damaged.add('projects/b');
+    await expect(db.all('projects')).rejects.toThrow('large IndexedDB value');
+    expect(await db.most('projects')).toEqual({ list: [{ id: 'a' }, { id: 'c' }], lost: ['b'] });
+    p.damaged.add('projects/a').add('projects/c');
+    expect(await db.most('projects')).toEqual({ list: [], lost: ['a', 'b', 'c'] });
+    await db.put('projects', 'b', { id: 'b', n: 2 }); // from a backup
+    expect(await db.most('projects')).toEqual({ list: [{ id: 'b', n: 2 }], lost: ['a', 'c'] });
+  });
+  it('is not taken for nothing at all', async () => {
+    const { phone: p, db } = await start();
+    await db.put('projects', 'a', { id: 'a' });
+    expect(await db.most('kv')).toEqual({ list: [], lost: [] });
+    p.brim = true; p.quit();
+    const got = db.most('projects').then(() => 'read', () => 'fails');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await got).toBe('fails');
   });
 });
 
