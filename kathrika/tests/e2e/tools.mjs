@@ -181,6 +181,9 @@ const holes = await page.evaluate(async () => {
   out.shadow = [at(s, 0.13, 0.13), at(s, 0.5, 0.705)]; // a corner where the picture is empty, and right below the disc
   const TONES = ['#ffffff', '#2a211c', '#808080', '#c53030', '#00b140'], strip = await paint(250, 50, (x) => TONES.forEach((c, i) => { x.fillStyle = c; x.fillRect(i * 50, 0, 50, 50); }));
   for (const c of ['#ffffff', '#000000', '#00b140']) { const k = await see(film(strip, { fit: 'fill', chroma: { color: c, sim: 0.32, smooth: 0.12, spill: 0.5 } }, 250, 50, '#0000ff')); (out.keys ??= []).push(TONES.map((_, i) => at(k, (i + 0.5) / 5, 0.5).slice(0, 3))); }
+  // a face with some of the green ground's light on it: sharpness finds nothing to do on an even place
+  const face = await paint(400, 400, (x) => { x.fillStyle = '#00b140'; x.fillRect(0, 0, 400, 400); x.fillStyle = '#a8a878'; x.fillRect(100, 100, 200, 200); }), even = async (adj) => at(await see(film(face, { adj, chroma: { color: '#00b140', sim: 0.32, smooth: 0.12, spill: 1 } })), 0.5, 0.5).slice(0, 3);
+  out.even = [await even(undefined), await even({ sharp: 100 })];
   const sub = film(await disc('#ffffff', 90, 640, 360), {}, 640, 360, '#204030');
   out.round = []; for (const crop of [{ x: 0.21875, y: 0, w: 0.5625, h: 1, turn: 0 }, { x: 0, y: 0.2, w: 1, h: 0.6, turn: 1 }]) { const k = await see(ops.insertMain(m.newProject({ w: 640, h: 360 }), [m.newMedia(m.compId(sub, false), 4, { id: 'c', sub, crop })], 0)); let l = 9e3, r = 0, t = 9e3, b = 0; for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) if (k.px[(y * k.w + x) * 4] > 160) { l = Math.min(l, x); r = Math.max(r, x + 1); t = Math.min(t, y); b = Math.max(b, y + 1); } out.round.push([r - l, b - t]); }
   const lamp = film(await paint(640, 360, (x) => { x.fillStyle = '#808080'; x.fillRect(0, 0, 640, 360); }), { fit: 'fill', fx: [{ id: 'spotlight', amt: 1, speed: 1 }] }, 640, 360);
@@ -191,6 +194,7 @@ const INK = [[255, 255, 255], [42, 33, 28], [128, 128, 128], [197, 48, 48], [0, 
 check(holes.rim.every((d) => d <= 3), 'sharpness and clarity draw no line around a see-through picture', holes.rim.join(' '));
 check(near(holes.shadow[0], [221, 221, 221], 6) && holes.shadow[1][0] < 150, 'and its shadow has its shape', JSON.stringify(holes.shadow));
 check(keyed(holes.keys[0], [0]) && keyed(holes.keys[1], [1]) && keyed(holes.keys[2], [4]), 'white, black and green can be taken out, and only they', JSON.stringify(holes.keys));
+check(near(holes.even[0], holes.even[1], 1), 'sharpness gives no other tint to what stands before a ground that is taken out', JSON.stringify(holes.even));
 check(holes.round.every(([w, h]) => Math.abs(w / h - 1) < 0.03), 'a combined clip that is cropped and turned keeps its shape', JSON.stringify(holes.round));
 check(holes.dark.every((l) => Math.max(...l) - Math.min(...l) < 8), 'the light of the spotlight does not shine behind the lamp', JSON.stringify(holes.dark));
 
@@ -250,6 +254,7 @@ const steady = await page.evaluate(async () => {
   const light = async (over) => { const q = await shots(one(A.flicker, 2.9, over), Array.from({ length: 24 }, (_, i) => 0.5 + i / 30), 80); const v = q.map((x) => { let a = 0; for (let i = 0; i < x.px.length; i += 4) a += x.px[i + 1]; return a / (x.px.length / 4); }); return +(Math.max(...v) - Math.min(...v)).toFixed(1); };
   await watch.watchClip(one(A.flicker, 2.9, { flicker: true }).main[0], job);
   out.light = [await light({}), await light({ flicker: true })];
+  const adj = { sharp: 100, clar: 100 }; out.sharp = [await light({ adj }), await light({ adj, flicker: true })];
   // a quarter of the speed: frames between two pictures are mixes of them
   const slow = async (smooth) => { const q = await shots(one(A.count, 2, { in: 1, speed: 0.25, ...(smooth ? { smooth } : {}) }), Array.from({ length: 16 }, (_, i) => i / 30), 320); let same = 0; for (let i = 1; i < q.length; i++) if (diff(q[i], q[i - 1]).mean < 0.02) same++; return same; };
   out.repeats = [await slow(false), await slow(true)];
@@ -260,6 +265,7 @@ const steady = await page.evaluate(async () => {
 });
 check(steady.after < steady.before * 0.3, 'stabiliser', `shake ${steady.before} -> ${steady.after}, zoom ${steady.zoom.toFixed(3)}, measured in ${steady.ms} ms`);
 check(steady.light[1] < steady.light[0] * 0.25, 'flicker is evened out', steady.light.join(' -> '));
+check(steady.sharp[1] < steady.sharp[0] * 0.25, 'also in a picture that is made sharper', steady.sharp.join(' -> '));
 check(steady.repeats[0] >= 10 && steady.repeats[1] <= 1, 'slow motion fades between frames', `${steady.repeats[0]} repeated pictures -> ${steady.repeats[1]}`);
 
 check(steady.fast.every((d) => d < 0.6) && steady.apart > 2, 'forty times the speed', `${steady.fast.join(' ')}, different moments ${steady.apart}`);

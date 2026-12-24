@@ -214,6 +214,11 @@ vec3 calm(vec2 uv, vec3 c, vec2 px){
 #ifdef KEY
 vec2 cbcr(vec3 c){ return vec2(-.1687*c.r-.3313*c.g+.5*c.b, .5*c.r-.4187*c.g-.0813*c.b); }
 float keyAlpha(vec3 c){ float d = max(distance(cbcr(c), cbcr(uKey.rgb)), abs(luma(c)-luma(uKey.rgb))*uKeyB.w); return smoothstep(uKeyB.x, uKeyB.x+uKeyB.y+.002, d); }
+vec3 unspill(vec3 c){
+  float mx = max(uKey.r,max(uKey.g,uKey.b)); vec3 dom = step(vec3(mx-1e-3), uKey.rgb);
+  float other = dot(c, 1.-dom)/max(dot(1.-dom,vec3(1.)),1.), own = dot(c,dom)/max(dot(dom,vec3(1.)),1.);
+  return c-dom*max(own-other,0.)*uKeyB.z;
+}
 #endif
 void main(){
   vec4 t = best(vUV);
@@ -249,14 +254,17 @@ void main(){
   float k = keyAlpha(c);
   k = min(k, .25*(keyAlpha(tex(vUV+vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV-vec2(px.x,0.)).rgb)+keyAlpha(tex(vUV+vec2(0.,px.y)).rgb)+keyAlpha(tex(vUV-vec2(0.,px.y)).rgb))+.25);
   a *= k;
-  vec3 kc = uKey.rgb; float mx = max(kc.r,max(kc.g,kc.b));
-  vec3 dom = step(vec3(mx-1e-3), kc);
-  float other = dot(c, 1.-dom)/max(dot(1.-dom,vec3(1.)),1.), own = dot(c,dom)/max(dot(dom,vec3(1.)),1.);
-  c -= dom*max(own-other,0.)*uKeyB.z;
+  c = unspill(c);
 #endif
 #ifdef SHARP
   vec4 ns = tex(vUV+vec2(px.x,0.))+tex(vUV-vec2(px.x,0.))+tex(vUV+vec2(0.,px.y))+tex(vUV-vec2(0.,px.y));
+#ifdef GAIN
+  ns.rgb *= uGain; // what is compared has gone the same way: a flat place stays as it is
+#endif
   vec3 n = ns.rgb+c*(4.-ns.a); // see-through neighbours count as this point itself, or the outline would get a bright rim
+#ifdef KEY
+  n = mix(c, unspill(n*.25), k)*4.;
+#endif
 #ifdef CUT
   n = mix(c*4., n, own_);
 #endif
