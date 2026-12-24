@@ -1,6 +1,6 @@
 /** Captions from speech: fetching a model once, keeping it on the phone, and letting it listen to the open project. */
 import { signal } from '@preact/signals';
-import { hearProject } from '@/engine/recognise/captions';
+import { hearProject, speakers } from '@/engine/recognise/captions';
 import { Listener } from '@/engine/recognise/listener';
 import { bytesOf, modelFor, MODELS, placeOf, type ModelId, type Tongue } from '@/engine/recognise/models';
 import { Cancelled, NoRoom } from '@/engine/stop';
@@ -79,6 +79,8 @@ async function filesOf(m: ModelId, tell: (done: number) => void, s: AbortSignal)
 export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
   const p = project.peek();
   if (!p || hearing.peek()) return false;
+  // photos, music and muted clips say nothing: nobody has to fetch 200 MB to be told so
+  if (!speakers(p).length) { say('cap_silent'); return false; }
   // before anything is waited for: a second tap that has come meanwhile must find this one at work, and Stop must find something to stop
   hearing.value = { step: 'get', done: 0, lines: 0 };
   const m = modelFor(t), own = (stop = new AbortController()), s = own.signal, t0 = performance.now(), since = () => ((performance.now() - t0) / 1000).toFixed(1);

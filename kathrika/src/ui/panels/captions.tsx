@@ -1,7 +1,7 @@
 /** Lyrics and captions: paste the lines, tap along with the song, mend them in a list. Reads SRT, VTT, LRC and ASS, writes SRT. */
 import { useComputed, useSignal, useSignalEffect, type ReadonlySignal, type Signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine } from '@/engine/captions';
+import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd } from '@/engine/captions';
 import { duration, type Id, type TextItem } from '@/engine/model';
 import { moveAll, patch, remove } from '@/engine/ops';
 import { parseCues, toSrt, type Cue } from '@/lib/cues';
@@ -132,8 +132,8 @@ function Tapper({ lines, done }: { lines: string[]; done(c: Cue[]): void }) {
   const n = useSignal(0), starts = useRef<number[]>([]), pl = thePlayer()!, box = useRef<HTMLButtonElement>(null);
   useEffect(() => { box.current?.focus(); void pl.play(); return () => pl.pause(); }, []);
   const finish = () => {
-    const s = starts.current, end = Math.max(duration(project.peek()!), (s.at(-1) ?? 0) + 3);
-    done(s.map((a, i) => ({ start: a, end: Math.min(s[i + 1] ?? Math.min(end, a + 5), a + 9), text: lines[i] })));
+    const p = project.peek()!, s = starts.current, end = Math.max(duration(p), (s.at(-1) ?? 0) + 3);
+    done(toTheEnd(s.map((a, i) => ({ start: a, end: Math.min(s[i + 1] ?? Math.min(end, a + 5), a + 9), text: lines[i] })), p));
   };
   const tap = () => { haptic(12); starts.current.push(now()); n.value++; if (n.value >= lines.length) finish(); };
   return (

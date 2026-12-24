@@ -12,7 +12,7 @@ import { assetOf, deleteAsset, ImportError, importFile, isStill, type Asset } fr
 import { NoRoom } from '@/engine/stop';
 import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
 import { titleById } from '@/data/titles';
-import { captionsOf } from '@/engine/captions';
+import { captionsOf, withoutCaptions } from '@/engine/captions';
 import { grabStill, reverseClip } from '@/engine/media/tools';
 import { partCut, stillCut } from '@/engine/cut/cut';
 import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
@@ -412,7 +412,7 @@ export function setCaptions(cues: Cue[], keep = false) {
   const look: Partial<TextItem> = old
     ? { style: structuredClone(old.style), tf: { ...old.tf }, anim: old.anim, karaoke: old.karaoke, blend: old.blend }
     : { style: { ...structuredClone(TEXT0), size: 6.4 }, tf: { x: 0, y: 0.3, scale: 1, rot: 0, opacity: 1 } };
-  const base = keep ? p : { ...p, layers: p.layers.filter((l) => !(l.kind === 'text' && l.cap)) };
+  const base = keep ? p : withoutCaptions(p);
   edit(cues.reduce((q, c) => addLayer(q, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { ...structuredClone(look), id: uid('t'), cap: true })), base));
   say(`${t('cap_added')}: ${cues.length}`);
 }

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { signal } from '@preact/signals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { newAudio, newMedia, newProject, type Project } from '@/engine/model';
 import { linesOf, pieces, RATE, spread, to16k, unstuck, wordsOf } from '@/engine/recognise/hear';
 import { bytesOf, modelFor, MODELS } from '@/engine/recognise/models';
 
@@ -116,5 +118,29 @@ describe('the models', () => {
     }
     expect(Math.round(bytesOf(MODELS.koyal) / 1e6)).toBe(201); expect(Math.round(bytesOf(MODELS.shruti) / 1e6)).toBe(53);
     expect([modelFor('ml'), modelFor('ml-small'), modelFor('en')]).toEqual(['koyal', 'shruti', 'shruti']);
+  });
+});
+
+describe('captions from speech', () => {
+  afterEach(() => { vi.doUnmock('@/platform'); vi.doUnmock('@/ui/state'); vi.restoreAllMocks(); });
+  it('fetch no model for a film in which nothing can be heard that may be speech', async () => {
+    const fetched = vi.fn(async () => { throw new Error('no internet in here'); }), say = vi.fn(), project = signal<Project | null>(null);
+    vi.doMock('@/platform', async (real) => ({ ...(await real<object>()), fetchFile: fetched, stayAwake: () => () => {} }));
+    vi.doMock('@/ui/state', () => ({ project, say, thePlayer: () => null }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { captionsFromSpeech } = await import('@/ui/speech'), { assets } = await import('@/engine/media/assets');
+    const file = (id: string, kind: 'image' | 'video') => [id, { id, kind, name: id, mime: '', size: 0, w: 1920, h: 1080, dur: 6, audio: kind === 'video', created: 0 }] as const;
+    assets.value = new Map([file('photo', 'image'), file('clip', 'video')]);
+    const audio = [newAudio('music:x', 'music', 0, 6)];
+    for (const main of [newMedia('photo', 6), newMedia('clip', 6, { muted: true }), newMedia('clip', 6, { vol: 0 })]) {
+      project.value = newProject({ main: [main], audio }); say.mockClear();
+      expect(await captionsFromSpeech('ml')).toBe(false);
+      expect(say.mock.calls).toEqual([['cap_silent']]);
+    }
+    expect(fetched).not.toHaveBeenCalled();
+    // where somebody may be heard it is
+    project.value = newProject({ main: [newMedia('clip', 6)], audio });
+    await captionsFromSpeech('ml');
+    expect(fetched).toHaveBeenCalledTimes(1);
   });
 });

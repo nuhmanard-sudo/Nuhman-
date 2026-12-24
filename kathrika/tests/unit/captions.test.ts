@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine } from '@/engine/captions';
-import { newProject, newText, type Project, type TextItem } from '@/engine/model';
-import { addLayer } from '@/engine/ops';
+import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
+import { duration, newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
+import { addLayer, insertMain } from '@/engine/ops';
 
 const with3 = (): Project => [['one two three four', 1, 4], ['അഞ്ച് ആറ്', 5, 2], ['um', 8, 1]].reduce((p, [text, start, dur], n) => addLayer(p, newText(text as string, start as number, dur as number, { id: `t${n}`, cap: true })), newProject());
 const lines = (p: Project) => captionsOf(p).map((l) => [l.text, +l.start.toFixed(2), +l.dur.toFixed(2)]);
@@ -50,5 +50,15 @@ describe('caption lines', () => {
     expect(lines(replaceWords(p, ids, 'TWO', '$& 2')).map((l) => l[0])).toEqual(['one $& 2 three four', 'അഞ്ച് ആറ്', 'um']);
     expect(lines(replaceWords(p, ids, 'um', '')).map((l) => l[0])).toEqual(['one two three four', 'അഞ്ച് ആറ്']);
     expect(replaceWords(p, ids, '', 'x')).toBe(p);
+  });
+  it('end with the film when they are new, which they do not make longer', () => {
+    const p = insertMain(newProject(), [newMedia('color:#123456', 10)], 0), new5 = [[0, 5], [5, 10], [7, 14], [9.9, 12], [11, 13]].map(([start, end]) => ({ start, end, text: 'x' })), put = (q: Project, l: typeof new5) => l.reduce((r, c) => addLayer(r, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { cap: true })), q);
+    const l = toTheEnd(new5, p);
+    expect(l.map((c) => [c.start, c.end])).toEqual([[0, 5], [5, 10], [7, 10], [9.7, 10], [9.7, 10]]); // none is lost, and each can be seen
+    expect([duration(put(p, new5)), duration(put(p, l))]).toEqual([14, 10]);
+    // the lines that were there before are about to go, so they make room for nothing; and where there is nothing but lines, nothing ends
+    expect(toTheEnd(new5, put(p, [{ start: 8, end: 30, text: 'old' }]))).toEqual(l);
+    expect(duration(withoutCaptions(put(p, [{ start: 8, end: 30, text: 'old' }])))).toBe(10);
+    expect(toTheEnd(new5, put(newProject(), new5))).toEqual(new5);
   });
 });
