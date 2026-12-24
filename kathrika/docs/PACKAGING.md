@@ -113,7 +113,7 @@ Under **Monitor and improve → App content**, every page has to be answered bef
 | **App access** | Everything can be used without a login |
 | **Target audience** | 13 and older. Apps for children have rules of their own |
 | **Foreground services** | See [Exports behind other apps](#exports-behind-other-apps) |
-| **Photo and video permissions** | Nothing to declare: the app asks for no permission to read the phone's photos and videos |
+| **Photo and video permissions** | A declaration for the app's own gallery, see [below](#the-apps-own-gallery). Nothing to declare for a build without it |
 | **Content rating**, **News**, **Government**, **Financial features**, **Health** | The questionnaire for the rating; none of the others applies |
 
 ## iPhone and iPad
@@ -153,17 +153,45 @@ change that in the phone's settings, under **Apps → Kathrika**. Phones without
 
 ## Where photos and videos come from
 
-- **Android:** a page that asks for pictures gets Android's own photo picker, which looks like Google Photos and shows only a few of the phone's folders. People
-  look for their clips in the gallery that came with the phone, so the app asks that one (`Gallery.java`, `FilePicker.java`): Samsung's, Xiaomi's, Oppo's and so on.
+- **Android:** the app shows the photos and videos of the phone itself, once its owner allows that. See [the next section](#the-apps-own-gallery).
+  Whoever does not allow it, or chooses so in the settings, takes them from elsewhere: a page that asks for pictures gets Android's own photo picker, which looks like
+  Google Photos and shows only a few of the phone's folders. People look for their clips in the gallery that came with the phone, so the app asks that one (`Gallery.java`, `FilePicker.java`): Samsung's, Xiaomi's, Oppo's and so on.
   Where a phone has no gallery of its own, as those with Google Photos alone, Android's picker opens as before. It also opens when the gallery cannot be opened,
   and for photos and videos together where a phone has several galleries and none of them can be told to be its own: Android could only be asked for both with a
   made-up kind, which some galleries take for photos alone. **Files** in the list for adding opens Android's file browser with every folder, and in the settings
-  somebody can go back to Android's picker. A gallery that hands over only one file a visit cannot fill a collage or a split screen: when only one file
+  somebody can choose Android's picker. A gallery that hands over only one file a visit cannot fill a collage or a split screen: when only one file
   comes for one of them, the app says that two or more are needed, and that Android's picker in the settings takes several. "Report a problem" names the
   app that answered.
-  The app needs no permission for any of this, because it never looks into the phone's pictures itself: it gets only what somebody chooses. A gallery inside the
-  app, as some editors have, would need the permission to read all photos and videos, which Google Play gives only after a declaration and a review.
-- **iPhone:** the phone's own list opens, with the photo library, the camera and Files.
+  The app needs no permission for any of these ways: it gets only what somebody chooses.
+- **iPhone:** the phone's own list opens, with the photo library, the camera and Files. It opens inside the app, shows the albums and takes several at once, all without
+  asking for a permission. Apple wants apps to use it wherever that is possible (App Review Guidelines, 5.1.1), so the app has no gallery of its own there.
+
+## The app's own gallery
+
+On Android the app asks for the right to see the phone's photos and videos (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, on older phones `READ_EXTERNAL_STORAGE`). It asks when
+somebody opens the gallery for the first time, after a page that says what for. From Android 14 on people can also pick single ones for the app; the gallery then shows these and
+says so. After a no everything still works, with the phone's own gallery.
+
+**Google Play wants a declaration for that**, and somebody there reads it: in the Play Console under **Monitor and improve → App content → Photo and video permissions**. Google
+gives the right only to apps whose main purpose needs photos and videos again and again, most often to galleries and to apps that manage photos and videos. A list of its own for
+choosing is not enough of a reason by itself: Google wants to know why Android's photo picker does not do. So it can say no. Read
+[Google's own page](https://support.google.com/googleplay/android-developer/answer/14115180) before you answer, because these rules change. The words below are true for the app as it is:
+
+> Kathrika is a video editor. Its main purpose is to put together and edit the videos and photos that are on the phone. People open the list of them for every project, and
+> again and again while they edit: to add clips, to replace one, to lay one over another. Android's photo picker is not enough for that. It does not show all folders of the
+> phone, and people keep their clips in the folders of messengers, screen recorders and other cameras. It also starts at its beginning each time, while somebody who edits needs the same
+> folder again. In the app they go through all folders, play videos before they choose, and choose many at once in the order in which these are to appear in the video.
+> Everything happens on the phone. The app uploads none of the photos and videos, and copies none that was not chosen.
+
+Google goes by what an app says of itself, so the description in the store has to name it as well, for example: *See all videos and photos of your phone with their folders,
+and choose many at once, in the order in which you want them.* If Google wants a video of it, record the screen of a phone: open the app, tap **New project**, allow the photos and
+videos, open the list of folders, choose three clips, tap **Add**, cut something and export.
+
+**If Google says no**, or you do not want to wait for an answer: write `kathrika.gallery=false` into `android/gradle.properties`, [raise the version](#a-new-version), build and upload.
+That app does not ask for the right any more, and nothing has to be declared. It notices that by itself: the phone's gallery opens in place of its own, and the settings and the
+privacy policy inside the app no longer speak of it. GitHub tries that switch after every push.
+
+In **Data safety** the gallery changes nothing: photos and videos are neither collected nor shared, because they do not leave the phone.
 
 ## Exports behind other apps
 
@@ -195,6 +223,8 @@ words together. As the app is now, this is true and can go into the page:
 - The camera and the microphone are only used while the camera of the app is open or a voice is recorded in it.
 - A problem report goes only to the person you send it to yourself.
 - The same is true of templates. A template that is sent on holds only those pictures and sounds of its maker that the page before sending lists.
+- On Android the app shows the photos and videos of the phone in its own gallery, if you allow that. It neither copies nor sends them, and only what you choose goes
+  into a video. (For a build without the gallery: the app sees only the photos and videos that you choose.)
 - On the iPhone the app only adds finished videos and pictures to Photos. It sees only those that you choose.
 - What the app keeps is on the phone. People can delete projects and files in the app at any time, and removing the app removes all of it. Films and
   backups that were saved to the phone stay where they were saved. You as the maker hold nothing of theirs, so you have nothing to keep, to protect or to
@@ -288,7 +318,8 @@ without internet, and it updates itself the next time it is opened with a connec
 | Using the finished Android app on a phone, step by step | `node tests/phones/android.mjs <app.apk> <folder for pictures> [gallery.apk]` |
 | Switching the simulated Android phone on for that, and waiting until it is up | `bash tests/phones/emulator.sh [fresh]` (needs `adb`, `emulator` and a phone named `phone`, as the workflow makes one; `fresh`: as it came from the factory). On GitHub the simulated phone's own program falls over now and then in the middle of heavy drawing: then, and only then, the workflow runs the whole test once more on a fresh one |
 | A gallery for a simulated phone, which has none of a phone maker's: the app is to find it and ask it for photos and videos | `sh tests/phones/gallery/build.sh <gallery.apk>` (needs `ANDROID_HOME` and a JDK, no Gradle) |
-| The app's search for the phone's gallery, on played phones of many makers (Samsung, Xiaomi, Oppo, a phone with Google Photos alone …), and what it makes of galleries that answer oddly or cannot be opened | `sh tests/android/run.sh <android-all.jar>` (needs a JDK; the jar is `org.robolectric:android-all` from Maven) |
+| The app's search for the phone's gallery, on played phones of many makers (Samsung, Xiaomi, Oppo, a phone with Google Photos alone …), what it makes of galleries that answer oddly or cannot be opened, and what its own gallery gets to know of a phone | `sh tests/android/run.sh <android-all.jar>` (needs a JDK; the jar is `org.robolectric:android-all` from Maven) |
+| The photo that the Android test puts on the phone, in the format of many newer phones (HEIC), which web views cannot show | `tests/phones/photo.heic`: four plain colours, made with Pillow and pillow-heif |
 | The same on a simulated iPhone, on a Mac | `node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures>` |
 | The video that both edit: a test picture in which a voice says a sentence, for the captions from speech | `node tests/phones/clip.mjs <clip.mp4>` (needs `ffmpeg`; `espeak-ng` for the voice, else the clip has a tone) |
 

@@ -14,6 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { check, failures, FIND, SEEN, sleep, use, WATCH } from './flow.mjs';
 import { HEARD, makeClip } from './clip.mjs';
 
@@ -152,8 +153,24 @@ const u = {
     }
     return where;
   },
-  /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. True when the app is back with it. */
-  async pick(sel, name) {
+  /** What the phone itself lists of photos and videos, the newest first, by the names that the app gives them: v7 is a video, i8 a photo. */
+  lists: () => sh('content query --uri content://media/external/file --projection _id:media_type --where "media_type IN (1,3)" --sort "date_modified DESC, _id DESC"').split('\n').map((x) => /_id=(\d+), media_type=(\d)/.exec(x)).filter(Boolean).map(([, id, kind]) => (kind === '3' ? 'v' : 'i') + id),
+  /** Puts a photo on the phone, as its camera does, and waits until it is in the phone's list. */
+  async photo(name) {
+    adb('push', fileURLToPath(new URL('photo.heic', import.meta.url)), `/sdcard/DCIM/Camera/${name}`); sh(`touch /sdcard/DCIM/Camera/${name}`); // it would keep the date of this machine's file
+    sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');
+    const row = () => sh('content query --uri content://media/external/images/media --projection _id:_display_name:mime_type:width:height:date_modified 2>&1 || true').split('\n').find((x) => x.includes(name));
+    for (let i = 0, was = ''; i < 30; i++) { const now = row(); if (now && now === was) { console.log('     the phone lists', now); return true; } was = now; await sleep(1500); }
+    return false;
+  },
+  /** Takes back what the app may see of photos and videos, as people can in the phone's settings. Android closes the app for that. */
+  async forget() {
+    ws.close();
+    for (const p of ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED']) sh(`pm revoke ${APP} android.permission.${p}; pm clear-permission-flags ${APP} android.permission.${p} user-set user-fixed`);
+    sh(`am force-stop ${APP}`); await sleep(800); await start();
+  },
+  /** Goes through whatever Android shows when the app asks for a video: a clip, then the button that says yes. `first` is a button that has to be pressed before that. True when the app is back with it. */
+  async pick(sel, name, first) {
     // a slow phone takes its time to open the picker; until then the app itself is in front, as it is again after a clip was chosen
     for (let k = 0; k < 2 && front().includes(APP + '/'); k++) { await u.tap(sel); for (const t0 = Date.now(); Date.now() - t0 < 25000 && front().includes(APP + '/');) await sleep(700); }
     await sleep(1800);
@@ -167,7 +184,7 @@ const u = {
       const taps = (n) => n.clickable === 'true' || l.some((o) => o.clickable === 'true' && o.w < wide * 0.7 && Math.abs(o.x - n.x) < o.w / 2 && Math.abs(o.y - n.y) < o.h / 2);
       const yes = l.find((n) => /^(add|done|open|select|allow|ok|got it|continue)\b/i.test(n.says) && n.enabled !== 'false' && taps(n));
       const clip = l.find((n) => /\b(video|photo|media item)\b/i.test(n['content-desc'] ?? '') || n.says.includes(name)) ?? l.find((n) => n.clickable === 'true' && Math.abs(n.w - n.h) < 12 && n.w > wide / 5 && n.w < wide / 2);
-      const go = clip && !chosen ? clip : yes;
+      const ahead = first && !chosen && l.find((n) => first.test(n.says) && taps(n)), go = ahead || (clip && !chosen ? clip : yes);
       if (go) { if (go === clip) chosen = true; console.log('     taps', JSON.stringify([go.says, go.x, go.y, go.w, go.h])); touch(go.x, go.y); }
       await sleep(1800);
       if (go === clip && chosen) await u.shot('picked');
@@ -179,14 +196,17 @@ const u = {
     for (let i = 0; i < 4 && !front().includes(APP + '/'); i++) { if (asks()) await patience(); const was = front(); await u.back(); for (const t0 = Date.now(); Date.now() - t0 < 6000 && [was, ''].includes(front());) await sleep(500); await sleep(1000); }
     return false;
   },
-  /** Says yes to whatever the phone asks, until `next` is on the page. A slow phone takes its time to ask, and it asks about the camera and the microphone one after the other. */
+  /** Says yes to whatever the phone asks, until `next` is on the page. A slow phone takes its time to ask, and it asks about the camera and the microphone one after the other. Returns what it asked. */
   async allow(next, ms = 6000) {
+    let asked = '';
     for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(800)) {
-      if (front().includes(APP + '/')) { if (next && await Promise.race([run((sel) => !!document.querySelector(sel), next).catch(() => false), sleep(3000)])) return; continue; }
-      const l = screen(), yes = l.find((n) => /^(while using the app|allow|only this time)$/i.test(n.says)); // the question itself begins with "Allow" too
-      console.log('     the phone asks:', l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200));
+      if (front().includes(APP + '/')) { if (next && await Promise.race([run((sel) => !!document.querySelector(sel), next).catch(() => false), sleep(3000)])) return asked; continue; }
+      const l = screen(), yes = l.find((n) => /^(while using the app|allow all|allow|only this time)$/i.test(n.says)); // the question itself begins with "Allow" too
+      asked = l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200) || asked;
+      console.log('     the phone asks:', asked);
       if (yes) touch(yes.x, yes.y);
     }
+    return asked;
   },
   async gallery() {
     try { adb('pull', '/sdcard/Movies/Kathrika/.', out); } catch (e) { console.log('     ' + String(e.message).slice(0, 200)); }
@@ -372,6 +392,7 @@ if (['small', 'none'].includes(process.env.ADS)) u.adsMeant = process.env.ADS;
 if (process.env.ACCURATE === '1') u.accurate = true;
 if (process.env.PACE === '1') u.pace = true;
 if (process.env.SIDE === '1') u.side = true;
+if (+sh('getprop ro.build.version.sdk') < 34) delete u.forget; // showing an app only some photos came with Android 14
 u.frame = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=480x854', '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-f', 'h264', '-']).toString('base64');
 sh('mkdir -p /sdcard/DCIM/Camera'); adb('push', clip, '/sdcard/DCIM/Camera/clip.mp4');
 sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');

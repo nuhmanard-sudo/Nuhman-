@@ -128,7 +128,7 @@ const DECODES = async (frame) => {
 export const WATCH = () => {
   if (window.touched) return;
   window.touched = [];
-  document.addEventListener('change', (e) => { window.picked = e.target.files?.[0] ?? window.picked; }, true);
+  document.addEventListener('change', (e) => { const l = [...(e.target.files ?? [])]; window.picked = l[0] ?? window.picked; if (l.length) window.came = l; }, true);
   for (const what of ['pointerdown', 'pointercancel', 'click']) document.addEventListener(what, (e) => window.touched.push([what, String(e.target.closest('[class]')?.className).slice(0, 40), Math.round(performance.now())]), true);
 };
 /** In the page: what it was, how long reading and showing it takes, and what the app says about it. */
@@ -141,6 +141,19 @@ const PICKED = async () => {
   const shown = await timed(new Promise((ok, no) => { v.onloadeddata = () => ok('a picture'); v.onerror = () => no(new Error(v.error?.message)); v.src = URL.createObjectURL(f); }));
   return { says, name: f.name, type: f.type, size: f.size, read, shown };
 };
+/** In the page: all files of the last choice, and of a photo its size and the colours of its four quarters. */
+const CAME = () => Promise.all((window.came ?? []).map(async (f) => {
+  const out = { name: f.name, type: f.type, size: f.size };
+  if (!f.type.startsWith('image/')) return out;
+  const b = await createImageBitmap(f).catch((e) => String(e));
+  if (typeof b === 'string') return { ...out, picture: b };
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = b.width; c.height = b.height; x.drawImage(b, 0, 0);
+  return { ...out, picture: `${b.width}x${b.height}`, colours: [[0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].map(([a, d]) => [...x.getImageData(Math.round(a * b.width), Math.round(d * b.height), 1, 1).data].slice(0, 3)) };
+}));
+/** The colours of the photo that the test puts on the phone (photo.heic): red and green above, blue and yellow below. */
+const QUARTERS = [[214, 40, 40], [40, 170, 70], [40, 80, 210], [240, 200, 40]];
+/** In the page: what the app's own gallery may see of the phone, in an app that has one: the Android app. */
+const SIGHT = async () => (await window.Capacitor?.Plugins?.KathrikaPhotos?.access?.())?.access ?? '';
 /** In the page, with the camera open: how much a recorder writes in two seconds, for each kind of film that it says yes to. */
 const FILMS = async () => {
   const s = document.querySelector('.cam video')?.srcObject, out = { picture: s?.getVideoTracks()[0]?.getSettings() };
@@ -251,7 +264,7 @@ export async function use(u) {
   };
   /** One step back: the phone's own button where there is one. Waits until something has changed, so that a slow phone is not sent out of the app. */
   const back = async () => {
-    const shown = () => u.run(() => ['.hero', '.ed', '.sheet', '.xp', '.cam', '.veil', '.tool'].map((x) => document.querySelectorAll(x).length).join()), was = await shown();
+    const shown = () => u.run(() => ['.hero', '.ed', '.sheet', '.xp', '.cam', '.veil', '.tool', '.gal', '.gal-l', '.gal-p'].map((x) => document.querySelectorAll(x).length).join()), was = await shown();
     if (u.back) await u.back(); else await u.run(() => { history.back(); });
     for (let i = 0; i < 16 && await shown() === was; i++) await sleep(250);
     await sleep(400);
@@ -262,7 +275,7 @@ export async function use(u) {
     for (let i = 0; i < 4 && await u.run(there, '.sheet'); i++) await back(); // a list that the step before left open lies over the tools
     for (let i = 0; i < 8 && !await u.run(FIND, '.ed .tool', 'Text'); i++) if (await u.run(there, '.hero')) await open('.ed .it', '.draft .dr-o'); else await back();
   };
-  const home = async () => { for (let i = 0; i < 10 && !await u.run(() => !!document.querySelector('.hero') && !document.querySelector('.ed, .cam')); i++) await back(); };
+  const home = async () => { for (let i = 0; i < 10 && !await u.run(() => !!document.querySelector('.hero') && !document.querySelector('.ed, .cam, .gal')); i++) await back(); };
 
   await u.until(there, '.hero');
   const facts = await u.run(FACTS);
@@ -331,14 +344,38 @@ export async function use(u) {
     check(!room && !l.length, 'a build without small ads shows none on the first page and keeps no room for one', `room ${room}, on the phone ${JSON.stringify(l).slice(0, 300)}`);
   });
 
-  /** "New project" with a clip from the phone's own picker. */
+  // The Android app shows the phone's photos and videos itself (src/ui/gallery.tsx), once its owner allows that. A build that must not ask for them has "none" there
+  const sight = await u.run(SIGHT), own = !!sight && sight !== 'none';
+  if (sight) console.log(`     the app's own gallery: ${{ no: 'the phone has not been asked yet', none: 'this build may not have one' }[sight] ?? `may see ${sight}`}`);
+  /** Opens it, and says yes when the phone asks. Before that the app has to say what for. True when photos and videos are there. */
+  const inside = async () => {
+    await open('.gal', '.hero');
+    await u.until(there, '.gal-m .btn.pri, .gal .gt img, .gal-m p', 20000).catch(() => {});
+    if (await u.run(there, '.gal-m .btn.pri')) {
+      const says = await u.run(() => document.querySelector('.gal-m').innerText.replace(/\s+/g, ' ')); await u.shot('gallery-why');
+      check(/They stay on the phone/.test(says) && /Phone's gallery/.test(says), 'before the phone asks, the app says what it wants to show, and that there is another way', says);
+      await u.tap('.gal-m .btn.pri'); await u.allow('.gal .gt img', 40000);
+    }
+    return u.until(there, '.gal .gt img', 20000).catch(() => false);
+  };
+  /** "New project" with a clip: out of the app's own gallery where it has one, or out of the phone's own picker. */
   const picked = async () => {
     await u.run(WATCH);
-    let chosen = await u.pick('.hero', 'clip.mp4');
-    if (!chosen && !u.late) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
-    check(chosen, u.ownGallery ? "a clip can be chosen in the phone's gallery" : "a clip can be chosen in the phone's own picker");
-    // the gallery that came with the phone is asked in the way galleries know best: for files, several at once, photos and videos
-    if (u.ownGallery) check(/^android\.intent\.action\.GET_CONTENT, kind \*\/\*, several true, kinds \[image\/\*, video\/\*\]$/.test(u.asked()), 'the app finds the gallery that came with the phone, and asks it for several photos and videos', u.asked() || 'the gallery was not asked');
+    let chosen = false;
+    if (own) {
+      if (check(await inside(), "the app's own gallery shows the photos and videos of the phone", await u.run(() => (document.querySelector('.gal') ? `${document.querySelectorAll('.gt').length} of them` : 'it is not there')))) {
+        await sleep(600);
+        if (u.ads && ads) { const l = await u.ads(); check(!l.length && !await u.run(STRIP), 'and no ad lies over them', JSON.stringify(l).slice(0, 300)); }
+        await u.tap('.gt-b[aria-label^="Video"]'); await u.shot('gallery');
+        chosen = await u.until(there, '.gt.on', 8000).catch(() => false);
+        if (chosen) await u.tap('.gal-f .btn.pri');
+      }
+      check(chosen, 'and a clip can be chosen in it');
+    } else {
+      chosen = await u.pick('.hero', 'clip.mp4');
+      if (!chosen && !u.late) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
+      check(chosen, "a clip can be chosen in the phone's own picker");
+    }
     const came = Date.now(), here = await u.until(there, '.ed .it.m', 60000).catch(() => false);
     if (check(here, 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) { console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message))); return true; }
     await u.shot('not-opened');
@@ -584,7 +621,7 @@ export async function use(u) {
     if (ads && has?.small) check(/^Ads: (on; small ones: (shown|none|asked for, no answer yet)|not started(;| \().+)/m.test(text), 'and how it went with the ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
     else if (ads && has?.any) check(/^Ads: .*small ones: no number in this build/m.test(text), 'and that this build has no small ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
     else if (ads && has) check(!/^Ads:/m.test(text), 'and nothing about ads, of which this build has none', /^Ads.*/m.exec(text)?.[0]);
-    if (u.elsewhere) check(u.ownGallery ? new RegExp(`^Photos and videos: ${u.ownGallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
+    if (u.elsewhere) check(u.ownGallery ? new RegExp(`^Photos and videos: ${own ? "the app's own gallery, which may see all of them; otherwise " : ''}${u.ownGallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
   });
 
   // everything that moves in it has to be drawn
@@ -622,15 +659,61 @@ export async function use(u) {
     await u.tap('.cam-ok'); check(await u.until(there, '.ed .it.m', 20000).catch(() => false), 'the recording opens in the editor'); await sleep(1500); await u.shot('recording');
   });
 
-  // who likes Android's own picker better says so in the settings, and gets it
+  /** Where photos and videos come from: the settings have that. */
+  const from = async (where) => { await open('.page.set', '.quick button', 'Settings'); await u.tap('.seg button', where); await sleep(500); await u.shot('setting'); await home(); };
+
+  // several at once, and in the order in which they were tapped. One of them is a photo as newer phones write them, which web views cannot show: the app makes it anew (Shown.java)
+  if (own && u.photo) await part("two from the app's own gallery", home, async () => {
+    if (!check(await u.photo('leaf.heic'), 'the phone lists a new photo')) return;
+    check(await inside(), 'once allowed, the gallery opens at once');
+    const phone = await u.lists(), app = await u.run(async () => (await window.Capacitor.Plugins.KathrikaPhotos.list({ kinds: 'all', folder: '', from: 0, count: 500 })).ids);
+    check(phone.length > 1 && app.join() === phone.join() && await u.until((n) => document.querySelectorAll('.gt').length === n, Math.min(phone.length, 24), 8000).catch(() => false), 'it shows what is on the phone, the newest first', `the phone: ${phone.join(' ')}, the app: ${app.join(' ')}`);
+    await u.tap('.gal-t'); await u.until(there, '.gal-r + .gal-r', 10000).catch(() => {}); await sleep(600); await u.shot('gallery-folders');
+    const rows = await u.run(() => [...document.querySelectorAll('.gal-r')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+    check(rows[0] === `All ${phone.length}` && rows[1] === 'Camera 2', 'and the folders of the phone, with how much is in each', rows.join(' | '));
+    await u.tap('.gal-r + .gal-r'); await u.until(() => document.querySelectorAll('.gt').length === 2 && document.querySelectorAll('.gt img').length === 2, undefined, 15000).catch(() => {}); await u.shot('gallery-camera');
+    await u.tap('.gt-l[aria-label*="Video"]');
+    const plays = await u.until(() => document.querySelector('.gal-p video')?.currentTime > 0.3, undefined, 20000).catch(() => false); await u.shot('gallery-large');
+    check(plays, 'a video plays there before it is chosen', await u.run(() => { const v = document.querySelector('.gal-p video'); return v ? `${v.videoWidth}x${v.videoHeight}, at ${v.currentTime.toFixed(1)} of ${v.duration.toFixed(1)} s${v.error ? `, ${v.error.message}` : ''}` : document.querySelector('.gal-p')?.innerText ?? 'nothing opened'; }));
+    await u.tap('.gal-p header .ib'); await u.run(WATCH);
+    await u.tap('.gt-b[aria-label^="Photo"]'); await u.tap('.gt-b[aria-label^="Video"]'); await u.shot('gallery-two');
+    check(await u.run(() => [...document.querySelectorAll('.gt.on')].map((e) => `${e.querySelector('.gt-n').textContent} ${e.querySelector('.gt-b').getAttribute('aria-label').split(',')[0]}`).sort().join()) === '1 Photo,2 Video', 'what is tapped gets its number');
+    await u.tap('.gal-f .btn.pri');
+    const both = await u.until(() => document.querySelectorAll('.ed .it.m').length === 2, undefined, 60000).catch(() => false), [photo, clip] = await u.run(CAME); await sleep(1500); await u.shot('both');
+    check(both && clip?.name === 'clip.mp4', 'both come into the video, in the order of the taps', `${await u.run(count, '.ed .it.m')} clips: ${JSON.stringify([photo?.name, clip?.name])}`);
+    check(photo?.type === 'image/jpeg' && photo.picture === '640x480' && photo.colours.every((c, i) => c.every((v, k) => Math.abs(v - QUARTERS[i][k]) < 26)), 'and a photo of the kind that web views cannot show has all its colours', JSON.stringify(photo));
+  });
+
+  // who likes the phone's own gallery better says so in the settings. It is asked in the way galleries know best: for files, several at once, photos and videos
+  if (u.ownGallery) await part("the phone's own gallery", home, async () => {
+    if (own) await from('Gallery');
+    let chosen = await u.pick('.hero', 'clip.mp4');
+    if (!chosen) { console.log('     that did not get anywhere, so it is opened once more'); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
+    check(chosen, "a clip can be chosen in the phone's gallery");
+    check(/^android\.intent\.action\.GET_CONTENT, kind \*\/\*, several true, kinds \[image\/\*, video\/\*\]$/.test(u.asked()), 'the app finds the gallery that came with the phone, and asks it for several photos and videos', u.asked() || 'the gallery was not asked');
+    check(await u.until(count, '.ed .it.m', 60000).catch(() => 0) > 0, 'and a clip from it opens in the editor');
+  });
+
+  // and who likes Android's own picker better gets that
   if (u.ownGallery) await part("Android's own picker, for whoever chooses it", home, async () => {
-    await open('.page.set', '.quick button', 'Settings'); await u.tap('.seg button', "Android's picker"); await sleep(500); await u.shot('setting');
-    await home();
+    await from("Android's picker");
     let where = '';
     const seen = setInterval(() => { const f = u.front(); if (f && !f.startsWith('app.kathrika.editor/')) where = f; }, 700);
     const chosen = await u.pick('.hero', 'clip.mp4').finally(() => clearInterval(seen));
     check(chosen && !where.startsWith(u.ownGallery) && /picker|documentsui/i.test(where), "then Android's picker opens, and not the gallery", where || 'nothing came to the front');
     check(await u.until(count, '.ed .it', 30000).catch(() => 0) > 0, 'and a clip from it opens in the editor');
+  });
+
+  // From Android 14 on people can show an app only the photos and videos that they pick for it, and can change that later
+  if (own && u.forget) await part('only some photos and videos', home, async () => {
+    await from('In the app'); await u.forget(); await u.until(there, '.hero');
+    check(await u.run(SIGHT) === 'no', 'the phone can take the permission back');
+    await open('.gal', '.hero'); await u.until(there, '.gal-m .btn.pri');
+    const chosen = await u.pick('.gal-m .btn.pri', 'clip.mp4', /^(allow limited access|select photos and videos)$/i), says = await u.until(there, '.gal-a', 20000).catch(() => false); await sleep(1500); await u.shot('gallery-some');
+    const n = await u.run(count, '.gal .gt');
+    check(chosen && says && await u.run(SIGHT) === 'some' && n === 1, 'then the app shows these, and says that there are more', `${n} there, it may see "${await u.run(SIGHT)}": ${await u.run(() => document.querySelector('.gal')?.innerText.replace(/\s+/g, ' ').slice(0, 200) ?? 'no gallery')}`);
+    await u.tap('.gal-a .pill'); const asked = await u.allow('.gal .gt + .gt', 40000); await sleep(1000); await u.shot('gallery-more');
+    check(await u.run(SIGHT) === 'all' && await u.run(count, '.gal .gt') > 1 && !await u.run(there, '.gal-a'), 'and later all of them, when the person changes their mind', `the phone asked: ${asked || 'nothing'}; ${await u.run(count, '.gal .gt')} there`);
   });
 
   // every phone has chips of its own. The app draws all it can once, makes a film and reads it back, as anybody can with "Test this phone"

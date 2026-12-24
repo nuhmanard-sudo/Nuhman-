@@ -154,6 +154,12 @@ jobs:
             echo 'This build has no ads and asks for the above all the same, which only the ad library needs.'
             exit 1
           fi
+          # The app's own gallery needs the right to see photos and videos. With kathrika.gallery=false in gradle.properties a build must not ask for any of it:
+          # the owner sets that when Google does not accept the declaration (PACKAGING.md)
+          photos='permission\.READ_(MEDIA_IMAGES|MEDIA_VIDEO|MEDIA_VISUAL_USER_SELECTED|EXTERNAL_STORAGE)'
+          if grep -q '^kathrika.gallery=true' android/gradle.properties; then want=4; else want=0; fi
+          has=$(grep -cE "$photos" permissions.txt || true)
+          [ "$has" = "$want" ] || { echo "The build asks for $has of the four rights to photos and videos, and it should be $want."; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
           path: kathrika/Kathrika-store-trial.apk
@@ -181,6 +187,17 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 3
+      # The way out for the day when Google says no to the app's own gallery is tried in every run: what a build without it would ask the phone for.
+      # No app is built from this, and it comes last because it throws the manifests of the builds above away
+      - name: Without the app's own gallery nothing asks for photos
+        working-directory: kathrika/android
+        run: |
+          rm -rf app/build/intermediates/*manifest*
+          ./gradlew :app:processReleaseManifest -Pkathrika.gallery=false --no-daemon -q
+          find app/build/intermediates -path '*manifest*' -name AndroidManifest.xml | tee "$RUNNER_TEMP/manifests.txt"
+          # first whether these are the app's finished manifests at all, or the look for the rights would find nothing and say nothing
+          xargs grep -l 'android.permission.INTERNET' < "$RUNNER_TEMP/manifests.txt" || { echo 'The finished manifest was not found.'; exit 1; }
+          if xargs grep -nE 'permission\.READ_(MEDIA_|EXTERNAL_STORAGE)' < "$RUNNER_TEMP/manifests.txt"; then echo 'A build without the gallery still asks for the above.'; exit 1; fi
 
   android-phone:
     name: Use the ${{ matrix.what }} on a simulated phone
