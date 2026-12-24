@@ -267,8 +267,9 @@ jobs:
             else ads=none; fi
           fi
           # The accurate model for Malayalam is tried with the test app alone: 201 MB from another site once a run is enough
+          # and so are the three ways of handing pictures to the encoder, which "Test this phone" leaves out by itself on a simulated phone
           accurate=; if [ "${{ matrix.apk }}" = Kathrika-test.apk ]; then accurate=1; fi
-          ADS=$ads VOICE=1 ACCURATE=$accurate node tests/phones/android.mjs "app/${{ matrix.apk }}" phone app/gallery.apk
+          ADS=$ads VOICE=1 ACCURATE=$accurate PACE=$accurate node tests/phones/android.mjs "app/${{ matrix.apk }}" phone app/gallery.apk
       - name: What the simulated phone itself says
         if: failure()
         run: |

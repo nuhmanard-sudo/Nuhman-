@@ -17,8 +17,8 @@ import { t } from '@/ui/i18n';
 import { measure, tooFar } from './compare';
 import { beepsIn, FPS, offBy, picturesIn, some, strip, testFilm } from './film';
 
-export type Step = 'looks' | 'film' | 'read';
-export interface Part { id: 'looks' | 'film' | 'pictures' | 'sound' | 'heat'; ok: boolean; /** For the screen: a number, or the name of a word. */ says: string; /** All of it, for the report. */ more: string; /** The same in numbers. */ n?: Record<string, number> }
+export type Step = 'looks' | 'film' | 'read' | 'pace';
+export interface Part { id: 'looks' | 'film' | 'pictures' | 'sound' | 'heat' | 'pace'; ok: boolean; /** For the screen: a number, or the name of a word. */ says: string; /** All of it, for the report. */ more: string; /** The same in numbers. */ n?: Record<string, number> }
 /** Without `took` it is still going on, or the app was closed in the middle of it. */
 export interface Trial { at: number; secs: number; step: Step; done: number; took?: number; parts: Part[] }
 
@@ -189,6 +189,25 @@ async function film(secs: number, on: (step: Step, done: number) => void, stop: 
   } finally { clearInterval(timer); behind?.end(); if (r) void letGo(r.blob); if (clip) void deleteAsset(clip); }
 }
 
+/**
+ * How many pictures a second reach this phone's encoder, in three ways (./handover). It only tells and is never wrong: a film is slow to make for another
+ * reason on every phone, and these numbers say which way the app should take here.
+ */
+async function pace(on: (done: number) => void, stop: AbortSignal): Promise<Part> {
+  try {
+    // Where a phone's graphics chip is only played by its processor, as on simulated phones, the numbers say nothing about a phone, and three more ways
+    // of using that chip are three more chances for a simulated one to fall over. There it is measured only where somebody asks for it, as the tests do
+    const asked = (() => { try { return localStorage.getItem('kathrika.trial.pace') === 'always'; } catch { return false; } })();
+    if (!asked && !(await import('@/engine/cut/gpu')).chip()) return { id: 'pace', ok: true, says: '–', more: 'not measured: the graphics chip of this phone is played by its processor' };
+    const x = await (await import('./handover')).handOver(on, stop);
+    return { id: 'pace', ok: true, says: x.says, more: x.text, n: x.n };
+  } catch (e) {
+    if (e instanceof Cancelled) throw e;
+    console.warn('the way to the encoder', e);
+    return { id: 'pace', ok: true, says: '', more: `could not be measured: ${(e as Error).message}` };
+  }
+}
+
 /** Goes through all of it. Where it is stands in `trial`, and also what came out. When it is stopped, the test before counts again. */
 export async function test(secs: number, stop: AbortSignal): Promise<void> {
   const was = trial.peek(), t0 = performance.now(), now: Trial = { at: Date.now(), secs, step: 'looks', done: 0, parts: [] }, sleep = await stayAwake();
@@ -199,6 +218,8 @@ export async function test(secs: number, stop: AbortSignal): Promise<void> {
     now.parts = [await looks((d) => on('looks', d), stop).catch((e): Part => { if (e instanceof Cancelled) throw e; console.warn('the looks', e); return { id: 'looks', ok: false, says: '', more: `stopped at ${Math.round(now.done * 100)} %: ${(e as Error).message}` }; })];
     on('film', 0);
     now.parts = [...now.parts, ...(await film(secs, on, stop))];
+    on('pace', 0);
+    now.parts = [...now.parts, await pace((d) => on('pace', d), stop)];
     keep({ ...now, took: (performance.now() - t0) / 1000 });
   } catch (e) { keep(was?.took === undefined ? null : was); if (!(e instanceof Cancelled)) throw e; } finally { sleep(); testing.value = false; }
 }
@@ -207,6 +228,6 @@ export async function test(secs: number, stop: AbortSignal): Promise<void> {
 export function trialFacts(): string[] {
   const x = trial.peek();
   if (!x) return [];
-  const where = `${Math.round(x.done * 100)} % of ${{ looks: 'the looks', film: `the film of ${x.secs} s`, read: 'reading the film back' }[x.step]}`;
+  const where = `${Math.round(x.done * 100)} % of ${{ looks: 'the looks', film: `the film of ${x.secs} s`, read: 'reading the film back', pace: 'measuring the way to the encoder' }[x.step]}`;
   return [...x.parts.map((p) => `  ${p.ok ? 'ok   ' : 'WRONG'}  ${p.id}: ${p.more}`), x.took === undefined ? (testing.peek() ? `  still going on, at ${where}` : `  WRONG  the app was closed at ${where}`) : `  all of it took ${x.took.toFixed(0)} s`];
 }

@@ -886,20 +886,24 @@ FLOWS.trial = async () => {
   check(/^Drawing every effect\s*\d+%/.test(await page.locator('.trl-n').innerText()) && (await kept())?.took === undefined, 'it says what it is doing', await page.locator('.trl-n').innerText());
   await u.press('Stop'); await page.waitForSelector('.trl-b .btn');
   check(await kept() === null && await u.count('.trl li, .trl-r', 0), 'stopped, it leaves nothing behind');
-  // all of it
+  // all of it. The way to the encoder is not measured where a graphics chip is only played, as it is here, unless that is asked for
+  await page.evaluate(() => localStorage.setItem('kathrika.trial.pace', 'always'));
   const t0 = Date.now();
   await page.locator('.trl-b .btn').first().click(); await page.waitForSelector('.trl-n');
   await page.waitForSelector('.trl-n >> text=Making the test video', { timeout: 300000 });
   check(await page.evaluate(() => window.told.some((o) => o.on && o.title === 'Making the test video')), 'the phone is told that a film is being made, so that it lets the app go on', JSON.stringify(await page.evaluate(() => window.told.slice(0, 2))));
   await page.waitForSelector('.trl-r', { timeout: 420000 }); await u.shot('after');
   const x = await kept(), l = await rows(), by = (id) => x.parts.find((p) => p.id === id), text = await page.locator('.rep pre').innerText();
-  check(await page.locator('.trl-r').innerText() === 'Everything that was tested is right.' && l.length === 5 && !l.some((r) => r.startsWith('WRONG')), 'at the end it says that all is right', `${l.join(' | ')} (${Math.round((Date.now() - t0) / 1000)} s)`);
+  check(await page.locator('.trl-r').innerText() === 'Everything that was tested is right.' && l.length === 6 && !l.some((r) => r.startsWith('WRONG')), 'at the end it says that all is right', `${l.join(' | ')} (${Math.round((Date.now() - t0) / 1000)} s)`);
   check(by('looks').n.all > 1500 && by('looks').n.close === by('looks').n.all && /^Effects, filters and text that are right \d+ \/ \d+$/.test(l[0]), 'every look was drawn, and is as it should be', by('looks').more);
   check(by('film').ok && /^A video of 00:16 was made in \d\d:\d\d$/.test(l[1]) && by('film').n.bytes > 3e6, 'a film was made, with the time it took', by('film').more);
   check(by('pictures').n.there === 480 && by('pictures').n.looked === 8 && by('pictures').n.right === 8 && by('pictures').n.colours < 16, 'its pictures are the ones that belong there, in their colours', by('pictures').more);
   check(by('sound').n.found === by('sound').n.beeps && by('sound').n.beeps >= 12 && by('sound').n.off < 10 && Math.abs(by('sound').n.long - 16) < 0.05, 'and its sound is where its pictures are', by('sound').more);
   check(l[4] === 'Warmth of the phone 31° → 37°' && /battery 31\.0° before, at most 37\.0°; the phone calls its warmth fine before, light at most; battery 79 % full, then 77 %; 2\.1 GB of 6\.0 GB memory free/.test(by('heat').more), 'it says how warm the phone became', by('heat').more);
-  check(/^Test of this phone, 20\d\d-.*\n {2}ok {5}looks: .*\n {2}ok {5}film: .*\n {2}ok {5}pictures: .*\n {2}ok {5}sound: .*\n {2}ok {5}heat: .*\n {2}all of it took \d+ s$/m.test(text), 'all of that stands in the report', text.slice(text.indexOf('Test of this phone')).slice(0, 300));
+  // how fast pictures get to the encoder, in three ways: it only tells, for the makers to choose the way films take on a phone. Here all three can be done
+  check(/^Pictures a second to the encoder, three ways \d+ · \d+ · \d+$/.test(l[5]) && by('pace').n.today > 1 && by('pace').n.handed > 1 && by('pace').n.colours > 1 && /^pictures of 1080 x 1920 to the encoder \(\S+\): [\d.]+ a second as films are made today; [\d.]+ a second with the picture handed over and not copied; [\d.]+ a second in the encoder's own colours/.test(by('pace').more), 'it measures three ways of handing pictures to the encoder', by('pace').more);
+  check(/; [\d.]+ pictures a second; of each [\d.]+ ms for the clips, [\d.]+ to draw, [\d.]+ off the chip, [\d.]+ at the encoder, [\d.]+ for the sound; clips: avc 1080x1920, decoded/.test(by('film').more), 'and says where the time of the film went, and how its clip was read', by('film').more);
+  check(/^Test of this phone, 20\d\d-.*\n {2}ok {5}looks: .*\n {2}ok {5}film: .*\n {2}ok {5}pictures: .*\n {2}ok {5}sound: .*\n {2}ok {5}heat: .*\n {2}ok {5}pace: .*\n {2}all of it took \d+ s$/m.test(text), 'all of that stands in the report', text.slice(text.indexOf('Test of this phone')).slice(0, 300));
   check(await page.evaluate(() => window.told.at(-1).on === false) && await page.evaluate(async () => { const a = await import('/src/engine/media/assets.ts'), f = await import('/src/engine/export/filmFile.ts'); return a.assets.value.size + (await f.clearFilms(0) ?? 0); }) === 0, 'nothing of the test stays on the phone');
   // iPhones before iOS 26 cannot decode sound piece by piece: there every stretch is decoded as a small file of its own
   const heard = await page.evaluate(async () => {

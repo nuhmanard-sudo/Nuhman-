@@ -633,6 +633,9 @@ export async function use(u) {
   await part('a test of the phone by the app itself', home, async () => {
     await open('.page.set', '.quick button', 'Settings'); await open('.trl-b .btn', '.li', 'Test this phone'); await u.shot('test');
     const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`, now = () => u.run(() => (document.querySelector('.trl-n')?.innerText ?? '').replace(/\s+/g, ' ')).catch((e) => `no answer: ${e.message.slice(0, 80)}`);
+    // The three ways to the encoder are measured on a real phone by themselves. On a simulated one only where whoever starts the test asks for it
+    // (PACE=1): its numbers say nothing, and it is tried there once to see that the ways themselves do not break a web view
+    if (u.pace) await u.run(() => { try { localStorage.setItem('kathrika.trial.pace', 'always'); } catch { /* then it is left out */ } });
     await u.tap('.trl-b .btn', 'Short test'); await u.until(there, '.trl-n', 20000).catch(() => {});
     for (let told = Date.now(), was = ''; Date.now() - t0 < 1500000; await sleep(3000)) {
       const says = await now();
