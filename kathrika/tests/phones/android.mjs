@@ -49,8 +49,18 @@ async function attach() {
   }
   throw new Error('the page inside the app cannot be reached');
 }
+/** The page stood still the last time it was asked. After that it gets little time, or a page that has stopped for good would cost minutes at every step. */
+let stood = false;
+/**
+ * Asks the page. A page that stands still gives no answer at all, and without a limit the test would wait until the machine ends it, an hour later and
+ * without a word: once the page of a store build stopped while it drew its first effects. No question of this test takes five minutes.
+ */
 async function run(f, ...a) {
-  const r = await send('Runtime.evaluate', { expression: `(${f})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, userGesture: true });
+  const limit = stood ? 10000 : 300000, asked = send('Runtime.evaluate', { expression: `(${f})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, userGesture: true });
+  let over;
+  const r = await Promise.race([asked, new Promise((ok) => { over = setTimeout(ok, limit, null); })]).finally(() => clearTimeout(over));
+  if (!r) { stood = true; asked.catch(() => {}); throw new Error(`the page gave no answer in ${limit / 1000} s: it stands still`); }
+  stood = false;
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
   return r.result.value;
 }
