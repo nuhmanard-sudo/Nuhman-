@@ -21,6 +21,20 @@ export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filte
  * Listens to everything that may be speech and writes it down in lines, each at the moment it is said in the film. `on` hears how far it is, and how many
  * lines there are so far. Clips that play faster or slower are understood from their sound as it was recorded.
  */
+/**
+ * The sides to listen to: both as one, or the louder one alone where they take each other away. That is one voice whose two sides were recorded the wrong
+ * way round to each other: as one it would be silence, although the film plays it.
+ */
+function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number): readonly Int16Array[] {
+  if (ch.length < 2) return ch;
+  const a = Math.max(0, Math.floor(from * sr)), b = Math.min(ch[0].length, Math.ceil(to * sr)), each = ch.map(() => 0);
+  let both = 0;
+  for (let p = a; p < b; p += 2) { let v = 0; ch.forEach((c, k) => { v += c[p]; each[k] += c[p] * c[p]; }); both += v * v; }
+  const top = each.indexOf(Math.max(...each));
+  // one side beside a silent one gives as much as that side alone; less than half of that only where the sides work against each other
+  return both < each[top] / 2 ? [ch[top]] : ch;
+}
+
 export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number }> {
   const jobs: { i: Speaker; pcm: Awaited<ReturnType<typeof ensurePcm>>; ps: [number, number][] }[] = [];
   for (const i of speakers(p)) {
@@ -37,7 +51,7 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     const at = (s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) - i.in < s) a = m; else b = m; } return i.start + (a + b) / 2; };
     const words: Word[] = [];
     for (const [a, b] of ps) {
-      const heard = await l.hear(to16k(pcm.ch, pcm.sr, i.in + a, i.in + b, pcm.gain ?? 1), english).catch((e: unknown) => { throw stop.aborted ? new Cancelled() : e; });
+      const heard = await l.hear(to16k(sidesOf(pcm.ch, pcm.sr, i.in + a, i.in + b), pcm.sr, i.in + a, i.in + b, pcm.gain ?? 1), english).catch((e: unknown) => { throw stop.aborted ? new Cancelled() : e; });
       if (stop.aborted) throw new Cancelled();
       // Koyal ends everything it hears with a full stop, also a piece that was cut in the middle of a sentence. A line of captions needs none at its end
       const last = heard.at(-1);

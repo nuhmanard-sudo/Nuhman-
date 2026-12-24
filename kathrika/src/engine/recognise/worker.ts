@@ -39,7 +39,14 @@ async function start(r: Extract<Ask, { op: 'start' }>) {
 async function hear(wav: Float32Array, english: boolean): Promise<Word[]> {
   const secs = wav.length / RATE;
   // the package's own way with a model that goes round takes away everything after a word that comes three times, also what was really said
-  if (shruti) return spread(unstuck((await shruti.transcribe(wav, { language: english ? 'en' : 'ml', beams: 1, loops: 'off' })).text), 0, secs);
+  if (shruti) {
+    const r = await shruti.transcribe(wav, { language: english ? 'en' : 'ml', beams: 1, loops: 'off' });
+    // A model that goes round often writes until it has no room left: 12 pieces of words for every second and 8 more (`cap` in the package's _transcribe).
+    // Then four turns at the end are its own doing. Where it ended by itself, somebody may have said a word four times ("no no no no"), so only six
+    // turns or more are taken down: for hummed notes and a siren it wrote seven to fifteen and ended by itself
+    const full = r.tokens.length >= Math.floor(Math.min(shruti.cfg.max_tokens - 2, secs * 12 + 8));
+    return spread(unstuck(r.text, full ? 4 : 6), 0, secs);
+  }
   const m = koyal!;
   const f = await m.pre.run({ waveforms: new T('float32', wav, [1, wav.length]), waveforms_lens: new T('int64', BigInt64Array.from([BigInt(wav.length)]), [1]) });
   const e = await m.enc.run({ audio_signal: f.features, length: f.features_lens });

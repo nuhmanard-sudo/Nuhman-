@@ -1,7 +1,7 @@
 /**
  * The models that turn speech into text on the phone itself. Neither comes with the app: the one that somebody chooses is fetched once and kept.
  * Measured on the 400 Malayalam test recordings of FLEURS (CC BY 4.0), marks left out: Koyal gets 17 % of the words and 4 % of the letters wrong,
- * Shruti 36 % and 17 %. Whisper, which most apps use, is no use for Malayalam.
+ * Shruti 35 % and 16 %. Whisper, which most apps use, is no use for Malayalam.
  */
 export type ModelId = 'koyal' | 'shruti';
 export interface ModelFile { name: string; bytes: number; sha256: string }

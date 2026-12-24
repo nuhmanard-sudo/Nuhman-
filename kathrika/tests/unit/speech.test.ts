@@ -85,6 +85,12 @@ describe('words and lines', () => {
     expect(unstuck(`so we need${' to be able'.repeat(17)} to be`)).toBe('so we need to be able');
     expect(unstuck(`n${'air'.repeat(103)}`)).toBe('nair');
     expect(unstuck(`ഇന്ന് ${'അനുവദിക്കും'.repeat(12)}`)).toBe('ഇന്ന് അനുവദിക്കും'); // a whole word that goes round inside one endless word
+    // Where the model ended by itself, six turns are asked for: what people say four times stays, what the model wrote for hummed notes does not
+    expect(unstuck('she said no no no no', 6)).toBe('she said no no no no');
+    expect(unstuck('ഹലോ ഹലോ ഹലോ ഹലോ', 6)).toBe('ഹലോ ഹലോ ഹലോ ഹലോ');
+    expect(unstuck(`${'ഇങ്ങനെ '.repeat(15)}`.trim(), 6)).toBe('ഇങ്ങനെ');
+    expect(unstuck(`we have${' a nine'.repeat(9)}`, 6)).toBe('we have a nine');
+    expect(unstuck('palapa palapa palapa palapa palapa palapa palapa', 6)).toBe('palapa');
     expect(unstuck(`${'ശിം'.repeat(34)}ശി`)).toBe('ശിം');
     expect(unstuck(`${'പാപ്'.repeat(51)}പ\uFFFD`)).toBe('പാപ്');
     expect(unstuck('ഇന്ന് നല്ല നേരേ നേരേ നേരേ നേരേ')).toBe('ഇന്ന് നല്ല നേരേ');

@@ -7,7 +7,7 @@ import { Cancelled, NoRoom } from '@/engine/stop';
 import { db, roomFor } from '@/lib/db';
 import { ownFile } from '@/lib/own';
 import { sha256Of } from '@/lib/sha256';
-import { fetchFile, isIOS, NetError, stayAwake } from '@/platform';
+import { fetchFile, isIOS, native, NetError, stayAwake } from '@/platform';
 import { setCaptions } from './actions';
 import { soundError } from './listen';
 import { project, say, thePlayer } from './state';
@@ -55,7 +55,9 @@ async function filesOf(m: ModelId, tell: (done: number) => void, s: AbortSignal)
   // What is fetched has to be kept, and the storage keeps a big file only while much room stays free behind it (`roomFor` in db.ts). A phone without that room
   // is told so before anything is fetched: it would all come in vain, and again at every try
   const kept = await Promise.all(model.files.map((f) => db.get<Blob>('blobs', key(m, f.name)).catch(() => undefined))), lack = model.files.filter((f, k) => kept[k]?.size !== f.bytes);
-  if (!(await roomFor(lack.map((f) => f.bytes)))) throw new NoRoom();
+  // on Android a download lies in files of the web view while it is summed and stored: the biggest one is on the phone twice for that time
+  const sizes = lack.map((f) => f.bytes);
+  if (!(await roomFor(native() === 'android' ? [...sizes, Math.max(0, ...sizes)] : sizes))) throw new NoRoom();
   let had = 0;
   for (const f of model.files) {
     let b = await db.get<Blob>('blobs', key(m, f.name)).catch(() => undefined);
@@ -88,12 +90,15 @@ export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
     if (s.aborted) throw new Cancelled();
     const files = await filesOf(m, (done) => { hearing.value = { step: 'get', done, lines: 0 }; }, s);
     void lookForModels();
+    // all that is waited for comes before the worker is made: Stop meanwhile ends the run here, and nothing is waited for between this look and the worker's first order
+    const pre = m === 'koyal' ? await ownFile('speech/nemo80.onnx') : undefined;
+    if (s.aborted) throw new Cancelled();
     hearing.value = { step: 'load', done: 0, lines: 0 };
     // A model needs much memory, and a phone that runs short of it ends the page without a word. What stands here then is all that the report of a
-    // problem can say about it; a run that ends writes its own line over this one
+    // problem can say about it; a run that ends, or is stopped, writes its own line over this one
     noteRun(`${m}: not ended. The app was closed, or the phone closed it, while the model was being loaded`);
     mine = listener = new Listener();
-    await mine.start(m, files, m === 'koyal' ? await ownFile('speech/nemo80.onnx') : undefined);
+    await mine.start(m, files, pre);
     if (s.aborted) throw new Cancelled();
     hearing.value = { step: 'hear', done: 0, lines: 0 };
     noteRun(`${m}: not ended. The app was closed, or the phone closed it, while the model listened`);
@@ -105,7 +110,7 @@ export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
     setCaptions(cues);
     return true;
   } catch (e) {
-    if (e instanceof Cancelled || s.aborted) return false;
+    if (e instanceof Cancelled || s.aborted) { if (mine) noteRun(`${m}: stopped after ${since()} s while ${hearing.peek()?.step ?? '?'}`); return false; }
     // a network that fails is trouble of the world outside and no fault of the app: the person is told, the report keeps it, and that is all
     if (!(e instanceof NetError)) console.error(e);
     // with the name of the fault where it has one of its own: a browser that has no room for a file says nothing but that

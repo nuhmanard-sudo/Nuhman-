@@ -85,6 +85,10 @@ describe('a file that the phone\'s own downloader fetches', () => {
       ['the length is not known', (o) => piece(o, '*')], ['no word about the piece', (o) => ({ ...piece(o), headers: {} })], ['the first piece again and again', () => piece({ headers: { Range: 'bytes=0-' } })],
       ['an empty piece', (o, n) => (n < 3 ? piece(o) : { ...piece(o), data: '' })], ['more bytes than the file is said to have', (o) => piece(o, 70000)],
       ['another file from the third piece on', (o, n) => (n < 3 ? piece(o) : { ...piece(o, file.length + 9), data: b64(new Uint8Array(65536)) })],
+      // each of these three is refused by a check of its own: where a piece begins, a total that changes, and an answer that is no file at all
+      ['the third piece in place of the second', (o, n) => piece(n === 2 ? { headers: { Range: 'bytes=131072-' } } : o)],
+      ['a file that ends where the third piece ends', (o, n) => (n < 3 ? piece(o) : piece(o, 196608))],
+      ['a redirect that was not followed', () => ({ status: 302, headers: {}, data: '' })],
     ];
     for (const [what, answer] of odd) { phone(answer); expect(await come(), what).toBe('gone'); }
   });
