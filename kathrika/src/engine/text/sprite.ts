@@ -280,8 +280,10 @@ function plateShapes(L: Layout, st: TextStyle): Plate[] {
           c.closePath();
         }
         c.restore();
+        // with a border each line is finished on its own: its ground hides the border of the one above it, also where it is translucent
+        if (b.border) { c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.fill(); c.globalCompositeOperation = 'source-over'; fill(c); c.beginPath(); }
       }
-      fill(c);
+      if (!b.border) fill(c);
     },
   }];
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keptIn, type Kept } from '@/ml/manglish';
 import { isCode, loadWords, pieceOf, takePaste, takePiece, wordsIn } from '@/ui/malayalam';
 import { toast } from '@/ui/state';
 
@@ -6,21 +7,25 @@ import { toast } from '@/ui/state';
 function field(start: string) {
   const at = start.indexOf('|'), el = { value: start.replace('|', ''), selectionStart: at, selectionEnd: at, isConnected: true, setSelectionRange(a: number, b: number) { el.selectionStart = a; el.selectionEnd = b; } };
   vi.stubGlobal('document', { baseURI: 'http://x/', activeElement: el });
-  let text = el.value;
+  let text = el.value, kept: Kept = [];
+  const keep = (v: string, end: number, pasted = false) => { kept = keptIn(kept, text, v, end, pasted); text = v; };
   return {
     /** What is kept of the text, which goes on when the field is closed. */
     text: () => text,
+    /** Its words in English letters that were not pasted, and so become Malayalam with Manglish. */
+    typed: () => [...text.matchAll(/[A-Za-z]+/g)].filter((m) => !kept.some(([a, b]) => a < m.index + m[0].length && b > m.index)).map((m) => m[0]),
     shows: () => (el.isConnected ? `${el.value.slice(0, el.selectionStart)}|${el.value.slice(el.selectionStart)}` : 'closed'),
-    type(s: string) { const a = el.selectionStart; text = el.value = el.value.slice(0, a) + s + el.value.slice(a); el.setSelectionRange(a + s.length, a + s.length); },
+    /** Types at the caret, `cut` letters in front of it are deleted first. */
+    type(s: string, cut = 0) { const a = el.selectionStart, c = a - cut + s.length; el.value = el.value.slice(0, a - cut) + s + el.value.slice(a); el.setSelectionRange(c, c); keep(el.value, c); },
     go: (n: number) => el.setSelectionRange(n, n),
     close() { el.isConnected = false; },
-    paste: (s: string) => takePaste({ clipboardData: { getData: () => s }, currentTarget: el, preventDefault() {} } as unknown as ClipboardEvent, () => text, (v) => { text = v; }),
+    paste: (s: string) => takePaste({ clipboardData: { getData: () => s }, currentTarget: el, preventDefault() {} } as unknown as ClipboardEvent, () => text, (v, c, end = c) => keep(v, end, true)),
     /** A keyboard puts `s` in the place of what is chosen, up to `end`, and the page hears of it afterwards. */
     comes(s: string, { end = el.selectionStart, ...how }: { end?: number; data?: string | null; inputType?: string; isComposing?: boolean } = {}) {
       const was = text, a = el.selectionStart, e = { currentTarget: el, inputType: 'insertText', isComposing: false, data: s, ...how } as unknown as InputEvent;
-      text = el.value = was.slice(0, a) + s + was.slice(end); el.setSelectionRange(a + s.length, a + s.length);
+      el.value = was.slice(0, a) + s + was.slice(end); el.setSelectionRange(a + s.length, a + s.length); keep(el.value, a + s.length);
       const p = pieceOf(e, was);
-      return { p, code: isCode(p), done: takePiece(e, p, () => text, (v) => { text = v; }) };
+      return { p, code: isCode(p), done: takePiece(e, p, () => text, (v, c, end) => keep(v, end, true)) };
     },
   };
 }
@@ -98,6 +103,23 @@ describe('pasted text', () => {
   it('leaves lines with their times alone: they are looked at when they become captions', async () => {
     words();
     const f = field('|'); await f.paste('1\n00:00:01,000 --> 00:00:02,000\nFsâ tIcfw F{X kpµcw\n'); expect(f.shows()).toMatch(/Fsâ tIcfw F\{X kpµcw\n\|$/); expect(toast.value).toBeNull();
+  });
+  it('is found again when something in front of it has changed', async () => {
+    words();
+    const a = field('|'), one = a.paste('Fsâ hoSv'); a.type('\n'); await Promise.all([one, a.paste(CODE)]);
+    expect(a.shows()).toBe(`എന്റെ വീട്\n${ML}|`);
+    const b = field('Old |'), two = b.paste(CODE); b.go(4); b.type('', 4); await two;
+    expect(b.shows()).toBe(`|${ML}`);
+    // the same words stand there twice, and only the pasted ones go back
+    const c = field(`${ML}, |`); await c.paste(CODE); c.go(0); c.type('My '); toast.value!.action!.run();
+    expect(c.shows()).toBe(`My |${ML}, ${CODE}`);
+  });
+  it('ends where it ended, whatever comes behind it before it turns into Malayalam', async () => {
+    words();
+    const a = field('|'), done = a.paste(CODE); a.type(' ente '); await Promise.all([done, a.paste('Happy Onam')]);
+    expect([a.shows(), a.typed()]).toEqual([`${ML} ente Happy Onam|`, ['ente']]);
+    toast.value!.action!.run();
+    expect([a.shows(), a.typed()]).toEqual([`${CODE} ente Happy Onam|`, ['ente']]);
   });
   it('has the line ends of a field', async () => {
     const a = field('|'); await a.paste('one\r\ntwo\r');

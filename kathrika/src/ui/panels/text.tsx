@@ -92,9 +92,10 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. */
   const typed = (w: string, a: number) => !english.current.has(w) && !kept.current.some(([x, y]) => x < a + w.length && y > a);
 
-  const note = (v: string, c: number, pasted = false) => { kept.current = keptIn(kept.current, raw.peek(), v, c, pasted); raw.value = v; caret.value = c; };
-  const push = (v: string, c: number, pasted = false) => {
-    note(v, c, pasted);
+  /** `end`: where what is new ends, which is not at the caret when a pasted piece is exchanged later. */
+  const note = (v: string, c: number, pasted = false, end = c) => { kept.current = keptIn(kept.current, raw.peek(), v, end, pasted); raw.value = v; caret.value = c; };
+  const push = (v: string, c: number, pasted = false, end = c) => {
+    note(v, c, pasted, end);
     let shown = v;
     if (mode.peek() === 'manglish') { const w = /[A-Za-z]+$/.exec(v.slice(0, c))?.[0]; if (w && typed(w, c - w.length)) { const best = manglish(w, 1)[0]; if (best) shown = v.slice(0, c - w.length) + best + v.slice(c); } }
     sent.current = shown;
@@ -105,7 +106,7 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   const insert = (s: string, cut = 0) => { const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, from = a === b ? Math.max(0, a - cut) : a; if (document.activeElement !== el) el.focus({ preventScroll: true }); put(el.value.slice(0, from) + s + el.value.slice(b), from + s.length); reveal(el); };
   const back = () => { const el = ta.current!; insert('', lastUnits(el.value.slice(0, el.selectionStart))); };
   // for what comes in one piece and may be FML code
-  const here = () => ta.current?.value ?? now(), given = (v: string, c: number) => push(v, c, true);
+  const here = () => ta.current?.value ?? now(), given = (v: string, c: number, end: number) => push(v, c, true, end);
   const input = (e: InputEvent) => {
     const el = e.currentTarget as HTMLTextAreaElement, piece = pieceOf(e, raw.peek());
     let v = el.value, c = el.selectionStart;

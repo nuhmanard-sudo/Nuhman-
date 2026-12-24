@@ -60,7 +60,7 @@ const ARABIC = /[\u0620-\u065F\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF\u0750
 const WHOLE = /[\u0700-\u074F\u07CA-\u07FF\u0840-\u085F\u1800-\u18AF\uFB50-\uFDFF\uFE70-\uFEFC]/;
 /** A consonant that is written into the next one: the sign that says so, at the end of a letter. */
 const STACKS = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0C4D\u0CCD\u1039\u17D2\u1A60\u1B44\uA9C0]\u200D?$|\u0DCA\u200D$/;
-const ALLAH = /^\u0644[\u064B-\u0652\u0670]*\u0644[\u064B-\u0652\u0670]*\u0647/;
+const ALLAH = /^\u0644[\u064B-\u0652\u0670]*\u0644[\u064B-\u0652\u0670]*[\u0647\u06C1]/; // Urdu has its own letter for the h
 const INDIC = /^[\u0900-\u0DFF\u1000-\u109F\u1780-\u17FF\u1A20-\u1AAF\u1B00-\u1B7F\uA980-\uA9DF]/;
 
 /**

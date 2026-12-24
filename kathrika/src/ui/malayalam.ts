@@ -52,23 +52,26 @@ export const fromPasted = async (text: string): Promise<string | null> => (mayBe
 
 type Field = HTMLTextAreaElement | HTMLInputElement;
 type Now = () => string | undefined;
-type Put = (v: string, caret: number) => void;
+type Put = (v: string, caret: number, end: number) => void;
 /** Lines with their times. Their code is looked for when they become captions. */
 const TIMED = /-->|\[\d+:\d+/;
 const oneEnd = (s: string) => s.replace(/\r\n?/g, '\n'); // a field knows only this line end
-const writer = (el: Field, put: Put): Put => (v, c) => { if (el.isConnected) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); } put(v, c); };
+const writer = (el: Field, put: Put) => (v: string, c: number, end = c) => { if (el.isConnected) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); } put(v, c, end); };
 
 /**
  * A piece `s` that has just come into a field, at `a`. If it proves to be FML code, which can take until the word list is here, it is exchanged
- * for Malayalam, as long as it still stands at its place. `now` tells the text as it is, also when the field is closed by then; `put` keeps a new one.
+ * for Malayalam, as long as nobody has changed it. `now` tells the text as it is, also when the field is closed by then; `put` keeps a new one,
+ * in which the piece goes up to `end`.
  */
 async function exchange(el: Field, a: number, s: string, now: Now, put: Put): Promise<void> {
   const ml = TIMED.test(s) ? null : await fromPasted(s);
   if (!ml) return;
   const swap = (from: string, to: string) => {
-    const v = now(), b = a + from.length, c = el.selectionEnd ?? 0;
-    if (!v?.startsWith(from, a)) return false;
-    writer(el, put)(v.slice(0, a) + to + v.slice(b), c >= b ? c + to.length - from.length : Math.min(c, a + to.length));
+    const v = now() ?? '', l = v.lastIndexOf(from, a), r = v.indexOf(from, a), c = el.selectionEnd ?? 0;
+    if (l < 0 && r < 0) return false;
+    a = l < 0 || (r >= 0 && r - a < a - l) ? r : l; // the nearest one: what stands in front of it may have become longer or shorter
+    const b = a + from.length, end = a + to.length;
+    writer(el, put)(v.slice(0, a) + to + v.slice(b), c >= b ? c + to.length - from.length : Math.min(c, end), end);
     return true;
   };
   if (swap(s, ml)) say('fml_found', { label: t('keep_code'), run: () => void swap(ml, s) });

@@ -143,9 +143,11 @@ FLOWS.edit = async () => {
   // letters that are already waiting while the page is still busy with the one before
   await wipe(); await Promise.all([...'ente keralam '].map((k) => page.keyboard.press(k === ' ' ? 'Space' : k))); await u.wait(500);
   check((await words())?.trim() === 'എന്റെ കേരളം', 'also when somebody types faster than the phone can draw', await words());
-  const paste = async (t) => { await field.evaluate((el, t) => { const d = new DataTransfer(); d.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, t); await u.wait(500); };
+  const paste = async (t, typed) => { await field.evaluate((el, [t, typed]) => { const d = new DataTransfer(); d.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); if (typed) { el.setRangeText(typed, el.selectionStart, el.selectionEnd, 'end'); el.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true })); } }, [t, typed]); await u.wait(500); };
   await wipe(); await paste('www.youtube.com');
   check(await words() === 'www.youtube.com', 'but not those that are pasted', await words());
+  await wipe(); await paste('tIcfw FsâtIcfw', ' ente');
+  check(await words() === 'കേരളം എന്റെകേരളം എന്റെ', 'and what is typed behind pasted FML code before that is Malayalam does not count as pasted', await words());
   await wipe(); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').click();
   await page.keyboard.insertText('നമസ്കാരം'); await u.wait(150);
   check(await words() === 'നമസ്കാരം', 'the phone keyboard writes straight in', await words());

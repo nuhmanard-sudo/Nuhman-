@@ -26,6 +26,27 @@ const lay = (s: string, d: Partial<TextStyle> = {}, marks?: Mark[]) => layoutTex
 const draw = (s: string, d: Partial<TextStyle> = {}, unit: Unit = 'word', marks?: Mark[]) => { const L = lay(s, d, marks); return { L, ...buildSprite(L, style(d), unit, 1, undefined, marks) }; };
 const upper = (L: { h: number }, p: Cell) => p.cy + L.h / 2 - p.h / 2, lower = (L: { h: number }, p: Cell) => p.cy + L.h / 2 + p.h / 2;
 
+/** The rectangles that `draw` paints or outlines, from top to bottom, and what lies at a point, the undermost first. */
+function drawn(draw: () => void) {
+  type Rect = [x: number, y: number, w: number, h: number];
+  let from = [0, 0], path: Rect[] = [];
+  const held: number[][] = [], all: { what: string; path: Rect[]; e: number }[] = [];
+  const note = (what: string) => () => { all.push({ what: pen.globalCompositeOperation === 'destination-out' ? 'hole' : what, path, e: (pen.lineWidth as number) / 2 }); };
+  const tools = {
+    save: () => held.push(from), restore: () => { from = held.pop()!; }, translate: (x: number, y: number) => { from = [from[0] + x, from[1] + y]; },
+    beginPath: () => { path = []; }, roundRect: (...[x, y, w, h]: Rect) => { path.push([from[0] + x, from[1] + y, w, h]); }, fill: note('ground'), stroke: note('border'),
+  };
+  Object.assign(pen, tools);
+  try { draw(); } finally { for (const k in tools) delete pen[k]; }
+  return {
+    rects: [...new Map(all.flatMap((d) => d.path).map((r) => [r[1], r])).values()].sort((a, b) => a[1] - b[1]),
+    at: (x: number, y: number) => all.reduce<string[]>((l, { what, path, e }) => {
+      const within = ([a, b, w, h]: Rect, d: number) => x > a - d && x < a + w + d && y > b - d && y < b + h + d;
+      return !path.some((r) => (what === 'border' ? within(r, e) && !within(r, -e) : within(r, 0))) ? l : what === 'hole' ? [] : [...l, what];
+    }, []),
+  };
+}
+
 describe('letters that are drawn one by one', () => {
   it('stand where the whole word has them', () => {
     for (const s of ['Today', 'WAVAY', 'TTo AVA']) {
@@ -64,6 +85,18 @@ describe('the ground behind words', () => {
     const { L, plates } = draw('പൂരം\nകേരളം\nപൂരം', bg());
     expect(plates).toHaveLength(1);
     expect(upper(L, plates[0])).toBeLessThan(0); expect(lower(L, plates[0])).toBeGreaterThan(L.lines[2].y + L.px * 0.5);
+  });
+  it('hides the border of the line above it, and is as dark where two lines meet as anywhere else', () => {
+    for (const border of [undefined, '#ffffff']) {
+      const { rects, at } = drawn(() => draw('കേരളം\nപൂരം കേരളം\nകേരളം', bg({ py: 0.3, border }))), mid = rects[0][0] + rects[0][2] / 2;
+      expect(rects).toHaveLength(3);
+      if (border) for (const [, y] of rects) expect(at(mid, y).at(-1)).toBe('border');
+      for (const n of [1, 2]) {
+        const top = rects[n][1], foot = rects[n - 1][1] + rects[n - 1][3]; // of the line above
+        expect(top).toBeLessThan(foot);
+        expect([at(mid, (top + foot) / 2), at(mid, foot)]).toEqual([['ground'], ['ground']]);
+      }
+    }
   });
   it('goes down as far behind all marked words of a line', () => {
     const { L, plates: [a, b, c] } = draw('പൂരം കേരളം\nകേരളം', {}, 'word', [{ a: 0, b: 1, bg: '#ff0000' }, { a: 1, b: 2, bg: '#0000ff' }, { a: 2, b: 3, bg: '#ff0000' }]);

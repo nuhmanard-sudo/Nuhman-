@@ -43,7 +43,7 @@ describe('what may move on its own', () => {
   it('keeps the marks over Arabic letters with them', () => expect(of('بِسْمِ')).toEqual(['بِسْمِ']));
   it('keeps الله whole, for which fonts have a sign of its own', () => {
     expect(pieces('الله')).toEqual([{ s: 'الله', n: 4 }]);
-    for (const [s, l] of [['عبدالله', ['عبد', 'الله']], ['بالله', ['بالله']], ['ٱللَّهِ', ['ٱللَّهِ']], ['لله', ['لله']], ['اللون', ['ا', 'للو', 'ن']]] as const) expect(of(s)).toEqual(l);
+    for (const [s, l] of [['عبدالله', ['عبد', 'الله']], ['بالله', ['بالله']], ['ٱللَّهِ', ['ٱللَّهِ']], ['اللہ', ['اللہ']], ['ماشاءاللہ', ['ما', 'شا', 'ء', 'اللہ']], ['لله', ['لله']], ['اللون', ['ا', 'للو', 'ن']]] as const) expect(of(s)).toEqual(l);
   });
   it('takes Hebrew and Malayalam apart by letters', () => {
     expect(of('שלום')).toEqual(['ש', 'ל', 'ו', 'ם']);
