@@ -286,6 +286,7 @@ without internet, and it updates itself the next time it is opened with a connec
 | Installing and working offline (web) | `public/manifest.webmanifest`, `public/sw.js`; checked by `node tests/e2e/offline.mjs` |
 | The test apps on GitHub | `../.github/workflows/kathrika-apps.yml` (Android), `../.github/workflows/kathrika-iphone.yml` |
 | Using the finished Android app on a phone, step by step | `node tests/phones/android.mjs <app.apk> <folder for pictures> [gallery.apk]` |
+| Switching the simulated Android phone on for that, and waiting until it is up | `bash tests/phones/emulator.sh [fresh]` (needs `adb`, `emulator` and a phone named `phone`, as the workflow makes one; `fresh`: as it came from the factory). On GitHub the simulated phone's own program falls over now and then in the middle of heavy drawing: then, and only then, the workflow runs the whole test once more on a fresh one |
 | A gallery for a simulated phone, which has none of a phone maker's: the app is to find it and ask it for photos and videos | `sh tests/phones/gallery/build.sh <gallery.apk>` (needs `ANDROID_HOME` and a JDK, no Gradle) |
 | The app's search for the phone's gallery, on played phones of many makers (Samsung, Xiaomi, Oppo, a phone with Google Photos alone …), and what it makes of galleries that answer oddly or cannot be opened | `sh tests/android/run.sh <android-all.jar>` (needs a JDK; the jar is `org.robolectric:android-all` from Maven) |
 | The same on a simulated iPhone, on a Mac | `node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures>` |
@@ -294,5 +295,8 @@ without internet, and it updates itself the next time it is opened with a connec
 `icons.mjs` and `offline.mjs` need Playwright with its Chromium browser. `android.mjs` needs `adb` and `ffmpeg`,
 `iphone.mjs` needs Xcode and a running [Appium](https://appium.io) with its driver for iPhones. The last part of `android.mjs`, which fills the phone
 to the brim to see that the projects stay, runs on a simulated phone only: on a real one it would take the room from every other app for minutes
-(`FULL=1` asks for it there too). Both ask the app what ads the build has: one without ad numbers must show none and keep no room for one. On GitHub both run on simulated phones after every
+(`FULL=1` asks for it there too). More switches of `android.mjs`, all off unless set to 1: `VOICE` (the clip must have its voice, for the captions from
+speech), `ACCURATE` (also the accurate model for Malayalam: 201 MB to fetch), `PACE` ("Test this phone" measures its ways to the encoder on a simulated
+phone too) and `SIDE` ("Test this phone" writes its film with the pictures on their side, see the README on how fast a film is made); `ADS=small` or
+`ADS=none` says what ads the build is meant to have. Both ask the app what ads the build has: one without ad numbers must show none and keep no room for one. On GitHub both run on simulated phones after every
 change. Their pictures are kept under **Artifacts** as `kathrika-android-phone` and `kathrika-iphone-phone`.
