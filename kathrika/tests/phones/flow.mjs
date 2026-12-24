@@ -97,6 +97,23 @@ const ENCODES = async (w, h, bitrate) => {
 };
 /** In the page: how large the files are in which the app keeps longer films while they are made and looked at. */
 const KEPT = async () => { try { const l = []; for await (const f of (await (await navigator.storage.getDirectory()).getDirectoryHandle('films')).values()) l.push((await f.getFile()).size); return l; } catch (e) { return String(e); } };
+/** In the page: what can be done with such a file, step by step and in the way of src/engine/export/filmFile.ts, for a phone on which no film gets one. */
+const FILES = async () => {
+  const l = [], t0 = performance.now(), note = (x) => l.push(`${x} (${Math.round(performance.now() - t0)} ms)`), wish = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  try {
+    const { quota, usage } = (await navigator.storage.estimate?.()) ?? {}; note(`${Math.round(usage / 1e6)} of ${Math.round(quota / 1e6)} MB used`);
+    const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('tried', { create: true }), f = await d.getFileHandle('one', { create: true }); note(`a file, writable ${typeof f.createWritable}`);
+    if (f.createWritable) { const w = await f.createWritable(); await w.write('1'); await w.close(); note('written'); }
+    const file = await f.getFile(); note(`it says "${await file.text()}"`);
+    const open = indexedDB.open('tried', 1); open.onupgradeneeded = () => open.result.createObjectStore('s');
+    const b = await wish(open), s = (how) => b.transaction('s', how).objectStore('s');
+    await wish(s('readwrite').put(file, 'one')); note('stored elsewhere');
+    await d.removeEntry('one'); note('the file is gone');
+    note(`what was stored says "${await (await wish(s('readonly').get('one'))).text()}"`);
+    b.close(); indexedDB.deleteDatabase('tried');
+  } catch (e) { note(`${e?.name}: ${e?.message}`); }
+  return l.join(', ');
+};
 /** In the page: keeps what the app notes about things that went wrong and were made good, and hands out what came since the last time. */
 const HEAR = () => {
   if (!window.warned) { const w = console.warn.bind(console), l = (window.warned = []); console.warn = (...a) => { l.push(a.map(String).join(' ').slice(0, 300)); w(...a); }; }
@@ -480,7 +497,7 @@ export async function use(u) {
 
   /** A film with so many bytes that the app writes it into a file of its own while it is made. */
   const larger = async () => { await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '1080p').catch(() => {}); await u.tap('.xp .seg button', 'Best').catch(() => {}); };
-  const lies = async () => { const l = await u.run(KEPT); check(l.length === 1 && l[0] > 1e5, 'a longer film lies in a file of its own', JSON.stringify(l)); };
+  const lies = async () => { const l = await u.run(KEPT); if (!check(l.length === 1 && l[0] > 1e5, 'a longer film lies in a file of its own', JSON.stringify(l))) console.log('     its files:', await u.run(FILES).catch((e) => String(e?.message || e))); };
   const goes = async () => { await sleep(1500); const l = await u.run(KEPT); check(Array.isArray(l) && !l.length, 'which goes when nobody needs it any more', JSON.stringify(l)); };
 
   if (u.behind) await part('an export behind another app', editor, async () => {
