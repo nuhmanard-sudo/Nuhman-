@@ -176,7 +176,7 @@ export const db = {
   /** Stores it, or keeps it waiting until there is room. */
   put,
   /** For what can be made anew: fails when there is no room. */
-  spare: (s: Store, k: string, v: unknown) => fit(s, k, v, undefined, true),
+  spare: (s: Store, k: string, v: unknown) => { const key = at(s, k), n = turns.get(key); return fit(s, k, v, () => turns.get(key) === n, true); },
   /** Comes back when it is really stored, or has been replaced or deleted. */
   stored: async (s: Store, k: string): Promise<void> => { await waits.get(at(s, k))?.done; },
   waits: (s: Store, k: string) => waits.has(at(s, k)),

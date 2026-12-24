@@ -226,6 +226,16 @@ describe('an older version and a newer one', () => {
     await vi.advanceTimersByTimeAsync(100); await Promise.all([gone, back]);
     expect(p.of('projects')).toEqual({ a: { id: 'a', n: 2 } });
   });
+  it('does not lay what can be made anew over what came after it', async () => {
+    const { phone: p, db, roomRules } = await start(), slow = { left: () => new Promise<number>((r) => { setTimeout(() => r(5e9), 20); }) }, quick = { left: async () => 5e9 };
+    await db.put('kv', 'thumb:a', 'first');
+    roomRules(slow); const lost = db.spare('kv', 'thumb:a', 'the picture of a project that is deleted meanwhile'), late = db.spare('kv', 'thumb:b', 'an old picture');
+    roomRules(quick); await db.del('kv', 'thumb:a'); await db.put('kv', 'thumb:b', 'a newer one');
+    await vi.advanceTimersByTimeAsync(50); await Promise.all([lost, late]);
+    expect(p.of('kv')).toEqual({ 'thumb:b': 'a newer one' });
+    await db.spare('kv', 'thumb:a', 'after an undo');
+    expect(p.of('kv')).toEqual({ 'thumb:a': 'after an undo', 'thumb:b': 'a newer one' });
+  });
 });
 
 describe('something that is damaged', () => {

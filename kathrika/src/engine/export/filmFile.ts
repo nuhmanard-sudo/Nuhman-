@@ -132,7 +132,7 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
   try { await order({ op: 'open', folder: FOLDER, name }, [], 8000); } catch (e) { lost(e); open = false; leave(); void remove(name); return null; }
   const write = async (data: Uint8Array<ArrayBuffer>, at: number) => {
     const end = at + data.length;
-    if (end >= looked) { looked = end + LOOK; if (((await freeBytes()) ?? Infinity) < (again ? end + MUCH + 3 * LOOK : LEAVE)) throw new NoRoom(); } // it can grow by LOOK until it is looked at again
+    if (end >= looked) { looked = end + (again ? LOOK / 4 : LOOK); if (((await freeBytes()) ?? Infinity) < (again ? end + MUCH + 1.25 * LOOK : LEAVE)) throw new NoRoom(); } // it grows on until it is looked at again, and with `again` each byte counts twice
     const own = data.slice();
     try { await order({ op: 'write', at, data: own }, [own.buffer]); } catch (e) { throw lost(e); }
   };

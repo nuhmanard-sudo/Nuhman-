@@ -17,7 +17,7 @@ import { Icon, Logo } from './icons';
 import { appName, lang, setLang, t } from './i18n';
 import { tabs } from './langs';
 import { clearUnused, unusedFiles } from './projects';
-import { UnkeptCard } from './room';
+import { OnlyWeek, UnkeptCard } from './room';
 import { dropModel, keptModels, lookForModels } from './speech';
 import { PreviewQuality } from './panels/arrange';
 import { reporting } from './report';
@@ -90,6 +90,7 @@ export function SettingsPage() {
         <h2>{t('storage')}</h2>
         <UnkeptCard />
         <p class="hint">{t('stays_here')}</p>
+        <OnlyWeek />
         <div class="li"><Icon n="save" s={21} /><span>{t('used_now')}<small>{size(own + letters)}{left.value.all ? ` / ${size(left.value.all)}` : ''} · {t('drafts')}: {drafts.value.length}{left.value.free !== undefined && ` · ${t('room_left').replace('{n}', size(left.value.free))}`}</small></span></div>
         <button type="button" class="li" disabled={!spare.value.length} onClick={async () => { if (!(await confirmBox(`${t('clear_unused')}: ${size(free)}?`, t('delete'), true))) return; await clearUnused(); await look(); say('cleared'); }}><Icon n="trash" s={21} /><span>{t('clear_unused')}<small>{spare.value.length ? `${spare.value.length} ${t('files_word')} · ${size(free)}` : t('nothing_unused')}</small></span></button>
         {keptModels.value.map((m) => (
