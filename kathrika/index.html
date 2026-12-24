@@ -23,13 +23,25 @@ html,body{height:100%;margin:0;background:#141415}
 <body>
 <div id="app"></div>
 <script>
-// Browsers too old to run the editor would show nothing at all. This part is written so that they can read it.
+// Browsers too old for the editor would show nothing at all, or an app in which not everything works. This part is written so that they can read it.
 (function () {
   if (window.CompressionStream && window.CSS && CSS.supports && CSS.supports('color', 'color-mix(in srgb, red, blue)')) return; // Chrome 111, Safari 16.4
   var agent = navigator.userAgent, inApp = /; wv\)/.test(agent), apple = /iPhone|iPad|Mac OS/.test(agent);
   var en = apple ? 'Kathrika needs iOS 16.4 or later. You can update in Settings, General, Software Update.' : inApp ? 'Please update \u201cAndroid System WebView\u201d and \u201cChrome\u201d in the Play Store, then open Kathrika again.' : 'Please update Chrome in the Play Store, then open this page again.';
   var ml = apple ? 'കത്രികയ്ക്ക് iOS 16.4 അല്ലെങ്കിൽ അതിനു ശേഷമുള്ളത് വേണം. Settings, General, Software Update എന്നിടത്ത് അപ്ഡേറ്റ് ചെയ്യാം.' : inApp ? 'പ്ലേ സ്റ്റോറിൽ \u201cAndroid System WebView\u201d, \u201cChrome\u201d എന്നിവ അപ്ഡേറ്റ് ചെയ്ത് കത്രിക വീണ്ടും തുറക്കുക.' : 'പ്ലേ സ്റ്റോറിൽ Chrome അപ്ഡേറ്റ് ചെയ്ത് ഈ പേജ് വീണ്ടും തുറക്കുക.';
-  document.getElementById('app').innerHTML = '<div style="padding:30vh 28px 0;color:#f3ece0;font:17px/1.5 Anek Malayalam,sans-serif;text-align:center"><p>' + en + '</p><p lang="ml" style="margin-top:1.2em">' + ml + '</p></div>';
+  var app = document.getElementById('app'), box = document.createElement('div'), look; // in front of the app: where it starts all the same, it would take the place of these words
+  box.setAttribute('style', 'position:fixed;left:0;right:0;top:0;bottom:0;z-index:9999;overflow:auto;padding:30vh 28px 40px;background:#141415;color:#f3ece0;font:17px/1.5 Anek Malayalam,sans-serif;text-align:center');
+  box.innerHTML = '<p>' + en + '</p><p lang="ml" style="margin-top:1.2em">' + ml + '</p>';
+  document.body.appendChild(box);
+  look = setInterval(function () {
+    if (!app.firstChild) return;
+    clearInterval(look);
+    var go = document.createElement('button');
+    go.setAttribute('style', 'margin-top:2em;padding:13px 24px;border:0;border-radius:14px;background:#2b2b2e;color:inherit;font:inherit');
+    go.innerHTML = 'Go on anyway \u00b7 <span lang="ml">എന്നാലും തുടരുക</span>';
+    go.onclick = function () { document.body.removeChild(box); };
+    box.appendChild(go);
+  }, 400);
 })();
 </script>
 <script type="module" src="/src/main.tsx"></script>

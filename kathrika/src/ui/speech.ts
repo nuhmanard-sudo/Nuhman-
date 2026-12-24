@@ -9,6 +9,7 @@ import { ownFile } from '@/lib/own';
 import { sha256Of } from '@/lib/sha256';
 import { fetchFile, isIOS, native, NetError, stayAwake } from '@/platform';
 import { setCaptions } from './actions';
+import { ofRoom } from './i18n';
 import { soundError } from './listen';
 import { project, say, thePlayer } from './state';
 
@@ -115,7 +116,7 @@ export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
     if (!(e instanceof NetError)) console.error(e);
     // with the name of the fault where it has one of its own: a browser that has no room for a file says nothing but that
     noteRun(`${m}: failed after ${since()} s while ${hearing.peek()?.step ?? '?'} at ${Math.round((hearing.peek()?.done ?? 0) * 100)} %: ${String(e).replace(/^Error: /, '')}`);
-    say(e instanceof NetError ? soundError(e) : (e as Error).message === 'no room' || (e as Error).name === 'QuotaExceededError' ? 'no_space' : 'cap_failed', undefined, 7000);
+    say(e instanceof NetError ? soundError(e) : (e as Error).message === 'no room' || (e as Error).name === 'QuotaExceededError' ? ofRoom('no_space') : 'cap_failed', undefined, 7000);
     return false;
   } finally { mine?.end(); if (listener === mine) listener = null; if (stop === own) stop = null; hearing.value = null; sleep(); }
 }

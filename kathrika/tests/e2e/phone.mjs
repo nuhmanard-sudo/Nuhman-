@@ -274,6 +274,41 @@ FLOWS.backup = async () => {
   return v;
 };
 
+/* ---- the browser of an iPhone: a storage that lasts a week, a share sheet that opens only right after a tap, little room for one page, and one that is too old */
+FLOWS.safari = async () => {
+  const u = await phone('safari', 'iPhone 14'), { page, check } = u, says = (at) => page.locator(at).allInnerTexts().then((l) => l.join(' ').replace(/\s+/g, ' '));
+  await page.addInitScript(() => {
+    window.sheet = { late: false, had: [] };
+    navigator.canShare = () => true;
+    navigator.share = async ({ files: [f] }) => { window.sheet.had.push(`${f.name.split('.').pop()} ${window.sheet.late ? 'refused' : 'taken'}`); if (window.sheet.late) throw new DOMException('not right after a tap', 'NotAllowedError'); };
+    navigator.storage.persist = async () => false;
+    if (sessionStorage.old) window.CompressionStream = undefined;
+  });
+  await u.home();
+  check(/when the page is not opened for a week/.test(await says('.hero ~ .hint, .page .hint')), 'the first page says how long an iPhone keeps what a page has stored', await says('.page .hint'));
+  await u.files(['count.mp4'], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); await u.wait(500); await u.back();
+  await u.press('Settings'); await page.waitForSelector('.page.set'); await u.wait(400); await u.shot('settings');
+  check(/when the page is not opened for a week/.test(await says('.page.set .hint')), 'and so do the settings');
+  const all = page.locator('.li', { hasText: 'Back up everything' }), had = () => page.evaluate(() => window.sheet.had.splice(0).join());
+  await all.click(); await u.until((S) => !S.busy.value && S.toast.value);
+  check(await had() === 'zip taken', 'a small backup goes to the share sheet', await says('.toast'));
+  await u.until((S) => !S.toast.value); await page.evaluate(() => { window.sheet.late = true; });
+  const f = await u.saved(() => all.click(), 'late.zip'); await u.wait(200);
+  check(await had() === 'zip refused' && readFileSync(f.file).subarray(0, 2).toString() === 'PK' && !/did not work/.test(await says('.toast')), 'one that took longer than the tap counts is downloaded instead', await says('.toast'));
+  await u.press('Back'); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m');
+  await page.evaluate(() => import('/src/lib/db.ts').then((m) => m.roomRules({ left: async () => 3e6 })));
+  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp .hint.bad'); await u.shot('little-room');
+  check(/^It needs about .* Kathrika has only 3\.0 MB left on this iPhone\.$/.test(await says('.xp .hint.bad')), 'when the room is short, it does not say that the iPhone is full', await says('.xp .hint.bad'));
+  await u.shut(); await u.back();
+  await page.evaluate(() => { sessionStorage.old = '1'; }); await page.reload();
+  const go = page.getByRole('button', { name: /Go on anyway/ }); await go.waitFor(); await u.shot('too-old');
+  const over = await page.evaluate(() => { const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !document.getElementById('app').contains(at) && !!document.querySelector('.hero'); });
+  check(over && /Kathrika needs iOS 16\.4 or later/.test(await says('body > div')), 'who has an iPhone that is too old reads what to do, although the app starts');
+  await go.click(); await page.click('.hero', { trial: true });
+  check(await go.count() === 0, 'and can go on all the same');
+  return u;
+};
+
 /* ---- a template goes to other people as a file: what is in it, what another phone makes of it, and files that are none */
 FLOWS.send = async () => {
   const u = await phone('send'), { page, check } = u, font = readFileSync(execFileSync('fc-match', ['-f', '%{file}', 'sans:fontformat=TrueType']).toString());

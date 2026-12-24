@@ -65,8 +65,9 @@ export async function saveFile(b: Blob, name: string, tell: Told = () => {}): Pr
       if (!d) return 'failed';
       try { await d.save({ filename: name, data: b }); return 'saved'; } catch (e) { const c = (e as { code?: string }).code; return c === 'declined' ? 'cancelled' : c === 'too_large' ? 'too_big' : 'failed'; }
     }
-    // on iPhones only the share sheet offers "Save Video" to the Photos app
-    if (isIOS && canShare(b, name)) return await shareFile(b, name);
+    // On iPhones only the share sheet offers "Save Video" to the Photos app. It opens right after a tap and not later, and takes the file into memory first: a
+    // large backup, whose files were just read for a minute, goes the way of every download instead.
+    if (isIOS && (/^(image|video)\//.test(b.type) || b.size < 50e6) && canShare(b, name)) { const r = await shareFile(b, name); if (r !== 'failed') return r; }
     const a = document.createElement('a'), u = URL.createObjectURL(b);
     a.href = u; a.download = name;
     document.body.append(a); a.click(); a.remove();

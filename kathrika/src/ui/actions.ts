@@ -19,7 +19,7 @@ import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import type { Cue } from '@/lib/cues';
 import { haptic, native, photosBridge } from '@/platform';
 import { cameFrom, chooseFiles, right } from './files';
-import { lang, nameOf, t } from './i18n';
+import { lang, nameOf, ofRoom, t } from './i18n';
 import { openCombined, stillOf, working } from './jobs';
 import { busy, chooseMany, chooseNone, chosenIds, clipAtHead, edit, now, openProject, panel, prefs, project, say, seal, sel, selected, thePlayer } from './state';
 
@@ -39,7 +39,7 @@ export function importAll(files: File[]): Promise<Asset[]> {
       for (let i = 0; i < files.length && !over; i++) {
         if (files.length > 1 || files[i].size > 30e6) busy.value = sign({ text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length });
         try { out.push(await importFile(files[i])); }
-        catch (e) { bad = e instanceof NoRoom ? t('no_space') : `${files[i].name}: ${t(`err_${e instanceof ImportError ? e.code : 'unreadable'}`)}`; }
+        catch (e) { bad = e instanceof NoRoom ? t(ofRoom('no_space')) : `${files[i].name}: ${t(`err_${e instanceof ImportError ? e.code : 'unreadable'}`)}`; }
       }
       if (over) return out.forEach((a) => void deleteAsset(a.id));
       end(out);

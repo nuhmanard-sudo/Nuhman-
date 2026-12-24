@@ -15,7 +15,7 @@ import { canShare, goOnBehind, haptic, isIOS, native, room, saveFile, shareFile,
 import { adAfterFilm, adWaits, dropAd, showAd } from './ads';
 import { Credits } from './credits';
 import { Icon, type IconName } from './icons';
-import { t } from './i18n';
+import { ofRoom, t } from './i18n';
 import { cutShort, making } from './left';
 import { reporting } from './report';
 import { confirmBox, coverOf, hush, mayStop, now, project, say, sayKept, saveNow, thePlayer } from './state';
@@ -265,14 +265,14 @@ export function ExportScreen() {
             {b && (
               <div class="xp-e" role="alert">
                 <Icon n="warn" s={22} />
-                <div><b>{b.closed ? t('cut_short') : noRoom ? t('no_space') : k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t(b.closed ? 'safe_again' : noRoom ? 'no_space_film' : b.why.startsWith('no answer') ? 'try_restart' : 'try_lower')}</span><small>{noRoom ? free.value !== undefined && free.value >= need && t('room_left').replace('{n}', size(free.value)) : b.why}</small><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>
+                <div><b>{b.closed ? t('cut_short') : noRoom ? t(ofRoom('no_space')) : k === 'video' ? t('too_much').replace('{n}', filmName(b.short, b.fps)) : t('export_failed')}</b><span>{t(b.closed ? 'safe_again' : noRoom ? ofRoom('no_space_film') : b.why.startsWith('no answer') ? 'try_restart' : 'try_lower')}</span><small>{noRoom ? free.value !== undefined && free.value >= need && t('room_left').replace('{n}', size(free.value)) : b.why}</small><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>
               </div>
             )}
             <div class="xp-h">
               <div class={`xp-i ${k === 'text' ? 'see' : ''}`} style={{ aspectRatio: String(k === 'audio' ? 1 : ratio) }}>{k === 'audio' ? <Icon n="music" s={30} /> : shot.pic && <img src={shot.pic} alt="" />}</div>
               <div><b dir="auto">{p.name || t('untitled')}</b>{facts.map((x) => x && <span key={x}>{x}</span>)}</div>
             </div>
-            {(free.value ?? Infinity) < need && <p class="hint bad">{t('room_short').replace('{n}', size(need)).replace('{m}', size(free.value!))}</p>}
+            {(free.value ?? Infinity) < need && <p class="hint bad">{t(ofRoom('room_short')).replace('{n}', size(need)).replace('{m}', size(free.value!))}</p>}
             <div class="xp-k"><Seg opts={KINDS.filter((x) => !still || x[0] === 'photo' || x[0] === 'text').map(([v, n, l]) => [v, <><Icon n={n} s={22} />{t(l)}</>, t(l)] as const)} value={k} onPick={(v) => { kind.value = v; bad.value = null; }} /></div>
             {still && k === 'photo' && (
               <>

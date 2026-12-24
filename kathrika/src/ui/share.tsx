@@ -9,7 +9,7 @@ import { canShare, goOnBehind, saveFile, shareFile } from '@/platform';
 import { size } from './clock';
 import { chooseFiles } from './files';
 import { Icon } from './icons';
-import { t } from './i18n';
+import { ofRoom, t } from './i18n';
 import { backup, BY, Foreign, forOthers, openParcel, packGift, takeIn, type Gift } from './parcel';
 import { asTemplate, changeTemplates, ownPictures, templateOf, type OwnTemplate } from './projects';
 import { busy, confirmBox, prefs, say, sayKept, screen, setPref, tellBox } from './state';
@@ -62,7 +62,7 @@ export async function openFile(f: Blob, sent = false) {
     if (got.lost.length || got.unread) tellBox(says, gaps('files_gone', got.lost, got.unread)); else say(says);
   } catch (e) {
     console.error(e); busy.value = null;
-    say(e instanceof Foreign ? (e.newer ? 'newer' : 'backup_bad') : e instanceof NoRoom ? 'no_space' : 'open_failed', undefined, 5000);
+    say(e instanceof Foreign ? (e.newer ? 'newer' : 'backup_bad') : e instanceof NoRoom ? ofRoom('no_space') : 'open_failed', undefined, 5000);
   }
 }
 

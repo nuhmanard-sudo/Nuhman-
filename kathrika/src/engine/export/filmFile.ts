@@ -117,7 +117,8 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
   const order = (m: Order, pass: Transferable[] = [], ms = 60000): Promise<void> => {
     const job = line.then(async () => {
       const a = await within(ms, ask(m, pass), 'the storage');
-      if (a.full) throw new NoRoom();
+      // a web view that has used up its own share, as an iPhone's before iOS 17, which cannot be asked for it: memory may still hold the film
+      if (a.full) throw ((await freeBytes()) ?? 0) > 1e9 ? new FileLost('the page has no room, the phone has') : new NoRoom();
       if (a.err) throw new FileLost(a.err);
     });
     line = job.catch(() => {});

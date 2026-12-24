@@ -5,7 +5,7 @@ import { copying, type Asset } from '@/engine/media/assets';
 import { hosted, isIOS, native, room } from '@/platform';
 import { size } from './clock';
 import { Icon } from './icons';
-import { t } from './i18n';
+import { ofRoom, t } from './i18n';
 import { clearUnused, unusedFiles } from './projects';
 import { ask, say, screen } from './state';
 
@@ -24,7 +24,7 @@ effect(() => {
   if (!now) say('kept_now');
   else void limit().catch(() => false).then((v) => { own.value = v; if (waiting.peek() && !['home', 'settings'].includes(screen.peek())) say(v ? 'unkept_own' : 'unkept_now', { label: t('what_now'), run: () => void whatNow() }, 9000); }); // those two pages have the card
 });
-effect(() => { if (brim.value) say('nearly_full', undefined, 9000); });
+effect(() => { if (brim.value) say(ofRoom('nearly_full'), undefined, 9000); });
 // back from the phone's settings or gallery, perhaps with more room
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && waiting.peek()) void writeWaiting(true); });
 
