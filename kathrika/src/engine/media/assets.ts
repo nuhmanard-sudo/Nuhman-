@@ -455,12 +455,16 @@ export async function ensureBitmap(id: Id, side = LIVE_SIDE): Promise<void> {
   if (!job) loading.set(key, (job = blobOf(id).then((b) => decodeImage(b, side)).then((x) => keepPic(id, side, x)).finally(() => loading.delete(key))));
   return job;
 }
+/** When something could not be read. It is not asked for again at every picture that is drawn. */
+const failed = new Map<string, number>();
+const fails = (key: string) => () => void failed.set(key, performance.now()), rests = (key: string) => performance.now() - (failed.get(key) ?? -Infinity) < 1000;
 /** Decoded still, or null while it loads. `ready` runs when it arrives. Until then a smaller one may do, or what the graphics chip still has: `short` tells. */
 export function bitmapOf(id: Id, ready: () => void, side = LIVE_SIDE): { src?: ImageBitmap | HTMLImageElement; w: number; h: number; short?: boolean } | null {
   side = SIDES.find((s) => s >= side) ?? MAX_SIDE;
   const p = picOf(id, side);
   if (p) return p;
-  if (!loading.has(`${id}|${side}`)) ensureBitmap(id, side).then(ready, () => {});
+  const key = `${id}|${side}`;
+  if (!loading.has(key) && !rests(key)) ensureBitmap(id, side).then(ready, fails(key));
   const less = [...(pics.get(id)?.values() ?? [])].sort((a, b) => b.w - a.w)[0] ?? gone.get(id);
   return less ? { ...less, short: true } : null;
 }
@@ -476,7 +480,7 @@ export function loopOf(id: Id, ready: () => void): Loop | null {
 const readLut = (t: string): LutData => { try { return parseCube(t); } catch { return resample(() => {}, 2); } };
 export function lutOf(id: Id): LutData | undefined {
   const l = luts.get(id);
-  if (!l && !loading.has(id)) loading.set(id, blobOf(id).then((b) => b.text()).then((t) => { luts.set(id, readLut(t)); assets.value = new Map(assets.peek()); }, () => {}).finally(() => loading.delete(id)));
+  if (!l && !loading.has(id) && !rests(id)) loading.set(id, blobOf(id).then((b) => b.text()).then((t) => { luts.set(id, readLut(t)); assets.value = new Map(assets.peek()); }, fails(id)).finally(() => loading.delete(id)));
   return l;
 }
 export async function ensureLut(id: Id) { if (!luts.has(id)) luts.set(id, readLut(await (await blobOf(id)).text())); }

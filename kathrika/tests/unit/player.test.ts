@@ -1,5 +1,6 @@
 /** The preview's transport: who may go on after waiting for clips and for the sound card, and what is drawn while nothing plays. */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { pcmVersion } from '../../src/engine/audio/pcm';
 import { newMedia, newProject } from '../../src/engine/model';
 import { chip } from './chip';
 
@@ -80,6 +81,34 @@ test('a sound card that needs long joins the playback that is on by then', async
   expect(heard()).toBeGreaterThan(0);
   expect(pl.time.peek()).toBeGreaterThan(8.5);
   expect(pl.time.peek()).toBeLessThan(9.6);
+  pl.dispose();
+});
+
+test('a sound that gets ready while the next playback waits for its clip is not heard from the place of the last one', async () => {
+  const { pl } = await open();
+  void pl.play(0);
+  await pass(1500);
+  expect(heard()).toBeGreaterThan(0);
+  pl.pause();
+  slow.clip = { 12: performance.now() / 1000 + 0.7 };
+  void pl.play(12);
+  await pass(100);
+  pcmVersion.value++;
+  expect(heard()).toBe(0);
+  await pass(1000);
+  expect(heard()).toBeGreaterThan(0);
+  pl.dispose();
+});
+
+test('what is played over and over begins again without a halt, also when the sound card sleeps', async () => {
+  const { pl } = await open();
+  slow.card = 1e6; pl.loop = true;
+  void pl.play(19);
+  const times: number[] = [];
+  for (let i = 0; i < 60; i++) { await pass(50); times.push(pl.time.peek()); }
+  const again = times.findIndex((t, i) => t < (times[i - 1] ?? 0)), last = times[again - 1], after = times.slice(again, again + 12);
+  expect(last).toBeGreaterThan(19.9); expect(last).toBeLessThan(20);
+  after.forEach((t, i) => expect(Math.abs(t - (i * 0.05 - 0.02)), String(after)).toBeLessThan(0.08));
   pl.dispose();
 });
 

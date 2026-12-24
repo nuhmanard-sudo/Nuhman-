@@ -139,6 +139,7 @@ export class Player {
     const end = this.until ?? duration(p);
     if (from >= end - 0.03) from = 0;
     const turn = ++this.turn;
+    this.audioClock = false; // the times of the last playback count no longer: a sound that is ready before this one begins would come from there
     this.playing.value = true;
     this.time.value = from;
     clearTimeout(this.resting);
@@ -191,6 +192,12 @@ export class Player {
       // earphones that have to wake up take longer: the picture goes on, and the sound joins it when it can
       if ((ctx.state as string) !== 'running') void up.then(() => { if (this.on(turn) && !this.audioClock && ctx.state === 'running') void this.start(this.now()); });
     }
+    this.begin(from);
+  }
+  /** Goes on from here at once, with sound when the sound card is awake. */
+  private begin(from: number) {
+    const { ctx } = this;
+    this.stopNodes();
     this.audioClock = ctx?.state === 'running';
     this.t0 = from;
     this.c0 = (ctx?.currentTime ?? 0) + 0.05;
@@ -250,7 +257,7 @@ export class Player {
     const end = this.until ?? duration(p);
     const t = this.now();
     if (t >= end) {
-      if (this.loop && end > 0.2) { void this.start(0); this.time.value = 0; return; }
+      if (this.loop && end > 0.2) { this.begin(0); this.time.value = 0; return; }
       this.time.value = end;
       this.pause();
       return;
