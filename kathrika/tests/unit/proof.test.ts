@@ -32,12 +32,12 @@ describe('whether an encoder wrote what was drawn', () => {
   });
 
   test('pictures that stand still are found, but not where nothing moved', () => {
-    expect(wrong([one, two], [one, one])).toBe('standing pictures');
+    expect(wrong([one, two], [one, one])).toMatch(/^standing pictures \(-?\d+ % of what changed is there, -?\d\.\d\d alike\)$/);
     expect(wrong([one, one], [one, one])).toBe('');
     // an encoder that goes on writing the first picture, with the grain of its own in it
     const grainy = (s: Stamp, n: number) => turn(s, (p) => p.map((v) => v + noise(n)) as unknown as Point);
-    expect(wrong([one, two], [one, grainy(one, 6)])).toBe('standing pictures');
-    expect(wrong([one, two], [grainy(one, 12), grainy(one, 12)])).toBe('standing pictures');
+    expect(wrong([one, two], [one, grainy(one, 6)])).toMatch(/^standing pictures \(-?\d+ % of what changed is there, -?\d\.\d\d alike\)$/);
+    expect(wrong([one, two], [grainy(one, 12), grainy(one, 12)])).toMatch(/^standing pictures \(-?\d+ % of what changed is there, -?\d\.\d\d alike\)$/);
   });
 
   test('an encoder that blurs what moves is not taken for one that stands', () => {
@@ -46,7 +46,7 @@ describe('whether an encoder wrote what was drawn', () => {
     expect(wrong([one, two], [one, part(0.37, 4)])).toBe('');
     expect(wrong([one, two], [one, part(0.2)])).toBe('');
     // next to nothing of it is as good as nothing
-    expect(wrong([one, two], [one, part(0.08)])).toBe('standing pictures');
+    expect(wrong([one, two], [one, part(0.08)])).toMatch(/^standing pictures \(-?\d+ % of what changed is there, -?\d\.\d\d alike\)$/);
   });
 
   test('torn pictures and mixed up colours are found', () => {

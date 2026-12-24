@@ -61,7 +61,8 @@ export function wrong(drawn: readonly Stamp[], read: readonly (Stamp | undefined
   // Pictures stand when next to nothing of the change arrived, or when little arrived and that little is another change. A weak encoder that blurs
   // what moves is not that: in an old Chrome 37 % of the change of a test picture came back, three quarters alike, in a film that was right
   const [a, z] = [read[0], read[read.length - 1]], f = a && z ? followed(drawn[0], drawn[drawn.length - 1], a, z) : null;
-  if (f && f.share < 0.4 && (f.alike < 0.5 || f.share < 0.15)) return 'standing pictures';
+  // with both numbers in the words, so that the limits can be set from what phones report
+  if (f && f.share < 0.4 && (f.alike < 0.5 || f.share < 0.15)) return `standing pictures (${Math.round(f.share * 100)} % of what changed is there, ${f.alike.toFixed(2)} alike)`;
   return told ? '' : null;
 }
 
