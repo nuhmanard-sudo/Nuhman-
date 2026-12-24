@@ -38,7 +38,7 @@ const ctx = () => (measure ??= document.createElement('canvas').getContext('2d')
 /** Ink height of a font, from letters with typical risers and hangers, so centring is right for any font. */
 const metrics = new Map<string, { asc: number; desc: number }>();
 function metricsOf(u: FontUse, px: number, say?: ScriptId): { asc: number; desc: number } {
-  const key = say ? `${u.key}/${say}` : u.key;
+  const key = `${u.key}/${say ?? ''}/${u.legacy?.enc ?? ''}`; // an own font can be told to be of another kind
   let m = u.ready ? metrics.get(key) : undefined;
   if (!m) {
     const c = ctx();

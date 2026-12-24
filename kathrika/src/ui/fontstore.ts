@@ -15,7 +15,12 @@ export async function loadMyFonts() {
     try { f.can = importFont(new Uint8Array(f.raw), f.file, f.enc).can; } catch { f.can = ['ml', 'latin']; }
     void db.put('fonts', f.id, f).catch(() => {});
   }
-  await Promise.all(list.map((f) => addCustomFont(f.id, f.name, f, f.data).catch(() => {})));
+  await Promise.all(list.map((f) => {
+    const d = fonts.get(f.id);
+    // those that are here already stay, or the browser would keep one more copy of each every time; in another window one may have been told to be of another kind
+    if (d) { if ((d.legacy?.enc ?? 'unicode') === f.enc) return; removeCustomFont(f.id); }
+    return addCustomFont(f.id, f.name, f, f.data).catch(() => {});
+  }));
   myFonts.value = list.sort((a, b) => a.name.localeCompare(b.name));
 }
 

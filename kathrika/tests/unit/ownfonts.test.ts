@@ -46,6 +46,15 @@ describe('font files that people add', () => {
     const r = await add(file('fmlkar.ttf'));
     expect([r.added.map((f) => f.id), myFonts.value.length, fonts.has('my9')]).toEqual([['my9'], 1, true]);
   });
+  it('are given to the browser once, however often the list is read, and anew when another window has changed their kind', async () => {
+    const [f] = (await add(file('fmlkar.ttf'))).added, mine = () => [...document.fonts].filter((x) => x.family === `k-${f.id}`), first = mine()[0];
+    for (let i = 0; i < 3; i++) await loadMyFonts();
+    expect(mine()).toEqual([first]);
+    const { enc, codes, can, data } = importFont(ttf, 'fmlkar.ttf', 'mlb');
+    await db.put('fonts', f.id, { ...f, enc, codes, can, data } satisfies MyFont);
+    await loadMyFonts();
+    expect([mine().length, mine()[0] === first, fonts.get(f.id)!.legacy!.enc]).toEqual([1, false, 'mlb']);
+  });
 });
 
 describe('a font whose kind is changed by hand', () => {
