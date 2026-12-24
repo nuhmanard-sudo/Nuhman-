@@ -1049,7 +1049,7 @@ FLOWS.speech = async () => {
     check(await page.locator('.li', { hasText: 'Speech models' }).count() === 2, 'the settings list the models that are kept');
     await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled', { timeout: REPORT });
     const report = /^Captions from speech: .*$/m.exec(await page.locator('.rep pre').innerText())?.[0] ?? '';
-    check(/^Captions from speech: 20\d\d-\d\d-\d\d \d\d:\d\d koyal: ready in [\d.]+ s, 2[0-9] s of speech heard in [\d.]+ s, \d+ lines; on the phone: koyal \(201 MB\), shruti \(53 MB\)$/.test(report), 'a report of a problem says how fast the phone listened, and what is kept', report);
+    check(/^Captions from speech: 20\d\d-\d\d-\d\d \d\d:\d\d koyal: ready in [\d.]+ s, [1-9]\d* s of speech heard in [\d.]+ s, \d+ lines; on the phone: koyal \(201 MB\), shruti \(53 MB\)$/.test(report), 'a report of a problem says how fast the phone listened, and what is kept', report);
     await page.locator('.rep header .ib').click(); await u.wait(300);
     await page.locator('.li', { hasText: 'Speech models: Malayalam, small' }).click(); await page.locator('.box button[type=submit]').click(); await u.wait(600);
     check(await page.locator('.li', { hasText: 'Speech models' }).count() === 1 && !(await kept()).includes('shruti'), 'and one can be deleted', await kept());

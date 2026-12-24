@@ -12,7 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check, failures, FIND, SEEN, sleep, use } from './flow.mjs';
+import { check, failures, FIND, SEEN, sleep, use, WATCH } from './flow.mjs';
 import { HEARD, makeClip } from './clip.mjs';
 
 const [apk, out, gallery] = process.argv.slice(2), APP = 'app.kathrika.editor', GALLERY = 'app.kathrika.test.gallery', PORT = 9333;
@@ -323,14 +323,21 @@ async function brim(drafts) {
     do { r = await run(() => ({ title: document.querySelector('.ed .title')?.textContent, box: !!document.querySelector('.box'), waits: !!document.querySelector('.top .unk'), says: document.querySelector('.toast')?.textContent ?? '' })); says = r.says || says; if (sign ? r.waits : says) break; await sleep(400); } while (Date.now() - t0 < 15000);
     return { ...r, says: `${says || 'no message'}, after ${((Date.now() - t0) / 1000).toFixed(1)} s. On the screen it is called ${r.title}${r.box ? ' and the question is still there' : ''}, stored are ${await run(NAMES)}` };
   };
-  await drafts();
-  // Right after a start on a phone this full, one tap on the project was once without effect for twenty seconds. What the page showed then is said, and it is tapped once more
+  await drafts(); await run(WATCH); // from here on the page writes down what touches it
+  // Right after a start on a phone this full, one tap on the project was once without effect for twenty seconds. The app answers a tap within eight:
+  // with the editor, or with its word that the project could not be read just now. That word is its right, and it is tapped once more, as the word
+  // asks. A tap that came to the page as a click and brings neither is a failed step. One that never came as a click is the test's own, and is only said
   for (let i = 0; ; i++) {
+    if (i && await run(() => !!document.querySelector('.ed .title'))) break; // the first tap has opened it after all
     await u.tap('.draft .dr-o');
-    if (await until(() => !!document.querySelector('.ed .title'), undefined, i ? 40000 : 15000).catch(() => false)) break;
-    const shows = JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200)));
+    const got = await until(() => !!document.querySelector('.ed .title') || (/could not be opened/.test(document.querySelector('.toast')?.textContent ?? '') ? 'said' : false), undefined, i ? 40000 : 15000).catch(() => '');
+    if (got === true) break;
+    const shows = JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200))), clicked = await run(() => !!window.touched?.some(([what]) => what === 'click')).catch(() => false);
     if (i) throw new Error(`the project did not open in the editor, tapped twice. On the screen: ${shows}`);
-    console.log('     the project did not open after the first tap. On the screen:', shows);
+    if (got === 'said' || clicked) check(got === 'said', 'a tap on a project opens it, or the app says that it could not', shows);
+    else console.log('     the first tap on the project did not come to the page as a click, so it is tapped once more. On the screen:', shows);
+    // the app's word stays for two seconds: it has to be gone before the next tap, or it would be taken for the answer to that one
+    await until(() => !document.querySelector('.toast'), undefined, 6000).catch(() => {});
   }
   const a = await fill(1), one = await name('Into what was put aside'); await u.shot('brim');
   // Android may clear what apps can fetch again just then. Then the change fits without what was put aside, and nothing has to be said
@@ -378,7 +385,7 @@ await calm();
 await start();
 await calm(60000);
 // Stopped by hand in the middle of filling the phone, the files would stay and go on taking what becomes free
-process.once('SIGINT', () => { try { sh('rm -f /data/local/tmp/taking /data/local/tmp/full /data/local/tmp/full-*'); } catch { /* the phone is gone */ } process.exit(130); });
+process.once('SIGINT', () => { try { sh('rm -f /data/local/tmp/taking; sleep 1; rm -f /data/local/tmp/full /data/local/tmp/full-*'); } catch { /* the phone is gone */ } process.exit(130); }); // as tidy(): the loop that takes what becomes free has to end first
 try {
   await use(u);
   // Android itself knows a simulated phone by that mark, and adb calls them all emulator

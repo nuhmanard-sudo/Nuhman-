@@ -124,7 +124,7 @@ const DECODES = async (frame) => {
   return out;
 };
 /** In the page: remembers the file that the phone hands over, and what was touched, for a tap that does nothing. */
-const WATCH = () => {
+export const WATCH = () => {
   if (window.touched) return;
   window.touched = [];
   document.addEventListener('change', (e) => { window.picked = e.target.files?.[0] ?? window.picked; }, true);
@@ -186,9 +186,10 @@ const GOOGLE = () => {
  * one with only the number of the ad over the whole screen has no small ones.
  */
 const HAS = async () => {
-  // no answer is not "no ads": a build with small ads that is taken for one without would be asked to show none
-  const s = await Promise.race([window.Capacitor?.Plugins?.KathrikaAds?.look().catch(() => null), new Promise((r) => setTimeout(r, 30000, null))]);
-  return s ? { any: !!s.has, small: !!s.has && s.small !== false } : null;
+  // no answer is not "no ads": a build with small ads that is taken for one without would be asked to show none. So the words of a refusal, or of the
+  // wait that ran out, are handed back in place of an answer
+  const s = await Promise.race([window.Capacitor?.Plugins?.KathrikaAds?.look().catch((e) => `it refused: ${e?.message ?? e}`), new Promise((r) => setTimeout(r, 30000, 'no answer in 30 s'))]);
+  return s && typeof s === 'object' ? { any: !!s.has, small: !!s.has && s.small !== false } : String(s);
 };
 /** In the page: the ad over the whole screen that the app has asked for and neither shown nor let go of since. Only such a one can come when a finished film is left. */
 const WAITS = () => { const l = window.asked ?? [], i = l.findLastIndex((e) => e.what === 'fetchFull'); return i < 0 || l.slice(i).some((e) => e.what === 'showFull' || e.what === 'dropFull') ? null : l[i]; };
@@ -316,10 +317,10 @@ export async function use(u) {
   };
 
   // What a build has of ads is asked of the build itself. One without them must show none and keep no room for one, and that is looked at as well
-  const ads = await u.run(GOOGLE), has = ads ? await u.run(HAS).catch(() => null) : null;
-  if (ads) check(!!has, "the app's side for ads says what this build has", has ? '' : 'no answer in 30 s, so nothing about ads is looked at');
+  const ads = await u.run(GOOGLE), said = ads ? await u.run(HAS).catch((e) => e.message) : null, has = said && typeof said === 'object' ? said : null;
+  if (ads) check(!!has, "the app's side for ads says what this build has", has ? '' : `${said}, so nothing about ads is looked at`);
   // what the build is meant to have, where whoever starts the test knows it: a test app always has Google's test ads, a store build has none until its owner enters the numbers
-  if (has && u.adsMeant) check(u.adsMeant === 'none' ? !has.any : has.small, `this build has the ads that it is meant to have (${u.adsMeant === 'none' ? 'none' : 'small ones'})`, JSON.stringify(has));
+  if (u.adsMeant && (has || !ads)) check(u.adsMeant === 'none' ? !has?.any : !!has?.small, `this build has the ads that it is meant to have (${u.adsMeant === 'none' ? 'none' : 'small ones'})`, has ? JSON.stringify(has) : 'this app has no side for ads at all');
   if (has) console.log(`     ads in this build: ${has.small ? 'small ones (whether also one after a film, the build does not say)' : has.any ? 'only the one after a film' : 'none'}`);
   if (has?.small) await part('a small ad on the first page', home, small); // also because Google may have to ask something before all else
   else if (has) await part('no ad on the first page', home, async () => {
@@ -522,13 +523,17 @@ export async function use(u) {
   /** Chooses a kind of captions from speech, lets its model be fetched and listen, and gives back what the app said in the end. */
   const hearWith = async (row, shot, ms = 600000) => {
     await open('.sheet', '.ed .tool', 'Captions'); await open('.hear', '.sheet .pill', 'From the speech'); await u.shot(shot);
-    await u.tap('.hear .li', row);
+    // the row has to be the chosen one before the button is pressed: after a tap that got lost the row of the last time would stay, and its model would listen
+    const chosen = (r) => [...document.querySelectorAll('.hear .li[aria-checked="true"] span')].some((s) => s.firstChild?.nodeValue?.trim() === r);
+    for (let i = 0; i < 3 && !await u.run(chosen, row); i++) { await u.tap('.hear .li', row); await sleep(300); }
+    if (!await u.run(chosen, row)) throw new Error(`${row} is not the chosen row after three taps`);
     const t0 = Date.now(), since = () => `${Math.round((Date.now() - t0) / 1000)} s`, words = () => u.run(() => [...document.querySelectorAll('.it')].map((e) => e.textContent.replace(/\s+/g, ' ').trim())), before = await words();
     await u.run(LISTEN); await u.tap('.hear .btn.pri');
-    let said = '';
+    let said = '', lost = 0;
     for (let told = Date.now(), was = ''; Date.now() - t0 < ms && !said; await sleep(1200)) {
-      // the good end stays on the screen for two seconds only, so it is taken from what was said meanwhile
-      const now = await u.run(() => ({ going: (document.querySelector('.hear-n')?.innerText ?? '').replace(/\s+/g, ' ').replace(/ Stop$/, ''), toast: window.said.find((x) => /Lines added|No speech|could not|needs the internet|few requests|may not load|not enough/.test(x)) ?? '' })).catch(() => ({ going: was, toast: '' }));
+      // the good end stays on the screen for two seconds only, so it is taken from what was said meanwhile. A page that is gone, or stands still, ends
+      // the step at its second question without an answer: asking it on for minutes would only print what was on the screen before
+      const now = await u.run(() => ({ going: (document.querySelector('.hear-n')?.innerText ?? '').replace(/\s+/g, ' ').replace(/ Stop$/, ''), toast: window.said.find((x) => /Lines added|No speech|could not|needs the internet|few requests|may not load|not enough/.test(x)) ?? '' })).then((x) => { lost = 0; return x; }, (e) => { if (/page is gone|stands still/.test(e.message) && ++lost > 1) throw e; return { going: was, toast: '' }; });
       if (now.toast) said = now.toast;
       else if (now.going.replace(/ \d+%/, '') !== was.replace(/ \d+%/, '') || Date.now() - told > 30000) { console.log(`     after ${since()}: ${now.going || 'nothing on the screen'}`); told = Date.now(); was = now.going; }
     }
@@ -574,7 +579,7 @@ export async function use(u) {
     // on a slow network Google has not answered yet at times, or its part has not even started: the report says that then with the reason, and not nothing
     if (ads && has?.small) check(/^Ads: (on; small ones: (shown|none|asked for, no answer yet)|not started(;| \().+)/m.test(text), 'and how it went with the ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
     else if (ads && has?.any) check(/^Ads: .*small ones: no number in this build/m.test(text), 'and that this build has no small ads', /^Ads.*/m.exec(text)?.[0] ?? 'not a word');
-    else if (ads) check(!/^Ads:/m.test(text), 'and nothing about ads, of which this build has none', /^Ads.*/m.exec(text)?.[0]);
+    else if (ads && has) check(!/^Ads:/m.test(text), 'and nothing about ads, of which this build has none', /^Ads.*/m.exec(text)?.[0]);
     if (u.elsewhere) check(u.ownGallery ? new RegExp(`^Photos and videos: ${u.ownGallery.replaceAll('.', '\\.')}, asked for files; of `, 'm').test(text) : /^Photos and videos: \S/m.test(text), 'and where photos and videos come from on this phone', /^Photos and videos.*/m.exec(text)?.[0] ?? 'not a word');
   });
 
@@ -632,6 +637,8 @@ export async function use(u) {
     for (let told = Date.now(), was = ''; Date.now() - t0 < 1500000; await sleep(3000)) {
       const says = await now();
       if (!says) break;
+      // two questions in a row without an answer: the page stands still or is gone, and asking on for 25 minutes tells nothing more
+      if (/stands still|page is gone/.test(says) && /stands still|page is gone/.test(was)) throw new Error(says);
       if (says.replace(/ \d+%$/, '') !== was.replace(/ \d+%$/, '') || Date.now() - told > 60000) { console.log(`     after ${since()}: ${says}`); told = Date.now(); was = says; }
     }
     await sleep(800); await u.shot('tested');
@@ -647,16 +654,19 @@ export async function use(u) {
   });
 
   // The accurate model for Malayalam is four times as large as the small one: 201 MB to fetch, and most of a gigabyte of memory while it listens. A phone
-  // with too little of that ends the page without a word, and the app offers this model first only to phones with 6 GB. It is the last step, so that
-  // nothing else is lost with it, and it runs only where whoever starts the test asks for it (ACCURATE=1): it costs a large download and minutes.
+  // with too little of that ends the page without a word, and the app offers this model first only to phones with 6 GB. It is the last step, and the
+  // app is started anew when the page is gone after it, so that nothing else is lost with it. It runs only where whoever starts the test asks for it
+  // (ACCURATE=1): it costs a large download and minutes.
   // The voice in the clip speaks English, which this model does not know: what counts is that the phone gets through, and that the app is there afterwards
   if (u.accurate) await part('captions from speech, with the accurate model for Malayalam', editor, async () => {
     const { said, since } = await hearWith('Malayalam', 'accurate', 900000);
     const net = await network(said, ACCURATE), there = await u.run(() => !!document.querySelector('.ed')).catch(() => false);
+    // the app's own note says which model it was: a tap on the row that got lost would let the small one answer, which is on the phone already
+    const last = there ? await u.run(() => { try { return localStorage.getItem('kathrika.speech.last'); } catch { return null; } }).catch(() => null) : null;
     if (net.down) console.log(`     the accurate model could not be fetched from here (${since()}): ${said}${net.got}`);
-    else check(/^Lines added: \d+$|^No speech was found/.test(said), 'the phone fetches the accurate model for Malayalam and lets it listen', `${said || 'it said nothing'}${net.got} (${since()})`);
+    else check(/^Lines added: \d+$|^No speech was found/.test(said) && / koyal: ready in /.test(last ?? ''), 'the phone fetches the accurate model for Malayalam and lets it listen', `${said || 'it said nothing'}${net.got} (${since()}); the app's note: ${last}`);
     check(there, 'and the app is still there afterwards', there ? '' : 'the page is gone: the phone has ended it');
-    if (there) console.log('     how it went, in the words of the app:', await u.run(() => { try { return localStorage.getItem('kathrika.speech.last'); } catch { return null; } }).catch(() => null));
+    if (!there) await u.restart().catch(() => {});
   });
   await home();
 }

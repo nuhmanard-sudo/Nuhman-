@@ -32,6 +32,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
   const [file, voice] = process.argv.slice(2);
   if (!file) { console.error('node tests/phones/clip.mjs <clip.mp4> [voice]'); process.exit(2); }
   const talks = makeClip(file);
-  console.log(talks ? `In ${file} a voice says: ${SAYS}` : `${file} has a tone and no voice: espeak-ng is not on this machine`);
+  console.log(talks ? `In ${file} a voice says: ${SAYS}` : `${file} has a tone and no voice: espeak-ng is not on this machine, or it failed (see above)`);
   if (voice && !talks) process.exit(1);
 }
