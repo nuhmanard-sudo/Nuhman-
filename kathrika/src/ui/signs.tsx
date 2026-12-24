@@ -44,12 +44,15 @@ export function signsOf(i: AnyItem): Sign[] {
   return out;
 }
 
-/** As many of the signs as fit into `room` pixels. All of them are read out. */
+/** All of them in words, for somebody who hears the timeline: what is inside an item is not read out, only the name that it has there. */
+export const signsSaid = (i: AnyItem): string[] => signsOf(i).map((s) => (s.v ? `${t(s.w)} ${s.v}` : t(s.s ?? s.w)));
+
+/** As many of the signs as fit into `room` pixels. */
 export function Signs({ i, room }: { i: AnyItem; room: number }) {
   const l = signsOf(i), shown: Sign[] = [];
   for (const s of l) { room -= s.v ? 8 + s.v.length * 6 : 15; if (room < 0) break; shown.push(s); }
   if (!shown.length) return null;
-  return <span class="sg" role="img" aria-label={l.map((s) => (s.v ? `${t(s.w)} ${s.v}` : t(s.s ?? s.w))).join(', ')}>{shown.map((s) => (s.v ? <em key={s.n}>{s.v}</em> : <Icon key={s.n} n={s.n} s={12} />))}</span>;
+  return <span class="sg" role="img" aria-label={signsSaid(i).join(', ')}>{shown.map((s) => (s.v ? <em key={s.n}>{s.v}</em> : <Icon key={s.n} n={s.n} s={12} />))}</span>;
 }
 
 /** Whether there is a wave along the bottom of it. */

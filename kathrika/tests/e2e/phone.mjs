@@ -1561,7 +1561,7 @@ FLOWS.sheets = async () => {
 /* ---- fingers that carry, slip, rest, come twice or are still there when all is over: only what was meant happens, and nothing goes on without them */
 FLOWS.carry = async () => {
   const u = await phone('carry'), { page, check } = u, EID = 'عيد مبارك وكل عام وأنتم بخير يا أصدقائي الأعزاء (2026)';
-  const cdp = await u.ctx.newCDPSession(page), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  const cdp = await u.ctx.newCDPSession(page), touch = (type, pts, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })), ...(at && { timestamp: at / 1000 }) }); // `at`: by the clock of the finger, however slow this machine is
   /** One finger that comes down at `a`, waits, and goes along by so much. It stays down until `touch('touchEnd', [])`. */
   const carry = async (a, dx, dy = 0, rest = 400, steps = 10) => { await touch('touchStart', [a]); await u.wait(rest); for (let k = 1; k <= steps; k++) { await touch('touchMove', [[a[0] + (dx * k) / steps, a[1] + (dy * k) / steps]]); await u.wait(16); } };
   const lift = async (ms = 300) => { await touch('touchEnd', []); await u.wait(ms); }, box = async (q, n = 0) => { const b = await page.locator(q).nth(n).boundingBox(); return { ...b, cx: b.x + b.width / 2, cy: b.y + b.height / 2 }; };
@@ -1579,6 +1579,8 @@ FLOWS.carry = async () => {
   await u.seek(2.5); b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 24); await u.back(); await page.locator('.dr-o').first().click(); await page.waitForSelector('.ed .it.m'); l = await title();
   await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.map((x, k) => (k ? { ...x, text: 'ക്രിസ്മസ്' } : x)) }))); await u.wait(400); const wrote = (await title()).text; await lift(); await u.press('Undo');
   check(wrote === 'ക്രിസ്മസ്' && (await title()).text === 'വിഷു' && near((await title()).start, l.start, 1e-6), 'a project closed under a finger that holds something is not touched by it any more', `${wrote}, ${(await title()).text}`);
+  b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 24); await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.slice(0, 1) }))); await u.wait(100); await touch('touchMove', [[b.x + 90, b.cy]]); await u.wait(60); const left = (await u.project()).layers.length; await lift();
+  check(left === 1 && (await u.project()).layers.length === 1, 'a title that is taken away while a finger holds it does not come back'); await u.press('Undo');
 
   // two fingers that rest before they spread zoom, and carry nothing
   await u.none(); await u.S((S) => { S.pps.value = 80; }); await u.seek(4); b = await box('.tl-m'); let was = await main();
@@ -1593,6 +1595,17 @@ FLOWS.carry = async () => {
   await open(3); await u.S((S) => { S.pps.value = 40; }); await u.seek(1.4); await page.evaluate(() => { window.got = []; window.addEventListener('pointerdown', (e) => window.got.push(e.target.className), true); });
   for (const q of ['.it.m', '.it.k-text']) { await u.none(); await page.locator(q).first().dispatchEvent('click'); await u.wait(200); for (const side of ['.h.l', '.h.r']) { b = await box(`${q}.on ${side}`); await touch('touchStart', [[b.cx, b.cy]]); await touch('touchCancel', []); await u.wait(60); } }
   const got = await page.evaluate(() => window.got.join()); check(got === 'h l,h r,h l,h r', 'a finger on a handle of what is chosen gets that handle', got);
+  // two fingers zoom also when one of them comes down on a handle or a keyframe, even if that one has set off already. Nothing is cut or moved by it. Beside a thumb that only rests on the picture a finger trims
+  await u.S((S) => S.edit((p) => ({ ...p, main: p.main.map((m, k) => (k ? m : { ...m, kf: { opacity: [{ t: 1, v: 1 }] } })) }))); const cut = [], now = () => u.S((S) => ({ k: S.pps.value, all: JSON.stringify([S.project.value.main, S.project.value.layers]), dur: S.project.value.main[0].dur, t: S.thePlayer().time.value }));
+  const hold = async (q, part, k = 0) => { await u.none(); await u.S((S) => { S.pps.value = 40; }); await page.locator(q).nth(k).dispatchEvent('click'); await u.seek(1.4); const e = await box(`${q}.on ${part}`); return [e.cx, e.cy]; };
+  for (const [q, part, k, first, early] of [['.it.k-text', '.h.r', 0, true], ['.it.m', '.h.r', 0, false], ['.it.m', '.h.l', 1, true, true], ['.it.m', '.kf', 0, true]]) {
+    const a = await hold(q, part, k), s = await box('.tl-s'), way = a[0] > 206 ? 1 : -1, z = [a[0] - way * 80, s.y + s.height - 12], f = (d) => { const l = [[a[0] + way * d, a[1]], [z[0] - way * d, z[1]]]; return first ? l : l.reverse(); }, w = await now(); let at = Date.now();
+    await touch('touchStart', f(0).slice(0, 1), at); if (early) for (const d of [8, 15]) await touch('touchMove', [[a[0] - way * d, a[1]]], at += 20);
+    await touch('touchStart', f(0), at += 20); for (let n = 1; n <= 8; n++) { await touch('touchMove', f(n * 8), at += 20); await u.wait(20); } await lift(); const is = await now(); if (is.k < 46 || is.all !== w.all || !near(is.t, w.t, 0.05)) cut.push(`${q} ${part} ${first ? 'first' : 'second'}${early ? ', on its way' : ''}: ${is.k.toFixed(0)} px a second, ${is.dur.toFixed(2)} s, line ${is.t.toFixed(2)}`);
+  }
+  check(!cut.length, 'two fingers zoom also on a handle or a keyframe, and change nothing', cut.join(' | '));
+  const h = await hold('.it.m', '.h.r'), q = await box('.pv-c'), thumb = [q.x - 20, q.cy], before = await now(); await touch('touchStart', [thumb]); await u.wait(300); await touch('touchStart', [thumb, h]); for (let n = 1; n <= 8; n++) { await touch('touchMove', [thumb, [h[0] - n * 5, h[1]]]); await u.wait(20); } await lift(); const cutTo = await now();
+  check(near(cutTo.dur, before.dur - 1, 0.1) && cutTo.k === before.k, 'a clip can be cut beside a thumb that rests on the picture', `${before.dur} to ${cutTo.dur.toFixed(2)} s`);
 
   // a locked clip stays as it is under two fingers, and another one does not
   await open(5); const spread = async () => { const q = await box('.pv-c'); await touch('touchStart', [[q.cx - 30, q.cy], [q.cx + 30, q.cy]]); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[q.cx - 30 - k * 5, q.cy - k], [q.cx + 30 + k * 5, q.cy + k]]); await u.wait(20); } await lift(); return (await u.project()).main[0].tf.scale; };
@@ -1622,7 +1635,8 @@ FLOWS.carry = async () => {
   await u.none(); await u.tool('Text'); const typing = await page.locator('.ed.open .sheet').count(); await u.press('Undo'); check(typing === 1 && !(await page.locator('.ed.open').count()) && await page.locator('.plus').isVisible() && (await u.project()).layers.length === 2, 'Undo of a new title closes its panel too');
   await u.none(); await u.seek(1.5); await u.clip(0); await u.tool('Split'); await u.tool('Crop'); await page.locator('.sheet .chips button, .sheet .seg button', { hasText: '1:1' }).first().click(); await u.wait(200); const cropping = await u.S((S) => !!S.view.value); await u.press('Undo'); await u.press('Undo');
   check(cropping && await u.S((S) => !S.view.value && !S.panel.value && S.project.value.main.length === 4), 'Undo of the clip that is being cropped shows the film again');
-  await u.none(); await u.seek(1.5); await u.clip(0); await u.tool('Split'); await u.tool('Replace'); const asking = await page.locator('.ed.open .sheet').count(); await u.press('Undo'); check(asking === 1 && !(await page.locator('.ed.open').count()), 'Undo of the clip that is to be replaced closes that panel');
+  await u.none(); await u.seek(1.5); await u.clip(0); await u.tool('Split'); await u.tool('Replace'); const pictures = await page.locator('.ed.open .sheet').count(); await u.press('Undo');
+  check(pictures === 1 && !(await page.locator('.ed.open').count()) && await page.locator('.plus').isVisible(), 'Undo of the clip that is being replaced closes the pictures');
   await u.none(); await u.tool('Stickers'); await page.locator('.sheet .emo button').first().click(); await u.wait(200); const stuck = (await u.project()).layers.length; await u.press('Undo'); check(stuck === 3 && (await u.project()).layers.length === 2 && await page.locator('.sheet').isVisible(), 'Undo of a sticker leaves the stickers open'); await u.done();
 
   // a search whose keyboard was put away does not fetch it back
@@ -1636,6 +1650,7 @@ FLOWS.carry = async () => {
   const names = await page.evaluate(() => [...document.querySelectorAll('.ed button, .ed [role=button]')].map((e) => e.getAttribute('aria-label') ?? e.textContent)), items = await page.locator('.it [role=button]').count();
   check(items === 5 && names.includes('പ്ലേ ചെയ്യുക') && names.includes('നിറം, 00:00 മുതൽ 3.0 സെക്കൻഡ്') && names.includes('എഴുത്ത്: വിഷു, 00:03 മുതൽ 2.5 സെക്കൻഡ്') && !names.some((x) => !x || /[a-z]{2}/i.test(x)) && new Set(names.filter((x) => x?.startsWith('ട്രാൻസിഷൻ'))).size === 2, 'every button and every item has a name, and none is English in Malayalam', names.filter((x) => !x || /[a-z]{2}/i.test(x)).join(' | '));
   await page.getByRole('button', { name: 'നിറം, 00:03 മുതൽ 3.0 സെക്കൻഡ്', exact: true }).dispatchEvent('click'); await u.wait(200); check(await u.S((S) => S.sel.value === S.project.value.main[1].id) && await page.locator('.it.m [aria-pressed=true]').count() === 1, 'and can be chosen by its name');
+  await u.S(async (S, name) => { const M = await import('/src/engine/model.ts'), O = await import('/src/engine/ops.ts'); S.edit((p) => O.addAudio({ ...p, layers: p.layers.map((l) => ({ ...l, text: name })) }, M.newAudio('own', name, 0, 2))); }, EID); await u.wait(300); read.push(await begins('.it.k-text bdi'), await begins('.it.k-audio bdi'));
   await u.S(async () => (await import('/src/ui/i18n.ts')).setLang('en')); await u.back(); read.push(await begins('.dr-o b')); check(!read.includes(false), 'a long Arabic name shows its first words', read.join());
   return u;
 };

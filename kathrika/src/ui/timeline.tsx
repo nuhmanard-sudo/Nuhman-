@@ -9,12 +9,12 @@ import { filterById, fxById, sceneById, stickerById } from '@/data';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
-import { adding, chooseMany, chooseNone, edit, follow, multi, now, panel, pps, prefs, project, say, seal, sel, thePlayer } from './state';
+import { adding, chooseMany, chooseNone, edit, follow, multi, now, panel, pps, prefs, project, revert, say, seal, sel, thePlayer } from './state';
 import { drawThumb, StickerThumb } from './thumbs';
 import { addMediaFlow, addText, muteMain } from './actions';
 import { toggleChosen } from './arrange';
 import { clock } from './clock';
-import { Motion, Signs, waves } from './signs';
+import { Motion, Signs, signsSaid, waves } from './signs';
 import { CutBar } from './panels/cutout';
 
 const H: Record<'main' | Group, number> = { main: 54, over: 42, text: 30, fx: 30, audio: 38 };
@@ -69,7 +69,7 @@ export function Timeline() {
     const el = sc.current!;
     let d0 = 0, k0 = 0, at = 0;
     const gap = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    const start = (e: TouchEvent) => { if (e.touches.length === 2) { e.preventDefault(); if (blockScroll) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
+    const start = (e: TouchEvent) => { if (e.touches.length === 2) { e.preventDefault(); if ([0, 1].every((n) => el.contains(e.touches[n].target as Node))) callOff?.(e.timeStamp); if (blockScroll) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
     const mv = (e: TouchEvent) => { if (blockScroll) e.preventDefault(); if (d0 && e.touches.length === 2) { e.preventDefault(); zoom((k0 * gap(e)) / d0, at); } };
     const end = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0; };
     const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(pps.peek() * Math.exp(-e.deltaY * 0.01), now()); } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollHeight <= el.clientHeight + 2) { e.preventDefault(); el.scrollLeft += e.deltaY; } };
@@ -153,15 +153,17 @@ function stick(v: number, to: number[], k: number): number { const at = near(v, 
 
 /** The timeline does not become narrower than this while something in it is dragged: the browser would move it, and what is dragged would not stay under the finger. */
 const least = signal(0);
+/** Ends what a finger drags when another one comes to zoom with it, unless this one is well on its way: nothing that it did until then was meant. */
+let callOff: ((at: number) => void) | null = null;
 /** How a finger ends: it is lifted, the browser takes it for something else, or what it holds has left the page. After that nobody hears of it any more. */
 const ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
 /**
  * Runs `f` with the finger's travel, and scrolls the timeline when the finger nears an edge. It is over at the latest when the project is closed: what `f` makes of the one that it
- * began in must not take the place of another.
+ * began in must not take the place of another. `done` hears whether it was called `off`.
  */
-function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => void, done: () => void, slide = true) {
-  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, mine = project.peek()?.id, gone = () => !sc.isConnected || project.peek()?.id !== mine;
-  let x = x0, y = y0, raf = 0, own = 0; // `own`: what was scrolled here, and by nobody else
+function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => void, done: (off: boolean) => void, slide = true) {
+  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, was = project.peek(), gone = () => !sc.isConnected || project.peek()?.id !== was?.id;
+  let x = x0, y = y0, raf = 0, own = 0, off = false; // `own`: what was scrolled here, and by nobody else
   least.value = sc.scrollWidth;
   const run = () => {
     if (gone()) return up();
@@ -171,8 +173,9 @@ function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => 
   };
   raf = requestAnimationFrame(run);
   const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; if (gone()) return up(); x = m.clientX; y = m.clientY; f(x - x0 + own, y - y0); };
-  const up = (m?: PointerEvent) => { if (m && m.pointerId !== id) return; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up); dragged = performance.now(); done(); least.value = 0; };
+  const up = (m?: PointerEvent) => { if (m && m.pointerId !== id) return; callOff = null; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up); dragged = performance.now(); done(off); least.value = 0; };
   window.addEventListener('pointermove', mv); for (const n of ENDS) window.addEventListener(n, up);
+  callOff = (at) => { if (blockScroll && Math.hypot(x - x0 + own, y - y0) > 4 && at - e.timeStamp > 200) return; off = true; if (project.peek() !== was) revert(); up(); };
 }
 /** An item as it is now, if it is still there. */
 const still = (id: Id) => { const p = project.peek(); return p && find(p, id)?.item; };
@@ -242,8 +245,8 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
       const x = e.clientX - box.left + dx, index = moved ? liftRow(base.main.length, x, width.peek()).index : from;
       if (index !== lift.peek()!.index) haptic(8);
       lift.value = { id: i.id, index, x };
-    }, () => {
-      const to = lift.peek()!.index;
+    }, (off) => {
+      const to = off ? from : lift.peek()!.index;
       lift.value = null; blockScroll = false;
       if (to !== from) { edit((q) => reorder(q, i.id, to)); const n = still(i.id); if (n) thePlayer()?.seek(n.start + 0.01); }
       setTimeout(() => { held.current = false; }, 60);
@@ -251,6 +254,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
   };
   const edge = (side: 'l' | 'r') => (e: PointerEvent) => {
     e.stopPropagation(); e.preventDefault();
+    if (callOff && !e.isPrimary) return; // the first finger drags already
     const base = project.peek()!, el = c.sc.current!, from = side === 'l' ? i.start : i.start + i.dur, to = targets(base, new Set([i.id])), s0 = el.scrollLeft, pl = thePlayer();
     follow.value = false; blockScroll = true; pl?.pause(); haptic(8);
     // trimming the front of a main clip pulls the rest along, so the view slides to keep the finger on the edge
@@ -261,7 +265,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
       edit(n, 'trim:' + i.id + side);
       if (slide) { el.scrollLeft = s0 - (i.dur - it.dur) * k; }
       pl?.seek(side === 'l' ? it.start + 0.001 : it.start + it.dur - 0.5 / base.fps);
-    }, () => { const n = slide && still(i.id); finish(n ? n.start + 0.001 : undefined); }, !slide);
+    }, (off) => { if (off) el.scrollLeft = s0; const n = !off && slide && still(i.id); finish(n ? n.start + 0.001 : undefined); }, !slide);
   };
   // Its body is what a screen reader finds and names. It must not take the focus (`tabIndex`): a phone gives a finger to the nearest thing that does, and the handles and keyframes would hardly get one
   return (
@@ -280,12 +284,13 @@ function Keys({ i, c }: { i: AnyItem; c: Ctx }) {
   const { k } = c, times = 'kf' in i && i.kf ? keyTimes(i).filter((x) => x >= -0.01 && x <= i.dur + 0.01) : [];
   const grab = (x: number) => (e: PointerEvent) => {
     e.stopPropagation();
+    if (callOff && !e.isPrimary) return;
     const base = project.peek()!;
     let moved = false;
     track(e, c.sc.current!, (dx) => {
       if (!moved) { if (Math.abs(dx) < 5) return; moved = true; blockScroll = true; follow.value = false; thePlayer()?.pause(); haptic(10); }
       edit(patch(base, i.id, (q) => moveKey(q, x, clamp(stick(i.start + x + dx / k, [now(), ...(base.markers ?? []).map((m) => m.t)], k) - i.start, 0, i.dur))), 'key:' + i.id);
-    }, () => { if (!moved) return thePlayer()?.seek(i.start + x + 1e-4); blockScroll = false; follow.value = true; seal(); }, false);
+    }, (off) => { if (!moved) { if (!off) thePlayer()?.seek(i.start + x + 1e-4); return; } blockScroll = false; follow.value = true; seal(); }, false);
   };
   // told apart by their order: the one being dragged changes its time
   return <>{times.map((x, n) => <button type="button" key={n} class="kf" aria-label={t('keyframe')} style={{ left: x * k }} onPointerDown={grab(x)} onClick={(e) => e.stopPropagation()} />)}</>;
@@ -305,8 +310,8 @@ function called(i: AnyItem): string {
   }
 }
 const KINDS = { media: 'overlay', text: 'text', sticker: 'sticker', fx: 'effects', adjust: 'adjust', audio: 'sound' } as const;
-/** The same for somebody who hears the screen instead of seeing it, with what others see from its row, its icon and its place. */
-export const spoken = (i: AnyItem, main?: boolean) => `${[main ? '' : t(KINDS[i.kind]), called(i)].filter((x, n, l) => x && l.indexOf(x) === n).join(': ')}, ${t('at_for').replace('{at}', clock(i.start)).replace('{n}', i.dur.toFixed(1))}`;
+/** The same for somebody who hears the screen instead of seeing it, with what others see from its row, its icon, its place and its signs. */
+export const spoken = (i: AnyItem, main?: boolean) => [[main ? '' : t(KINDS[i.kind]), called(i)].filter((x, n, l) => x && l.indexOf(x) === n).join(': '), t('at_for').replace('{at}', clock(i.start)).replace('{n}', i.dur.toFixed(1)), ...signsSaid(i)].join(', ');
 
 function Body({ i, w, h, x }: { i: AnyItem; w: number; h: number; x: number }) {
   const more = i.kind !== 'media' && <Signs i={i} room={w - 64} />; // some of the name stays

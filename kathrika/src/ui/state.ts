@@ -129,6 +129,8 @@ const step = (from: Project[], to: Project[]) => {
   const p = project.peek(), n = from.pop();
   if (!p || !n) return;
   to.push(p);
+  // a text that has no words yet is there only while somebody writes it: Redo does not bring it back
+  if (to === future) while (future.at(-1)?.layers.some((l) => l.kind === 'text' && !l.text.trim() && !find(n, l.id))) future.pop();
   tag = '';
   project.value = n;
   if (!find(n, sel.peek())) sel.value = null;

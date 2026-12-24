@@ -283,6 +283,7 @@ select.in{width:auto;padding-right:6px}
 .tag,.cap{position:sticky;left:0;z-index:1;display:flex;width:max-content;max-width:100%;height:100%;color:#fff;white-space:nowrap;overflow:hidden;pointer-events:none}
 .tag{align-items:flex-end;padding:0 4px 4px}
 .cap{align-items:center;gap:5px;padding:0 7px;font-size:12px}
+.cap bdi{min-width:0;overflow-x:clip} /* of a name that is too long the end is cut off, also when it is read from the right */
 .k-audio .cap{height:16px;font-size:10.500px;opacity:.92}
 .sg{flex:none;display:inline-flex;align-items:center;gap:3px;height:16px;padding:0 4px;border-radius:5px;background:#0009}
 .sg em{font-style:normal;font-size:10px;font-variant-numeric:tabular-nums}
@@ -305,7 +306,7 @@ select.in{width:auto;padding-right:6px}
 .tr i{width:2px;height:12px;background:var(--pri-t);border-radius:1px}
 .tr.on i{width:12px;height:10px;background:linear-gradient(45deg,var(--pri-t) 50%,transparent 50.500%),linear-gradient(225deg,var(--acc) 50%,transparent 50.500%);border-radius:2px}
 .bt{position:absolute;width:1px;background:var(--acc);opacity:.75;pointer-events:none;z-index:1}
-.lift{position:absolute;inset:0;background:#141415f2;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--tx2);font-size:13px}
+.lift{position:absolute;inset:0;pointer-events:none;background:#141415f2;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--tx2);font-size:13px}
 .lift-r{position:relative;width:100%}
 .lt{position:absolute;left:0;top:0;border-radius:8px;overflow:hidden;transition:transform .16s}
 .lt canvas{position:absolute}

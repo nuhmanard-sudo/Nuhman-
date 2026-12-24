@@ -28,6 +28,12 @@ describe('what somebody hears who does not see the timeline', () => {
     expect(say('ml', clip, true)).toBe('സൂര്യാസ്തമയം, 01:05 മുതൽ 2.5 സെക്കൻഡ്');
     expect(say('en', newAudio('own', 'song.mp3', 4, 12.34))).toBe('Sound: song.mp3, from 00:04, 12.3 seconds');
   });
+  it('says what has been done to it, which others see from the small signs', () => {
+    const clip = newMedia('color:#ff0000', 4, { speed: 2, anim: { in: { id: 'c-fade', dur: 0.5 } }, fx: [{ id: 'glitch', amt: 1, speed: 1 }] });
+    expect(say('en', clip, true)).toBe('Colour, from 00:00, 4.0 seconds, Speed 2×, Animation, Effects');
+    expect(say('ml', clip, true)).toBe('നിറം, 00:00 മുതൽ 4.0 സെക്കൻഡ്, വേഗം 2×, ആനിമേഷൻ, ഇഫക്റ്റ്');
+    expect(say('en', newAudio('sfx:pop', 'Pop', 1, 2, { muted: true }))).toMatch(/, Muted$/);
+  });
   it('says what kind it is where there is no name, and says it once', () => {
     expect(say('en', newMedia('own', 5), true)).toBe('Photo, from 00:00, 5.0 seconds');
     expect(say('en', newMedia('color:#ff0000', 2))).toBe('Overlay: Colour, from 00:00, 2.0 seconds');
