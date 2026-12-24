@@ -77,7 +77,7 @@ export class Gl {
     this.making.clear();
     this.free = [];
     this.steps = [];
-    this.shown = null;
+    this.forget();
     this.done = gl.getExtension('KHR_parallel_shader_compile') as typeof this.done;
     this.quad = gl.createVertexArray()!;
     gl.bindVertexArray(this.quad);

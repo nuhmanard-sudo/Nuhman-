@@ -59,6 +59,8 @@ export class Player {
   constructor(canvas: HTMLCanvasElement, private fixed: { size?: [number, number] } = {}) {
     this.comp = new Compositor(canvas);
     this.frames = new LiveFrames(() => this.redraw());
+    const { g } = this.comp, { onRestore } = g;
+    g.onRestore = () => { onRestore?.(); this.redraw(); }; // the canvas is empty when the graphics chip was taken away and comes back
     this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), cutVersion.subscribe(() => this.redraw()), ...[lightened, moved].map((s) => s.subscribe((x) => { if (x) this.frames.renew(x.id); })), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
     document.addEventListener('visibilitychange', this.hidden);
   }
@@ -126,11 +128,17 @@ export class Player {
 
   /* ------------------------------------------------------------ transport */
 
+  /** Counts how often playing was started. */
+  private turn = 0;
+  /** Whether that start is the one that plays now. While it waited, somebody may have paused and begun elsewhere. */
+  private on(turn: number) { return this.playing.peek() && this.turn === turn; }
+
   async play(from = this.time.peek()) {
     const p = this.p;
     if (!p || p.photo || this.playing.peek()) return;
     const end = this.until ?? duration(p);
     if (from >= end - 0.03) from = 0;
+    const turn = ++this.turn;
     this.playing.value = true;
     this.time.value = from;
     clearTimeout(this.resting);
@@ -141,9 +149,10 @@ export class Player {
     this.frames.prime();
     this.wake();
     // give freshly shown videos a moment so sound does not run ahead of the picture
-    for (let i = 0; i < 25 && this.playing.peek() && this.frames.waiting(p, from); i++) { this.frames.sync(p, from, false); this.redraw(); await sleep(40); }
-    if (!this.playing.peek()) return;
+    for (let i = 0; i < 25 && this.on(turn) && this.frames.waiting(p, from); i++) { this.frames.sync(p, from, false); this.redraw(); await sleep(40); }
+    if (!this.on(turn)) return;
     await this.start(from);
+    if (!this.on(turn)) return;
     cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(this.step);
   }
@@ -174,12 +183,13 @@ export class Player {
 
   private async start(from: number) {
     this.stopNodes();
-    const { ctx } = this;
+    const { ctx, turn } = this;
     if (ctx && ctx.state !== 'running') {
       const up = ctx.resume().catch(() => {});
       await Promise.race([up, sleep(350)]);
+      if (!this.on(turn)) return;
       // earphones that have to wake up take longer: the picture goes on, and the sound joins it when it can
-      if ((ctx.state as string) !== 'running') void up.then(() => { if (this.playing.peek() && !this.audioClock && ctx.state === 'running') void this.start(this.now()); });
+      if ((ctx.state as string) !== 'running') void up.then(() => { if (this.on(turn) && !this.audioClock && ctx.state === 'running') void this.start(this.now()); });
     }
     this.audioClock = ctx?.state === 'running';
     this.t0 = from;
