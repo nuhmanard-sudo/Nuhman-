@@ -1,5 +1,5 @@
 /** Where items sit on the canvas, for handles and for finding what a finger touched. */
-import { covers, srcTime, tfAt, type AnyItem, type LayerItem, type MediaItem, type Project } from '@/engine/model';
+import { clamp, covers, srcTime, tfAt, type AnyItem, type Id, type Keyframe, type LayerItem, type MediaItem, type Project } from '@/engine/model';
 import { edgeRoom, mediaBox, shownPart, stickerSize } from '@/engine/gl/compositor';
 import { inverse, pictureMap, through } from '@/engine/gl/map';
 import { assetOf } from '@/engine/media/assets';
@@ -53,8 +53,8 @@ export function fileWay(p: Project, i: MediaItem, t: number): { to(x: number, y:
 export const SHAPES: Record<string, number> = { '1:1': 1, '4:5': 4 / 5, '3:4': 3 / 4, '9:16': 9 / 16, '4:3': 4 / 3, '16:9': 16 / 9 };
 /** The shape of a window, if it is exactly one of these. What a person cut is, while the windows of most templates only come near one: they are rounded shares of the canvas. */
 const shapeOf = (p: Project, i: MediaItem): number | undefined => (i.frame ? Object.values(SHAPES).find((a) => Math.abs((i.frame![0] * p.w) / (i.frame![1] * p.h) - a) < 1e-6) : undefined);
-/** Height of the largest window of a shape in the whole picture, as it lies there without one. */
-const most = (p: Project, i: MediaItem, a: number): number => { const b = mediaBox({ ...i, frame: undefined }, ...sourceSize(p, i), p.w, p.h); return Math.min(b.w / a, b.h); };
+/** Height of the largest window of a shape in the whole picture, as it lies there without one. Of a picture that fills the canvas that is what can be seen: a larger window would change nothing. */
+const most = (p: Project, i: MediaItem, a: number): number => { const b = mediaBox({ ...i, frame: undefined }, ...sourceSize(p, i), p.w, p.h); return Math.min(Math.min(b.w, p.w) / a, b.h, p.h); };
 const windowOf = (p: Project, a: number, h: number): [number, number] => [(h * a) / p.w, h / p.h];
 /** A window that belongs to a design: one of a collage, also of one that was taken apart, or what a template or a title brought along. That lies over the film with a picture that fills it, and is
  *  smaller than the picture allows, while what a person cuts is as large as it can be. A film from an own template, the inside of a combined clip and what was pasted do not say where their
@@ -73,11 +73,32 @@ export function fitTo(p: Project, i: MediaItem, fit: MediaItem['fit']): MediaIte
   const a = shapeOf(p, i), n = { ...i, fit };
   return a && Math.abs((i.frame![1] * p.h) / most(p, i, a) - 1) < 1e-3 ? { ...n, frame: windowOf(p, a, most(p, n, a)) } : n;
 }
-/** Another canvas. A picture that was cut to a shape keeps it, and as much of the whole picture as before; so do the plates of a title, as its words keep their size. The other windows of a design
- *  lie side by side and are meant as shares of the canvas. `was` is the project before, if more than its canvas has changed. */
+/** The parts of ready-made titles, each with the middle of its title. A title is built on a square; one whose parts were pulled apart further than that has none. */
+function middles(p: Project): Map<Id, [x: number, y: number, dx: number, dy: number]> {
+  const all = new Map<Id, [number, number, number, number]>(), s = Math.min(p.w, p.h);
+  for (const g of new Set(p.layers.flatMap((l) => (l.title && l.group) || []))) {
+    const l = p.layers.filter((i) => i.group === g && i.title), f = l.flatMap((i) => ('tf' in i ? [i.tf] : [])), x = f.map((v) => v.x), y = f.map((v) => v.y);
+    const [a, b, c, d] = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
+    if ((b - a) * p.w <= s && (d - c) * p.h <= s) for (const i of l) all.set(i.id, [(a + b) / 2, (c + d) / 2, (b - a) / 2, (d - c) / 2]);
+  }
+  return all;
+}
+/** Another canvas. The parts of a title keep their distances, as its words keep their size. A picture that was cut to a shape keeps it, and as much of the whole picture as before. The other
+ *  windows of a design lie side by side and are meant as shares of the canvas. `was` is the project before, if more than its canvas has changed. */
 export function onCanvas(p: Project, w: number, h: number, was = p): Project {
-  const q = setCanvas(p, w, h);
+  if (was === p && p.w === w && p.h === h) return p;
+  const q = setCanvas(p, w, h), mid = middles(was), s = Math.min(w, h) / Math.min(was.w, was.h), kx = (s * was.w) / w, ky = (s * was.h) / h;
+  const inStep = <T extends LayerItem>(i: T, [x, y, dx, dy]: readonly number[]): T => {
+    if (!('tf' in i)) return i;
+    const X = (v: number) => clamp(x, dx * kx - 0.5, 0.5 - dx * kx) + (v - x) * kx, Y = (v: number) => clamp(y, dy * ky - 0.5, 0.5 - dy * ky) + (v - y) * ky, keys = (l: Keyframe[] | undefined, f: (v: number) => number) => l?.map((k) => ({ ...k, v: f(k.v) }));
+    const n = { ...i, tf: { ...i.tf, x: X(i.tf.x), y: Y(i.tf.y) }, ...(i.kf ? { kf: { ...i.kf, ...(i.kf.x ? { x: keys(i.kf.x, X) } : {}), ...(i.kf.y ? { y: keys(i.kf.y, Y) } : {}) } } : {}) };
+    if (n.kind === 'media' && n.frame) n.frame = [n.frame[0] * kx, n.frame[1] * ky];
+    if (n.kind === 'text') n.style = { ...n.style, width: n.style.width * (n.style.vert ? ky : kx) };
+    return n;
+  };
   const keep = <T extends AnyItem>(i: T): T => {
+    const m = mid.get(i.id);
+    if (m) return inStep(i as LayerItem, m) as T;
     if (i.kind !== 'media' || !i.frame) return i;
     const o = find(was, i.id)!.item as MediaItem, a = shapeOf(was, o);
     // a photo that fills its canvas goes on doing so

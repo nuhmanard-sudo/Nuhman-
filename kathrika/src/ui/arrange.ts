@@ -1,8 +1,9 @@
 /** Choosing, grouping, copying and lining up: what the buttons do to several items at once, and to the line. */
-import { duration, MIN_DUR, transDur, type AnyItem, type Id, type Project } from '@/engine/model';
-import { all, combine, copyOut, find, isMain, members, pasteIn, patchAll, setGroup, splitAll, toggleMarker, trim, uncombine } from '@/engine/ops';
+import { duration, MIN_DUR, newProject, transDur, type AnyItem, type Id, type MediaItem, type Project } from '@/engine/model';
+import { all, combine, copyOut, find, isMain, members, pasteIn, patch, patchAll, setGroup, splitAll, toggleMarker, trim, uncombine } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { clock, parseTime } from './clock';
+import { onCanvas } from './geometry';
 import { t } from './i18n';
 import { adding, chooseMany, chooseNone, chosenIds, clipAtHead, clipboard, edit, lookFrom, multi, now, panel, project, promptBox, say, sel, selected, setClipboard, thePlayer } from './state';
 
@@ -43,8 +44,9 @@ export function combineSel() {
   edit(r.p); chooseNone(); sel.value = r.id;
   say('combined', undefined, 4200);
 }
+/** Takes a combined clip apart. It may have been made on another canvas than the one its parts go onto now. */
 export function apartSel() {
-  const p = project.peek(), id = sel.peek(), r = p && id ? uncombine(p, id) : null;
+  const p = project.peek(), id = sel.peek(), r = p && id ? uncombine(patch<MediaItem>(p, id, (i) => (i.sub ? { ...i, sub: onCanvas(i.sub, p.w, p.h) } : i)), id) : null;
   if (!r) return;
   haptic(14);
   edit(r.p); chooseMany(r.ids);
@@ -67,10 +69,11 @@ export function copyItems() {
   haptic(10);
   say('copied_items', undefined, 3200);
 }
+/** Puts in what was copied, also from a project of another shape. */
 export function pasteItems() {
   const p = project.peek(), c = clipboard.peek();
   if (!p || !c) return;
-  const r = pasteIn(p, c, now());
+  const { main, layers, audio } = onCanvas({ ...newProject({ w: c.w, h: c.h }), main: c.main, layers: c.layers, audio: c.audio }, p.w, p.h), r = pasteIn(p, { main, layers, audio, w: p.w, h: p.h }, now());
   edit(r.p); adding.value = false; chooseMany(r.ids);
   seekTo(r.p, r.ids);
 }

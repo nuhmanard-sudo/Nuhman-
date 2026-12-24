@@ -1,16 +1,18 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TEMPLATES } from '@/data/templates';
+import { TITLES } from '@/data/titles';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
-import { duration, newMedia, newProject, newSticker, newText, tfAt, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
-import { addLayer, compIdOf, find, hasKeys, insertMain, patch, place, placeTitle, setCanvas, toggleKey, uncombine } from '@/engine/ops';
+import { duration, newMedia, newProject, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
+import { addLayer, combine, compIdOf, find, hasKeys, insertMain, patch, place, placeTitle, setCanvas, toggleKey, uncombine } from '@/engine/ops';
 import { addTitle } from '@/ui/actions';
+import { apartSel, copyItems, pasteItems } from '@/ui/arrange';
 import { cutTo, onCanvas, SHAPES } from '@/ui/geometry';
 import { Opacity, PlacePanel } from '@/ui/panels/clip';
 import { add, redrawn } from '@/ui/panels/draw';
 import { shapeFor, wordsFor } from '@/ui/panels/mask';
 import { asTemplate, templateOf } from '@/ui/projects';
-import { project, sel } from '@/ui/state';
+import { chooseMany, chooseNone, project, sel } from '@/ui/state';
 import { fillTemplate } from '@/ui/templates';
 
 /** Where the line stands: there is no player here. */
@@ -104,10 +106,11 @@ describe('a picture that is cut to a shape', () => {
   const apart = () => { const sub = tidy(newProject(collageOf(['wide', 'tall', 'wide', 'tall'].map((x) => newMedia(x, 3))))); return uncombine(insertMain(newProject(), [newMedia(compIdOf(sub), 3, { id: 'k', sub })], 0), 'k')!.p; };
 
   it('is cut out of the whole picture, whatever it was cut to before', () => {
-    expect(tried(film({ fit: 'fill' }), 'c', '1:1', '9:16', '1:1', '9:16', '16:9', '9:16')).toEqual(['1920x1920', '1080x1920', '1920x1920', '1080x1920', '3413x1920', '1080x1920']);
+    // of one that fills the canvas, what can be seen of it: a larger window would change nothing
+    expect(tried(film({ fit: 'fill' }), 'c', '1:1', '9:16', '1:1', '9:16', '16:9', '9:16')).toEqual(['1080x1080', '1080x1920', '1080x1080', '1080x1920', '1080x608', '1080x1920']);
     expect(tried(film(), 'c', '1:1', '9:16', '16:9', '4:5', '1:1')).toEqual(['608x608', '342x608', '1080x608', '486x608', '608x608']);
     // what an earlier version had made small, or stretched with the canvas
-    for (const frame of [[0.2, 0.2 * (1080 / 1920)], [0.5, 0.1]] as [number, number][]) { expect(tried(film({ fit: 'fill', frame }), 'c', '1:1')).toEqual(['1920x1920']); expect(tried(addLayer(film(), newMedia('wide', 3, { id: 'o', frame })), 'o', '1:1')).toEqual(['608x608']); }
+    for (const frame of [[0.2, 0.2 * (1080 / 1920)], [0.5, 0.1]] as [number, number][]) { expect(tried(film({ fit: 'fill', frame }), 'c', '1:1')).toEqual(['1080x1080']); expect(tried(addLayer(film(), newMedia('wide', 3, { id: 'o', frame })), 'o', '1:1')).toEqual(['608x608']); }
   });
   it('stays about as large as it is where a template, a collage or a title made it small', () => {
     for (const p of both('biz-product')) expect(tried(p, windows(p)[0].id, '1:1', '9:16', '16:9', '1:1', '9:16')).toEqual(['778x778', '437x778', '778x437', '778x778', '437x778']);
@@ -131,7 +134,7 @@ describe('a picture that is cut to a shape', () => {
     const tap = (v: 'fit' | 'fill') => { PlacePanel()!.props.children[0].props.children[0].props.onPick(v); return project.peek()!; };
     for (const id of ['c', 'o']) {
       project.value = cut(addLayer(film(), newMedia('wide', 3, { id: 'o' })), '1:1', id); sel.value = id; expect(px(project.peek()!, id)).toEqual([608, 608]);
-      expect(px(tap('fill'), id)).toEqual([1920, 1920]); expect(px(onCanvas(project.peek()!, 1920, 1080), id)).toEqual([1080, 1080]); expect(px(tap('fit'), id)).toEqual([608, 608]);
+      expect(px(tap('fill'), id)).toEqual([1080, 1080]); expect(px(onCanvas(project.peek()!, 1920, 1080), id)).toEqual([1080, 1080]); expect(px(tap('fit'), id)).toEqual([608, 608]);
     }
     for (const p of both('wed-gold')) { const { id, frame } = windows(p)[0]; project.value = p; sel.value = id; for (const v of ['fit', 'fill'] as const) expect(get(tap(v), id)).toMatchObject({ fit: v, frame }); }
   });
@@ -152,6 +155,51 @@ describe('a picture that is cut to a shape', () => {
     expect(get(crop(cut(photo, '16:9'), 0.5), 'c').frame).toEqual([1, 1]);
     let p = cut(photo, '1:1');
     expect([0.9, 0.7, 0.5, 0.4, 0.6].map((w) => px((p = crop(p, w))))).toEqual([1080, 1080, 960, 768, 1080].map((s) => [s, s]));
+  });
+});
+
+describe('the parts of a title', () => {
+  const parts = (p: Project) => p.layers.filter((l): l is Exclude<LayerItem, { kind: 'fx' | 'adjust' }> => !!l.title && 'tf' in l);
+  /** Distances from the first part, sizes of plates and widths of lines, in shares of the short side. */
+  const built = (p: Project, t = 0) => {
+    const s = Math.min(p.w, p.h), l = parts(p), at = (i: (typeof l)[number]) => tfAt(i, t);
+    return l.flatMap((i) => [(at(i).x - at(l[0]).x) * p.w, (at(i).y - at(l[0]).y) * p.h, ...(i.kind === 'media' && i.frame ? [i.frame[0] * p.w, i.frame[1] * p.h] : []), ...(i.kind === 'text' ? [i.style.width * (i.style.vert ? p.h : p.w)] : [])]).map((v) => v / s);
+  };
+  const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, n) => Math.abs(v - b[n]) < 1e-9);
+  const titled = (id: string, p = film()) => { project.value = p; sel.value = null; line.t = 0; addTitle(id); return project.peek()!; };
+
+  it('keep their distances on another canvas, as the words keep their size, and come back to where they were', () => {
+    expect(TITLES.length).toBeGreaterThan(30);
+    for (const d of TITLES) {
+      const p = titled(d.id);
+      for (const [w, h] of [[1920, 1080], [1080, 1080], [1080, 1350], [3840, 2160]]) {
+        const q = onCanvas(p, w, h), back = onCanvas(q, p.w, p.h);
+        expect(same(built(q), built(p)), `${d.id} ${w}x${h}`).toBe(true);
+        for (const i of parts(q)) expect(Math.max(Math.abs(i.tf.x), Math.abs(i.tf.y)), d.id).toBeLessThanOrEqual(0.5 + 1e-9);
+        parts(back).forEach((i, n) => { const o = parts(p)[n].tf; expect(i.tf.x).toBeCloseTo(o.x, 6); expect(i.tf.y).toBeCloseTo(o.y, 6); });
+      }
+      expect(onCanvas(p, p.w, p.h)).toBe(p);
+    }
+  });
+  it('do so in the middle of a movement as well, and near the edge they stay in the picture', () => {
+    const p = titled('big-versus'), id = parts(p)[0].id, moving = patch(p, id, (x) => place(place(toggleKey(x as MediaItem, 0), 1, { x: -0.1, y: 0.1 }), 2, { x: -0.3, y: 0.05 })), q = onCanvas(moving, 1920, 1080);
+    for (const t of [0, 0.6, 1, 1.7, 2.5]) expect(same(built(q, t), built(moving, t)), String(t)).toBe(true);
+    const low = { ...p, layers: p.layers.map((l) => ('tf' in l ? { ...l, tf: { ...l.tf, y: l.tf.y + 0.44 } } : l)) };
+    for (const i of parts(onCanvas(low, 1920, 1080))) expect(i.tf.y).toBeLessThanOrEqual(0.5);
+  });
+  it('are shares of the canvas once somebody has pulled them far apart', () => {
+    const p = titled('big-two'), [a, b] = parts(p), far = { ...p, layers: p.layers.map((l) => (l.id === a.id ? { ...a, tf: { ...a.tf, y: -0.42 } } : l.id === b.id ? { ...b, tf: { ...b.tf, y: 0.42 } } : l)) };
+    expect(parts(onCanvas(far, 1920, 1080)).map((i) => i.tf.y)).toEqual([-0.42, 0.42]);
+  });
+  it('keep their shape also when they are pasted into a film of another shape, or come out of a clip that was combined on one', () => {
+    for (const d of ['big-versus', 'low-handle', 'info-list']) {
+      const square = newMedia('tall', 3, { id: 'over', frame: [0.25, (0.25 * 1080) / 1920] }), p = addLayer(titled(d), square), ids = [...parts(p).map((i) => i.id), 'over'];
+      const right = (q: Project) => { const o = q.layers.find((l): l is MediaItem => l.kind === 'media' && !l.title)!; expect(same(built(q), built(p)), d).toBe(true); expect(o.frame![0] * q.w).toBeCloseTo(o.frame![1] * q.h); };
+      project.value = p; chooseMany(ids); copyItems(); chooseNone();
+      project.value = film({}, 1920, 1080); line.t = 4; pasteItems(); right(project.peek()!); expect(Math.min(...parts(project.peek()!).map((i) => i.start))).toBeCloseTo(4);
+      const c = combine(p, ids)!; project.value = onCanvas(c.p, 1920, 1080); chooseNone(); sel.value = c.id; apartSel(); right(project.peek()!);
+      chooseNone();
+    }
   });
 });
 
