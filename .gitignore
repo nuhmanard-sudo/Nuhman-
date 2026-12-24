@@ -8,3 +8,5 @@ node_modules/
 dist/
 *.log
 .vite/
+# working copies that Claude makes for its helpers; never part of the project
+.claude/worktrees/
