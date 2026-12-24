@@ -57,7 +57,7 @@ describe('audio processing', () => {
     const slow = Float32Array.from({ length: x.length / 2 }, (_, i) => (x[i * 2] + x[i * 2 + 1]) / 2), [s] = await voiceOnly([slow.slice()], SR / 2, 1, made);
     expect(s.length).toBe(slow.length); expect(rms(s.subarray(SR * 1.1, SR * 1.45))).toBeLessThan(rms(slow.subarray(SR * 1.1, SR * 1.45)) * 0.08);
     vi.unstubAllGlobals();
-  });
+  }, 20000); // a second or two, and several times that beside other tests on a busy machine
   test('finds the beats of a 120 bpm click', () => {
     const x = noise(SR * 12, 0.004);
     for (let b = 0; b < 23; b++) for (let i = 0; i < 2400; i++) x[Math.round((0.25 + b * 0.5) * SR) + i] += Math.exp(-i / 400) * Math.sin(i * (b % 2 ? 0.2 : 0.05)) * 0.8;

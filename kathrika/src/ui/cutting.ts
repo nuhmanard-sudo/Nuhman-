@@ -8,7 +8,7 @@ import { covers, srcTime, type Cut, type Id, type MediaItem } from '@/engine/mod
 import { find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { t } from './i18n';
-import { edit, keepSoon, levels, now, panel, project, say, sel, whole } from './state';
+import { edit, keepSoon, levels, lit, now, panel, project, say, sel, whole } from './state';
 
 /** The clip whose turn it is, how much of it is done, and the seconds it will still take. */
 export const cutting = signal<{ id: Id; share: number; left?: number } | null>(null);
@@ -96,6 +96,7 @@ async function work() {
 /** Starts watching the project. */
 export function cutRules(f: typeof duty) {
   duty = f;
+  lit(() => !!cutting.value);
   const touch = (e: Event) => { if (e.type !== 'pointermove' || (e as PointerEvent).buttons) touched = performance.now(); };
   for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(e, touch, { capture: true, passive: true });
   effect(() => {

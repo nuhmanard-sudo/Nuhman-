@@ -81,7 +81,7 @@ export const lookFrom = signal<AnyItem | null>(null);
 /* ------------------------------------------------------------------ player */
 
 /** The screen stays on for as long as this is so: nobody touches the phone meanwhile, and it would go dark in the middle. */
-const lit = (on: () => boolean) => { const yes = computed(on); effect(() => (yes.value ? stayAwake() : undefined)); };
+export const lit = (on: () => boolean) => { const yes = computed(on); effect(() => (yes.value ? stayAwake() : undefined)); };
 
 let made: Player | null = null;
 export const glError = signal(false);
