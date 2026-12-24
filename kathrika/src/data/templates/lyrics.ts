@@ -32,7 +32,7 @@ film(C, 'lyr-sad', 'Lonely status', 'ഒറ്റയ്ക്ക്', { tune: 's
   m.clip('viewpoint', 9, { z: [1, 1.12], trans: ['fade-black', 1.5] }); m.clip('rain-window', 9, { z: [1.12, 1] }); lines(m, 1, 4.2, 'c-serif', ['ചിലർ വരും', 'വെളിച്ചം തരും', 'പിന്നെ പോകും', 'ഇരുട്ടിന്റെ വില പഠിപ്പിച്ച്'], (i) => ({ y: 0.3, s: i === 3 ? 7.6 : 11, in: 't-blur-in' })); m.fx('film-scratch', 0, 18, 0.4, { all: true }); m.hit('wind', 0, 0.3);
 });
 film(C, 'lyr-player', 'Music player', 'മ്യൂസിക് പ്ലെയർ', { tune: 'lofi', grade: ['dreamy', 0.4] }, (m) => {
-  const a = m.back('viewpoint', 24, { fx: ['blur', 1] }); a.slot = 0; m.slots = 1; m.win('viewpoint', 0.3, 23.7, [0, -0.13, 0.74, 0.416], { slot: 0, edge: { c: '#ffffff', w: 0, shadow: 70 }, round: 0.08, in: 'soft-in' });
+  m.clip('viewpoint', 24, { fx: ['blur', 1] }); m.win('viewpoint', 0.3, 23.7, [0, -0.13, 0.74, 0.416], { slot: 0, edge: { c: '#ffffff', w: 0, shadow: 70 }, round: 0.08, in: 'soft-in' });
   m.text('പാട്ടിന്റെ പേര്', 0.8, 23.2, 'b-heavy', { x: -0.13, y: 0.13, s: 8, al: 'l', w: 0.6 }); m.text('ഗായകർ · ആൽബം', 1.2, 22.8, 'c-clean', { x: -0.17, y: 0.18, s: 5, op: 0.8, al: 'l', w: 0.6 }); lines(m, 2, 5.4, 'c-clean', ['നിലാവു വീണ മുറ്റത്ത്', 'നമ്മൾ മിണ്ടാതെ ഇരുന്നു', 'പറയാതെ പറഞ്ഞതെല്ലാം', 'ഇന്നും കേൾക്കാം'], { y: 0.3, s: 7.6, in: 't-lrise-in', kara: ['#ffd23f', 'color'] }); m.hit('vinyl', 0, 0.4);
 });
 film(C, 'lyr-bars', 'Audio spectrum', 'ഓഡിയോ സ്പെക്ട്രം', { tune: 'house' }, (m) => {

@@ -56,6 +56,7 @@ describe('ready-made content', () => {
     for (const x of [...TEMPLATES, ...TITLES, ...D.EFFECTS, ...D.TRANSITIONS, ...D.FILTERS, ...D.STICKERS, ...D.SCENES, ...D.TEXT_PRESETS, ...MUSIC, ...SFX] as { id: string; name: string; ml?: string }[]) { expect(x.name, x.id).toBeTruthy(); expect(x.ml, x.id).toBeTruthy(); }
   });
   it('keeps the music speeds the templates count on', () => { for (const [id, bpm] of Object.entries(TUNES)) expect(music.get(id)?.bpm, id).toBe(bpm); });
+  const SPOKEN = ['travel-vlog', 'cine-doc', 'news-lower', 'news-breaking', 'tube-review', 'tube-podcast', 'tube-chapter'];
   it('builds every template from things that exist', () => {
     const cats = new Set(TEMPLATE_CATS.map((c) => c[0]));
     for (const d of TEMPLATES) {
@@ -63,6 +64,8 @@ describe('ready-made content', () => {
       expect(unknown(p), d.id).toEqual([]);
       expect(cats.has(d.cat as never), d.id).toBe(true);
       expect([...slots].sort((a, b) => a - b), d.id).toEqual(Array.from({ length: d.slots }, (_, k) => k));
+      // the person's own clips are only heard where somebody speaks in them; everywhere else the template has its music
+      if (!SPOKEN.includes(d.id)) expect([...p.main, ...p.layers].filter((i) => i.kind === 'media' && i.slot !== undefined && !i.muted).map((i) => i.id), `${d.id} is not muted`).toEqual([]);
       expect(duration(p), d.id).toBeGreaterThan(3); expect(duration(p), d.id).toBeLessThan(65);
     }
   });

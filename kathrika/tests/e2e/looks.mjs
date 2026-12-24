@@ -23,5 +23,15 @@ else {
   check(!bad.length, 'and looks as before', bad.slice(0, 30).join(' | '));
   check(!gone.length, 'none has gone', gone.slice(0, 30).join(' | '));
 }
+/** What two stickers write that take their words apart: the pieces from left to right. */
+const said = await page.evaluate(async () => {
+  const { STICKERS } = await import('/src/data/stickers.ts'), c = document.createElement('canvas').getContext('2d'), fill = c.fillText.bind(c);
+  let l = [];
+  c.fillText = (s, x, y) => { l.push([s, c.getTransform().transformPoint({ x, y }).x]); fill(s, x, y); };
+  const say = (id, text) => { l = []; c.save(); STICKERS.find((d) => d.id === id).draw(c, 0.9, { color: '#ff8a1f', text }); c.restore(); return [...new Set(l.sort((a, b) => a[1] - b[1]).map((x) => x[0]))].join(' | '); };
+  return { wow: ['OMG', 'Été', 'مرحبا', 'שלום', 'हिंदी', 'വൗ', '👍🏽'].map((w) => say('wow', w)), laugh: ['ha hi ho', 'واحد اثنان ثلاثة'].map((w) => say('bubble-laugh', w)) };
+});
+check(said.wow.join() === 'O | M | G,É | t | é,مرحبا,שלום,हिंदी,വൗ,👍🏽', 'only letters that stand alone dance one by one', said.wow.join());
+check(said.laugh.join() === 'ha | hi | ho,ثلاثة | اثنان | واحد', 'and words from right to left begin on the right', said.laugh.join());
 await browser.close(); await s.close();
 finish();

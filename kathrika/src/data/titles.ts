@@ -71,7 +71,7 @@ title('big', 'big-tall', 'Letters downwards', 'താഴേക്ക് എഴ�
   m.text('ദൈവത്തിന്റെ\nസ്വന്തം\nനാട്', 0.5, 3.5, 'plain', left({ s: 6.5, x: 0.2, w: 0.36, ln: 1.35, in: 't-lrise-in', f: ['manjari', 700] }));
 });
 title('big', 'big-ask', 'Question', 'ചോദ്യം', MID, (m) => {
-  m.text('?', 0, 4, 't-lime', { s: 42, x: 0.35, rot: 10, w: 0.3, in: 't-swing-in', f: ['archivo-black', 400] });
+  m.text('?', 0, 4, 't-lime', { s: 38, x: 0.325, rot: 10, w: 0.3, in: 't-swing-in', f: ['archivo-black', 400] });
   m.text('എന്തുകൊണ്ട്\nഇങ്ങനെ?', 0.2, 3.8, 'plain', left({ s: 11, x: -0.15, w: 0.62, ln: 1.2, in: 't-wrise-in', f: ['manjari', 700] }));
 });
 title('big', 'big-arc', 'Badge with a bend', 'വളഞ്ഞ ബാഡ്ജ്', MID, (m) => {
@@ -144,7 +144,7 @@ title('kerala', 'ker-vishu', 'Vishu', 'വിഷു', MID, (m) => {
 });
 title('kerala', 'ker-pooram', 'Pooram', 'പൂരം', MID, (m) => {
   m.text('പൂരം', 0, 4, 'k-pooram', { s: 30, w: 0.94, in: 't-slam-in', loop: 'tl-beat' });
-  m.text('കൊടിയേറ്റം മുതൽ കൊടിയിറക്കം വരെ', 0.5, 3.5, 'plain', { s: 5, y: 0.19, w: 0.9, in: 't-type-in', f: ['manjari', 700] });
+  m.text('കൊടിയേറ്റം മുതൽ കൊടിയിറക്കം വരെ', 0.5, 3.5, 'plain', { s: 5, y: 0.32, w: 0.9, in: 't-type-in', f: ['manjari', 700] });
 });
 title('kerala', 'ker-mass', 'Mass entry', 'മാസ്സ് എൻട്രി', MID, (m) => {
   m.text('വരുന്നുണ്ട്', 0, 4, 'plain', { s: 7, y: -0.17, w: 0.9, sp: 0.06, in: 't-fade-in', f: ['manjari', 700] });
@@ -233,7 +233,7 @@ title('social', 'soc-subscribe', 'Subscribe', 'സബ്സ്ക്രൈബ്
   m.text('സബ്സ്ക്രൈബ്', 0, 4, 'plain', { s: 8, x: -0.07, w: 0.66, in: 't-pop-in', out: 't-pop-out', loop: 'tl-pulse', f: ['manjari', 700], st: { shadow: undefined, bg: { c: '#e01e26', a: 1, r: 0.3, px: 0.6, py: 0.36, shape: 'box' } } });
   m.stick('bell', 0.35, 3.6, { x: 0.36, s: 0.62, c: '#ffd23f', in: ['pop-in', 0.4], loop: 'l-swing' });
 });
-title('social', 'soc-three', 'Like, share, follow', 'ലൈക്ക്, ഷെയർ, ഫോളോ', LOW, (m) => {
+title('social', 'soc-three', 'Like, comment, share', 'ലൈക്ക്, കമന്റ്, ഷെയർ', LOW, (m) => {
   (['like', 'comments', 'share'] as const).forEach((id, k) => { m.stick(id, k * 0.2, 4 - k * 0.2, { x: (k - 1) * 0.27, y: -0.035, s: 0.7, in: ['pop-in', 0.4], loop: 'l-breathe' }); });
   m.text('ലൈക്ക്  ·  കമന്റ്  ·  ഷെയർ', 0.6, 3.4, 'plain', { s: 5, y: 0.105, w: 0.94, in: 't-soft-in', f: ['manjari', 700] });
 });

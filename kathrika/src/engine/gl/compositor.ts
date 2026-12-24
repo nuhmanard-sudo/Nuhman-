@@ -703,7 +703,10 @@ export class Compositor {
       for (const a of act) if (!a.def.side) this.glyphPose(o, a, cell, s, L, unit);
       if (L.rtl) mirror(o);
       for (const a of act) if (a.def.side) this.glyphPose(o, a, cell, s, L, unit);
-      if (kar?.mode === 'pop' && now(cell)) { const e = span.get(cell.word)!; const u = clamp((prog - e[0]) / Math.max(0.6, (e[1] - e[0]) * 0.4), 0, 1); o.s *= 1 + 0.16 * Math.sin(Math.min(1, u) * Math.PI * 0.5); }
+      if (kar?.mode === 'pop' && now(cell)) { // a long word grows less: there is only a space between it and the words beside it
+        const e = span.get(cell.word)!, u = clamp((prog - e[0]) / Math.max(0.6, (e[1] - e[0]) * 0.4), 0, 1);
+        o.s *= 1 + Math.min(0.16, (0.2 * em) / Math.max(1e-6, cell.w * (cell.b - cell.a))) * Math.sin(u * Math.PI * 0.5);
+      }
       return o;
     });
 
