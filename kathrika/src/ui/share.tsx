@@ -5,7 +5,7 @@ import type { Asset } from '@/engine/media/assets';
 import { uid, type Id, type Project } from '@/engine/model';
 import { NoRoom } from '@/engine/stop';
 import { db } from '@/lib/db';
-import { canShare, saveFile, shareFile, stayAwake } from '@/platform';
+import { canShare, goOnBehind, saveFile, shareFile } from '@/platform';
 import { size } from './clock';
 import { chooseFiles } from './files';
 import { Icon } from './icons';
@@ -26,16 +26,17 @@ const fileName = (kind: string, name: string) => `Kathrika ${kind}${name.replace
 
 /** Saves a backup of some projects, or of everything. */
 export async function saveBackup(ids: Id[] | null, name = '') {
-  const at = (what: 'packing' | 'saving') => (done: number) => { busy.value = { text: t(what), done }; };
+  const behind = goOnBehind(t('packing'), name || 'Kathrika'), at = (what: 'packing' | 'saving') => (done: number) => { busy.value = { text: t(what), done }; behind?.tell((done + (what === 'saving' ? 1 : 0)) / 2); };
+  let good = false;
   at('packing')(0);
-  const sleep = await stayAwake();
   try {
     const { file, lost, unread } = await backup(ids, at('packing')), day = new Date().toLocaleDateString('sv');
     at('saving')(0); // a phone needs a while for a big one, and whoever closes the app now has none
     const r = await saveFile(file, `${fileName('', name) === 'Kathrika' ? 'Kathrika backup' : fileName('', name)} ${day}.zip`, at('saving'));
     busy.value = null;
-    if ((r === 'saved' || r === 'shared') && (lost.length || unread)) tellBox(t('backup_gaps'), gaps('files_unread', lost, unread)); else sayKept(r, 'backup_saved');
-  } catch (e) { console.error(e); busy.value = null; say(e instanceof RangeError ? 'backup_big' : 'save_failed', undefined, 5000); } finally { sleep(); }
+    good = r === 'saved' || r === 'shared';
+    if (good && (lost.length || unread)) tellBox(t('backup_gaps'), gaps('files_unread', lost, unread)); else sayKept(r, 'backup_saved');
+  } catch (e) { console.error(e); busy.value = null; say(e instanceof RangeError ? 'backup_big' : 'save_failed', undefined, 5000); } finally { behind?.end(good ? { title: t('backup_saved'), text: name } : undefined); }
 }
 /** What is missing: files by their names, and a number of projects. */
 const gaps = (what: 'files_unread' | 'files_gone', lost: string[], unread: number) => [lost.length && `${t(what)} ${[...new Set(lost)].slice(0, 12).join(', ')}${lost.length > 12 ? ' …' : ''} (${lost.length})`, unread && `${t('projects_unread')} ${unread}`].filter(Boolean).join('\n\n');

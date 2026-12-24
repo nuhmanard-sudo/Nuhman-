@@ -165,7 +165,7 @@ export function ExportScreen() {
         end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}${r.pace ? `; ${r.pace}` : ''}`;
         if (film && here.current) void adAfterFilm(); // whoever has left meanwhile is editing again
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
-        if (behind && document.hidden) await Promise.race([save(), new Promise((r) => setTimeout(r, 240000))]);
+        if (behind && document.hidden) await Promise.race([save(true), new Promise((r) => setTimeout(r, 240000))]);
       }
       try { navigator.vibrate?.([30, 60, 30]); } catch { /* no motor */ }
     } catch (e) {
@@ -180,15 +180,18 @@ export function ExportScreen() {
   };
   const name = () => `${(p.name || 'Kathrika').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${new Date().toLocaleString('sv').slice(0, 16).replace(/[-: ]/g, '')}.${res.value!.ext}`;
   /** A long film takes a while to get there, and the button counts along. */
-  const move = async (to: 'save' | 'share'): Promise<SaveResult | null> => {
+  const move = async (to: 'save' | 'share', safe = false): Promise<SaveResult | null> => {
     if (moving.peek()) return null;
     const since = performance.now(), tell = (done: number) => { if (performance.now() - since > 300) moving.value = { to, done }; };
     moving.value = { to };
-    const way = (to === 'save' ? saveFile : shareFile)(res.value!.blob, name(), tell);
+    // a large film takes a minute, and a phone may close an app that has gone behind another one: then nothing of it would be there. While it is being made that is taken care of already
+    const f = res.value!.blob, behind = !safe && f.size > 30e6 ? goOnBehind(t('saving'), name()) : null, sleep = stayAwake();
+    const way = (to === 'save' ? saveFile : shareFile)(f, name(), (done) => { tell(done); behind?.tell(done); });
     going.current = way.catch(() => {});
-    try { return await way; } finally { moving.value = null; }
+    let r: SaveResult | undefined;
+    try { return (r = await way); } finally { moving.value = null; sleep(); behind?.end(r === 'saved' ? { title: t(k === 'video' ? 'film_ready' : 'export_done'), text: `${p.name || t('untitled')} · ${t('in_gallery')}` } : undefined); }
   };
-  const save = async () => { const r = await move('save'); if (r && sayKept(r)) saved.value = r; };
+  const save = async (safe = false) => { const r = await move('save', safe); if (r && sayKept(r)) saved.value = r; };
   const share = async () => { const r = await move('share'); if (r === 'shared') passed.current = true; else if (r) sayKept(r); };
   const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); sayKept(o); };
   /** Minutes of work: neither the phone's back button nor a slip of the finger throws them away. True when there is nothing to lose, or the person says so. */
