@@ -732,7 +732,10 @@ FLOWS.behind = async () => {
   check(gone[0].share?.uri && gone[1].save === false && gone.at(-1).share?.path === gone[1].name && gone.length > 4, 'when somebody has deleted it there, it is sent as a copy', JSON.stringify(gone));
   await page.evaluate(() => { window.slow = 0; window.noMore = true; }); await page.locator('.xp-a .btn.pri').click(); await u.wait(500); gone = await way();
   check(gone.at(-1) === 'forget' && /not enough free space/.test(await page.locator('.toast').textContent()), 'when the room runs out on the way, the phone throws the rest away', JSON.stringify(gone)); await page.evaluate(() => { window.noMore = false; });
-  await page.locator('.xp-b .tx').click(); await page.locator('.xp-f .btn.pri').click(); await u.press('Cancel'); await page.waitForSelector('.xp-t'); said = await told();
+  // the second tap of a double tap meets the button that has come up in the same place
+  await page.locator('.xp-b .tx').click(); await page.locator('.xp-f .btn.pri').click(); await page.locator('.xp-r').waitFor(); await page.locator('.xp-f .btn').click(); await u.wait(300); const goes = await page.locator('.xp-r').count(); await u.wait(900);
+  await u.press('Cancel'); await page.waitForSelector('.xp-t'); said = await told();
+  check(goes === 1, 'a double tap on Export does not stop it again');
   check(said.at(-1).on === false && !said.at(-1).title && await page.locator('.xp-e').count() === 0, 'whoever stops it hears nothing more', JSON.stringify(said.at(-1)));
   // the gallery does not take it: for want of space, or of the right to
   for (const [code, text] of [['NO_SPACE', /not enough free space/], ['DENIED', /may not save files/]]) {
@@ -1007,7 +1010,15 @@ FLOWS.speech = async () => {
   await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: () => new Promise((ok) => { window.leftNow = () => ok(undefined); }) }); });
   asked.length = 0; await page.locator('.hear .btn.pri').click(); await page.locator('.hear-n .btn').click(); await page.waitForFunction(() => window.leftNow); await page.evaluate(() => window.leftNow()); await u.wait(1000);
   check(!asked.length && await u.count('.hear-n', 0) && await page.locator('.hear .btn.pri').count() === 1 && !await page.locator('.toast').count(), 'Stop during the first wait ends the run before anything is fetched', asked.join());
-  await page.evaluate(() => { delete navigator.wakeLock; });
+  // what it has done so far would be gone with the panel, so the panel does not close without a word: neither with the phone's back button nor with the tick
+  const wants = () => page.locator('.veil .box').innerText({ timeout: 3000 }).then((x) => x.replace(/\s+/g, ' '), () => 'no question'), busy = () => page.locator('.hear-n').count();
+  await page.evaluate(() => { window.leftNow = undefined; }); await page.locator('.hear .btn.pri').click(); await page.waitForFunction(() => window.leftNow);
+  await page.goBack(); const first = await wants(); await u.press('Go on'); const on = await busy(); await page.locator('.sheet header .ok').first().click(); const second = await wants();
+  await u.press('Stop', page.locator('.veil')); await page.evaluate(() => window.leftNow());
+  check(first === 'Stop now? What has been made so far is lost. Go on Stop' && second === first && on === 1 && await u.count('.sheet', 0) && !asked.length, 'closing the panel asks before it stops what is being written down', `${first} | ${second} | ${on}`);
+  // and the question goes away when there is nothing to stop any more
+  await page.evaluate(() => { window.leftNow = undefined; }); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear'); await page.locator('.hear .btn.pri').click(); await page.waitForFunction(() => window.leftNow);
+  there = false; await page.goBack(); const third = await wants(); await page.evaluate(() => window.leftNow()); check(/^Stop now/.test(third) && await u.count('.veil', 0) && await page.locator('.hear').count() === 1 && /could not be loaded/.test(await said()), 'a question about stopping goes away when that has ended by itself', third);
   // a phone that has no room for a model
   there = true; asked.length = 0;
   await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => 150e6 }); });

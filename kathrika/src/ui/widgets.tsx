@@ -7,7 +7,7 @@ import { hex, toHex } from '@/engine/color/lut';
 import { haptic } from '@/platform';
 import { Icon, type IconName } from './icons';
 import { catOf, t } from './i18n';
-import { ask, busy, panel, seal, toast } from './state';
+import { ask, busy, closePanel, seal, toast } from './state';
 import { pick } from './state';
 
 type Kids = { children?: ComponentChildren };
@@ -161,7 +161,7 @@ export function Sheet({ title, children, onReset, onAll, tall, tabs, extra, own 
         {extra}
         {onReset && <Act n="reset" label={t('reset')} onClick={onReset} />}
         {onAll && <Act n="toall" label={t('apply_all')} onClick={onAll} />}
-        <button type="button" class="ib ok" aria-label={t('done')} onClick={() => { seal(); panel.value = null; }}><Icon n="check" s={22} w={2.2} /></button>
+        <button type="button" class="ib ok" aria-label={t('done')} onClick={() => { seal(); void closePanel(); }}><Icon n="check" s={22} w={2.2} /></button>
       </header>
       <div class="sheet-b">{children}</div>
     </section>

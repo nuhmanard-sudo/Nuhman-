@@ -18,7 +18,7 @@ import { Icon, type IconName } from './icons';
 import { t } from './i18n';
 import { cutShort, making } from './left';
 import { reporting } from './report';
-import { ask, confirmBox, coverOf, hush, now, project, say, sayKept, saveNow, thePlayer, type Ask } from './state';
+import { confirmBox, coverOf, hush, mayStop, now, project, say, sayKept, saveNow, thePlayer } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider, Toggle } from './widgets';
@@ -104,7 +104,7 @@ const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 
 export function ExportScreen() {
   const was = useRef(cutShort.peek()).current; // the app was closed over this one
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(was?.short ?? +(memo('short') ?? 1080)), fps = useSignal(was?.fps ?? +(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), going = useRef<Promise<unknown> | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now()), passed = useRef(false), asking = useRef<Ask | null>(null);
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), going = useRef<Promise<unknown> | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now()), passed = useRef(false), began = useRef(0);
   useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => { stop.current?.abort(); here.current = false; dropAd(); }; }, []);
   useEffect(() => {
     if (!res.value) return;
@@ -139,7 +139,7 @@ export function ExportScreen() {
   const go = async (other?: { short: number; fps: number }) => {
     if (other) { short.value = other.short; fps.value = other.fps; }
     memo('short', String(short.value)); if (still) { memo('side', side.value >= full ? '9999' : String(side.value)); memo('png', png.value ? '1' : '0'); } memo('fps', String(fps.value)); memo('q', q.value); memo('mbps', String(mbps.value)); memo('cov', front.value ? '1' : '0'); if (hevc.value !== null) memo('hevc', hevc.value ? '1' : '0');
-    bad.value = null; saved.value = ''; passed.current = false; run.value = { done: 0 };
+    bad.value = null; saved.value = ''; passed.current = false; began.current = performance.now(); run.value = { done: 0 };
     stop.current = new AbortController();
     thePlayer()?.pause();
     const film = k === 'video', from = performance.now(), aways = timesAway(), behind = k === 'photo' || k === 'text' ? null : goOnBehind(t(film ? 'exporting' : 'exporting_file'), p.name || t('untitled'));
@@ -177,7 +177,6 @@ export function ExportScreen() {
     if (k !== 'photo' && k !== 'text') keepNote('film', `${film ? `${short.peek()}p ${fps.peek()}` : k}, ${Math.round(duration(p))} s long, ${end}${timesAway() > aways ? ', partly behind another app' : ''}`);
     behind?.end(res.value || bad.value ? { title: t(bad.value ? 'export_failed' : film ? 'film_ready' : 'export_done'), text: `${p.name || t('untitled')}${saved.value ? ` · ${t('in_gallery')}` : ''}` } : undefined);
     run.value = null; stop.current = null;
-    if (asking.current && ask.peek() === asking.current) { ask.value = null; asking.current.done(null); } // there is nothing to stop any more
   };
   const name = () => `${(p.name || 'Kathrika').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${new Date().toLocaleString('sv').slice(0, 16).replace(/[-: ]/g, '')}.${res.value!.ext}`;
   /** A long film takes a while to get there, and the button counts along. */
@@ -196,9 +195,7 @@ export function ExportScreen() {
   const mayGo = async () => {
     const runs = !!run.peek();
     if (leaving.current || k === 'photo' || k === 'text' || !(runs || (res.peek() && !saved.peek() && !passed.current))) return true;
-    const yes = runs ? confirmBox(t('stop_film'), t('stop'), true, t('go_on')) : confirmBox(t('leave_film'), t('leave_it'), true);
-    asking.current = runs ? ask.peek() : null;
-    return (await yes) && !!run.peek() === runs; // finished while it was asked: the page shows that now
+    return runs ? mayStop(run) : confirmBox(t('leave_film'), t('leave_it'), true);
   };
   const close = async () => {
     if (!(await mayGo())) return;
@@ -256,7 +253,8 @@ export function ExportScreen() {
             <p>{run.value.cut ? t('cutting') : run.value.left !== undefined ? `${clock(run.value.left)} ${t('left')}` : ' '}</p>
             <p class="hint">{t(native() === 'android' ? 'go_behind' : isIOS ? 'go_wait' : 'keep_open')}</p>
           </div>
-          <footer class="xp-f"><button type="button" class="btn big" onClick={() => stop.current?.abort()}>{t('cancel')}</button></footer>
+          {/* it has come up where the button was that began all this: the second tap of a double tap is not meant for it */}
+          <footer class="xp-f"><button type="button" class="btn big" onClick={() => { if (performance.now() - began.current > 1000) stop.current?.abort(); }}>{t('cancel')}</button></footer>
         </>
       ) : (
         <>

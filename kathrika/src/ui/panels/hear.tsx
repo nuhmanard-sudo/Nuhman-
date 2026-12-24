@@ -7,13 +7,14 @@ import { size } from '../clock';
 import { Icon } from '../icons';
 import { t, type Str } from '../i18n';
 import { captionsFromSpeech, hearing, keptModels, lookForModels, memory, stopHearing, suited } from '../speech';
+import { atWork } from '../state';
 
 const WAYS: [Tongue, Str, Str][] = [['ml', 'sp_ml', 'sp_ml_hint'], ['ml-small', 'sp_small', 'sp_small_hint'], ['en', 'sp_en', 'sp_en_hint']];
 
 /** `done`: whether there are lines now. */
 export function Hear({ done }: { done(ok: boolean): void }) {
   const way = useSignal<Tongue>(suited()), h = hearing.value;
-  useEffect(() => { void lookForModels(); return stopHearing; }, []);
+  useEffect(() => { void lookForModels(); atWork.value = hearing; return () => { atWork.value = null; stopHearing(); }; }, []);
   if (h) return (
     <div class="hear-n" role="status">
       <span>{t(`sp_step_${h.step}`)}</span><b>{h.step === 'load' ? '' : `${Math.round(h.done * 100)}%`}</b>

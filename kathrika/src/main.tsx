@@ -21,7 +21,7 @@ import { receive } from './ui/receive';
 import { reporting } from './ui/report';
 import { hearing } from './ui/speech';
 import { sharing } from './ui/share';
-import { ask, busy, catchUp, chooseNone, closeProject, full, hush, leave, levels, multi, panel, prefs, project, saveNow, screen, sel, thePlayer } from './ui/state';
+import { ask, busy, catchUp, chooseNone, closePanel, closeProject, full, hush, leave, levels, multi, panel, prefs, project, saveNow, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -55,7 +55,7 @@ function backButton() {
     if (filming.peek()) { leaveCamera.peek()?.(); return true; }
     if (exporting.peek()) { leaveExport.peek()?.(); return true; }
     if (full.peek()) { full.value = false; return true; }
-    if (panel.peek()) { panel.value = null; return true; }
+    if (panel.peek()) { void closePanel(); return true; }
     if (sel.peek() || multi.peek()) { chooseNone(); return true; }
     if (chosen.peek()) { chosen.value = null; return true; }
     if (levels.peek().length) { leave(); return true; }

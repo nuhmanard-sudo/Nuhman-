@@ -14,7 +14,7 @@ import { t } from './i18n';
 import { Layers } from './layers';
 import { Preview, swapping } from './preview';
 import { Unkept } from './room';
-import { canRedo, canUndo, chooseNone, closeProject, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
+import { canRedo, canUndo, chooseNone, closePanel, closeProject, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
@@ -79,7 +79,7 @@ export function Editor() {
       else if (k === 'q') trimTo('l');
       else if (k === 'w') trimTo('r');
       else if (k === 'm') markHere();
-      else if (e.key === 'Escape') { if (full.peek()) full.value = false; else if (panel.peek()) panel.value = null; else chooseNone(); }
+      else if (e.key === 'Escape') { if (full.peek()) full.value = false; else if (panel.peek()) void closePanel(); else chooseNone(); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
