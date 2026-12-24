@@ -298,7 +298,8 @@ export async function use(u) {
     const gone = () => !document.querySelector('.xp'), size = () => u.run(() => [innerWidth, innerHeight].join('×')), was = await size(), ad = await google.asked();
     // an app that has asked for small ads has Google's part awake, and nothing but a fault keeps it from asking for this one. Without small ones the test knows from the build whether it has ads (has, below), but not whether Google's part is awake: so a request that is missing is only noted, also in a build that has only the ad after a film
     const strips = made && !ad ? await u.run(() => window.asked?.some((e) => e.what === 'banner')) : undefined;
-    if (strips) check(false, 'the app asks for an ad over the whole screen when a film is finished', 'it has asked for small ones, but not for this one');
+    // what the app last asked of the phone's side says whether it never asked for this ad, or asked and let it go again
+    if (strips) check(false, 'the app asks for an ad over the whole screen when a film is finished', `it has asked for small ones, but no such ad waits now. The last it asked: ${await u.run(() => (window.asked ?? []).slice(-10).map((e) => `${e.what}${e.says === undefined ? '' : ` → ${JSON.stringify(e.says)}`.slice(0, 80)}`).join(' | ')).catch((e) => e.message)}; the page is ${await u.run(() => (document.hidden ? 'hidden' : 'on the screen')).catch((e) => e.message)}`);
     else if (strips === false) console.log(has?.any && !has.small ? "     this build has only the ad after a film, and the app has not asked Google for it since the test listens. Whether Google's part was awake cannot be seen from here, so this is only noted" : '     the app has asked Google for no ad since the test listens, so none was looked for after the film');
     await u.tap('.xp header .ib');
     if (!ad?.says?.ready) { if (ad) console.log('     Google has no ad for after the film:', JSON.stringify(ad.says)); return void await u.until(gone, undefined, 6000); }
@@ -366,7 +367,9 @@ export async function use(u) {
     await u.shot('keyboard');
     check(room.open && room.bottom <= room.seen + 1, 'the words stay above the keyboard', `${room.open ? '' : 'the page knows of no keyboard: '}${JSON.stringify(room)}`);
     await u.tap('.sheet .seg button', 'Manglish'); await u.tap('.sheet textarea');
-    await u.type('ente keralam '); await sleep(1500);
+    await u.type('ente keralam ');
+    // on a slow machine the letters arrive one by one for a long while after they were sent: the field is read when the last word is there, or when nothing has come for a long time
+    await u.until(() => /കേരളം/.test(document.querySelector('.sheet textarea')?.value ?? ''), undefined, 45000).catch(() => {}); await sleep(1500);
     const words = await u.run(() => document.querySelector('.sheet textarea').value.trim());
     await u.shot('malayalam');
     check(/എന്റെ കേരളം/.test(words), 'English letters become Malayalam', words);

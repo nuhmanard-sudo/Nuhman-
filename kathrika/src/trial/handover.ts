@@ -131,8 +131,29 @@ async function kind(): Promise<VideoEncoderConfig | null> {
   return null;
 }
 
+/**
+ * Pictures that lie in memory already, in the encoder's own colours, so that nothing has to be fetched from the graphics chip: what the encoder does
+ * by itself. Six of them in turn, each a little further than the one before, as in a film. Turned on their side they are no pictures of anything, and
+ * an encoder has as much to do with them.
+ */
+function inMemory(): Uint8Array[] {
+  const wave = (turns: number, edge: number) => Uint8Array.from({ length: 1024 }, (_, i) => 128 + 90 * Math.sin((i / 1024) * 2 * Math.PI * turns) + ((i >> 6) & 1 ? edge : -edge));
+  const across = wave(3, 24), down = wave(2, 0), tint = wave(1, 0);
+  return [0, 1, 2, 3, 4, 5].map((f) => {
+    const d = new Uint8Array(W * H * 1.5);
+    for (let y = 0, o = 0; y < H; y++) { const b = down[(y + 23 * f) & 1023]; for (let x = 0; x < W; x++) d[o++] = (across[(x + 37 * f) & 1023] * 3 + b) >> 2; }
+    for (let y = 0, o = W * H; y < H / 2; y++) { const b = tint[(4 * y + 9 * f) & 1023]; for (let x = 0; x < W / 2; x++) { d[o++] = (tint[(4 * x + 11 * f) & 1023] + 128) >> 1; d[o++] = (b + 128) >> 1; } }
+    return d;
+  });
+}
+const fromMemory = (pics: Uint8Array[], w: number, h: number): Way => ({
+  next: async (i) => new VideoFrame(pics[i % pics.length], { format: 'NV12', codedWidth: w, codedHeight: h, ...stamp(i), colorSpace: { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false } }),
+  rest: async () => [],
+  end() {},
+});
+
 /** Pictures a second that reach the encoder and come out of it written, one way. */
-async function speed(config: VideoEncoderConfig, open: () => Way, stop: AbortSignal): Promise<number> {
+async function speed(config: VideoEncoderConfig, open: () => Way, stop: AbortSignal, most = MOST, longest = LONGEST): Promise<number> {
   let bad: unknown = null, sent = 0, way: Way | null = null;
   const enc = new VideoEncoder({ output: () => {}, error: (e) => { bad = e; } });
   try {
@@ -145,7 +166,7 @@ async function speed(config: VideoEncoderConfig, open: () => Way, stop: AbortSig
       // as the films' own writer does: no more than four pictures wait at the encoder
       if (enc.encodeQueueSize >= 4) await within(10000, new Promise<void>((r) => enc.addEventListener('dequeue', () => r(), { once: true })), 'the video encoder');
     };
-    for (let i = 0; i < MOST && performance.now() - t0 < LONGEST; i++) {
+    for (let i = 0; i < most && performance.now() - t0 < longest; i++) {
       if (stop.aborted) throw new Cancelled();
       const f = await way.next(i);
       if (f) await give(f);
@@ -160,20 +181,41 @@ async function speed(config: VideoEncoderConfig, open: () => Way, stop: AbortSig
 }
 
 export interface Pace { text: string; says: string; n: Record<string, number> }
-/** All three ways, one after the other. What cannot be done on this phone is said in words, and the others are measured all the same. */
+/**
+ * All of it, one after the other: the three ways, then the encoder by itself. A phone may have a chip for encoding, which is fast, and a program for it,
+ * which is several times slower, and a browser takes the program without a word where the chip says no to a size: many chips do to upright pictures
+ * that they would take lying on their side. What cannot be done on this phone is said in words, and the rest is measured all the same.
+ */
 export async function handOver(on: (done: number) => void, stop: AbortSignal): Promise<Pace> {
   if (typeof VideoEncoder === 'undefined') return { text: 'this browser has no video encoder to measure', says: '', n: {} };
   const config = await kind();
   if (!config) return { text: `no encoder here takes pictures of ${W} x ${H}`, says: '', n: {} };
+  const has = (how: 'prefer-hardware' | 'prefer-software', more: Partial<VideoEncoderConfig> = {}) => VideoEncoder.isConfigSupported({ ...config, ...more, hardwareAcceleration: how }).then((x) => !!x.supported, () => false);
+  const side = { width: H, height: W }, [chip, lying, program] = await Promise.all([has('prefer-hardware'), has('prefer-hardware', side), has('prefer-software')]);
   const ways: [id: keyof typeof WAYS, words: string][] = [['today', 'as films are made today'], ['handed', 'with the picture handed over and not copied'], ['colours', "in the encoder's own colours, read back while the next are drawn"]];
-  const said: string[] = [], n: Record<string, number> = {};
-  for (const [k, [id, words]] of ways.entries()) {
-    try { n[id] = await speed(config, WAYS[id], stop); said.push(`${n[id].toFixed(1)} a second ${words}`); } catch (e) {
+  const n: Record<string, number> = { hasChip: +chip, hasLying: +lying, hasProgram: +program }, steps = ways.length + 1 + +chip + +lying + +program;
+  let step = 0;
+  /** One measurement in words. The encoder before it gets a moment to let go of the chip. */
+  const measure = async (id: string, words: string, go: () => Promise<number>): Promise<string> => {
+    try { n[id] = await go(); return `${n[id].toFixed(1)} a second ${words}`; } catch (e) {
       if (e instanceof Cancelled) throw e;
-      said.push(`not ${words} (${String((e as Error)?.message ?? e).slice(0, 90)})`);
-    }
-    on((k + 1) / ways.length);
-    await breathe();
+      return `not ${words} (${String((e as Error)?.message ?? e).slice(0, 90)})`;
+    } finally { on(++step / steps); await new Promise((r) => setTimeout(r, 150)); }
+  };
+  const said: string[] = [], alone: string[] = [];
+  for (const [id, words] of ways) said.push(await measure(id, words, () => speed(config, WAYS[id], stop)));
+  let pics: Uint8Array[] | null = null;
+  try { pics = inMemory(); } catch (e) { alone.push(`no room for its pictures (${String((e as Error)?.message ?? e).slice(0, 60)})`); }
+  if (pics) {
+    const from = (w: number, h: number) => () => fromMemory(pics!, w, h), SHORT = [90, 4000] as const;
+    alone.push(await measure('alone', 'as films ask for it', () => speed(config, from(W, H), stop, ...SHORT)));
+    if (chip) alone.push(await measure('chip', 'on the chip', () => speed({ ...config, hardwareAcceleration: 'prefer-hardware' }, from(W, H), stop, ...SHORT)));
+    if (lying) alone.push(await measure('lying', 'on the chip with the pictures on their side', () => speed({ ...config, ...side, hardwareAcceleration: 'prefer-hardware' }, from(H, W), stop, ...SHORT)));
+    if (program) alone.push(await measure('program', 'with the program', () => speed({ ...config, hardwareAcceleration: 'prefer-software' }, from(W, H), stop, ...SHORT)));
   }
-  return { text: `pictures of ${W} x ${H} to the encoder (${config.codec}): ${said.join('; ')}`, says: ways.map(([id]) => (id in n ? n[id].toFixed(0) : '–')).join(' · '), n };
+  const yes = (x: boolean) => (x ? 'yes' : 'no');
+  return {
+    text: `pictures of ${W} x ${H} to the encoder (${config.codec}): ${said.join('; ')}. The encoder by itself, with pictures from memory: ${alone.join('; ')}. Encoders for this size: a chip ${yes(chip)}, a chip for pictures on their side ${yes(lying)}, a program ${yes(program)}`,
+    says: ways.map(([id]) => (id in n ? n[id].toFixed(0) : '–')).join(' · '), n,
+  };
 }

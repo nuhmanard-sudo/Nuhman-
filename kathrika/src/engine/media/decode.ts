@@ -19,6 +19,9 @@ let serial = 0;
 
 interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; /** Time in the file of the picture on show. */ at(): number; close(): void; /** Reads with a player of the page, which stands still while the app is not on the screen. */ slow?: boolean; /** How the clip is read, for the report of a problem. */ how: string }
 
+/** What a clip is, for the report: its kind, its size and how many pictures a second it has. A clip of 60 a second has twice as many to decode as one of 30. */
+const called = (m: MediaItem, kind: string, w: number, h: number) => { const fps = assetOf(m.asset)?.fps; return `${kind} ${w}x${h}${fps ? ` of ${Math.round(fps)} a second` : ''}`; };
+
 async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | null> {
   const track = await videoIn(openInput(await blobOf(m.asset)));
   if (!track || !(await track.canDecode())) return null;
@@ -39,7 +42,7 @@ async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | nul
     },
     at: () => cur?.timestamp ?? 0,
     close() { drop(); it.return().catch(() => {}); },
-    how: `${track.codec ?? 'video'} ${track.displayWidth}x${track.displayHeight}, decoded`,
+    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, decoded`,
   };
 }
 
@@ -68,7 +71,7 @@ async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
     },
     at: () => a?.s.timestamp ?? 0,
     close() { drop(a); drop(b); a = b = null; it.return().catch(() => {}); },
-    how: `${track.codec ?? 'video'} ${track.displayWidth}x${track.displayHeight}, decoded in pairs`,
+    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, decoded in pairs`,
   };
 }
 
@@ -82,7 +85,7 @@ async function elementReader(m: MediaItem): Promise<Reader> {
     close() { el.removeAttribute('src'); el.load(); },
     slow: true,
     // picture by picture with the page's own player: many times slower than decoding, and all that is left where a phone cannot decode the file
-    how: `video ${el.videoWidth}x${el.videoHeight}, sought with the phone's player (slow)`,
+    how: `${called(m, 'video', el.videoWidth, el.videoHeight)}, sought with the phone's player (slow)`,
   };
 }
 

@@ -37,6 +37,12 @@ const bitsFor = (x: Way, bitrate: number, fps: number) => Math.round(x.untold ? 
 /** The words to start an encoder with. */
 export const asked = (x: Way, bitrate: number, fps: number) => ({ codec: x.codec, bitrate: bitsFor(x, bitrate, fps), keyFrameInterval: 1, latencyMode: 'quality' as const, ...x.more });
 export const track = (x: Way, fps: number) => (x.untold ? {} : { frameRate: fps });
+/**
+ * Whether the phone has a chip that encodes this kind of film at this size, or null where it does not say. Without one a program does it, several times
+ * slower, and a browser takes the program without a word. Many chips say no to upright pictures that they would take lying on their side.
+ */
+export const onChip = (x: Way, w: number, h: number, fps: number, bitrate: number): Promise<boolean | null> =>
+  within(4000, canEncodeVideo(x.codec, { width: w, height: h, bitrate: bitsFor(x, bitrate, fps), ...(x.untold ? {} : { frameRate: fps }), ...x.more, hardwareAcceleration: 'prefer-hardware' })).then((ok) => ok, () => null);
 /** For the report of a problem. */
 export const named = (x: Way) => `${x.more.fullCodecString ?? x.codec}${x.more.bitrateMode ? ' (constant)' : ''}${x.untold ? ' (slowly)' : ''}`;
 export const inMp4 = (x: Way) => x.codec === 'avc' || x.codec === 'hevc';

@@ -18,7 +18,7 @@ import { GifWriter } from './gif';
 import { soundIn, writeSound, type Song } from './sound';
 import { Wrong } from './proof';
 import { Reel, Unlike } from './reel';
-import { inMp4, named, track, waysFor, type Way } from './ways';
+import { inMp4, named, onChip, track, waysFor, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
@@ -230,8 +230,11 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       throw e;
     } finally { pic?.close(); }
     const mime = mp4 ? 'video/mp4' : 'video/webm', each = (ms: number) => { const v = ms / Math.max(1, spent.n); return v < 9.95 ? v.toFixed(1) : v.toFixed(0); }, secs = (performance.now() - began - idle) / 1000;
+    // without a chip for this size a program encodes the film, which is several times slower: the first thing to know about a slow film
+    const chip = await onChip(way, w, h, o.fps, bitrate), side = chip === false && w !== h ? await onChip(way, h, w, o.fps, bitrate) : null;
+    const chips = chip === null ? 'not known' : chip ? 'yes' : `no${side === null ? '' : side ? ', but for pictures on their side' : ', nor for pictures on their side'}`;
     // the clips' pictures, the drawing, the picture taken off the chip, the encoder, the sound: as said above
-    const pace = `${(spent.n / Math.max(0.001, secs)).toFixed(1)} pictures a second; of each ${each(spent.get)} ms for the clips, ${each(spent.draw)} to draw, ${each(spent.snap)} off the chip, ${each(spent.enc)} at the encoder, ${each(spent.sound)} for the sound; clips: ${[...frames.how].join('; ') || 'none'}`;
+    const pace = `${(spent.n / Math.max(0.001, secs)).toFixed(1)} pictures a second; of each ${each(spent.get)} ms for the clips, ${each(spent.draw)} to draw, ${each(spent.snap)} off the chip, ${each(spent.enc)} at the encoder, ${each(spent.sound)} for the sound; encoder chip for this size: ${chips}; clips: ${[...frames.how].join('; ') || 'none'}`;
     return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], pace, way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
   }
 }
