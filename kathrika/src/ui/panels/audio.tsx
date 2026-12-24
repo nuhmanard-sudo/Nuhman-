@@ -7,7 +7,7 @@ import { ensurePcm, soundLibrary, type SoundInfo, type SoundLibrary } from '@/en
 import { assets, deleteAsset, type Asset, importFile } from '@/engine/media/assets';
 import { startRecording, type Recording } from '@/engine/media/tools';
 import { duration } from '@/engine/model';
-import { canRecord, fetchJson, haptic, NetError } from '@/platform';
+import { canRecord, fetchJson, haptic, NetError, stayAwake } from '@/platform';
 import { addSound, importAll, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, nameOf, t, type Str } from '../i18n';
@@ -214,15 +214,23 @@ function Recorder() {
     rec.current = null; on.value = false;
     if (pl) { pl.pause(); pl.silent = false; }
     if (performance.now() - x.r.began < 400) return x.r.cancel(); // touched by mistake
-    if ((await keepVoice(await x.r.stop(), x.film, x.from, x.ahead)) && here.current) panel.value = null;
+    busy.current = true; // the second tap of a double tap must not begin another one
+    try { if ((await keepVoice(await x.r.stop(), x.film, x.from, x.ahead)) && here.current) panel.value = null; } finally { busy.current = false; }
   };
   useEffect(() => () => { here.current = false; void finish(); }, []);
-  useEffect(() => { if (!on.value) return; const b = performance.now(), k = setInterval(() => { sec.value = (performance.now() - b) / 1000; }, 100); return () => clearInterval(k); }, [on.value]);
+  useEffect(() => {
+    if (!on.value) return;
+    const b = performance.now(), k = setInterval(() => { sec.value = (performance.now() - b) / 1000; }, 100), sleep = stayAwake();
+    // behind another app, or with the screen off, a phone gives nothing but silence, and the film to which somebody speaks stands still
+    const hide = () => { if (document.hidden && rec.current) { document.addEventListener('visibilitychange', () => say('mic_cut', undefined, 6000), { once: true }); void finish(); } };
+    document.addEventListener('visibilitychange', hide);
+    return () => { clearInterval(k); sleep(); document.removeEventListener('visibilitychange', hide); };
+  }, [on.value]);
   if (!canRecord()) return <p class="hint">{t('no_mic')}</p>;
   const toggle = async () => {
     haptic(16);
     if (rec.current) return finish();
-    if (busy.current) return; // the phone still asks, or wakes the microphone
+    if (busy.current) return; // the phone still asks, or wakes the microphone, or the last one is being kept
     busy.current = true;
     let r: Recording;
     try { r = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); } finally { busy.current = false; }

@@ -221,7 +221,7 @@ async function pace(on: (done: number) => void, stop: AbortSignal): Promise<Part
 
 /** Goes through all of it. Where it is stands in `trial`, and also what came out. When it is stopped, the test before counts again. */
 export async function test(secs: number, stop: AbortSignal): Promise<void> {
-  const was = trial.peek(), t0 = performance.now(), now: Trial = { at: Date.now(), secs, step: 'looks', done: 0, parts: [] }, sleep = await stayAwake();
+  const was = trial.peek(), t0 = performance.now(), now: Trial = { at: Date.now(), secs, step: 'looks', done: 0, parts: [] }, sleep = stayAwake();
   const on = (step: Step, done: number) => { if (step === now.step && done < now.done + 0.01 && done < 1) return; now.step = step; now.done = done; keep({ ...now }); };
   testing.value = true;
   keep({ ...now });

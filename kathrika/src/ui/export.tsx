@@ -145,7 +145,7 @@ export function ExportScreen() {
     const film = k === 'video', from = performance.now(), aways = timesAway(), behind = k === 'photo' || k === 'text' ? null : goOnBehind(t(film ? 'exporting' : 'exporting_file'), p.name || t('untitled'));
     await Promise.all([saveNow(), Promise.race([shot.ready.current, new Promise((r) => setTimeout(r, 2500))])]);
     dropThumbs();
-    const sleep = await stayAwake(), mark = (done: number) => { if (film) making({ short: short.peek(), fps: fps.peek(), done }); };
+    const sleep = stayAwake(), mark = (done: number) => { if (film) making({ short: short.peek(), fps: fps.peek(), done }); };
     let marked = 0, end = '';
     mark(0);
     try {

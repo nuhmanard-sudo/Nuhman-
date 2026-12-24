@@ -382,11 +382,28 @@ FLOWS.langs = async () => {
 /* ---- voice recording, captions, silences, matching sound */
 FLOWS.sound = async () => {
   const u = await phone('sound'), { page, check } = u;
+  // the screen of the phone, played: how many want it to stay on just now. And whether the page is on the screen
+  await page.addInitScript(() => {
+    window.lamps = 0; let away = false;
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.lamps++; return { released: false, async release() { if (!this.released) { this.released = true; window.lamps--; } } }; } } });
+    Object.defineProperty(document, 'hidden', { get: () => away });
+    window.leave = (on) => { away = on; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+  const lamps = () => page.evaluate(() => window.lamps), sounds = async () => (await u.project()).audio.length;
   await u.start(['count.mp4']);
-  await u.seek(1); await u.tool('Sound'); await u.tab('Record'); await page.locator('.rec button').click(); await u.wait(1700); await u.shot('recording'); await page.locator('.rec button').click();
+  const dark = [await lamps()]; await page.locator('.tp .play').click(); await u.until((S) => S.thePlayer().playing.value); await u.wait(200); dark.push(await lamps()); await page.locator('.tp .play').click(); await u.until((S) => !S.thePlayer().playing.value); await u.wait(200); dark.push(await lamps());
+  check(dark.join() === '0,1,0', 'the screen stays on while the film plays, and no longer', dark.join());
+  await u.seek(1); await u.tool('Sound'); await u.tab('Record'); await page.locator('.rec button').click(); await u.wait(1700); await u.shot('recording'); const lit = await lamps();
+  await page.locator('.rec button').evaluate((b) => { b.click(); b.click(); }); // a double tap
   await u.until((S) => S.project.value.audio.length === 1, undefined, 20000);
   let p = await u.project();
   check(near(p.audio[0].start, 1, 0.1) && p.audio[0].dur > 1 && p.audio[0].dur < 3.5, 'a voice recording lands at the line', `${p.audio[0].start.toFixed(2)} + ${p.audio[0].dur.toFixed(2)}s`);
+  await u.wait(700); check(lit === 1 && await lamps() === 0 && await sounds() === 1 && await u.count('.rec', 0), 'the screen stays on meanwhile, and a double tap at the end begins no second one', `${lit} ${await lamps()}, ${await sounds()} sounds`);
+  await u.none(); await u.seek(3); await u.tool('Sound'); await u.tab('Record'); await page.locator('.rec button').click(); await u.wait(1500); await page.evaluate(() => window.leave(true));
+  await u.until((S) => S.project.value.audio.length === 2, undefined, 20000); await u.wait(300); const quiet = await page.locator('.toast').count(); await page.evaluate(() => window.leave(false)); await u.wait(300);
+  const cut0 = (await u.project()).audio[1];
+  check(!quiet && /microphone has stopped/.test(await page.locator('.toast').innerText()) && cut0.dur > 0.8 && cut0.dur < 3 && await u.S((S) => !S.thePlayer().playing.value), 'when the screen goes dark, what was said is kept, and the app says so when it is looked at again', `${cut0.dur.toFixed(2)}s`);
+  await u.S((S) => S.edit((x) => ({ ...x, audio: x.audio.slice(0, 1) })));
   await u.none(); await u.seek(0); await u.tool('Captions');
   await page.locator('.sheet textarea').fill('ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി');
   // no captions yet, and the panel is closed: with the tick, with the back button, with the whole app
@@ -985,10 +1002,10 @@ FLOWS.speech = async () => {
   await page.locator('.hear .btn.pri').evaluate((b) => { b.click(); b.click(); });
   check(/could not be loaded/.test(await said()) && asked.length === 1 && await u.count('.hear-n', 0), 'a second tap at the same moment starts nothing of its own', asked.join());
   check(!(await faults()).some((x) => /gone|NetError/.test(x)), 'a file that cannot be fetched is trouble of the network, and is not written down as a fault of the app', (await faults()).join(' | '));
-  // Stop while the phone is still being asked to keep its screen on: the run ends there, and nothing is fetched
-  // the played lock answers when the test says so, after Stop: however slow the machine is, Stop comes during that wait
-  await page.evaluate(() => { Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => new Promise((ok) => { window.lockNow = () => ok({ release: async () => {} }); }) } }); });
-  asked.length = 0; await page.locator('.hear .btn.pri').click(); await page.locator('.hear-n .btn').click(); await page.evaluate(() => window.lockNow?.()); await u.wait(1000);
+  // Stop while the phone is still being asked how much room it has: the run ends there, and nothing is fetched
+  // the played phone answers when the test says so, after Stop: however slow the machine is, Stop comes during that wait
+  await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: () => new Promise((ok) => { window.leftNow = () => ok(undefined); }) }); });
+  asked.length = 0; await page.locator('.hear .btn.pri').click(); await page.locator('.hear-n .btn').click(); await page.waitForFunction(() => window.leftNow); await page.evaluate(() => window.leftNow()); await u.wait(1000);
   check(!asked.length && await u.count('.hear-n', 0) && await page.locator('.hear .btn.pri').count() === 1 && !await page.locator('.toast').count(), 'Stop during the first wait ends the run before anything is fetched', asked.join());
   await page.evaluate(() => { delete navigator.wakeLock; });
   // a phone that has no room for a model

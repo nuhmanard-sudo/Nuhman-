@@ -86,7 +86,7 @@ export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
     // inside, so that whatever goes wrong here takes the mark away again: with the mark left standing, no run could ever begin again
     thePlayer()?.pause();
     try { localStorage.setItem('kathrika.speech', t); } catch { /* then it is asked again the next time */ }
-    sleep = await stayAwake();
+    sleep = stayAwake();
     if (s.aborted) throw new Cancelled();
     const files = await filesOf(m, (done) => { hearing.value = { step: 'get', done, lines: 0 }; }, s);
     void lookForModels();

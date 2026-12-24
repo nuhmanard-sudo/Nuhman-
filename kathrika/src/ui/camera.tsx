@@ -61,12 +61,11 @@ export function CameraScreen() {
   };
   useEffect(() => { void open(); }, [front.value, side.value]);
   useEffect(() => {
-    let rest = () => {}, gone = false;
-    void stayAwake().then((f) => { if (gone) f(); else rest = f; });
+    const sleep = stayAwake();
     // phones take the camera away from apps that are not on the screen
     const hide = () => { if (document.hidden) { clearInterval(counting.current); count.value = 0; void stop(); } else if (!cam.peek() || cam.peek()!.stream.getVideoTracks()[0].readyState === 'ended') void open(); };
     document.addEventListener('visibilitychange', hide);
-    return () => { gone = true; rest(); document.removeEventListener('visibilitychange', hide); clearInterval(counting.current); asked.current++; rec.current?.drop(); closeCamera(cam.peek()); coming.clear(); };
+    return () => { sleep(); document.removeEventListener('visibilitychange', hide); clearInterval(counting.current); asked.current++; rec.current?.drop(); closeCamera(cam.peek()); coming.clear(); };
   }, []);
   useEffect(() => { if (!from.value) return; const k = setInterval(() => { sec.value = (performance.now() - from.peek()) / 1000; }, 100); return () => clearInterval(k); }, [from.value]);
   useEffect(() => { try { localStorage.setItem('kathrika.script', JSON.stringify(script.value)); } catch { /* kept until the app closes */ } }, [script.value]);

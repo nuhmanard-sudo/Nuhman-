@@ -7,7 +7,7 @@ import { find, type Copied } from '@/engine/ops';
 import { Player, type Quality } from '@/engine/player';
 import { hold } from '@/engine/audio/pcm';
 import { absent, assetOf, keepStrips } from '@/engine/media/assets';
-import { native, type SaveResult } from '@/platform';
+import { native, stayAwake, type SaveResult } from '@/platform';
 import { t, type Str } from './i18n';
 import type { OwnLang } from './langs';
 import { isOpen } from './left';
@@ -80,6 +80,9 @@ export const lookFrom = signal<AnyItem | null>(null);
 
 /* ------------------------------------------------------------------ player */
 
+/** The screen stays on for as long as this is so: nobody touches the phone meanwhile, and it would go dark in the middle. */
+const lit = (on: () => boolean) => { const yes = computed(on); effect(() => (yes.value ? stayAwake() : undefined)); };
+
 let made: Player | null = null;
 export const glError = signal(false);
 export function thePlayer(): Player | null {
@@ -87,6 +90,7 @@ export function thePlayer(): Player | null {
     try {
       made = new Player(document.createElement('canvas'));
       effect(() => { made!.setProject(view.value ?? project.value); });
+      lit(() => made!.playing.value);
       const quality = computed(() => prefs.value.preview);
       effect(() => { made!.quality = quality.value; });
       // a slow phone begins at the size that it managed the last time
@@ -312,3 +316,4 @@ export const tellBox = (title: string, text: string) => { ask.value = { title, t
 
 /** Long job with a progress bar over the editor. */
 export const busy = signal<{ text: string; done?: number; stop?: () => void } | null>(null);
+lit(() => !!busy.value);

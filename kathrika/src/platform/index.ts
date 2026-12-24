@@ -296,11 +296,26 @@ export const photosBridge = () => (cap()?.Plugins.KathrikaPhotos as unknown as P
 /** Where the page can play a video of the phone from. */
 export const playsAt = (id: string) => cap()?.convertFileSrc(`content://media/external/video/media/${id.slice(1)}`) ?? '';
 
-/** Keeps the screen on during long jobs. Returns the function that lets it sleep again. */
-export async function stayAwake(): Promise<() => void> {
+/** Who needs the screen just now. The phone only knows on and off: the last of them lets it sleep. */
+const awake = new Set<object>();
+let lamp: WakeLockSentinel | undefined;
+async function light() {
   const k = cap()?.Plugins.Kathrika; // web views on older iPhones have no lock of their own
-  if (k?.awake) { await k.awake({ on: true }).catch(() => {}); return () => void k.awake({ on: false }).catch(() => {}); }
-  try { const l = await navigator.wakeLock.request('screen'); return () => void l.release().catch(() => {}); } catch { return () => {}; }
+  if (k?.awake) return void (await k.awake({ on: awake.size > 0 }).catch(() => {}));
+  const lit = () => !!lamp && !lamp.released;
+  if (!awake.size) { void lamp?.release().catch(() => {}); lamp = undefined; } else if (!document.hidden && !lit()) try {
+    const l = await navigator.wakeLock.request('screen');
+    if (awake.size && !lit()) lamp = l; else void l.release().catch(() => {});
+  } catch { /* the browser cannot, or does not want to while the battery is low */ }
+}
+// a browser takes it back whenever the page is covered
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && awake.size && !native()) void light(); });
+/** Keeps the screen on for as long as something goes on that nobody touches the phone for. Returns the function that lets it sleep again. */
+export function stayAwake(): () => void {
+  const me = {};
+  awake.add(me);
+  if (awake.size === 1) void light();
+  return () => { if (awake.delete(me) && !awake.size) void light(); };
 }
 
 /** Free bytes on the phone. Android's web view may clear what is stored when they run out: `kept` says whether it leaves the projects alone, and `how` how that came about. */
