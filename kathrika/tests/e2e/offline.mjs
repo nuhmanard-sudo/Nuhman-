@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Checks the installed web version (public/sw.js) on finished builds: starts without a network, never shows an old page, tidies up, leaves video alone. Run: node tests/e2e/offline.mjs */
+/** Checks the installed web version (public/sw.js) on finished builds: starts without a network, never shows an old page, tidies up, leaves video alone, and has helpers that work in Safari. Run: node tests/e2e/offline.mjs */
 import { build } from 'vite';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -153,6 +153,21 @@ const video = await page.evaluate(async (b64) => {
 check(video.controlled && video.web.at >= 4 && video.blob.at >= 4 && video.web.long > 5 && video.blob.long > 5, 'videos play and jump, from the host and from memory', JSON.stringify(video));
 check(video.part[0] === 206 && video.part[1] === 100 && video.same && page.seen.filter((r) => r.path.startsWith('clip')).every((r) => !r.worker), 'pieces of files are left to the browser');
 check(!Object.values(await kept(page)).flat().some((f) => f.includes('clip')), 'and are not kept');
+
+/* ---- helpers in Safari: it does not know the first file of a helper by its address, and runs it once more when another file imports something from there */
+const cutter = readdirSync(at('two/assets')).filter((f) => f.startsWith('worker-') && readFileSync(at(`two/assets/${f}`), 'utf8').includes('before it was started'));
+const answers = await page.evaluate(async (file) => {
+  const w = new Worker(`./assets/${file}?first`, { type: 'module' }), px = () => new Uint8ClampedArray(64 * 64 * 4).map((_, i) => (i % 4 === 3 ? 255 : i % 251));
+  const ask = (id, r) => new Promise((ok) => {
+    const late = setTimeout(() => ok('no answer'), 40000), f = ({ data }) => { if (data.id !== id) return; clearTimeout(late); w.removeEventListener('message', f); ok(data.err ?? 'answered'); };
+    w.addEventListener('message', f); w.postMessage({ id, ...r });
+  });
+  const l = [await ask(1, { op: 'start', at: document.baseURI, way: null, gpu: false })];
+  for (const id of [2, 3, 4]) l.push(await ask(id, { op: 'about', shot: { w: 64, h: 64, px: px() } }));
+  w.terminate();
+  return l;
+}, cutter[0]);
+check(cutter.length === 1 && answers.every((x) => x === 'answered'), 'what takes backgrounds away goes on after the first picture in Safari, too', answers.join(', '));
 
 /* ---- the build for a claude.ai page */
 await build({ root, mode: 'page', logLevel: 'error', build: { outDir: at('page'), emptyOutDir: true } });

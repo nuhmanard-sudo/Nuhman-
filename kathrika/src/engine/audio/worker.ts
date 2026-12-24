@@ -11,6 +11,11 @@ export type Req =
   | { id: number; op: 'process'; job: ProcessJob }
   | { id: number; op: 'beats'; ch: Int16Array[]; sr: number };
 
+/** One file after the other: Safari before 17 mixes up two that are asked for at the same time and share a third one (WebKit bug 258540). */
+let line: Promise<unknown> = Promise.resolve();
+const get = <T>(file: () => Promise<T>): Promise<T> => { const p = line.then(file); line = p.catch(() => {}); return p; };
+const effects = () => get(() => import('@/data/audio/sfx')), music = () => get(() => import('@/data/audio/music'));
+
 const toF = (s: Int16Array) => { const y = new Float32Array(s.length); for (let i = 0; i < s.length; i++) y[i] = s[i] / 32768; return y; };
 const toI = (s: Float32Array) => { const y = new Int16Array(s.length); for (let i = 0; i < s.length; i++) { const v = s[i]; y[i] = v > 0.99997 ? 32767 : v < -1 ? -32768 : Math.round(v * 32767); } return y; };
 
@@ -20,13 +25,13 @@ self.onmessage = async (e: MessageEvent<Req>) => {
     let out: unknown;
     const move: Transferable[] = [];
     if (m.op === 'list') {
-      const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }, { SFX_LEN }, { PACKS }] = await Promise.all([import('@/data/audio/sfx'), import('@/data/audio/music'), import('@/data/audio/lengths.gen'), import('@/data/audio/recorded.gen')]);
+      const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }, { SFX_LEN }, { PACKS }] = await Promise.all([effects(), music(), get(() => import('@/data/audio/lengths.gen')), get(() => import('@/data/audio/recorded.gen'))]);
       const slim = (x: { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }): SoundInfo => ({ id: x.id, name: x.name, ml: x.ml, cat: x.cat, dur: x.dur ?? SFX_LEN[x.id], bpm: x.bpm });
       const recorded = PACKS.flatMap(([file, cat, sounds]) => { let from = 0; return sounds.map(([id, name, ml, bytes, ms, gain]): SoundInfo => { from += bytes; return { id, name, ml, cat, dur: ms / 1000, at: { file, from: from - bytes, bytes, gain } }; }); });
       // recordings first, then those made in code
       out = { sfx: [...recorded, ...SFX.map(slim)], sfxCats: SFX_CATS, music: MUSIC.map(slim), musicCats: MUSIC_CATS } satisfies SoundLibrary;
     } else if (m.op === 'gen') {
-      const def = m.kind === 'sfx' ? (await import('@/data/audio/sfx')).SFX.find((x) => x.id === m.name) : (await import('@/data/audio/music')).MUSIC.find((x) => x.id === m.name);
+      const def = m.kind === 'sfx' ? (await effects()).SFX.find((x) => x.id === m.name) : (await music()).MUSIC.find((x) => x.id === m.name);
       if (!def) throw new Error('no such sound');
       const r = def.gen(m.sr);
       const ch = (Array.isArray(r) ? r : [r]).map((c) => toI(c as Float32Array));

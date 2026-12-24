@@ -63,6 +63,24 @@ const page: Plugin = {
   },
 };
 
+/**
+ * Safari runs the first file of a helper (a worker) once more when another file of that helper imports something from it (WebKit bug 324459). The second copy
+ * takes over the messages and knows nothing of what the first one was told: on iPhones the background came off the first picture of a clip and no further.
+ * So what several files of a helper need lies in a file of its own, and a build in which it does not is refused. What stands in for parts of Node does not
+ * count, since no browser asks for it.
+ */
+const helpers: Plugin = {
+  name: 'helpers',
+  generateBundle(_, bundle) {
+    const first = (x: string) => { const f = bundle[x]; return f?.type === 'chunk' && f.isEntry; };
+    for (const f of Object.values(bundle)) {
+      const x = f.type === 'chunk' && !f.fileName.includes('__vite-browser-external') && [...f.imports, ...f.dynamicImports].find(first);
+      if (x) this.error(`${f.fileName} imports ${x}, the first file of a helper, which Safari would then run twice`);
+    }
+  },
+};
+const shared = { codeSplitting: { groups: [{ name: 'shared', minShareCount: 2 }] } };
+
 export default defineConfig(({ mode }) => ({
   // Relative base: the same build runs from a web host, a claude.ai page, and inside the Android/iOS shells.
   base: './',
@@ -75,7 +93,7 @@ export default defineConfig(({ mode }) => ({
     sourcemap: false,
     chunkSizeWarningLimit: 1500,
   },
-  worker: { format: 'es' },
+  worker: { format: 'es', plugins: () => [helpers], rolldownOptions: { output: shared } },
   // only the worker for sound uses it, so the development server would find it too late
   optimizeDeps: { include: ['@jitsi/rnnoise-wasm/dist/rnnoise'] },
   server: { port: 5199 },
