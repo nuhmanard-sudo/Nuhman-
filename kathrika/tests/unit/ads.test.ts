@@ -46,12 +46,13 @@ describe('what the two apps are built with', () => {
   });
   test('Android: a store build without ad numbers does not ask for the advertising ID', () => {
     expect(read('android/app/src/noads/AndroidManifest.xml')).toContain('<uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />');
+    expect(read('android/app/src/noads/AndroidManifest.xml')).toContain('<uses-permission android:name="android.permission.READ_BASIC_PHONE_STATE" tools:node="remove" />');
     expect(gradle).toMatch(/if \(!ads\.getProperty\('ANDROID_BANNER', ''\)\.trim\(\) && !ads\.getProperty\('ANDROID_FULL', ''\)\.trim\(\)\) android\.sourceSets\.release\.manifest\.srcFile 'src\/noads\/AndroidManifest\.xml'/);
     expect(manifest).not.toContain('AD_ID'); // with numbers it comes from Google's library by itself
   });
   test('the numbers are written in plain letters: a space of another kind, as copying from a web page brings, would stay in a number', () => {
     // each one named with its line, because such a character cannot be seen
-    const odd = read('ads.xcconfig').split('\n').flatMap((l, i) => [...l].filter((c) => c < ' ' || c > '~').map((c) => `line ${i + 1}: U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`));
+    const odd = read('ads.xcconfig').split('\n').flatMap((l, i) => /^[ \t]*\/\//.test(l) ? [] : [...l].filter((c) => c < ' ' || c > '~').map((c) => `line ${i + 1}: U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`));
     expect(odd).toEqual([]);
   });
   test('the number of the small ad may be left out: both phones tell the page, which keeps no room for one then', () => {

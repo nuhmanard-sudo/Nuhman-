@@ -18,8 +18,8 @@ import java.util.Map;
  * from WhatsApp or from another app are hard to find there. People look for their clips in the gallery that came with the phone, so the app asks that
  * one. Where a phone has none (those with Google Photos alone, for one), Android's own way stays: its picker is lighter than Google's app, and never
  * asks anybody to sign in first. Where a phone has several galleries and none can be told to be its own, Android asks which when photos alone or
- * videos alone are wanted. For both together it could only be asked with a made-up kind, which some galleries take for photos alone: there its
- * picker opens.
+ * videos alone are wanted and one of them lets itself be asked to pick. Otherwise, and for both together, its picker opens: both could only be
+ * asked for with a made-up kind, which some galleries take for photos alone.
  * "Files" is the other door: Android's file browser, with every folder of the phone. And who likes Android's picker better says so in the settings.
  */
 final class Gallery {
@@ -63,9 +63,9 @@ final class Gallery {
         return find(phone, true, true).says + trouble;
     }
 
-    /** A gallery that answered and did not let itself be opened after all. Android's picker opened in its place. */
-    static void failed(RuntimeException why) {
-        trouble = "; the last time it could not be opened (" + why.getClass().getSimpleName() + (why.getMessage() == null ? "" : ": " + why.getMessage()) + "), so Android's picker";
+    /** The gallery or the file browser did not let itself be opened, or the phone's galleries could not be looked for. Android's picker was asked in its place. */
+    static void failed(String what, RuntimeException why) {
+        trouble = "; once " + what + " (" + why.getClass().getSimpleName() + (why.getMessage() == null ? "" : ": " + why.getMessage()) + "), so Android's picker";
     }
 
     private static volatile String trouble = "";

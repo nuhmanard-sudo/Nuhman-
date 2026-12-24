@@ -160,8 +160,8 @@ public class Phones {
         Gallery.Phone go = phone(screen("com.google.android.apps.photosgo", "picker.PickerActivity", true, to(PICK, I, V), to(GET, I, V)), files());
         is("a phone with little memory: Google's small gallery", go, true, true, "GET_CONTENT */* com.google.android.apps.photosgo.picker.PickerActivity in com.google.android.apps.photosgo");
 
-        Gallery.failed(new SecurityException("Permission Denial: starting Intent"));
-        says("after a gallery refused", samsung, "com.sec.android.gallery3d, asked for files; of com.google.android.apps.photos, com.sec.android.gallery3d; the last time it could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
+        Gallery.failed("the gallery could not be opened", new SecurityException("Permission Denial: starting Intent"));
+        says("after a gallery refused", samsung, "com.sec.android.gallery3d, asked for files; of com.google.android.apps.photos, com.sec.android.gallery3d; once the gallery could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
         System.out.println("the gallery is found on every phone as wanted: " + checks + " checks");
     }
 }

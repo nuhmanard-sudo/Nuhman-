@@ -7,6 +7,8 @@ def (major, minor, patch) = appVersion.tokenize('.-').take(3)*.toInteger()
 // The numbers of the ads, for the finished app. In a test build ads of one's own are forbidden by Google, so that one always has Google's test ads.
 def ads = new Properties()
 file('../../ads.xcconfig').withReader('UTF-8') { ads.load(it) }
+// A note behind a number ("// ...") is left out by Xcode. Properties.load knows no such notes, so they are cut off here
+ads.replaceAll { name, number -> number.replaceFirst('//.*', '') }
 def googlesApp = 'ca-app-pub-3940256099942544~3347511713'
 // An ad needs the number of its app. Without it the finished app would take Google's own app number for that ad, so every build stops here and says so.
 if (!ads.getProperty('ANDROID_APP', '').trim() && (ads.getProperty('ANDROID_BANNER', '').trim() || ads.getProperty('ANDROID_FULL', '').trim())) {

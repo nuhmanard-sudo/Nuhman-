@@ -136,15 +136,16 @@ public class Answers {
         is("a gallery that is not there after all: Android's picker", gone.opened(), PICKER);
         is("the page waits for that one", gone.page.heard(), "nothing yet");
         is("and gets its file from there", gone.answered(Activity.RESULT_OK, one(A)).page.heard(), only);
-        is("the report tells it", says(), pixel + "; the last time it could not be opened (ActivityNotFoundException: No Activity found to handle Intent), so Android's picker");
+        is("the report tells it", says(), pixel + "; once the file browser could not be opened (ActivityNotFoundException: No Activity found to handle Intent), so Android's picker");
         Asks shut = new Asks(new SecurityException("Permission Denial: starting Intent"), null, true, false, FILES);
         is("a gallery that refuses: Android's picker", shut.opened(), PICKER);
-        is("the report tells that too", says(), pixel + "; the last time it could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
+        is("the report tells that too", says(), pixel + "; once the file browser could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
         Asks nothing = new Asks(new SecurityException("no"), new ActivityNotFoundException("none"), true, false, FILES);
         is("when nothing opens at all", nothing.opened(), "0 apps");
         is("the page hears so at once, or it could never ask again", nothing.page.heard(), "no files");
         // without a word the phone's gallery is looked for, which needs the web view of a phone. Here the search fails for want of one
         is("when the search for the gallery fails: Android's picker", new Asks(true, "image/*", "video/*").opened(), PICKER);
+        is("and the report tells that it was the search", String.valueOf(says().startsWith(pixel + "; once the gallery could not be looked for (NullPointerException")), "true");
 
         // everything else is Capacitor's, as before
         Asks sound = new Asks(false, "audio/*"), camera = new Asks(null, null, false, true, "image/*");
