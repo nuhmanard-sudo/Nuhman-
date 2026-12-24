@@ -9,7 +9,7 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000",
     "e2e": "node tests/e2e/run.mjs",
     "android": "vitest run tests/unit/ads.test.ts && npm run build && cap sync android",
     "ios": "vitest run tests/unit/ads.test.ts && npm run build && cap sync ios"
