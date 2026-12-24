@@ -2,6 +2,9 @@
 import { signal } from '@preact/signals';
 import { MalayalamModel, suggest } from '@/ml/manglish';
 import { fromLegacyText, looksLikeLegacyText } from '@/ml/legacy';
+import { isMalayalam } from '@/ml/script';
+import { t } from './i18n';
+import { say } from './state';
 
 export const words = signal<MalayalamModel | null>(null);
 let job: Promise<MalayalamModel | null> | null = null;
@@ -44,8 +47,29 @@ export function complete(prefix: string, n = 6): string[] {
 
 /** Pasted FML / ML-TT code as Malayalam, or null when the text is something else. */
 export async function fromPasted(text: string): Promise<string | null> {
-  if (looksLikeLegacyText(text)) return fromLegacyText(text);
-  if (!/^[\x20-\x7e\u00a0-\u00ff\s]+$/.test(text)) return null;
-  const m = await loadWords();
-  return m && looksLikeLegacyText(text, (w) => m.words.has(w)) ? fromLegacyText(text) : null;
+  if (!/[A-Za-z\u00C0-\u00FE]/.test(text) || /(?![\0-\u00FF])\p{L}/u.test(text)) return null; // no letters at all, or some that code does not use
+  return looksLikeLegacyText(text, await loadWords()) ? fromLegacyText(text) : null;
+}
+
+/**
+ * Takes over what is pasted into a field. It stands there at once. If it proves to be FML code, which can take until the word list is here,
+ * the piece is exchanged for Malayalam, as long as it still stands at its place. `now` tells the text as it is, also when the field is
+ * closed by then; `put` keeps a new one.
+ */
+export async function takePaste(e: ClipboardEvent, now: () => string | undefined, put: (v: string, caret: number) => void): Promise<void> {
+  const s = e.clipboardData?.getData('text/plain').replace(/\r\n?/g, '\n'); // a field knows only this line end
+  if (!s || isMalayalam(s)) return;
+  e.preventDefault();
+  const el = e.currentTarget as HTMLTextAreaElement, a = el.selectionStart;
+  const write = (v: string, c: number) => { if (el.isConnected) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); } put(v, c); };
+  write(el.value.slice(0, a) + s + el.value.slice(el.selectionEnd), a + s.length);
+  const ml = await fromPasted(s);
+  if (!ml) return;
+  const swap = (from: string, to: string) => {
+    const v = now(), b = a + from.length, c = el.selectionEnd;
+    if (!v?.startsWith(from, a)) return false;
+    write(v.slice(0, a) + to + v.slice(b), c >= b ? c + to.length - from.length : Math.min(c, a + to.length));
+    return true;
+  };
+  if (swap(s, ml)) say('fml_found', { label: t('keep_code'), run: () => void swap(ml, s) });
 }

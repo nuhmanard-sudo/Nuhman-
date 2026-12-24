@@ -17,8 +17,8 @@ const JOIN: Record<string, string> = {
 };
 const SIGN = /[\u0D3E-\u0D44\u0D46-\u0D48\u0D4A-\u0D4C\u0D57]$/;
 
-/** `type` replaces the last `cut` characters before the caret with `s`. */
-export function MalayalamKeys({ before, type, enter }: { before: string; type(s: string, cut?: number): void; enter(): void }) {
+/** `type` replaces the last `cut` characters before the caret with `s`, `back` deletes the last one. */
+export function MalayalamKeys({ before, type, back, enter }: { before: string; type(s: string, cut?: number): void; back(): void; enter(): void }) {
   const page = useSignal<'main' | 'more' | 'num'>('main'), rep = useRef(0);
   useEffect(() => { void loadWords(); return () => clearTimeout(rep.current); }, []);
   void words.value;
@@ -27,8 +27,7 @@ export function MalayalamKeys({ before, type, enter }: { before: string; type(s:
   const hit = (f: () => void) => (e: PointerEvent) => { e.preventDefault(); haptic(5); f(); };
   const letter = (s: string) => { type(s); if (page.peek() === 'more') page.value = 'main'; };
   const vowel = ([v, s]: [string, string]) => { if (s && after) type(s); else if (s && sign) type(s, 1); else type(v); if (page.peek() === 'more') page.value = 'main'; };
-  const del = () => type('', 1);
-  const hold = (e: PointerEvent) => { e.preventDefault(); haptic(5); del(); clearTimeout(rep.current); const again = () => { del(); rep.current = window.setTimeout(again, 55); }; rep.current = window.setTimeout(again, 380); };
+  const hold = (e: PointerEvent) => { e.preventDefault(); haptic(5); back(); clearTimeout(rep.current); const again = () => { back(); rep.current = window.setTimeout(again, 55); }; rep.current = window.setTimeout(again, 380); };
   const free = () => clearTimeout(rep.current);
   const key = (s: string, cls = '') => <button type="button" key={s} class={`k ${cls}`} onPointerDown={hit(() => letter(s))}>{s}</button>;
   const v = (x: [string, string]) => <button type="button" key={x[0]} class="k v" onPointerDown={hit(() => vowel(x))}>{x[1] && (after || sign) ? '◌' + x[1] : x[0]}</button>;

@@ -7,12 +7,11 @@ import { moveAll, patch, remove } from '@/engine/ops';
 import { parseCues, toSrt, type Cue } from '@/lib/cues';
 import { wayOf } from '@/engine/text/bidi';
 import { keepMarks } from '@/engine/text/layout';
-import { isMalayalam } from '@/ml/script';
 import { haptic, hosted, saveFile } from '@/platform';
 import { setCaptions } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
-import { fromPasted } from '../malayalam';
+import { takePaste } from '../malayalam';
 import { edit, now, panel, project, say, sayKept, seal, sel, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Act, chooseFiles, Sheet, Strip } from '../widgets';
@@ -43,7 +42,7 @@ export function CaptionsPanel() {
       {page.value === 'write' && (
         <>
           <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} onInput={(e) => { text.value = e.currentTarget.value; }}
-            onPaste={async (e) => { const s = e.clipboardData?.getData('text/plain'); if (!s || isMalayalam(s) || /-->|\[\d+:\d+/.test(s)) return; e.preventDefault(); const el = e.currentTarget, a = el.selectionStart, b = el.selectionEnd, ml = await fromPasted(s); text.value = text.peek().slice(0, a) + (ml ?? s) + text.peek().slice(b); if (ml) say('fml_found'); }} />
+            onPaste={(e) => { if (!/-->|\[\d+:\d+/.test(e.clipboardData?.getData('text/plain') ?? '')) void takePaste(e, () => text.peek(), (v) => { text.value = v; }); }} />
           <Strip class="row acts">
             <button type="button" class={lines.length ? 'pill' : 'pill pri'} onClick={() => { (document.activeElement as HTMLElement)?.blur(); page.value = 'hear'; }}><Icon n="mic" s={18} />{t('cap_hear')}</button>
             <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); const cues = parseCues(text.peek()); if (cues.length) { setCaptions(cues); made(); } else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>

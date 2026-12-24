@@ -11,7 +11,8 @@ import { fonts, fontVersion, weightsOf, type FontDef } from '@/engine/text/fonts
 import { needsOf, SCRIPTS } from '@/engine/text/scripts';
 import { keepMarks, markWords, wordsOf } from '@/engine/text/layout';
 import { toLegacyText } from '@/ml/legacy';
-import { isMalayalam } from '@/ml/script';
+import { keptIn, type Kept } from '@/ml/manglish';
+import { isMalayalam, lastUnits } from '@/ml/script';
 import { copyText } from '@/platform';
 import { captionsOf } from '@/engine/captions';
 import { addFontFiles, myFonts } from '../fontstore';
@@ -20,7 +21,7 @@ import { catOf, lang, nameOf, t } from '../i18n';
 import { MalayalamKeys } from '../keyboard';
 import { addLang, fontsFor, langOf, missing, tabs, writtenIn, type Tab } from '../langs';
 import { Languages } from '../languages';
-import { fromPasted, loadWords, manglish, words } from '../malayalam';
+import { loadWords, manglish, takePaste, words } from '../malayalam';
 import { busy, edit, panel, prefs, project, say, seal, sel, selected } from '../state';
 import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, star, starred, used, useShelf } from '../shelf';
@@ -30,6 +31,7 @@ import { cats, Cell, Chips, chooseFiles, ColorRow, IconBtn, Seg, Sheet, Slider, 
 type Mode = 'phone' | 'ml' | 'manglish';
 const keep = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.' + k, v); return localStorage.getItem('kathrika.' + k); } catch { return null; } };
 const setText = (id: string, f: (i: TextItem) => TextItem, tag = '') => edit((p) => patch<TextItem>(p, id, f), tag && tag + id);
+const textOf = (id: string) => (project.peek()?.layers.find((l) => l.id === id) as TextItem | undefined)?.text;
 export const FONT_FILES = '.ttf,.otf,.ttc,.woff,.zip,font/ttf,font/otf,application/x-font-ttf,application/zip,application/octet-stream';
 
 export function TextPanel() {
@@ -39,7 +41,7 @@ export function TextPanel() {
   const all = i.cap && captionsOf(project.value!).length > 1 ? () => { edit((p) => ({ ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.cap ? { ...l, style: i.style, karaoke: i.karaoke, anim: i.anim, tf: { ...l.tf, x: i.tf.x, y: i.tf.y, scale: i.tf.scale } } : l)) })); say('applied_all'); } : undefined;
   return (
     <Sheet title={t('text')} tall onAll={all} tabs={<Chips opts={[['kb', t('edit')], ['look', t('presets')], ['font', t('font')], ['style', t('style')], ['words', t('words')], ['hi', t('karaoke')]]} value={tab.value} onPick={(v) => { (document.activeElement as HTMLElement | null)?.blur(); tab.value = v; }} />}>
-      {tab.value === 'kb' && <Writer key={i.id} text={i.text} set={(v) => setText(i.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), 'write')} />}
+      {tab.value === 'kb' && <Writer key={i.id} text={i.text} now={() => textOf(i.id)} set={(v) => setText(i.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), 'write')} />}
       {tab.value === 'look' && <Looks i={i} />}
       {tab.value === 'font' && <FontList value={i.style.font} sample={i.text} onPick={(f) => setText(i.id, (x) => ({ ...x, style: { ...x.style, font: f.id, weight: nearest(f, x.style.weight) } }))} />}
       {tab.value === 'style' && <StyleTab i={i} />}
@@ -54,60 +56,76 @@ const nearest = (f: FontDef, w: number) => weightsOf(f).reduce((a, b) => (Math.a
 
 const SEP = /([A-Za-z]+)([\s.,!?;:)\]"'\-–…]+)$/;
 
-/** Field for longer text with all ways of typing Malayalam. */
-export function Writer({ text, set, rows = 2, hint }: { text: string; set(v: string): void; rows?: number; hint?: string }) {
+/** Rolls a field to the line with its caret. Browsers do that only for what the phone's own keyboard types. */
+function reveal(el: HTMLTextAreaElement) {
+  const v = el.value, c = el.selectionEnd, top = el.scrollTop;
+  if (c === v.length) { el.scrollTop = el.scrollHeight; return; }
+  // the text up to the end of the caret's word is as high as the foot of its line
+  el.value = v.slice(0, c + v.slice(c).search(/\s|$/));
+  const foot = el.scrollHeight, st = getComputedStyle(el);
+  el.value = v; el.setSelectionRange(c, c);
+  el.scrollTop = foot > el.clientHeight ? Math.min(Math.max(top, foot - el.clientHeight), foot - parseFloat(st.lineHeight) - parseFloat(st.paddingBottom)) : 0;
+}
+
+/** Field for longer text with all ways of typing Malayalam. `now` tells the text also when the field is closed. */
+export function Writer({ text, now, set, rows = 2, hint }: { text: string; now(): string | undefined; set(v: string): void; rows?: number; hint?: string }) {
   const mode = useSignal<Mode>((keep('kb') as Mode | null) ?? (lang.peek() === 'ml' ? 'ml' : 'phone')), raw = useSignal(text), caret = useSignal(text.length);
-  const sent = useRef(text), ta = useRef<HTMLTextAreaElement>(null), english = useRef(new Set<string>());
+  const sent = useRef(text), ta = useRef<HTMLTextAreaElement>(null), english = useRef(new Set<string>()), kept = useRef<Kept>([[0, text.length]]);
   const m = mode.value;
+  /** From here on the text is `v`, and nothing in it is being typed any more. A field whose text is exchanged has its caret at the end. */
+  const rest = (v: string) => { if (raw.peek() !== v) { raw.value = v; caret.value = v.length; } sent.current = v; kept.current = [[0, v.length]]; };
   // changed from outside, by undo for example. Not in an effect that runs later: a letter typed in between would be lost.
-  useLayoutEffect(() => { if (text !== sent.current) raw.value = sent.current = text; }, [text]);
+  useLayoutEffect(() => { if (text !== sent.current) rest(text); }, [text]);
   useEffect(() => { if (m === 'manglish') void loadWords(); }, [m]);
-  useEffect(() => { const el = ta.current!; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }, []);
+  useEffect(() => {
+    const el = ta.current!, follow = () => { if (document.activeElement === el) caret.value = el.selectionStart; };
+    el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length);
+    // a tap that only moves the caret selects nothing, so there is no 'select' for it
+    document.addEventListener('selectionchange', follow);
+    return () => document.removeEventListener('selectionchange', follow);
+  }, []);
   // the word being typed is shown in Malayalam on the picture straight away
   const pending = m === 'manglish' ? /[A-Za-z]+$/.exec(raw.value.slice(0, caret.value))?.[0] ?? '' : '';
   void words.value;
   const picks = pending ? manglish(pending, 5) : [];
+  /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. */
+  const typed = (w: string, a: number) => !english.current.has(w) && !kept.current.some(([x, y]) => x < a + w.length && y > a);
 
-  const push = (v: string, c: number) => {
-    raw.value = v; caret.value = c;
+  const note = (v: string, c: number, pasted = false) => { kept.current = keptIn(kept.current, raw.peek(), v, c, pasted); raw.value = v; caret.value = c; };
+  const push = (v: string, c: number, pasted = false) => {
+    note(v, c, pasted);
     let shown = v;
-    if (mode.peek() === 'manglish') { const w = /[A-Za-z]+$/.exec(v.slice(0, c))?.[0]; if (w && !english.current.has(w)) { const best = manglish(w, 1)[0]; if (best) shown = v.slice(0, c - w.length) + best + v.slice(c); } }
+    if (mode.peek() === 'manglish') { const w = /[A-Za-z]+$/.exec(v.slice(0, c))?.[0]; if (w && typed(w, c - w.length)) { const best = manglish(w, 1)[0]; if (best) shown = v.slice(0, c - w.length) + best + v.slice(c); } }
     sent.current = shown;
     set(shown);
   };
   const put = (v: string, c: number) => { const el = ta.current!; el.value = v; el.setSelectionRange(c, c); push(v, c); };
   /** Inserts at the caret, first removing the selection or `cut` characters before it. */
-  const insert = (s: string, cut = 0) => { const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, from = a === b ? Math.max(0, a - cut) : a; if (document.activeElement !== el) el.focus({ preventScroll: true }); put(el.value.slice(0, from) + s + el.value.slice(b), from + s.length); el.scrollTop = el.scrollHeight; };
+  const insert = (s: string, cut = 0) => { const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, from = a === b ? Math.max(0, a - cut) : a; if (document.activeElement !== el) el.focus({ preventScroll: true }); put(el.value.slice(0, from) + s + el.value.slice(b), from + s.length); reveal(el); };
+  const back = () => { const el = ta.current!; insert('', lastUnits(el.value.slice(0, el.selectionStart))); };
   const input = (e: InputEvent) => {
     const el = e.currentTarget as HTMLTextAreaElement;
     let v = el.value, c = el.selectionStart;
+    note(v, c, /Paste|Drop/.test(e.inputType));
     if (m === 'manglish' && !e.isComposing && !e.inputType.startsWith('delete')) {
-      const g = SEP.exec(v.slice(0, c));
-      if (g && !english.current.has(g[1])) { const w = manglish(g[1], 1)[0]; if (w) { const at = c - g[0].length; v = v.slice(0, at) + w + g[2] + v.slice(c); c = at + w.length + g[2].length; el.value = v; el.setSelectionRange(c, c); } }
+      const g = SEP.exec(v.slice(0, c)), at = c - (g?.[0].length ?? 0);
+      if (g && typed(g[1], at)) { const w = manglish(g[1], 1)[0]; if (w) { v = v.slice(0, at) + w + g[2] + v.slice(c); c = at + w.length + g[2].length; el.value = v; el.setSelectionRange(c, c); } }
     }
     push(v, c);
   };
-  const paste = async (e: ClipboardEvent) => {
-    const s = e.clipboardData?.getData('text/plain');
-    if (!s || isMalayalam(s)) return;
-    e.preventDefault();
-    const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, v = el.value, ml = await fromPasted(s);
-    put(v.slice(0, a) + (ml ?? s) + v.slice(b), a + (ml ?? s).length);
-    if (ml) say('fml_found', { label: t('keep_code'), run: () => put(v.slice(0, a) + s + v.slice(b), a + s.length) });
-  };
-  const settle = () => { if (raw.peek() !== sent.current) { raw.value = sent.current; caret.value = sent.current.length; } seal(); };
+  const settle = () => { rest(sent.current); seal(); };
   const choose = (w: string, plain: boolean) => { if (plain) english.current.add(pending); const el = ta.current!, c = caret.peek(), from = c - pending.length, s = w + ' '; el.focus({ preventScroll: true }); put(raw.peek().slice(0, from) + s + raw.peek().slice(c), from + s.length); };
   const setMode = (v: Mode) => { settle(); mode.value = v; keep('kb', v); const el = ta.current!; el.blur(); setTimeout(() => el.focus({ preventScroll: true }), 30); };
   return (
     <div class="wr">
       <textarea ref={ta} class="in ta" rows={rows} value={raw.value} placeholder={hint ?? t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : m === 'ml' || isMalayalam(raw.value) ? 'ml' : undefined} dir={wayOf(raw.value)}
-        onInput={input} onPaste={paste} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
+        onInput={input} onPaste={(e) => void takePaste(e, () => ta.current?.value ?? now(), (v, c) => push(v, c, true))} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
       <div class="row kbm">
         <Seg small opts={[['ml', <Two l={t('kb_ml')} s="മ" />, t('kb_ml')], ['manglish', <Two l={t('kb_manglish')} s="ma" />, t('kb_manglish')], ['phone', <Two l={t('kb_phone')} s={<Icon n="keyboard" s={22} />} />, t('kb_phone')]]} value={m} onPick={setMode} />
         <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(text)} onClick={async () => say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
       </div>
-      {m === 'manglish' && <Strip class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</Strip>}
-      {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} enter={() => insert('\n')} />}
+      {m === 'manglish' && <Strip class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 && typed(pending, caret.value - pending.length) ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</Strip>}
+      {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} back={back} enter={() => insert('\n')} />}
     </div>
   );
 }
@@ -117,16 +135,10 @@ const Two = ({ l, s }: { l: string; s: ComponentChildren }) => <><span class="wa
 
 /** One text of a title as a plain field. Pasted FML code is turned into Malayalam here too. */
 export function WordField({ i }: { i: TextItem }) {
-  const put = (v: string, tag = 'words') => setText(i.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), tag);
-  const paste = async (e: ClipboardEvent) => {
-    const s = e.clipboardData?.getData('text/plain'), el = e.currentTarget as HTMLTextAreaElement;
-    if (!s || isMalayalam(s)) return;
-    e.preventDefault();
-    const a = el.selectionStart, b = el.selectionEnd, v = el.value, ml = await fromPasted(s), now = v.slice(0, a) + (ml ?? s) + v.slice(b);
-    put(now, ''); el.value = now; el.setSelectionRange(a + (ml ?? s).length, a + (ml ?? s).length);
-    if (ml) say('fml_found', { label: t('keep_code'), run: () => put(v.slice(0, a) + s + v.slice(b), '') });
-  };
-  return <textarea class="in" rows={Math.min(5, i.text.split('\n').length)} value={i.text} dir={wayOf(i.text)} aria-label={t('text')} autocomplete="off" spellcheck={false} onInput={(e) => put(e.currentTarget.value)} onPaste={paste} onBlur={seal} />;
+  const put = (v: string, tag: string) => setText(i.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), tag);
+  // one step to undo, also when the piece turns into Malayalam a moment later
+  const paste = (e: ClipboardEvent) => { seal(); void takePaste(e, () => textOf(i.id), (v) => put(v, 'paste')); };
+  return <textarea class="in" rows={Math.min(5, i.text.split('\n').length)} value={i.text} dir={wayOf(i.text)} aria-label={t('text')} autocomplete="off" spellcheck={false} onInput={(e) => put(e.currentTarget.value, 'words')} onPaste={paste} onBlur={seal} />;
 }
 
 /* ------------------------------------------------------------------ looks and fonts */
@@ -202,8 +214,7 @@ export async function importFonts(known = false): Promise<string[]> {
   const files = await chooseFiles(FONT_FILES);
   if (!files.length) return [];
   busy.value = { text: t('import_font'), done: 0 };
-  const { added, failed, had } = await addFontFiles(files, (d) => { busy.value = { text: t('import_font'), done: d }; });
-  busy.value = null;
+  const { added, failed, had } = await addFontFiles(files, (d) => { busy.value = { text: t('import_font'), done: d }; }).finally(() => { busy.value = null; });
   say([added.length ? `${t('fonts_added')}: ${added.length}` : '', failed.length ? `${t('font_failed')}: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` +${failed.length - 3}` : ''}` : ''].filter(Boolean).join('. ') || t('done'), undefined, failed.length ? 6000 : 2600);
   return [...added, ...(known ? had : [])].map((f) => f.id);
 }

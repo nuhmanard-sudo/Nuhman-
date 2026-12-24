@@ -129,6 +129,13 @@ FLOWS.edit = async () => {
   await u.shot('keyboard');
   await page.locator('.kbd .k[aria-label="⌫"]').dispatchEvent('pointerdown'); await page.locator('.kbd .k[aria-label="⌫"]').dispatchEvent('pointerup');
   check(await words() === 'കേരള', 'and deletes', await words());
+  const field = page.locator('.sheet textarea'), del = () => page.locator('.kbd .k[aria-label="⌫"]').evaluate((e) => { for (const t of ['pointerdown', 'pointerup']) e.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true })); });
+  await field.click(); await page.keyboard.press('Home'); await u.wait(150);
+  const vowel = await page.locator('.kbd .k.v').nth(1).textContent();
+  check(vowel === 'ആ', 'its keys follow the caret: in front of the first letter there is nothing for a sign to join', vowel);
+  await page.keyboard.press('Control+A'); await page.keyboard.insertText('👍🏽ഒന്ന്\nരണ്ട്\nമൂന്ന്\nനാല്\nഅഞ്ച്\nആറ്\nഏഴ്\nഎട്ട്'); await page.keyboard.press('Control+Home'); await page.keyboard.press('ArrowRight'); await u.wait(150); await del(); await u.wait(150);
+  const at = await field.evaluate((e) => ({ line: e.value.split('\n')[0], caret: e.selectionStart, top: e.scrollTop }));
+  check(at.line === 'ഒന്ന്', 'it deletes an emoji whole', JSON.stringify(at)); check(at.caret === 0 && at.top === 0, 'and the field stays at the line that is written in', JSON.stringify(at));
   const wipe = async () => { await page.locator('.sheet textarea').click(); await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await u.wait(120); };
   await wipe(); await u.tab('Manglish'); await page.locator('.sheet textarea').click();
   await page.keyboard.type('ente keralam ', { delay: 25 }); await u.wait(500);
@@ -136,14 +143,17 @@ FLOWS.edit = async () => {
   // letters that are already waiting while the page is still busy with the one before
   await wipe(); await Promise.all([...'ente keralam '].map((k) => page.keyboard.press(k === ' ' ? 'Space' : k))); await u.wait(500);
   check((await words())?.trim() === 'എന്റെ കേരളം', 'also when somebody types faster than the phone can draw', await words());
+  const paste = async (t) => { await field.evaluate((el, t) => { const d = new DataTransfer(); d.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, t); await u.wait(500); };
+  await wipe(); await paste('www.youtube.com');
+  check(await words() === 'www.youtube.com', 'but not those that are pasted', await words());
   await wipe(); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').click();
   await page.keyboard.insertText('നമസ്കാരം'); await u.wait(150);
   check(await words() === 'നമസ്കാരം', 'the phone keyboard writes straight in', await words());
-  await wipe();
-  await page.locator('.sheet textarea').evaluate((el) => { const d = new DataTransfer(); d.setData('text/plain', 'tIcfw FsâtIcfw'); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
-  await u.wait(500);
+  await wipe(); await paste('tIcfw FsâtIcfw');
   const fml = await words();
   check(/കേരളം/.test(fml ?? ''), 'pasted FML code is recognised', fml);
+  await wipe(); await paste('In the end we are the family');
+  check(await words() === 'In the end we are the family', 'and English is not taken for it', await words());
   await wipe(); await page.keyboard.insertText('എന്റെ കേരളം'); await u.wait(200);
   await u.tab('Looks'); await u.wait(700); await page.locator('.sheet .grid .cell').nth(6).click(); await u.wait(300); await u.shot('looks');
   await u.tab('Font'); await u.wait(500); await page.locator('.sheet .fonts .font').nth(5).click(); await u.wait(400); await u.shot('font');

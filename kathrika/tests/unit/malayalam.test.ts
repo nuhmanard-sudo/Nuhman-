@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { clusters, normalizeMalayalam, VIRAMA } from '../../src/ml/script';
+import { clusters, lastUnits, normalizeMalayalam, VIRAMA } from '../../src/ml/script';
 import { encodeCluster, fromLegacyText, legacyCodesOf, looksLikeLegacyText, toLegacyText, codesToPua, puaOf } from '../../src/ml/legacy';
+import { MalayalamModel } from '../../src/ml/manglish';
 import { importFont } from '../../src/ml/sfnt';
 
 const CONS = 'കഖഗഘങചഛജഝഞടഠഡഢണതഥദധനപഫബഭമയരറലളഴവശഷസഹ'.split('');
@@ -17,6 +19,20 @@ describe('clusters', () => {
   test('loses nothing', () => {
     const s = 'കേരളത്തിലെ ഒരു പ്രധാനപ്പെട്ട നഗരമാണ് കൊച്ചി. 2024-ൽ, Kochi!\nഅടുത്ത വരി';
     expect(clusters(s).join('')).toBe(s);
+  });
+});
+
+describe('the delete key', () => {
+  const less = (s: string) => s.slice(0, -lastUnits(s) || undefined);
+  test('takes a whole emoji, family, flag or number in a box', () => {
+    for (const e of ['👍', '👍🏿', '👨‍👩‍👧', '🇮🇳', '❤️', '1️⃣', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', '👩🏿‍❤️‍💋‍👨🏿']) expect(less('നന്ദി ' + e), e).toBe('നന്ദി ');
+    expect(less('🇮🇳🇮🇳🇮🇳')).toBe('🇮🇳🇮🇳');
+  });
+  test('takes Malayalam signs one by one, and nothing where nothing is', () => {
+    const seen = ['കൊള്ളാം']; while (seen.at(-1)) seen.push(less(seen.at(-1)!));
+    expect(seen).toEqual(['കൊള്ളാം', 'കൊള്ളാ', 'കൊള്ള', 'കൊള്', 'കൊള', 'കൊ', 'ക', '']);
+    expect(less('a\n')).toBe('a'); expect(less('café')).toBe('caf');
+    expect(''.slice(0, Math.max(0, 0 - lastUnits('')))).toBe('');
   });
 });
 
@@ -94,14 +110,27 @@ describe('font-aware encoding', () => {
 });
 
 describe('detecting pasted FML code', () => {
-  const words = new Set(['മലയാളം', 'കേരളം']);
+  const list = MalayalamModel.parse(readFileSync(new URL('../../public/data/ml-words.txt', import.meta.url), 'utf8'));
   test('recognises FML', () => {
+    for (const s of ['aebmfw', 'tIcfw FsâtIcfw', 'Fsâ hoSv', 'hnhmlw', 'kzmKXw', 'HmWmiwkIÄ 2026', '“AhÄ hoSv”… 😀', 'D\u00ADv C{X\\mÄ', 'aqhm\u00ADnâ\nhmgIÄ'])
+      expect(looksLikeLegacyText(s, list), s).toBe(true);
+    // many signs tell it also where the word list cannot be had
     expect(looksLikeLegacyText('C¶s¯ Gähpw ]pXnb hmÀ¯IÄ')).toBe(true);
-    expect(looksLikeLegacyText('aebmfw', (w) => words.has(w))).toBe(true);
+  });
+  test('knows nearly every single word, and every two words', () => {
+    const code = [...list.words.keys()].filter((w, i) => w.length > 2 && i % 23 === 0).map((w) => toLegacyText(w)).filter((s) => !/[\u0D00-\u0D7F]/.test(s));
+    expect(code.length).toBeGreaterThan(1500);
+    expect(code.filter((s) => looksLikeLegacyText(s, list)).length / code.length).toBeGreaterThan(0.95);
+    expect(code.filter((s, i) => !looksLikeLegacyText(`${s} ${code[(i * 7 + 1) % code.length]}`, list))).toEqual([]);
   });
   test('leaves English, Manglish and other languages alone', () => {
-    for (const s of ['Hello world', 'ente keralam', 'Café crème à la carte', 'Größe', '100% [new]', 'മലയാളം', 'C# (2024)'])
-      expect(looksLikeLegacyText(s, (w) => words.has(w)), s).toBe(false);
+    const lines = `Hello world|ente keralam|Café crème à la carte|Größe|100% [new]|മലയാളം|C# (2024)|the|The|then|the end|In the end|and then|Then and now
+      the wedding|the best day of the year|we are the family|at the end of the day|the then chief minister|on the way|to the moon|Be the change|in the rain
+      Ben|Jan|Joe|Temporary Ban|sdk|xml|koa|Imap|Sense|achieve|Add ½ cup sugar and bake at 180°C|1½ cups|38 °C|10° north|9.9312° N, 76.2673° E|x² + y² = z²|100 m²|H²O
+      £5|£5.99|¥500|50¢|© 2026 Nuhman|Nike®|§ 5 (2)|± 5|Nº 5|3ª feira|Mon · Tue · Wed|Kochi · Kerala|¡Hola!|¿Cómo estás?|«Bonjour»|It´s me|rock ´n´ roll
+      my_id|@my_tv|@kerala_vlogs_|#save_the_date|IMG_20240101_123456.jpg|https://youtu.be/a_b-C`.split(/\||\n\s*/).concat('don`t', '[Verse 1: Eminem]', '{{name}}', '`npm install`', '__init__', 'C:\\Users\\Anu\\Videos', '\\o/', '^o^', 'T_T', '-- | --', 'Kochi | Kerala');
+    expect(lines.filter((s) => looksLikeLegacyText(s, list))).toEqual([]);
+    expect(lines.filter((s) => looksLikeLegacyText(s))).toEqual([]);
   });
 });
 

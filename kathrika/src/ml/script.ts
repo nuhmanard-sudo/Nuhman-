@@ -47,6 +47,12 @@ export function clusters(text: string): string[] {
   return out;
 }
 
+/** How much the delete key takes away before the caret: a whole emoji or flag, which is several units, or else one, so that Malayalam signs go one by one. */
+export function lastUnits(before: string): number {
+  const last = clusters(before.slice(-32)).at(-1) ?? '';
+  return /[\uD800-\uDFFF\uFE0F\u20E3]/.test(last) ? last.length : 1;
+}
+
 /** Arabic letters that never hold on to the next one: a new connected piece begins after them. */
 const LOOSE = /[\u0621-\u0625\u0627\u0629\u062F-\u0632\u0648\u0671-\u0677\u0688-\u0699\u06C0\u06C3-\u06CB\u06CD\u06CF\u06D2\u06D3\u06D5\u06EE\u06EF\u0759-\u075B\u076B\u076C\u0771\u0773\u0774\u0778\u0779\u0870-\u0882\u088E\u08AA-\u08AC\u08AE\u08B1\u08B2\u08B9\u200C]\p{Mn}*$/u;
 const ARABIC = /[\u0620-\u065F\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF\u0750-\u077F\u0870-\u08FF]/;
@@ -54,6 +60,7 @@ const ARABIC = /[\u0620-\u065F\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF\u0750
 const WHOLE = /[\u0700-\u074F\u07CA-\u07FF\u0840-\u085F\u1800-\u18AF\uFB50-\uFDFF\uFE70-\uFEFC]/;
 /** A consonant that is written into the next one: the sign that says so, at the end of a letter. */
 const STACKS = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0C4D\u0CCD\u1039\u17D2\u1A60\u1B44\uA9C0]\u200D?$|\u0DCA\u200D$/;
+const ALLAH = /^\u0644[\u064B-\u0652\u0670]*\u0644[\u064B-\u0652\u0670]*\u0647/;
 const INDIC = /^[\u0900-\u0DFF\u1000-\u109F\u1780-\u17FF\u1A20-\u1AAF\u1B00-\u1B7F\uA980-\uA9DF]/;
 
 /**
@@ -71,6 +78,8 @@ export function pieces(text: string): { s: string; n: number }[] {
     if (!joined) out.push({ s: c, n: 1 });
     else { last.s += c; if (!INDIC.test(c)) last.n++; }
   }
+  // fonts write الله with one sign of its own, which has to find all its letters together
+  for (let i = out.length - 1; i > 0; i--) if (ALLAH.test(out[i].s) && /[\u0627\u0671][\u064B-\u0652\u0670]*$/.test(out[i - 1].s)) { out[i - 1].s += out[i].s; out[i - 1].n += out[i].n; out.splice(i, 1); }
   return out;
 }
 

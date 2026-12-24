@@ -10,6 +10,7 @@
  * the MIT-licensed Kalkandam converter, and the glyph lists of real fonts. See NOTICE.md.
  */
 import { clusters, VIRAMA, normalizeMalayalam, isConsonant } from './script';
+import type { MalayalamModel } from './manglish';
 
 export type LegacyEnc = 'ml' | 'mlb';
 
@@ -220,6 +221,8 @@ export function puaOf(code: number): number {
   const i = SPECIALS.indexOf(code);
   return i < 0 ? code : 0xe100 + i;
 }
+/** The code that `puaOf` has moved. */
+export const codeOf = (pua: number): number => (pua >= 0xe000 && pua <= 0xe0ff ? pua - 0xe000 : SPECIALS[pua - 0xe100] ?? pua);
 export const legacyCodesOf = (enc: LegacyEnc): number[] => {
   const ascii = Array.from({ length: 0x5e }, (_, i) => 0x21 + i);
   return [...new Set([...ascii, ...[...TABLES[enc].values()].flat()])];
@@ -311,24 +314,27 @@ export function fromLegacyText(text: string, enc: LegacyEnc = 'ml'): string {
 /* ------------------------------------------------------------------ detection */
 
 /**
- * Is this pasted text FML/ML-TT code rather than English? `known` checks a decoded word against a Malayalam word list.
- * Text with high conjunct codes is a sure sign; plain letters (for example "aebmfw" = മലയാളം) need the word list.
+ * Is this pasted text FML/ML-TT code rather than English? English is code for something as well ("the" is വേല), so it is weighed what the
+ * text would spell: how well every letter follows the ones before it, going by the Malayalam word list. Words of that list speak for code
+ * too, and so do signs and capitals inside of words. Without the list there are only these, and it takes many of them.
+ * The numbers: of 300,000 pieces of English and other languages 8 pass for code, of 57,000 pieces of code 98 %.
  */
-export function looksLikeLegacyText(text: string, known?: (word: string) => boolean): boolean {
+export function looksLikeLegacyText(text: string, list?: Pick<MalayalamModel, 'words' | 'cost'> | null): boolean {
   if (/[\u0D00-\u0D7F]/.test(text)) return false;
   text = text.replace(/(^|\s)\[([\w .,'-]*)\](?=$|[\s.,!?:;])/g, '$1$2'); // [an English aside] is not FML
-  const words = text.split(/\s+/).filter((w) => /[A-Za-z\u00A1-\u00FE]/.test(w));
-  if (!words.length) return false;
-  const letters = words.join('');
-  const high = (letters.match(/[\u00A1-\u00AC\u00AE-\u00FE]/g) || []).length;
-  const pieces = (letters.match(/[[\]\\^_`{]/g) || []).length;
-  // accented European words are mostly plain letters with a few of À-ÿ; FML mixes codes from ¡-¿ and ASCII brackets
-  const symbols = (letters.match(/[\u00A1-\u00BF]/g) || []).length;
-  if (symbols + pieces >= 1 && (symbols + pieces + high) / letters.length > 0.12) return true;
-  if (known) {
-    const decoded = words.map((w) => fromLegacyText(w).replace(/[^\u0D00-\u0D7F]/g, '')).filter((w) => w.length > 2);
-    const hits = decoded.filter(known).length;
-    return hits > 0 && hits >= decoded.length * 0.34;
+  let sum = 0, marks = 0, words = 0;
+  for (const word of text.split(/\s+/)) {
+    if (!/[A-Za-z\u00C0-\u00FE]/.test(word) || /^\W*then?\W*$/.test(word)) continue; // വേല and വേലി, but far more often English
+    words++;
+    marks += (word.match(/[\u00A1-\u00AC\u00AE-\u00BF[\]\\^_`{]/g) ?? []).length + (/[a-z\u00C0-\u00FE].*[A-Z]/.test(word) ? 1 : 0);
+    if (list) for (const w of fromLegacyText(word).match(/[\u0D00-\u0D7F]+/g) ?? []) {
+      if (w.length > 2 && list.words.has(w)) sum += 4;
+      for (let i = 0, h = 0; i <= w.length; i++) {
+        const c = (w.charCodeAt(i) & 0x7f) || 1; // 1 = the word ends
+        sum += 3.4 - list.cost(h, c);
+        h = ((h << 7) | c) & 0x1fffff;
+      }
+    }
   }
-  return false;
+  return list ? sum + 3 * marks > 7 : marks > Math.max(4, words);
 }

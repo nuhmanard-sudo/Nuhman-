@@ -163,7 +163,7 @@ export function CameraScreen() {
         <section class="sheet tall cam-p" aria-label={t('prompter')}>
           <header><h2>{t('prompter')}</h2><span class="sp" /><button type="button" class="ib ok" aria-label={t('done')} onClick={() => { writing.value = false; }}><Icon n="check" s={22} w={2.2} /></button></header>
           <div class="sheet-b">
-            <Writer text={s.text} set={(text) => { script.value = { ...script.peek(), text }; }} rows={5} hint={t('script_hint')} />
+            <Writer text={s.text} now={() => script.peek().text} set={(text) => { script.value = { ...script.peek(), text }; }} rows={5} hint={t('script_hint')} />
             <Slider label={t('speed')} value={s.speed} min={1} max={15} step={0.5} def={5} onInput={(speed) => { script.value = { ...script.peek(), speed }; }} />
             <Slider label={t('size')} value={s.size} min={16} max={56} step={1} def={26} onInput={(z) => { script.value = { ...script.peek(), size: z }; }} />
           </div>

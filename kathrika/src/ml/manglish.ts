@@ -397,6 +397,24 @@ function histOf(out: string): number {
   return h;
 }
 
+/** Stretches of a text that stay in English letters: what was there before, and what was pasted. Only words typed now become Malayalam. */
+export type Kept = readonly (readonly [from: number, to: number])[];
+
+/**
+ * The same stretches after the text `was` has become `now`, with the caret `c` behind what is new. The new part belongs to them if it was
+ * pasted, and also if it is more than one word: a phone's keyboard hands over what is on its own clipboard like something typed.
+ */
+export function keptIn(kept: Kept, was: string, now: string, c: number, pasted = false): Kept {
+  if (was === now) return kept;
+  const more = now.length - was.length;
+  let a = 0;
+  while (a < c && a < c - more && was[a] === now[a]) a++;
+  const b = Math.max(a, c - more), out: [number, number][] = []; // from a to b in the old text something else stands now
+  for (const [x, y] of kept) { if (x < a) out.push([x, Math.min(y, a)]); if (y > b) out.push([Math.max(x, b) + more, y + more]); }
+  if (pasted || /\p{L}\p{M}*[^\p{L}\p{M}]+\p{L}/u.test(now.slice(a, c))) out.push([a, c]);
+  return out;
+}
+
 /** Converts whole text, leaving numbers, punctuation and Malayalam as they are. */
 export const manglishToMalayalam = (text: string, model: MalayalamModel): string =>
   text.replace(/[A-Za-z]+/g, (w) => suggest(w, model, 1)[0] ?? w);
