@@ -69,7 +69,7 @@ export function Timeline() {
     const el = sc.current!;
     let d0 = 0, k0 = 0, at = 0;
     const gap = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    const start = (e: TouchEvent) => { if (e.touches.length === 2) { e.preventDefault(); d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
+    const start = (e: TouchEvent) => { if (e.touches.length === 2) { e.preventDefault(); if (blockScroll) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
     const mv = (e: TouchEvent) => { if (blockScroll) e.preventDefault(); if (d0 && e.touches.length === 2) { e.preventDefault(); zoom((k0 * gap(e)) / d0, at); } };
     const end = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0; };
     const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(pps.peek() * Math.exp(-e.deltaY * 0.01), now()); } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollHeight <= el.clientHeight + 2) { e.preventDefault(); el.scrollLeft += e.deltaY; } };
@@ -86,6 +86,8 @@ export function Timeline() {
     pl?.seek(el.scrollLeft / pps.peek());
   };
   const ctx: Ctx = { sc, pad, k, p };
+  // One list for all rows. With a list for every row, an item that a finger carries into another one would get a new element there, and nobody would hear of the finger any more.
+  const laid = [...p.layers, ...p.audio].map((x) => { const r = list.find((q) => q.g === groupOf(x) && q.lane === x.lane); return r && <Item key={x.id} i={x} y={r.y} h={r.h} c={ctx} />; });
   return (
     <div class="tl">
       <div class="tl-s" ref={sc} onScroll={scrolled} onPointerDown={() => { if (pl?.playing.peek()) pl.pause(); }} onClick={(e) => { if (performance.now() - dragged > 150 && !adding.peek() && !(e.target as HTMLElement).closest('.it,.tr,button')) { chooseNone(); if (panel.peek()) panel.value = null; } }}>
@@ -94,7 +96,7 @@ export function Timeline() {
           {!p.main.length && total === 0 && <button type="button" class="tl-e" style={{ left: pad + 10, top: main, height: H.main }} onClick={() => addMediaFlow()}><Icon n="plus" s={18} />{t('start_here')}</button>}
           <div class="tl-m" style={{ top: main, height: H.main, left: pad }}>{p.main.map((c) => <Item key={c.id} i={c} y={0} h={H.main} c={ctx} main />)}</div>
           {p.main.slice(0, -1).map((c, i) => { const d = transDur(c, p.main[i + 1]); return <button type="button" key={'t' + c.id} class={`tr ${c.trans ? 'on' : ''}`} aria-label={t('transition')} style={{ left: pad + (c.start + c.dur - d / 2) * k, top: main + H.main / 2 }} onClick={() => { sel.value = c.id; panel.value = { id: 'trans' }; }}><i /></button>; })}
-          {list.map((r) => (r.g === 'audio' ? p.audio : p.layers).filter((x) => groupOf(x) === r.g && x.lane === r.lane).map((x) => <Item key={x.id} i={x} y={r.y} h={r.h} c={ctx} />))}
+          {laid}
           {!!sound.length && <button type="button" class={`mall ${sound.every((m) => m.muted) ? 'on' : ''}`} style={{ left: pad - 58, top: main, height: H.main }} onClick={muteMain}><Icon n={sound.every((m) => m.muted) ? 'mute' : 'volume'} s={19} />{t(sound.every((m) => m.muted) ? 'sound_off' : 'mute_all')}</button>}
           {!!p.main.length && <button type="button" class="mall" style={{ left: pad - 58 - (sound.length ? 50 : 0), top: main, height: H.main }} onClick={() => { chooseNone(); panel.value = { id: 'cover' }; }}><Icon n="image" s={19} />{t('cover')}</button>}
           {empty.map((r) => <button type="button" key={r.g} class="ghost" style={{ left: pad, top: r.y, height: r.h, width: Math.max(total * k, 150) }} onClick={() => { chooseNone(); if (r.g === 'text') addText(); panel.value = { id: r.g === 'text' ? 'text' : 'sound' }; }}><span><Icon n={r.g === 'text' ? 'text' : 'music'} s={15} />{t(r.g === 'text' ? 'add_text' : 'add_sound')}</span></button>)}
@@ -151,21 +153,29 @@ function stick(v: number, to: number[], k: number): number {
 
 /** The timeline does not become narrower than this while something in it is dragged: the browser would move it, and what is dragged would not stay under the finger. */
 const least = signal(0);
-/** Runs `f` with the finger's travel, and scrolls the timeline when the finger nears an edge. */
+/** How a finger ends: it is lifted, the browser takes it for something else, or what it holds has left the page. After that nobody hears of it any more. */
+const ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+/**
+ * Runs `f` with the finger's travel, and scrolls the timeline when the finger nears an edge. It is over at the latest when the project is closed: what `f` makes of the one that it
+ * began in must not take the place of another.
+ */
 function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => void, done: () => void, slide = true) {
-  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, mine = project.peek()?.id, gone = () => !sc.isConnected || project.peek()?.id !== mine;
   let x = x0, y = y0, raf = 0, own = 0; // `own`: what was scrolled here, and by nobody else
   least.value = sc.scrollWidth;
   const run = () => {
+    if (gone()) return up();
     const r = sc.getBoundingClientRect(), edge = 44, v = !slide ? 0 : x < r.left + edge ? x - r.left - edge : x > r.right - edge ? x - r.right + edge : 0;
     if (v) { const was = sc.scrollLeft; sc.scrollLeft += v * 0.22; own += sc.scrollLeft - was; f(x - x0 + own, y - y0); }
     raf = requestAnimationFrame(run);
   };
   raf = requestAnimationFrame(run);
-  const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; x = m.clientX; y = m.clientY; f(x - x0 + own, y - y0); };
-  const up = (m: PointerEvent) => { if (m.pointerId !== id) return; cancelAnimationFrame(raf); for (const n of ['pointermove', 'pointerup', 'pointercancel'] as const) window.removeEventListener(n, n === 'pointermove' ? mv : up); dragged = performance.now(); done(); least.value = 0; };
-  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; if (gone()) return up(); x = m.clientX; y = m.clientY; f(x - x0 + own, y - y0); };
+  const up = (m?: PointerEvent) => { if (m && m.pointerId !== id) return; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up); dragged = performance.now(); done(); least.value = 0; };
+  window.addEventListener('pointermove', mv); for (const n of ENDS) window.addEventListener(n, up);
 }
+/** An item as it is now, if it is still there. */
+const still = (id: Id) => { const p = project.peek(); return p && find(p, id)?.item; };
 
 function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; main?: boolean }) {
   const on = sel.value === i.id, many = !!multi.value?.has(i.id), moving = !!drag.value?.has(i.id), { k, pad } = c;
@@ -186,10 +196,11 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
     if (pl && (t0 < i.start - 0.01 || t0 > i.start + i.dur)) pl.seek(t0 < i.start ? i.start + 0.01 : i.start + i.dur - 0.03);
   };
   const press = (e: PointerEvent) => {
-    if (e.button > 0 || (e.target as HTMLElement).closest('.h')) return;
+    // two fingers zoom, also when they rest for a moment first: the second one lifts nothing, and the first one not any more
+    if (e.button > 0 || !e.isPrimary || (e.target as HTMLElement).closest('.h')) return;
     held.current = false;
     const x0 = e.clientX, y0 = e.clientY;
-    const cancel = () => { clearTimeout(hold.current); window.removeEventListener('pointermove', far); window.removeEventListener('pointerup', cancel); window.removeEventListener('pointercancel', cancel); };
+    const cancel = () => { clearTimeout(hold.current); window.removeEventListener('pointermove', far); window.removeEventListener('pointerdown', cancel, true); for (const n of ENDS) window.removeEventListener(n, cancel); };
     const far = (m: PointerEvent) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 7) { if (e.pointerType === 'mouse' && !held.current) { cancel(); begin(m); } else cancel(); } };
     const begin = (m: PointerEvent) => {
       held.current = true;
@@ -199,7 +210,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
       if (!set?.has(i.id)) { adding.value = false; chooseMany(ids); }
       if (main) liftClip(m); else moveItem(m, ids);
     };
-    window.addEventListener('pointermove', far); window.addEventListener('pointerup', cancel); window.addEventListener('pointercancel', cancel);
+    window.addEventListener('pointermove', far); window.addEventListener('pointerdown', cancel, true); for (const n of ENDS) window.addEventListener(n, cancel);
     hold.current = window.setTimeout(() => { cancel(); begin(e); }, 280);
   };
   const moveItem = (e: PointerEvent, all: Id[]) => {
@@ -224,16 +235,17 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
   };
   const liftClip = (e: PointerEvent) => {
     const base = project.peek()!, from = base.main.findIndex((q) => q.id === i.id), box = c.sc.current!.getBoundingClientRect();
+    let moved = false; // a finger that only trembles leaves the clip where it is, wherever that lies in the row of small pictures
     lift.value = { id: i.id, index: from, x: e.clientX - box.left };
     track(e, c.sc.current!, (dx) => {
-      const px = e.clientX - box.left + dx, n = base.main.length, tile = liftTile(n), x0 = box.width / 2 - (n * tile) / 2;
-      const index = clamp(Math.floor((px - x0) / tile), 0, n - 1);
+      moved ||= Math.abs(dx) > 10;
+      const x = e.clientX - box.left + dx, index = moved ? liftRow(base.main.length, x, width.peek()).index : from;
       if (index !== lift.peek()!.index) haptic(8);
-      lift.value = { id: i.id, index, x: px };
+      lift.value = { id: i.id, index, x };
     }, () => {
       const to = lift.peek()!.index;
       lift.value = null; blockScroll = false;
-      if (to !== from) { edit((q) => reorder(q, i.id, to)); const n = find(project.peek()!, i.id)!.item; thePlayer()?.seek(n.start + 0.01); }
+      if (to !== from) { edit((q) => reorder(q, i.id, to)); const n = still(i.id); if (n) thePlayer()?.seek(n.start + 0.01); }
       setTimeout(() => { held.current = false; }, 60);
     }, false);
   };
@@ -249,7 +261,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
       edit(n, 'trim:' + i.id + side);
       if (slide) { el.scrollLeft = s0 - (i.dur - it.dur) * k; }
       pl?.seek(side === 'l' ? it.start + 0.001 : it.start + it.dur - 0.5 / base.fps);
-    }, () => finish(slide ? find(project.peek()!, i.id)!.item.start + 0.001 : undefined), !slide);
+    }, () => { const n = slide && still(i.id); finish(n ? n.start + 0.001 : undefined); }, !slide);
   };
   return (
     <div class={`it k-${i.kind} ${main ? 'm' : ''} ${on || many ? 'on' : ''} ${moving ? 'mv' : ''} ${w < 26 ? 'thin' : ''} ${i.off ? 'off' : ''}`} style={{ left: x, top: y, width: w, height: h }} onClick={pick} onPointerDown={press} onContextMenu={(e) => e.preventDefault()}>
@@ -370,17 +382,24 @@ function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number })
 
 /* ------------------------------------------------------------------ changing the order */
 
-const liftTile = (n: number) => clamp((width.peek() - 24) / n, 26, 60);
+/**
+ * The row of small pictures of `n` clips on a screen of width `W`: how wide one is, where the first one begins, and over which place a finger at `x` is.
+ * Where they do not all fit, the row slides along under the finger, so that both its ends can be reached.
+ */
+export function liftRow(n: number, x: number, W: number) {
+  const tile = clamp((W - 24) / n, 26, 60), more = n * tile - (W - 24), x0 = more > 0 ? 12 - more * clamp((x - 12) / (W - 24), 0, 1) : (W - n * tile) / 2;
+  return { tile, x0, index: clamp(Math.floor((x - x0) / tile), 0, n - 1) };
+}
 function Lift({ p }: { p: Project }) {
-  const l = lift.value!, n = p.main.length, tile = liftTile(n), W = width.value, from = p.main.findIndex((c) => c.id === l.id);
+  const l = lift.value!, W = width.value, { tile, x0 } = liftRow(p.main.length, l.x, W), from = p.main.findIndex((c) => c.id === l.id);
   const order = p.main.filter((c) => c.id !== l.id);
-  const x0 = W / 2 - (n * tile) / 2;
+  if (from < 0) return null; // another project has just been opened
   return (
     <div class="lift">
       <span>{t('reorder_hint')}</span>
-      <div class="lift-r" style={{ height: tile }}>
-        {order.map((c, i) => <div key={c.id} class="lt" style={{ width: tile - 4, height: tile - 4, transform: `translateX(${x0 + (i >= l.index ? i + 1 : i) * tile}px)` }}><Film i={{ ...c, start: 0 }} w={tile - 4} h={tile - 4} x={win.value[0] + 10} /></div>)}
-        <div class="lt up" style={{ width: tile - 4, height: tile - 4, transform: `translateX(${clamp(l.x - tile / 2, 0, W - tile)}px) scale(1.12)` }}><Film i={{ ...p.main[from], start: 0 }} w={tile - 4} h={tile - 4} x={win.value[0] + 10} /></div>
+      <div class="lift-r" style={{ height: tile, transform: `translateX(${x0}px)` }}>
+        {order.map((c, i) => <div key={c.id} class="lt" style={{ width: tile - 4, height: tile - 4, transform: `translateX(${(i >= l.index ? i + 1 : i) * tile}px)` }}><Film i={{ ...c, start: 0 }} w={tile - 4} h={tile - 4} x={win.value[0] + 10} /></div>)}
+        <div class="lt up" style={{ width: tile - 4, height: tile - 4, transform: `translateX(${clamp(l.x - tile / 2, 0, W - tile) - x0}px) scale(1.12)` }}><Film i={{ ...p.main[from], start: 0 }} w={tile - 4} h={tile - 4} x={win.value[0] + 10} /></div>
       </div>
     </div>
   );
