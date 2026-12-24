@@ -17,6 +17,8 @@ const c = clips(), { SHOTS, URL: given } = process.env;
 const REPORT = 45000;
 /** How long a film may take that is made whole before the test goes on: seconds on a free machine, minutes on a slow one beside two other tests. */
 const FILM = 180000;
+/** How long a tap may take. GitHub's machines draw without a graphics chip and have other browsers at work beside this one: there a page once took 15 s to notice one. */
+const PATIENCE = process.env.CI ? 45000 : 15000;
 footage(c.dir);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const s = given ? { url: given, close() {} } : await serve(process.argv.length < 3 || process.argv.includes('cutout') ? NETS : []);
@@ -27,7 +29,7 @@ const near = (a, b, d) => Math.abs(a - b) <= d;
 async function phone(name, device = 'Pixel 7', lang = 'en', keep = '') {
   const as = { ...devices[device], deviceScaleFactor: 1, permissions: ['microphone', 'camera'], acceptDownloads: true }, ctx = keep ? await chromium.launchPersistentContext(keep, as) : await browser.newContext(as), page = await ctx.newPage(), errors = [];
   let n = 0;
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(PATIENCE);
   page.on('pageerror', (e) => errors.push(String(e.stack || e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const u = {
@@ -897,7 +899,7 @@ FLOWS.closed = async () => {
   /** The page dies as it does when a phone needs its memory: no last word, nothing tidied up. Then the app is opened again. */
   const die = async () => {
     const gone = page.waitForEvent('crash'); void page.goto('chrome://crash').catch(() => {}); await gone; await page.close();
-    page = await ctx.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', (e) => faults.push(String(e.stack || e)));
+    page = await ctx.newPage(); page.setDefaultTimeout(PATIENCE); page.on('pageerror', (e) => faults.push(String(e.stack || e)));
     await page.goto(s.url + '/'); await page.waitForSelector('.hero'); await page.waitForTimeout(700);
   };
   const S = (f, a) => page.evaluate(`(async () => { const S = await import('/src/ui/state.ts'); return (${f})(S, ${JSON.stringify(a) ?? 'undefined'}); })()`), shot = async (what) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `closed-${what}.png`) }); }, count = (x) => page.locator(x).count();
