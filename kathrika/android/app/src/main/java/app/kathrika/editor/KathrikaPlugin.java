@@ -498,6 +498,15 @@ public class KathrikaPlugin extends Plugin {
         work(call, () -> call.resolve(new JSObject().put("files", about(Arrays.asList(chosen)))));
     }
 
+    /** A photo of a kind that no web view shows, as a JPEG file. Nothing comes for a file that is none. */
+    @PluginMethod
+    public void shown(PluginCall call) {
+        work(call, () -> {
+            Uri made = Shown.jpeg(getContext(), Uri.parse(call.getString("url", "")));
+            call.resolve(new JSObject().put("files", about(made == null ? new ArrayList<>() : Arrays.asList(made))));
+        });
+    }
+
     private JSArray about(List<Uri> list) {
         ContentResolver phone = getContext().getContentResolver();
         JSArray files = new JSArray();

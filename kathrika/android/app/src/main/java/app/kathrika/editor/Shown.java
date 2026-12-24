@@ -8,7 +8,6 @@ import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
-import android.util.Log;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -29,6 +28,8 @@ final class Shown {
     /** The longest side of such a photo. More than this no film needs, and a camera of 200 megapixels makes more than a phone's memory holds. */
     private static final int MOST = 6144;
 
+    private static File last;
+
     private Shown() {}
 
     /** Whether it is a photo that the page cannot show by itself. */
@@ -37,34 +38,34 @@ final class Shown {
         return kind.startsWith("image/") && !BY_THE_PAGE.contains(kind);
     }
 
-    /** The files as the page can show them. Takes a moment for each photo that has to be made anew, so it is no work for the thread that draws the screen. */
-    static Uri[] all(Context context, Uri[] files) {
-        Uri[] ready = files.clone();
-        for (int i = 0; i < files.length; i++) {
-            try {
-                if (strange(context.getContentResolver().getType(files[i])) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ready[i] = jpeg(context, files[i]);
-            } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                Log.w("Kathrika", "A photo stays as it is: " + files[i], e); // the page then says that it cannot be read
-            }
-        }
-        return ready;
-    }
-
-    private static Uri jpeg(Context context, Uri photo) throws IOException {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return photo;
-        ContentResolver phone = context.getContentResolver();
-        Bitmap picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(phone, photo), (decoder, info, source) -> {
+    /** A photo with at most so many points on its longer side, the right way up. From Android 9 on. It is not in PhotosPlugin: Capacitor looks at every method of a plugin at the start, and Android 8 does not know this decoder. */
+    static Bitmap picture(ContentResolver phone, Uri photo, int most) throws IOException {
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(phone, photo), (decoder, info, source) -> {
             int w = info.getSize().getWidth(), h = info.getSize().getHeight();
-            double by = Math.min(1, MOST / (double) Math.max(w, h));
+            double by = Math.min(1, most / (double) Math.max(w, h));
             if (by < 1) decoder.setTargetSize(Math.max(1, (int) Math.round(w * by)), Math.max(1, (int) Math.round(h * by)));
             decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE); // one that lies in the graphics chip cannot be made a file
         });
+    }
+
+    /** Such a photo as a JPEG file, or null for everything that the page can show by itself. Android 8 cannot read them either. */
+    static Uri jpeg(Context context, Uri photo) throws IOException {
+        ContentResolver phone = context.getContentResolver();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !strange(phone.getType(photo))) return null;
+        Bitmap picture = picture(phone, photo, MOST);
         // where shared files lie: KathrikaPlugin clears that folder after an hour, and the page has its own copy long before
         File folder = new File(context.getCacheDir(), "kathrika/shared/" + UUID.randomUUID());
+        if (last != null) { // the page takes one after the other, and has read this one before it asks for the next
+            last.delete();
+            last.getParentFile().delete();
+        }
         if (!folder.mkdirs()) throw new IOException("No folder could be made in the app's cache");
-        File file = new File(folder, KathrikaPlugin.safe(name(phone, photo)).replaceAll("\\.[^.]{1,5}$", "") + ".jpg");
+        File file = last = new File(folder, KathrikaPlugin.safe(name(phone, photo)).replaceAll("\\.[^.]{1,5}$", "") + ".jpg");
         try (OutputStream out = new FileOutputStream(file)) {
-            if (!picture.compress(Bitmap.CompressFormat.JPEG, 95, out)) throw new IOException("The photo could not be made a JPEG file");
+            if (!picture.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
+                out.write(new byte[1 << 16]); // Android does not tell why. A phone without any room says so here once more
+                throw new IOException("The photo could not be made a JPEG file");
+            }
         } finally {
             picture.recycle();
         }

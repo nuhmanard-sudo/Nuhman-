@@ -1,6 +1,8 @@
 package app.kathrika.editor;
 
 import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
@@ -111,6 +113,20 @@ public class Library {
         is("one alone", new Answers.Asks(false, "image/*", "video/*", Gallery.HERE + "i8").page.heard(), "[" + Answers.B + "]");
         is("what is no name of any is left out", new Answers.Asks(true, "image/*", Gallery.HERE + "i8", Gallery.HERE + "../secret").page.heard(), "[" + Answers.B + "]");
         is("and when nothing is left the page hears that", new Answers.Asks(true, "image/*", Gallery.HERE + "nothing").page.heard(), "no files");
+        // whoever has chosen some of them and then looks for more elsewhere
+        String[] files = { "image/*", "video/*", Gallery.FILES, Gallery.HERE + "v7", Gallery.HERE + "x" };
+        Answers.Asks more = new Answers.Asks(true, files);
+        is("with some chosen already, the file browser opens as ever", more.opened(), "OPEN_DOCUMENT, kind */*, several true, kinds [image/*, video/*]");
+        is("the page waits for it", more.page.heard(), "nothing yet");
+        is("and gets those chosen before first, and behind them what comes from there", more.answered(Activity.RESULT_OK, Answers.one(Answers.B)).page.heard(), "[" + Answers.A + ", " + Answers.B + "]");
+        is("all of them are kept for the page to ask for", Arrays.toString(KathrikaPlugin.chosen), "[" + Answers.A + ", " + Answers.B + "]");
+        is("whoever comes back without any has not chosen, and the page keeps what it had", new Answers.Asks(true, files).answered(Activity.RESULT_CANCELED, null).page.heard(), "no files");
+        Gallery.Phone samsung = Phones.phone(Phones.google(), Phones.files(), Phones.screen("com.sec.android.gallery3d", "app.GalleryActivity", true, Phones.to(Phones.PICK, Phones.I, Phones.V), Phones.to(Phones.GET, Phones.I, Phones.V)));
+        Answers.Asks phones = new Answers.Asks(samsung, null, true, "image/*", "video/*", Gallery.AND, Gallery.HERE + "i8");
+        is("the same with the phone's own gallery", phones.opened(), "GET_CONTENT, kind */*, several true, kinds [image/*, video/*]");
+        is("whose answer comes behind them", phones.answered(Activity.RESULT_OK, Answers.list(Answers.A, null)).page.heard(), "[" + Answers.B + ", " + Answers.A + "]");
+        Answers.Asks shut = new Answers.Asks(new SecurityException("no"), new ActivityNotFoundException("none"), true, false, files);
+        is("and when nothing opens at all, the page hears so at once", shut.page.heard(), "no files");
         for (String kind : new String[] { "image/heic", "image/HEIF", "image/x-adobe-dng", "image/tiff" }) is("a photo that the page cannot show: " + kind, Shown.strange(kind), true);
         for (String kind : new String[] { "image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "video/mp4", "video/quicktime", "application/octet-stream", "", null }) is("left as it is: " + kind, Shown.strange(kind), false);
     }

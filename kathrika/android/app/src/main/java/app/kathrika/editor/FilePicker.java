@@ -14,9 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebChromeClient;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * What opens when the page asks for files.
@@ -27,7 +26,8 @@ import java.util.concurrent.Executors;
  * For everything else Android's file picker opens. It only knows kinds of files, not endings. For an ending it has never heard of (.cube, .lrc) it
  * would grey out the very files that are wanted, or none would be left to ask for, which closes the app. Then all files are offered, and the page
  * checks what it gets.
- * What was chosen in the app's own gallery comes with the question, and is the answer to it: see PhotosPlugin.
+ * What was chosen in the app's own gallery comes with the question, and is the answer to it: see PhotosPlugin. Whoever wants to look elsewhere as
+ * well gets both together, and has lost nothing when they come back without having chosen anything there.
  * What was chosen is also kept for the page to ask for: see chosen() in KathrikaPlugin.
  */
 class FilePicker extends BridgeWebChromeClient {
@@ -36,8 +36,6 @@ class FilePicker extends BridgeWebChromeClient {
     private final ActivityResultLauncher<Intent> opener;
     /** The page's question that this answer is for. */
     private ValueCallback<Uri[]> waiting;
-    /** Looks at what was chosen before the page gets it (Shown). One after the other, and away from the screen. */
-    private static final ExecutorService READY = Executors.newSingleThreadExecutor();
 
     FilePicker(Bridge bridge) {
         super(bridge);
@@ -52,20 +50,25 @@ class FilePicker extends BridgeWebChromeClient {
 
     @Override
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> page, FileChooserParams asked) {
-        // a list may hold an entry without an address, whoever read the answer: the page gets only what it can open
-        ValueCallback<Uri[]> answer = (files) -> give(view, usable(files), page);
-        boolean images = false, videos = false, more = false, files = false, picker = false;
+        boolean images = false, videos = false, more = false, files = false, picker = false, and = false;
         List<Uri> here = new ArrayList<>();
         for (String kind : asked.getAcceptTypes()) {
             if (kind.startsWith(Gallery.HERE)) here.add(Photos.at(kind.substring(Gallery.HERE.length())));
             else if (kind.equals(Gallery.FILES)) files = true;
             else if (kind.equals(Gallery.PICKER)) picker = true;
+            else if (kind.equals(Gallery.AND)) and = true;
             else if (kind.startsWith("image/")) images = true;
             else if (kind.startsWith("video/")) videos = true;
             else if (!kind.isEmpty()) more = true;
         }
-        if (!here.isEmpty()) {
-            answer.onReceiveValue(here.toArray(new Uri[0]));
+        // a list may hold an entry without an address, whoever read the answer: the page gets only what it can open
+        ValueCallback<Uri[]> answer = (got) -> {
+            Uri[] real = usable(here, got);
+            KathrikaPlugin.chose(real);
+            page.onReceiveValue(real);
+        };
+        if (!here.isEmpty() && !files && !picker && !and) {
+            answer.onReceiveValue(new Uri[0]);
             return true;
         }
         if (!more && (images || videos) && !asked.isCaptureEnabled()) {
@@ -92,22 +95,6 @@ class FilePicker extends BridgeWebChromeClient {
         return super.onShowFileChooser(view, answer, asked);
     }
 
-    /** The page gets its files, once they are what it can show. There is no web view in tests/android, and nothing to look at. */
-    private static void give(WebView view, Uri[] files, ValueCallback<Uri[]> page) {
-        if (view == null || files == null) {
-            KathrikaPlugin.chose(files);
-            page.onReceiveValue(files);
-            return;
-        }
-        READY.execute(() -> {
-            Uri[] ready = Shown.all(view.getContext().getApplicationContext(), files);
-            view.post(() -> {
-                KathrikaPlugin.chose(ready);
-                page.onReceiveValue(ready);
-            });
-        });
-    }
-
     /** The request for the phone's gallery, or null when this phone has none to ask. A step of its own, so that the played phones of tests/android can answer in place of a web view's. */
     Intent gallery(WebView view, boolean images, boolean videos) {
         return Gallery.request(view.getContext(), images, videos);
@@ -127,11 +114,12 @@ class FilePicker extends BridgeWebChromeClient {
         return true;
     }
 
-    /** A list without its empty entries, or null when nothing is left. */
-    private static Uri[] usable(Uri[] files) {
+    /** What was chosen before and behind it the files of an answer, without empty entries. null when there is no answer, or nothing in it to be used. */
+    private static Uri[] usable(List<Uri> before, Uri[] files) {
         if (files == null) return null;
-        List<Uri> real = new ArrayList<>();
-        for (Uri one : files) if (one != null) real.add(one);
+        List<Uri> real = new ArrayList<>(before);
+        real.addAll(Arrays.asList(files));
+        real.removeIf((one) -> one == null);
         return real.isEmpty() ? null : real.toArray(new Uri[0]);
     }
 
@@ -169,7 +157,7 @@ class FilePicker extends BridgeWebChromeClient {
 
         private static String[] real(String[] named) {
             List<String> kinds = new ArrayList<>();
-            for (String kind : named) if (!kind.equals(Gallery.FILES) && !kind.equals(Gallery.PICKER)) kinds.add(kind);
+            for (String kind : named) if (!kind.equals(Gallery.FILES) && !kind.equals(Gallery.PICKER) && !kind.equals(Gallery.AND) && !kind.startsWith(Gallery.HERE)) kinds.add(kind);
             return kinds.toArray(new String[0]);
         }
 

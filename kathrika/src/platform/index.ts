@@ -113,7 +113,8 @@ async function readGiven(at: string, { name, type }: Given): Promise<File> {
 }
 const opens = (f: Blob) => f.slice(0, 1).arrayBuffer().then((b) => b.byteLength > 0, () => false);
 /** How the app itself reads what was chosen. */
-const byApp = new WeakMap<Blob, () => Promise<File>>();
+const byApp = new WeakMap<Blob, { url: string; get(): Promise<File> }>();
+const mark = (f: File, url: string, get: () => Promise<File>) => { byApp.set(f, { url, get }); return f; };
 /** The files as the page can really read them. Some Android web views get files from the phone's photo picker that they cannot open; the app itself can. `slow` runs before that. */
 export async function readable(files: File[], slow = () => {}): Promise<File[]> {
   const c = cap(), k = c?.Plugins.Kathrika;
@@ -123,16 +124,26 @@ export async function readable(files: File[], slow = () => {}): Promise<File[]> 
   const out: File[] = [];
   for (const [i, f] of files.entries()) {
     const get = () => readGiven(c.convertFileSrc(same[i].url), { ...same[i], name: same[i].name || f.name, type: same[i].type || f.type });
-    if (good[i]) { byApp.set(f, get); out.push(f); continue; }
+    if (good[i]) { out.push(mark(f, same[i].url, get)); continue; }
     slow();
-    out.push(await get().catch((e) => { console.error(e); return f; }));
+    out.push(await get().then((x) => mark(x, same[i].url, get), (e) => { console.error(e); return f; }));
   }
   return out;
 }
-/** A chosen file once more, for when the page can no longer read it: the phone's gallery gives a film that was only just made a new date, and web views refuse a file whose date has changed. */
+/** A chosen file once more, for when the page can no longer read it: the phone's gallery gives a film that was only just made a new date, and web views refuse a file whose date has changed. Rejects only when the phone is too full for it. */
 export async function again(f: Blob): Promise<File | undefined> {
-  const get = byApp.get(f);
-  return !get || (await opens(f)) ? undefined : get().catch((e) => { console.error(e); return undefined; });
+  const c = cap(), way = byApp.get(f);
+  if (!c || !way) return undefined;
+  try {
+    if (!(await opens(f))) return await way.get();
+    // or it is a photo of a kind that no web view shows: the phone makes it a JPEG file (Shown.java)
+    const [j] = /^(video|audio)\//.test(f.type) ? [] : ((await c.Plugins.Kathrika!.shown?.({ url: way.url })) as { files: Given[] } | undefined)?.files ?? [];
+    return j && (await readGiven(c.convertFileSrc(j.url), j));
+  } catch (e) {
+    if ((e as { code?: string }).code === 'NO_SPACE') throw e;
+    console.error(e);
+    return undefined;
+  }
 }
 /** Files that another app hands over ("Share" in the gallery). `use` gets one lot after the other, and reads it when it is ready for it. */
 export function onGiven(use: (read: () => Promise<File[]>) => Promise<void>) {
@@ -145,7 +156,7 @@ export function onGiven(use: (read: () => Promise<File[]>) => Promise<void>) {
       if (!files.length) return;
       await use(async () => {
         const got: File[] = [];
-        for (const f of files) got.push(await readGiven(c.convertFileSrc(f.url), f).catch((e) => { console.error(e); return new File([], f.name || 'video'); })); // empty: the import says which one it was
+        for (const f of files) got.push(await readGiven(c.convertFileSrc(f.url), f).then((x) => mark(x, f.url, () => readGiven(c.convertFileSrc(f.url), f))).catch((e) => { console.error(e); return new File([], f.name || 'video'); })); // empty: the import says which one it was
         return got;
       });
     }
@@ -264,7 +275,7 @@ export interface AdBridge {
 export const adBridge = () => (cap()?.Plugins.KathrikaAds as unknown as AdBridge | undefined) ?? null;
 
 /** What the phone's owner lets the app see: all photos and videos, only those that they pick for it (since Android 14), or none yet. `none`: this build never asks (docs/PACKAGING.md, "The app's own gallery"). */
-export interface Right { access: 'all' | 'some' | 'no' | 'none'; /** They said no, and the phone does not ask again: only its settings help. */ never?: boolean }
+export interface Right { access: 'all' | 'some' | 'no' | 'none'; /** They said no, and the phone does not ask again: only its settings help. */ never?: boolean; /** What the phone calls it in its settings. */ name?: string }
 export type Kinds = 'all' | 'photo' | 'video';
 /** Photos and videos of the phone, newest first. A photo is called i and a number, a video v and a number: Android's own numbers for them. `all`: how many there are, also when only some of them are here. */
 export interface Lot { all: number; ids: string[]; /** How long each video is, in seconds. -1 for a photo. */ secs: number[]; /** When each was made or changed, in seconds since 1970. */ at: number[] }

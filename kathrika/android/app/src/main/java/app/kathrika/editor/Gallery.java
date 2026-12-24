@@ -32,6 +32,8 @@ final class Gallery {
     static final String PICKER = ".picker";
     /** The same with the name of a photo or a video behind it (Photos.at): it was chosen in the app's own gallery, and nothing has to be opened. */
     static final String HERE = ".here-";
+    /** The phone's gallery has to be opened all the same, and what is chosen there comes behind those. With FILES or PICKER it is the same. */
+    static final String AND = ".gallery";
 
     private static final String GOOGLE_PHOTOS = "com.google.android.apps.photos";
     /** Galleries whose names do not say what they are: Huawei's, Honor's, and Google's small one on phones with little memory. */

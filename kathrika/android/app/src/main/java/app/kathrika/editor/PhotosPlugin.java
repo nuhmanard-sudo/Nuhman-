@@ -9,7 +9,6 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.ImageDecoder;
 import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.Build;
@@ -104,7 +103,17 @@ public class PhotosPlugin extends Plugin {
         // Refused, and Android would not even say why the app asks: it does not show the question again. Before the first time it says the same, but this comes after it
         boolean never = Photos.NO.equals(access);
         for (String right : Photos.rights(Build.VERSION.SDK_INT)) never &= !ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), right);
-        call.resolve(new JSObject().put("access", access).put("never", never));
+        call.resolve(new JSObject().put("access", access).put("never", never).put("name", never ? named() : ""));
+    }
+
+    /** What the phone's settings call this right, in the phone's own words and language. Android 8 to 12 have no such thing as "Photos and videos". */
+    private String named() {
+        PackageManager phone = getContext().getPackageManager();
+        try {
+            return phone.getPermissionGroupInfo(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? Manifest.permission_group.READ_MEDIA_VISUAL : Manifest.permission_group.STORAGE, 0).loadLabel(phone).toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return ""; // then the page says what it is called on most phones
+        }
     }
 
     /** The app's page in the phone's settings, where a right that was refused for good can still be given. */
@@ -192,14 +201,7 @@ public class PhotosPlugin extends Plugin {
 
     private Bitmap picture(Uri uri, int side) throws IOException {
         ContentResolver phone = getContext().getContentResolver();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(phone, uri), (decoder, info, source) -> {
-                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
-                double by = Math.min(1, side / (double) Math.max(w, h));
-                decoder.setTargetSize(Math.max(1, (int) Math.round(w * by)), Math.max(1, (int) Math.round(h * by)));
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE); // one that lies in the graphics chip cannot be made a file
-            });
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return Shown.picture(phone, uri, side);
         BitmapFactory.Options how = new BitmapFactory.Options();
         how.inJustDecodeBounds = true;
         try (InputStream in = phone.openInputStream(uri)) {
