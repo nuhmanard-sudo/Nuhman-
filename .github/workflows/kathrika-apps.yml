@@ -208,12 +208,17 @@ jobs:
       # one app failing says nothing about the other
       fail-fast: false
       matrix:
+        # Android 16, where nothing else is said. Android 17 is the one that the app is built for. Android 14 is the first on which people can show an app only some
+        # of their photos, and its simulated phone has a web view of 2023: the oldest in which the editor is meant to run.
+        # long: what is slow and need not be tried on every phone
         include:
-          - { what: Android app, apk: Kathrika-test.apk, pictures: kathrika-android-phone }
+          - { what: Android app, apk: Kathrika-test.apk, pictures: kathrika-android-phone, long: 1 }
           - { what: store build of the Android app, apk: Kathrika-store-trial.apk, pictures: kathrika-android-phone-store }
           - { what: store build with ads, apk: Kathrika-store-ads-trial.apk, pictures: kathrika-android-phone-store-ads }
+          - { what: Android app for Android 17, apk: Kathrika-test.apk, pictures: kathrika-android-17, image: 'system-images;android-37.0;google_apis;x86_64' }
+          - { what: Android app for Android 14, apk: Kathrika-test.apk, pictures: kathrika-android-14, image: 'system-images;android-34;google_apis;x86_64' }
     env:
-      IMAGE: system-images;android-36;google_apis;x86_64
+      IMAGE: ${{ matrix.image || 'system-images;android-36;google_apis;x86_64' }}
       # the tools that make a phone and the one that runs it would otherwise look in different places
       ANDROID_AVD_HOME: /home/runner/phones
     steps:
@@ -235,24 +240,9 @@ jobs:
         run: sh tests/phones/gallery/build.sh "$PWD/app/gallery.apk"
       - name: Get a simulated phone
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y -q ffmpeg espeak-ng > /dev/null # espeak-ng: the voice in the video that is edited, for the captions from speech
-          tools=$ANDROID_HOME/cmdline-tools/latest/bin
-          (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" > /dev/null
-          # The app is built for Android 17 and tried on Android 16, the newest phone that could be had when this was written. Said in every
-          # run, so that somebody sees when a newer one can be had
-          echo "Phones newer than $IMAGE that could be had: $("$tools/sdkmanager" --list 2> /dev/null | grep -oE 'system-images;android-(3[7-9]|[4-9][0-9])[^ ]*;google_apis;x86_64' | sort -u | tr '\n' ' ')"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_7
-          # GitHub's machine has less room than a new phone asks for
-          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          echo 'disk.dataPartition.size=3G' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          df -h "$ANDROID_AVD_HOME"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          bash tests/phones/get.sh
       - name: Switch it on
         timeout-minutes: 12
         run: bash tests/phones/emulator.sh
@@ -266,9 +256,9 @@ jobs:
             elif grep -qE '^[[:space:]]*ANDROID_FULL[[:space:]]*=[[:space:]]*[^[:space:]/]' ads.xcconfig; then ads=
             else ads=none; fi
           fi
-          # The accurate model for Malayalam is tried with the test app alone: 201 MB from another site once a run is enough
+          # The accurate model for Malayalam is tried on one phone alone: 201 MB from another site once a run is enough
           # and so are the three ways of handing pictures to the encoder, which "Test this phone" leaves out by itself on a simulated phone
-          accurate=; if [ "${{ matrix.apk }}" = Kathrika-test.apk ]; then accurate=1; fi
+          accurate=${{ matrix.long }}
           # One of the three has "Test this phone" write its film with the pictures on their side, as the app does for an encoder chip that takes upright
           # ones only so. No simulated phone has such a chip, and this way all of it but the chip is tried in a real web view
           side=; if [ "${{ matrix.apk }}" = Kathrika-store-ads-trial.apk ]; then side=1; fi
@@ -300,5 +290,43 @@ jobs:
         if: always()
         with:
           name: ${{ matrix.pictures }}
+          path: kathrika/phone
+          retention-days: 14
+
+  # The oldest Android that the app can be installed on. No newer phone shows when the app closes there at the start.
+  android-oldest:
+    name: Start the Android app on Android 8
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: system-images;android-26;google_apis;x86_64
+      ANDROID_AVD_HOME: /home/runner/phones
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Kathrika-test.apk
+          path: kathrika/app
+      - uses: actions/download-artifact@v8
+        with:
+          name: Kathrika-store-trial.apk
+          path: kathrika/app
+      - name: Get a simulated phone
+        run: bash tests/phones/get.sh
+      - name: Switch it on
+        timeout-minutes: 12
+        run: bash tests/phones/emulator.sh
+      - name: Start the test app and the store build
+        run: node tests/phones/oldest.mjs phone app/Kathrika-test.apk app/Kathrika-store-trial.apk
+      - name: The phone's last warnings
+        if: failure()
+        run: tail -n 120 phone/log.txt | cut -c1-300
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kathrika-android-8
           path: kathrika/phone
           retention-days: 14
