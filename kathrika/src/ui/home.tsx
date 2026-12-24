@@ -59,10 +59,10 @@ export function Home() {
         {words.value !== null && <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={(el) => el?.focus({ preventScroll: true })} placeholder={t('search')} aria-label={t('search')} value={words.value} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>}
         {!durable && <p class="hint bad">{t('not_kept')}</p>}
         <OnlyWeek />
-        {lost?.length !== 0 && <p class="hint bad" role="alert">
-          {t(lost ? 'unread_some' : 'unread_all').replace('{n}', `${lost?.length}`)} <button type="button" class="tx" onClick={() => void loadDrafts()}>{t('try_again')}</button>
-          {lost && <button type="button" class="tx" onClick={async () => { if (await confirmBox(t('unread_drop'), t('delete'), true)) void deleteForever(lost); }}>{t('delete')}</button>}
-        </p>}
+        {lost?.length !== 0 && <div class="hint bad" role="alert">
+          {t(lost ? 'unread_some' : 'unread_all').replace('{n}', `${lost?.length}`)}
+          <div><button type="button" class="tx" onClick={() => void loadDrafts()}>{t('try_again')}</button>{lost && <button type="button" class="tx" onClick={async () => { if (await confirmBox(t('unread_drop'), t('delete'), true)) void deleteForever(lost); }}>{t('delete')}</button>}</div>
+        </div>}
         {!every.length && lost?.length === 0 && <p class="hint">{t('no_drafts')}</p>}
         {!!q && !list.length && <p class="hint">{t('none_found')}</p>}
         <div class="drafts">{list.map((d) => (
