@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { autoAdjust, bake, curveFn, gradeColor, matchLut, parseCube, resample } from '../../src/engine/color/lut';
 import { measure } from '../../src/engine/color/measure';
@@ -25,6 +26,16 @@ describe('colour grading', () => {
     const adj = { hsl: { green: [0, -100, 0] as [number, number, number] } };
     const green = gradeColor({ adj }, [0.2, 0.7, 0.2]), red = gradeColor({ adj }, [0.8, 0.2, 0.2]);
     expect(Math.max(...green) - Math.min(...green)).toBeLessThan(0.08); expect(near(red, [0.8, 0.2, 0.2], 0.01)).toBe(true);
+  });
+  test('a colour disc is painted with what a pull in each direction gives', () => {
+    const hue = ([r, g, b]: number[]) => (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
+    // clockwise from the right, just as the angle of a point is counted when y goes down
+    const ring = /\.wh-w\{[^}]*conic-gradient\(from 90deg,([^)]*)\)/.exec(readFileSync('src/ui/styles.css', 'utf8'))![1].split(',').map((s) => s.split(' '));
+    expect(ring.length).toBe(7);
+    for (const [n, [c, at]] of ring.entries()) {
+      const a = 2 * Math.PI * (at ? parseFloat(at) / 100 : n ? 1 : 0), off = hue([...c.slice(1)].map((x) => parseInt(x, 16))) - hue(gradeColor({ adj: { wheels: { gain: [Math.cos(a), Math.sin(a), 0] } } }, [0.5, 0.5, 0.5]));
+      expect(Math.abs(((off + 540) % 360) - 180), c).toBeLessThan(5);
+    }
   });
   test('curves pass through their points without overshoot', () => {
     const f = curveFn([[0, 0], [0.25, 0.1], [0.75, 0.9], [1, 1]]);

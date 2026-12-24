@@ -2,8 +2,8 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { drawStroke, PENS, trimArt, twoPoint } from '@/engine/art';
-import { clamp, covers, newSticker, tfAt, TF0, type Project, type StickerItem, type Stroke } from '@/engine/model';
-import { addLayer, patch, place, remove } from '@/engine/ops';
+import { clamp, covers, duration, newSticker, tfAt, TF0, type Project, type StickerItem, type Stroke } from '@/engine/model';
+import { addLayer, hasKeys, patch, place, remove } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { room } from '../actions';
 import { Icon } from '../icons';
@@ -15,18 +15,24 @@ const pen = signal({ id: 'pen', w: 1.6, c: '#ffd23f', c2: undefined as string | 
 /** Pens with a second colour: the rim of an outlined line, the core of a neon one. */
 const TWO: Record<string, string> = { edge: '#000000', neon: '#ffffff' };
 const drawing = (): StickerItem | null => { const i = selected.value; return i?.kind === 'sticker' && i.art ? i : null; };
+/** The drawing that takes the next line: only while it is in the picture, or nobody would see where the line went. At the very end the last picture is still there. */
+const shown = (p: Project): StickerItem | null => { const i = drawing(); return i && !i.off && covers(i, Math.min(now(), duration(p) - 0.01)) ? i : null; };
 
-/** Replaces the strokes of a drawing without anything on screen moving: its middle changes with what is drawn. */
-function write(i: StickerItem, strokes: Stroke[], tag = '') {
-  const a = trimArt(strokes);
-  if (!a) { edit((p) => remove(p, [i.id])); sel.value = null; return; }
-  edit((p) => patch<StickerItem>(p, i.id, (x) => {
-    const lt = clamp(now() - x.start, 0, x.dur), f = tfAt(x, lt), s = Math.min(p.w, p.h) / 100, r = (f.rot * Math.PI) / 180, dx = a.x * s * f.scale * (f.flipX ? -1 : 1), dy = a.y * s * f.scale * (f.flipY ? -1 : 1);
-    return { ...place(x, lt, { x: f.x + (dx * Math.cos(r) - dy * Math.sin(r)) / p.w, y: f.y + (dx * Math.sin(r) + dy * Math.cos(r)) / p.h }), art: { ...x.art, w: a.w, h: a.h, strokes: a.strokes } };
-  }), tag);
+/** Another set of strokes for a drawing, at moment `lt` of it, without anything on screen moving: its middle changes with what is drawn. One with keyframes keeps its middle,
+ *  because while it grows or turns, the way to a new one is a different one at every moment. */
+export function redrawn(p: Project, x: StickerItem, strokes: Stroke[], lt: number): StickerItem | null {
+  const still = hasKeys(x, 'place'), a = trimArt(strokes, still);
+  if (!a) return null;
+  const f = tfAt(x, lt), s = Math.min(p.w, p.h) / 100, r = (f.rot * Math.PI) / 180, dx = a.x * s * f.scale * (f.flipX ? -1 : 1), dy = a.y * s * f.scale * (f.flipY ? -1 : 1);
+  return { ...(still ? x : place(x, lt, { x: f.x + (dx * Math.cos(r) - dy * Math.sin(r)) / p.w, y: f.y + (dx * Math.sin(r) + dy * Math.cos(r)) / p.h })), art: { ...x.art, w: a.w, h: a.h, strokes: a.strokes } };
 }
-function add(s: Stroke) {
-  const i = drawing(), p = project.peek()!;
+function write(i: StickerItem, strokes: Stroke[], tag = '') {
+  const n = redrawn(project.peek()!, i, strokes, clamp(now() - i.start, 0, i.dur));
+  if (!n) { edit((p) => remove(p, [i.id])); sel.value = null; return; }
+  edit((p) => patch<StickerItem>(p, i.id, () => n), tag);
+}
+export function add(s: Stroke) {
+  const p = project.peek()!, i = shown(p);
   if (i) return write(i, [...i.art!.strokes, s]);
   const a = trimArt([s]), k = Math.min(p.w, p.h) / 100;
   if (!a) return;
@@ -67,7 +73,10 @@ export function DrawPanel() {
 
 /** Takes the finger over the picture. `k` is screen pixels per project pixel. */
 export function DrawPad({ k, p }: { k: number; p: Project }) {
-  const cv = useRef<HTMLCanvasElement>(null), line = useRef<Stroke | null>(null), W = p.w * k, H = p.h * k, i = drawing();
+  const cv = useRef<HTMLCanvasElement>(null), line = useRef<Stroke | null>(null), W = p.w * k, H = p.h * k;
+  // the drawing moves with the line, and is over at some moment
+  if (drawing()) void thePlayer()?.time.value;
+  const i = shown(p);
   const f = i ? tfAt(i, clamp(now() - i.start, 0, i.dur)) : TF0, unit = ((Math.min(p.w, p.h) * k) / 100) * f.scale, r = (f.rot * Math.PI) / 180, cx = W * (0.5 + f.x), cy = H * (0.5 + f.y), mx = f.flipX ? -1 : 1, my = f.flipY ? -1 : 1;
   const at = (e: PointerEvent): [number, number] => { const b = cv.current!.getBoundingClientRect(), x = e.clientX - b.left - cx, y = e.clientY - b.top - cy; return [(mx * (x * Math.cos(r) + y * Math.sin(r))) / unit, (my * (y * Math.cos(r) - x * Math.sin(r))) / unit]; };
   const show = () => {

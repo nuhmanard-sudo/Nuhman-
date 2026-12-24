@@ -87,11 +87,12 @@ export function drawArt(c: CanvasRenderingContext2D, a: Pick<Art, 'strokes'>, pa
 
 /** Room the ink takes around the points, by pen. */
 const spread = (s: Stroke) => (s.pen === 'neon' ? s.w * 3.4 : s.pen === 'high' ? s.w * 1.2 : s.pen === 'arrow' ? s.w * 4 : s.pen === 'edge' ? s.w : s.w * 0.75);
-/** Cuts the paper to the size of the drawing. Gives the drawing measured from its own middle, and where that middle was. */
-export function trimArt(strokes: Stroke[]): { w: number; h: number; x: number; y: number; strokes: Stroke[] } | null {
+/** Cuts the paper to the size of the drawing. Gives the drawing measured from its own middle, and where that middle was. A `still` middle stays, with as much paper on every side of it. */
+export function trimArt(strokes: Stroke[], still = false): { w: number; h: number; x: number; y: number; strokes: Stroke[] } | null {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const s of strokes) if (!s.rub) { const r = spread(s), p = lineOf(s); for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i] - r); x1 = Math.max(x1, p[i] + r); y0 = Math.min(y0, p[i + 1] - r); y1 = Math.max(y1, p[i + 1] + r); } }
   if (!(x1 > x0)) return null;
+  if (still) { x1 = Math.max(x1, -x0); x0 = -x1; y1 = Math.max(y1, -y0); y0 = -y1; }
   const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
   return { w: x1 - x0, h: y1 - y0, x, y, strokes: strokes.map((s) => ({ ...s, p: s.p.map((v, i) => +(v - (i % 2 ? y : x)).toFixed(2)) })) };
 }

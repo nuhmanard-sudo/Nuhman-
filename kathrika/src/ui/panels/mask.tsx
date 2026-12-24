@@ -35,6 +35,8 @@ const kindOf = (m: Mask | undefined): Kind => (m?.type === 'text' || m?.type ===
 const BLANK: Omit<Mask, 'type'> = { x: 0, y: 0, w: 0.6, h: 0.6, rot: 0, feather: 0, round: 0, invert: false };
 /** A box of the picture's own shape, as wide as asked, that is `ar` times as wide as it is high. */
 const boxFor = (i: Masked, ar: number, w = 0.62) => { const b = maskBox(project.peek()!, i, clamp(now(), i.start, i.start + i.dur - 0.001)), a = b ? b.w / b.h : 1, h = (w * a) / ar; return h > 0.8 ? { w: (0.8 * ar) / a, h: 0.8 } : { w, h }; };
+/** For words it stays as wide as asked, also where they get no higher: they are not stretched to their box, and the next letter must not begin with less. */
+export const wordsFor = (i: Masked, m: Pick<Mask, 'text' | 'font' | 'weight'>, w: number) => ({ ...boxFor(i, maskTextShape(m), w), w });
 
 export function MaskPanel() {
   const i = selected.value as Masked | null, kind = useKind(i?.mask);
@@ -49,7 +51,7 @@ export function MaskPanel() {
     if (k === kindOf(m) && m) return;
     if (k === 'pen') { start({ type: 'pen', pts: [], w: 1, h: 1 }); open.value = true; }
     else if (k === 'brush') start({ type: 'brush', strokes: [], w: 1, h: 1 });
-    else if (k === 'text') { const text = 'കേരളം', b = { text, font: 'manjari', weight: 700 }; start({ type: 'text', ...b, ...boxFor(i, maskTextShape(b), 0.8) }); }
+    else if (k === 'text') { const text = 'കേരളം', b = { text, font: 'manjari', weight: 700 }; start({ type: 'text', ...b, ...wordsFor(i, b, 0.8) }); }
     else if (m) clear();
   };
   const pick = (type: Mask['type'], id?: string, ar?: number) => {
@@ -63,7 +65,7 @@ export function MaskPanel() {
   return (
     <Sheet title={t('mask')} onReset={m ? () => { clear(); if (n !== 'shape') kind.value = 'shape'; } : undefined}
       tabs={<Seg opts={[['shape', t('m_shapes')], ['text', t('text')], ['pen', t('m_pen')], ['brush', t('m_brush')]]} value={n} onPick={go} />}>
-      {n === 'text' && m && <label class="fl"><input class="in" dir="auto" value={m.text ?? ''} aria-label={t('text')} placeholder={t('type_here')} onInput={(e) => { const text = e.currentTarget.value; setMask(i.id, { text, ...boxFor(i, maskTextShape({ ...m, text }), m.w) }, 'mask-t'); }} onBlur={seal} /></label>}
+      {n === 'text' && m && <label class="fl"><input class="in" dir="auto" value={m.text ?? ''} aria-label={t('text')} placeholder={t('type_here')} onInput={(e) => { const text = e.currentTarget.value; setMask(i.id, { text, ...wordsFor(i, { ...m, text }, m.w) }, 'mask-t'); }} onBlur={seal} /></label>}
       {n === 'pen' && m && <><p class="hint">{t('m_pen_hint')}</p><Strip class="row acts"><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => setMask(i.id, { pts: m.pts!.slice(0, -1) }, '')}><Icon n="undo" s={17} />{t('undo_last')}</button><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => { setMask(i.id, { pts: [], ...HOME }, ''); open.value = true; }}><Icon n="trash" s={17} />{t('clear')}</button>{open.value && (m.pts?.length ?? 0) > 2 && <button type="button" class="pill pri" onClick={() => closeOutline(i.id)}><Icon n="check" s={17} />{t('done')}</button>}</Strip></>}
       {n === 'brush' && m && (
         <>
