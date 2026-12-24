@@ -283,7 +283,7 @@ export function parseCube(text: string): LutData {
     else if (/^LUT_[13]D_INPUT_RANGE$/.test(p[0])) range[p[0][4]] = nums(p.slice(1));
     else if (/^[-+.\d]/.test(p[0]) && p.length >= 3) { const row = nums(p); if (row.every(Number.isFinite)) v.push(...row); }
   }
-  const cube = size ** 3, front = one && v.length > cube * 3 ? one : 0;
+  const cube = size ** 3, front = one && v.length > cube * 3 ? one : 0, within = (n: 1 | 3) => (range[n]?.[1] > range[n]?.[0] ? range[n] : undefined), from = (n: 1 | 3) => { const r = within(n); if (r) { lo = Array(3).fill(r[0]); hi = Array(3).fill(r[1]); } };
   const curve: Op = (c) => {
     for (let i = 0; i < 3; i++) {
       const x = clamp((c[i] - lo[i]) / (hi[i] - lo[i]), 0, 1) * (one - 1), k = Math.min(one - 2, Math.floor(x));
@@ -293,14 +293,15 @@ export function parseCube(text: string): LutData {
   if (size && v.length >= (front + cube) * 3 && size <= 129) {
     const src: LutData = { size, data: Float32Array.from(v.slice(front * 3, (front + cube) * 3)) };
     if (front) {
-      if (range[1]) { lo = Array(3).fill(range[1][0]); hi = Array(3).fill(range[1][1]); }
-      const [a, b] = range[3] ?? [0, 1];
+      from(1);
+      const [a, b] = within(3) ?? [0, 1];
       return resample((c) => { curve(c); for (let i = 0; i < 3; i++) c[i] = (c[i] - a) / (b - a); sample(src, c); });
     }
+    from(3);
     if (lo.every((x) => x === 0) && hi.every((x) => x === 1) && size <= 65) return src;
     return resample((c) => { for (let i = 0; i < 3; i++) c[i] = (c[i] - lo[i]) / (hi[i] - lo[i]); sample(src, c); });
   }
-  if (one && !size && v.length >= one * 3) return resample(curve);
+  if (one && !size && v.length >= one * 3) { from(1); return resample(curve); }
   throw new Error('bad-cube');
 }
 

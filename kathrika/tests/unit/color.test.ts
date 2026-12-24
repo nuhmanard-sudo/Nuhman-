@@ -57,6 +57,11 @@ describe('colour grading', () => {
       // the first table answers for -1 to 3 and leaves the numbers alone, the cube lies between 0 and 2
       expect(near(through(`LUT_1D_SIZE 5\nLUT_1D_INPUT_RANGE -1 3\nLUT_3D_SIZE 2\nLUT_3D_INPUT_RANGE 0.0 2.0\n${curve(5, (x) => x * 4 - 1)}\n${cube}`), [0.1, 0.25, 0.4], 1e-5)).toBe(true);
     });
+    test('heeds the range that one table alone answers for', () => {
+      const same = [0, 2].flatMap((b) => [0, 2].flatMap((g) => [0, 2].map((r) => `${r} ${g} ${b}`))).join('\n'); // leaves every colour alone between 0 and 2
+      for (const [range, is] of [['LUT_3D_INPUT_RANGE 0 2\n', [0.8, 0.5, 0.2]], ['', [1.6, 1, 0.4]], ['LUT_3D_INPUT_RANGE 0 0\n', [1.6, 1, 0.4]]] as const) expect(near(through(`LUT_3D_SIZE 2\n${range}${same}`), [...is], 1e-5), range).toBe(true);
+      expect(near(through(`LUT_1D_SIZE 5\nLUT_1D_INPUT_RANGE -1 3\n${curve(5, (x) => x * 4 - 1)}`), [0.8, 0.5, 0.2], 1e-3)).toBe(true);
+    });
     test('is refused when a part of it is missing', () => expect(() => parseCube(`LUT_1D_SIZE 1024\nLUT_3D_SIZE 2\n${curve(1000, Math.sqrt)}`)).toThrow());
   });
   test('a .cube file with decimal commas is read, one with something else than numbers is refused', () => {
