@@ -389,9 +389,13 @@ FLOWS.sound = async () => {
   check(near(p.audio[0].start, 1, 0.1) && p.audio[0].dur > 1 && p.audio[0].dur < 3.5, 'a voice recording lands at the line', `${p.audio[0].start.toFixed(2)} + ${p.audio[0].dur.toFixed(2)}s`);
   await u.none(); await u.seek(0); await u.tool('Captions');
   await page.locator('.sheet textarea').fill('ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി');
+  // no captions yet, and the panel is closed: with the tick, with the back button, with the whole app
+  await u.done(); await u.tool('Captions'); const typed = [await page.locator('.sheet textarea').inputValue()]; await page.goBack(); await u.count('.sheet', 0); await u.tool('Captions'); typed.push(await page.locator('.sheet textarea').inputValue());
+  await u.wait(1300); await page.reload(); await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); await u.tool('Captions'); typed.push(await page.locator('.sheet textarea').inputValue());
+  check(typed.every((x) => x === 'ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി'), 'lines that were typed stay until captions are made of them', typed.join(' | '));
   await u.press('Tap in time'); await page.waitForSelector('.tapbig'); await u.wait(500);
   for (let k = 0; k < 3; k++) { await page.locator('.tapbig').dispatchEvent('pointerdown'); await u.wait(700); if (k === 1) await u.shot('tapping'); }
-  await page.waitForSelector('.cues'); p = await u.project();
+  await page.waitForSelector('.cues'); p = await u.project(); check(await page.evaluate(() => localStorage.getItem('kathrika.lines')) === null, 'and are not kept any longer then');
   const cues = p.layers.filter((l) => l.cap).sort((a, b) => a.start - b.start);
   check(cues.length === 3 && cues[1].start - cues[0].start > 0.4 && cues[2].start > cues[1].start && cues[2].text === 'മൂന്നാം വരി', 'captions tapped in time', cues.map((x) => x.start.toFixed(2)).join(' '));
   await u.shot('captions');

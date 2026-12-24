@@ -18,33 +18,42 @@ import { clock } from '../timeline';
 import { Act, chooseFiles, Sheet, Strip } from '../widgets';
 import { Hear } from './hear';
 
+/** Lines written here of which no captions were made yet. They outlast the panel, and the app too: a phone may close it while somebody looks for the words of a song in another one. */
+const LINES = 'kathrika.lines';
+const writtenFor = (id: Id): string => { try { const w = JSON.parse(localStorage.getItem(LINES) ?? 'null'); return w?.of === id && typeof w.text === 'string' ? w.text : ''; } catch { return ''; } };
+const write = (id: Id, text: string) => { try { if (text.trim()) localStorage.setItem(LINES, JSON.stringify({ of: id, text })); else if (writtenFor(id)) localStorage.removeItem(LINES); } catch { /* they last as long as the panel then */ } };
+
 export function CaptionsPanel() {
-  const p = project.value!, list = captionsOf(p), page = useSignal<'list' | 'write' | 'tap' | 'hear'>(list.length ? 'list' : 'write'), text = useSignal(''), finding = useSignal(false);
+  const p = project.value!, list = captionsOf(p), was = useRef<string | null>(null), wordsOf = () => list.map((c) => c.text).join('\n');
+  if (was.current === null) { const w = writtenFor(p.id); was.current = w.trim() === wordsOf().trim() ? '' : w; }
+  const page = useSignal<'list' | 'write' | 'tap' | 'hear'>(list.length && !was.current ? 'list' : 'write'), text = useSignal(was.current), finding = useSignal(false);
+  useSignalEffect(() => write(p.id, text.value));
+  const made = () => { text.value = ''; page.value = 'list'; };
   const lines = text.value.split('\n').map((l) => l.trim()).filter(Boolean);
-  const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false); if (!f) return; const s = await f.text(), cues = parseCues(s); if (cues.length) { setCaptions(cues); page.value = 'list'; } else if (s.trim()) { text.value = s; page.value = 'write'; } };
+  const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false); if (!f) return; const s = await f.text(), cues = parseCues(s); if (cues.length) { setCaptions(cues); made(); } else if (s.trim()) { text.value = s; page.value = 'write'; } };
   const even = () => {
     const end = Math.max(duration(p), lines.length * 1.2) || lines.length * 2.5, all = lines.reduce((n, l) => n + l.length + 6, 0);
     let at = 0;
     setCaptions(lines.map((l) => { const d = ((l.length + 6) / all) * end, c = { start: at, end: at + d, text: l }; at += d; return c; }));
-    page.value = 'list';
+    made();
   };
   const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
   return (
-    <Sheet title={t('captions')} tall extra={page.value === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = list.map((c) => c.text).join('\n'); page.value = 'write'; }} /> : page.value === 'hear' ? <Act n="back" label={t('back')} onClick={() => { page.value = list.length ? 'list' : 'write'; }} /> : page.value === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { page.value = 'list'; }} /> : undefined}>
+    <Sheet title={t('captions')} tall extra={page.value === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = wordsOf(); page.value = 'write'; }} /> : page.value === 'hear' ? <Act n="back" label={t('back')} onClick={() => { page.value = list.length ? 'list' : 'write'; }} /> : page.value === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { page.value = 'list'; }} /> : undefined}>
       {page.value === 'write' && (
         <>
           <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} onInput={(e) => { text.value = e.currentTarget.value; }}
             onPaste={async (e) => { const s = e.clipboardData?.getData('text/plain'); if (!s || isMalayalam(s) || /-->|\[\d+:\d+/.test(s)) return; e.preventDefault(); const el = e.currentTarget, a = el.selectionStart, b = el.selectionEnd, ml = await fromPasted(s); text.value = text.peek().slice(0, a) + (ml ?? s) + text.peek().slice(b); if (ml) say('fml_found'); }} />
           <Strip class="row acts">
             <button type="button" class={lines.length ? 'pill' : 'pill pri'} onClick={() => { (document.activeElement as HTMLElement)?.blur(); page.value = 'hear'; }}><Icon n="mic" s={18} />{t('cap_hear')}</button>
-            <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); const cues = parseCues(text.peek()); if (cues.length) { setCaptions(cues); page.value = 'list'; } else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>
+            <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); const cues = parseCues(text.peek()); if (cues.length) { setCaptions(cues); made(); } else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>
             <button type="button" class="pill" disabled={!lines.length} onClick={even}>{t('cap_even')}</button>
             <button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('cap_open')}</button>
           </Strip>
         </>
       )}
-      {page.value === 'hear' && <Hear done={(ok) => { if (ok) page.value = 'list'; }} />}
-      {page.value === 'tap' && <Tapper lines={lines} done={(c) => { if (c.length) setCaptions(c); page.value = c.length ? 'list' : 'write'; }} />}
+      {page.value === 'hear' && <Hear done={(ok) => { if (ok) made(); }} />}
+      {page.value === 'tap' && <Tapper lines={lines} done={(c) => { if (c.length) { setCaptions(c); made(); } else page.value = 'write'; }} />}
       {page.value === 'list' && (
         <>
           <Strip class="row acts">
