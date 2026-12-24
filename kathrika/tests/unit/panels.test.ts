@@ -3,10 +3,10 @@ import { TEMPLATES } from '@/data/templates';
 import { TITLES } from '@/data/titles';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
-import { duration, newMedia, newProject, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
-import { addLayer, combine, compIdOf, find, hasKeys, insertMain, patch, place, placeTitle, setCanvas, toggleKey, uncombine } from '@/engine/ops';
+import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
+import { addAudio, addLayer, all, combine, compIdOf, find, hasKeys, insertMain, patch, place, placeTitle, setCanvas, toggleKey, uncombine } from '@/engine/ops';
 import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle } from '@/ui/actions';
-import { apartSel, copyItems, pasteItems } from '@/ui/arrange';
+import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
 import { cutTo, onCanvas, SHAPES } from '@/ui/geometry';
 import { Opacity, PlacePanel } from '@/ui/panels/clip';
 import { add, redrawn } from '@/ui/panels/draw';
@@ -256,5 +256,27 @@ describe('a mask of words', () => {
     for (const text of ['keralam', 'ker', 'k', '', 'k', 'keralam']) { const b = wordsFor(get(project.peek()!, 'c'), { text, font: 'manjari', weight: 700 }, w); w = b.w; sizes.push(b); }
     expect(sizes.map((b) => b.w)).toEqual(sizes.map(() => 0.8)); expect(sizes[5]).toEqual(sizes[0]);
     expect(Math.max(...sizes.map((b) => b.h))).toBe(0.8); // and it never gets higher than the picture
+  });
+});
+
+describe('several chosen things', () => {
+  it('are cut at the line together, and show there what they showed before', () => {
+    let seed = 11; const r = (n = 1) => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * n; };
+    let tried = 0;
+    for (let k = 0; k < 600; k++) {
+      let p = insertMain(newProject({ w: 1080, h: 1920 }), Array.from({ length: 1 + Math.floor(r(4)) }, (_, n) => newMedia(r() < 0.5 ? 'wide' : 'tall', 1 + r(6), { id: `m${n}`, in: r(8), speed: r() < 0.3 ? 0.5 + r() : 1 })), 0);
+      const end = duration(p);
+      for (let n = 0; n < 3; n++) { const start = r(end), dur = 0.3 + r(6); p = addLayer(p, r() < 0.5 ? newText('x', start, dur, { id: `l${n}` }) : newMedia('wide', dur, { id: `l${n}`, start, in: r(8) })); }
+      p = addAudio(p, newAudio('wide', 'n', r(end), 1 + r(8), { id: 'a', in: r(8) }));
+      const at = r(end), can = all(p).filter((i) => at >= i.start + 0.1 && at <= i.start + i.dur - 0.1 && r() < 0.7), side = r() < 0.5 ? 'l' : 'r', main = p.main.find((m) => can.includes(m));
+      if (can.length < 2) continue;
+      tried++; project.value = p; chooseMany(can.map((i) => i.id)); line.t = at; trimTo(side);
+      const q = project.peek()!, to = side === 'l' && main ? get(q, main.id).start : at;
+      for (const i of can) {
+        const j = get<MediaItem>(q, i.id); expect(side === 'l' ? j.start : j.start + j.dur, `${k} ${i.id}`).toBeCloseTo(to, 6);
+        if (i.kind === 'media' || i.kind === 'audio') expect(srcTime(j, to - j.start), `${k} ${i.id}`).toBeCloseTo(srcTime(i, at - i.start), 6);
+      }
+    }
+    expect(tried).toBeGreaterThan(200);
   });
 });

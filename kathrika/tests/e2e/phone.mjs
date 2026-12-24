@@ -163,6 +163,14 @@ FLOWS.edit = async () => {
   check(!!text.anim?.in?.id && text.text === 'എന്റെ കേരളം', 'a text animation', text.anim?.in?.id);
   const told = await u.S((S) => { const i = document.querySelector('.it.k-text'), r = i.querySelector('.rmp.l'); return { long: r?.getBoundingClientRect().width, scale: S.pps.value, signs: i.querySelector('.sg')?.getAttribute('aria-label'), tool: !!document.querySelector('.tool:has(svg + i)') && [...document.querySelectorAll('.tool')].find((x) => x.textContent === 'Animation').querySelector('i') !== null }; });
   check(Math.abs(told.long - text.anim.in.dur * told.scale) < 1.5 && /Animation/.test(told.signs) && told.tool, 'which its layer shows on the timeline for as long as it runs, and its tool with a dot', JSON.stringify(told));
+  // a sticker comes in front of the words, goes behind them with one tap, and both are cut at the line together
+  await u.none(); await u.seek(text.start + 1); await u.tool('Stickers'); await page.locator('.sheet .emo button').first().click(); await u.wait(300); await u.done();
+  const rows = async () => { const l = (await u.project()).layers, of = (k) => l.find((x) => x.kind === k); return [of('text'), of('sticker')].map((x) => [x.lane, +(x.start + x.dur).toFixed(2)]); }, r0 = await rows();
+  await u.tool('Send back'); const r1 = await rows(); await u.tool('Bring forward'); const r2 = await rows();
+  check(r0[0][0] < r0[1][0] && r1[0][0] > r1[1][0] && JSON.stringify(r2) === JSON.stringify(r0), 'a sticker goes behind the words and comes to the front again', [r0, r1, r2].map((r) => r.map((x) => x[0]).join('/')).join(' '));
+  await u.tool('Select several'); await page.locator('.it.k-text').first().click(); await u.seek(text.start + 2); await u.tool('Cut off after'); const r3 = await rows(), line = await u.S((S) => S.thePlayer().time.value); await u.press('Undo'); const r4 = await rows();
+  check(r3.every((x) => near(x[1], line, 0.02)) && JSON.stringify(r4) === JSON.stringify(r0), 'several chosen things are cut at the line together, and one Undo brings all of it back', `${JSON.stringify(r3)} at ${line.toFixed(2)}`);
+  await u.none(); await u.S((S) => { S.sel.value = S.project.value.layers.find((l) => l.kind === 'sticker').id; }); await u.wait(300); await u.tool('Delete');
 
   await u.none(); await u.clip(1); await u.tool('Filters'); await u.wait(900); await page.locator('.sheet .grid .cell').nth(4).click(); await u.wait(300); await u.shot('filters');
   // the next time the panel opens where the chosen one is, not at its first page

@@ -62,7 +62,7 @@ function toolsFor(i: AnyItem, main: boolean): Tool[] {
   const ends = [tool('cut', 'triml', 'trim_l', () => trimTo('l')), tool('cut', 'trimr', 'trim_r', () => trimTo('r'))];
   const anim = open('look', 'anim', 'animation', 'anim'), blend = open('look', 'blend', 'blend', 'blend'), place = open('shape', 'move', 'position', 'place'), track = open('shape', 'target', 'track', 'track');
   const kf = when('kf' in i && hasKeys(i), open('shape', 'key', 'ease', 'ease'));
-  const stack = [tool('order', 'up', 'arrange', () => stackLayer(1)), tool('order', 'down', 'arrange', () => stackLayer(-1))];
+  const stack = [tool('order', 'up', 'stack_up', () => stackLayer(1)), tool('order', 'down', 'stack_down', () => stackLayer(-1))];
   const words = when(i.group && project.value!.layers.filter((l) => l.group === i.group && l.kind === 'text').length > (i.title ? 0 : 1), open('look', 'edit', 'title_words', 'titles', 'edit'));
   const over = (all?: boolean) => tool('order', 'layers', 'over_all', () => edit((p) => patch<FxItem | AdjustItem>(p, i.id, (x) => ({ ...x, all: !x.all || undefined }))), { on: !!all });
   switch (i.kind) {
