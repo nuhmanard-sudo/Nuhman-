@@ -384,8 +384,8 @@ export class Compositor {
     const how = this.o.ghost === c.id ? 5 : b ? ['', 'blur', 'grey', 'dark', 'color'].indexOf(b.how) : 0;
     Object.assign(e, { uCut: g.dry ? g.nothing : t!.tex, uCutMap: map, uCutK: [u / box.cw, u / box.ch, c.cut?.invert ? 1 : 0, how], uCutC: [...hex(how === 5 ? '#e5482d' : (b?.c ?? '#000000')), how === 5 ? 1 : amt] });
     if (how !== 1) return;
-    // only what lies behind is blurred, so nothing of the person smears into it
-    const { tex, w, h } = l.make, rest = this.grade(tex, w / 2, h / 2, {}, { ...e, uGain: 0, uKey: undefined, uCutK: [u / box.cw, u / box.ch, c.cut?.invert ? 1 : 0, 6] });
+    // only what lies behind is blurred, so nothing of the person smears into it. Its light is evened out already, whatever becomes of the person
+    const { tex, w, h } = l.make, rest = this.grade(tex, w / 2, h / 2, {}, { ...e, uKey: undefined, uCutK: [u / box.cw, u / box.ch, c.cut?.invert ? 1 : 0, 6] });
     l.behind = this.blur(rest.tex, rest.w, rest.h, Math.max(1.5, amt * 0.085 * Math.min(rest.w, rest.h)));
     e.uBehind = l.behind.tex;
     g.release(rest);

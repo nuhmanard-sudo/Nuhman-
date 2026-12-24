@@ -229,6 +229,9 @@ void main(){
 #ifdef CALM
   c = calm(vUV, c, px);
 #endif
+#ifdef GAIN
+  c *= uGain;
+#endif
 #ifdef CUT
   float m = cut(vUV), rim = 0., own_ = 1.;
   { // what was behind shines into the rim, so its colour is taken from a little further inside
@@ -240,15 +243,15 @@ void main(){
     if (uCutK.w!=1. && uCutK.w!=6.) rim = smoothstep(.004,.02,n)*(1.-smoothstep(.75,1.,m));
     vec2 d = g/max(n,1e-5)*uCutK.xy;
     vec4 f = tex(vUV+d*5.)+tex(vUV+d*8.5);
+#ifdef GAIN
+    f.rgb *= uGain;
+#endif
     c = mix(c, f.a>0. ? f.rgb/f.a : c, rim);
   }
   if (uCutK.w==0.) a *= m;
   else if (uCutK.w==1.) { vec4 h = texture(uBehind, vUV); c = mix(h.a>.004 ? h.rgb/h.a : c, c, m); own_ = m; }
   else if (uCutK.w==6.) a *= 1.-smoothstep(0.,.35,m);
   own_ *= 1.-rim;
-#endif
-#ifdef GAIN
-  c *= uGain;
 #endif
 #ifdef KEY
   float k = keyAlpha(c);

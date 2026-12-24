@@ -262,6 +262,9 @@ const steady = await page.evaluate(async () => {
   await watch.watchClip(one(A.flicker, 2.9, { flicker: true }).main[0], job);
   out.light = [await light({}), await light({ flicker: true })];
   const adj = { sharp: 100, clar: 100 }; out.sharp = [await light({ adj }), await light({ adj, flicker: true })];
+  // light evened out in front of a blurred background: both have to become brighter, whatever else is done to the picture
+  const wall = new OffscreenCanvas(64, 64), x = wall.getContext('2d'); x.fillStyle = '#646464'; x.fillRect(0, 0, 64, 64); const half = new Uint8Array(64 * 64).map((_, i) => (i % 64 < 32 ? 255 : 0));
+  K.player.comp.resize(320, 320); out.lit = [undefined, { nr: 60 }, { sharp: 40 }, { nr: 60, sharp: 40 }].map((adj) => { const s = K.player.comp.pixels(K.ops.insertMain(m.newProject({ w: 320, h: 320 }), [m.newMedia('own', 2, { id: 'a', adj, cut: { what: 'auto', back: { how: 'blur', amt: 0.5 } } })], 0), 0.5, () => ({ key: 'wall', w: 64, h: 64, src: wall, ver: 1, gain: 1.4, cut: { w: 64, h: 64, v: half, ver: 'half' } }), {}, 160); return [0.1, 0.45, 0.55, 0.9].map((v) => at(s, v, 0.5)[0]); });
   // a quarter of the speed: frames between two pictures are mixes of them
   const slow = async (smooth) => { const q = await shots(one(A.count, 2, { in: 1, speed: 0.25, ...(smooth ? { smooth } : {}) }), Array.from({ length: 16 }, (_, i) => i / 30), 320); let same = 0; for (let i = 1; i < q.length; i++) if (diff(q[i], q[i - 1]).mean < 0.02) same++; return same; };
   out.repeats = [await slow(false), await slow(true)];
@@ -273,6 +276,7 @@ const steady = await page.evaluate(async () => {
 check(steady.after < steady.before * 0.3, 'stabiliser', `shake ${steady.before} -> ${steady.after}, zoom ${steady.zoom.toFixed(3)}, measured in ${steady.ms} ms`);
 check(steady.light[1] < steady.light[0] * 0.25, 'flicker is evened out', steady.light.join(' -> '));
 check(steady.sharp[1] < steady.sharp[0] * 0.25, 'also in a picture that is made sharper', steady.sharp.join(' -> '));
+check(steady.lit.flat().every((v) => Math.abs(v - 140) <= 2), 'and in a blurred background as much as in who stands before it', JSON.stringify(steady.lit));
 check(steady.repeats[0] >= 10 && steady.repeats[1] <= 1, 'slow motion fades between frames', `${steady.repeats[0]} repeated pictures -> ${steady.repeats[1]}`);
 
 check(steady.fast.every((d) => d < 0.6) && steady.apart > 2, 'forty times the speed', `${steady.fast.join(' ')}, different moments ${steady.apart}`);
