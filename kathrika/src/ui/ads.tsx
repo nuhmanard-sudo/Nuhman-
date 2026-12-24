@@ -18,8 +18,8 @@ const room = signal({ w: 0, h: 0 });
 const none = signal(false);
 /** How it went, in the words of the phone's side. */
 let small = '', big = '';
-/** One line for "Report a problem". Empty in an app without ads. */
-export const adFacts = () => { const s = adState.peek(); return !adBridge() || s?.has === false ? '' : [awake.peek() ? 'on' : `not started${s?.why ? ` (${s.why})` : ''}`, s?.small === false ? `small ones: no number in this build${!awake.peek() && small ? `, ${small}` : ''}` : small && `small ones: ${small}`, big && `after a film: ${big}`].filter(Boolean).join('; '); };
+/** One line for "Report a problem". Empty in an app without ads, once its phone's side has said so. */
+export const adFacts = () => { const s = adState.peek(); return !adBridge() || s?.has === false ? '' : [awake.peek() ? 'on' : `not started${s?.why ? ` (${s.why})` : s ? '' : ' (the phone has not said yet whether this build has any)'}`, s?.small === false ? `small ones: no number in this build${!awake.peek() && small ? `, ${small}` : ''}` : small && `small ones: ${small}`, big && `after a film: ${big}`].filter(Boolean).join('; '); };
 
 const MINUTE = 60000, why = (e: unknown) => (e as Error | null)?.message || String(e);
 const soon = <T,>(job: Promise<T>) => Promise.race([job, new Promise<never>((_, no) => { setTimeout(() => no(new Error('no answer')), 20000); })]);
@@ -30,7 +30,10 @@ const nothing = (how: string) => { small = how; none.value = true; tried = perfo
 /** Asks Google whether there may be ads, and wakes its part if so. In some countries people have to be asked about their privacy first: `free` says whether this is a moment for that. */
 export async function wakeAds(free = () => false): Promise<boolean> {
   const a = adBridge();
-  if (!a || awake.peek() || adState.peek()?.has === false || navigator.onLine === false) return awake.peek();
+  if (!a || awake.peek() || adState.peek()?.has === false) return awake.peek();
+  // Without a network Google's part is not woken. What this build has is no matter of the network, though, and the privacy policy in the settings and the
+  // report of a problem need it: the phone's side is asked once, beside the waking, so that a call that comes when the network is back does not wait for this one
+  if (navigator.onLine === false) { if (!adState.peek()) { const s = await soon(a.look()).catch(() => null); if (s && !adState.peek()) adState.value = s; } return false; }
   await (waking ??= (async () => {
     let s = await soon(a.look());
     if (s.has && s.ask && free()) s = await a.ask();

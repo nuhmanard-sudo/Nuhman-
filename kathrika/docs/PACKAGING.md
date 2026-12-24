@@ -186,12 +186,17 @@ inside the app as well, with somebody to ask. The app has it under **Settings â†
 words together. As the app is now, this is true and can go into the page:
 
 - Videos, photos and recordings are edited on the phone and stay there. The app has no accounts, and sends nothing to its makers.
-- Someone who looks for online music sends the words to Openverse and Wikimedia Commons, and gets the pieces from the sites that keep them. Nothing else goes along.
+- Someone who looks for online music sends the words to Openverse and Wikimedia Commons, and gets the pieces that they listen to or add from the sites
+  that keep them. As with anything on the internet, these sites learn the internet address of the phone and what kind of phone it is. Nothing of the
+  videos, photos and projects goes along.
 - Captions from speech are written on the phone. The app fetches the model for that once from huggingface.co, as any download. What is said in a video goes nowhere.
-- The camera and the microphone are only used while you record in the app.
+- The camera and the microphone are only used while the camera of the app is open or a voice is recorded in it.
 - A problem report goes only to the person you send it to yourself.
 - The same is true of templates. A template that is sent on holds only those pictures and sounds of its maker that the page before sending lists.
 - On the iPhone the app only adds finished videos and pictures to Photos. It sees only those that you choose.
+- What the app keeps is on the phone. People can delete projects and files in the app at any time, and removing the app removes all of it. Films and
+  backups that were saved to the phone stay where they were saved. You as the maker hold nothing of theirs, so you have nothing to keep, to protect or to
+  delete. A backup of an iPhone that its owner makes (iCloud or a computer) holds the app's files too; on Android the app keeps them out of Google's backup.
 
 Without ads, you as the maker collect nothing. What is left to answer in Google's **Data safety** form and Apple's **App Privacy** form is the search for
 online music, whose words go to those two sites when somebody taps on it. Both forms explain when such a search has to be named. If the app ever
@@ -231,7 +236,7 @@ shows ads in full. AdMob says what goes into that file.
 | Play Console, **App content** | **Ads**: yes, the app contains ads. **Advertising ID**: yes, for advertising |
 | Play Console, **Data safety** | What Google's part collects and shares: [Google's list for Android](https://developers.google.com/admob/android/next-gen/privacy/play-data-disclosure). In short: the internet address, which tells roughly where somebody is; the advertising ID and similar marks of the phone; that the app was opened and an ad was seen or tapped; and how well it all runs |
 | App Store Connect, **App Privacy** | The same for the iPhone: [Google's list for iOS](https://developers.google.com/admob/ios/privacy/data-disclosure) |
-| Your privacy policy | One more line: *The app shows ads from Google. For these, Google gets the internet address and the advertising ID of the phone, and learns when the app is opened, which ads are seen and tapped, and how well that works. It gets nothing of your videos, photos and projects.* Link to [Google's own page](https://policies.google.com/technologies/partner-sites) |
+| Your privacy policy | One more line: *The app shows ads from Google. For these, Google gets the internet address of the phone and IDs that tell the phone or this app on it apart (on Android the advertising ID is one of them), and learns when the app is opened, which ads are seen and tapped, and how well that works. It gets nothing of your videos, photos and projects. Google keeps what it gets by its own rules.* Link to [Google's own page](https://policies.google.com/technologies/partner-sites) |
 | AdMob, **Privacy & messaging** | Make the message for **European regulations**, and the one for US states if you want. People in those countries are then asked on the first page before there are any ads, and can change their answer in the settings of the app. Without that message they are not asked, and Google may show them no ads. No message for "IDFA": the app does not follow people on iPhones and does not ask for it |
 | The age of your audience, in both stores | 13 and older. Ads for children have rules of their own. The app only asks for ads that suit everybody |
 | AdMob, the Interstitial, **Advanced settings** | **Frequency capping**: here you set how often one person may see it, for example twice an hour |

@@ -63,7 +63,8 @@ npx vite build --mode page    # the same for a claude.ai page, in dist-page/
 
 `phone:speech` tries captions from speech without the models, which are not in this repository. With them it lets both listen to a recording:
 `SPEECH=<folder> npm run e2e -- phone:speech`, where the folder holds `koyal/` and `shruti/` with the files that `src/engine/recognise/models.ts` names, a recording
-`sample.wav` (16 kHz, mono, at least 8 seconds long, with somebody talking in its first 4 seconds) and what is said in it as `sample.txt`.
+`sample.wav` (16 kHz, mono, 8 to 24 seconds long, with somebody talking in its first 4 seconds but not in its first quarter of a second, and enough said
+for three lines of captions) and what is said in it as `sample.txt`.
 
 When something is meant to look different from now on, or there is something new to choose from: `KEEP=1 npm run e2e -- looks` takes the looks of today as the new measure
 (`src/trial/looks.json`). The difference in that file shows what has changed: only what was meant to may be in it.

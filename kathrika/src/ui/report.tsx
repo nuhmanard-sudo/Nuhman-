@@ -15,7 +15,7 @@ import { adFacts } from './ads';
 import { Icon } from './icons';
 import { lang, t } from './i18n';
 import { lookForModels, speechFacts } from './speech';
-import { prefs, say, sayKept, thePlayer, whole } from './state';
+import { binned, drafts, prefs, say, sayKept, thePlayer, whole } from './state';
 import { Trial } from './trial';
 
 export const reporting = signal(false);
@@ -72,7 +72,8 @@ async function facts(): Promise<string> {
     ...(closed?.length ? ['', 'Closed by the phone', ...closed.map((x) => `  ${when(x.at)}  ${x.why}${x.mb ? `, ${x.mb} MB` : ''}${x.part ? `, ${x.part}` : ''}${x.text ? `: ${x.text}` : ''}`)] : []),
     '', ...(faults.length ? ['Went wrong', ...lines(faults)] : ['Nothing that went wrong was noticed.']),
   ].join('\n');
-  return without(out, [...all.map((x) => x.name), ...[...assets.peek().values()].flatMap((a) => [a.name, a.name.replace(/\.\w{2,5}$/, '')])]);
+  // also the names that the page still knows: when the storage gave no answer, its list is empty, and a name could stand in a message of the phone
+  return without(out, [...all.map((x) => x.name), ...[...drafts.peek(), ...binned.peek()].map((d) => d.name), whole()?.name ?? '', ...[...assets.peek().values()].flatMap((a) => [a.name, a.name.replace(/\.\w{2,5}$/, '')])]);
 }
 
 export function Report() {

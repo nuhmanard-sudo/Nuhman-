@@ -38,6 +38,8 @@ function Privacy({ ads }: { ads: boolean }) {
     <details class="pol">
       <summary>{t('privacy')}</summary>
       {(['pp_stay', 'pp_pick', 'pp_online', 'pp_speech', 'pp_share'] as const).map((k) => <p key={k}>{t(k)}</p>)}
+      {/* an iPhone's own backup takes the app's files along; on Android the app keeps them out of Google's (allowBackup is off) */}
+      <p>{t('pp_keep')}{native() === 'ios' && ` ${t('pp_keep_ios')}`}</p>
       {ads && <p>{t('pp_ads')}</p>}
       {MAKER.name && MAKER.contact && <p>{t('pp_who').replace('{n}', MAKER.name).replace('{c}', MAKER.contact)}</p>}
       {MAKER.page && <p><a href={MAKER.page} target="_blank" rel="noopener noreferrer">{t('pp_page')}</a></p>}
