@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { autoAdjust, bake, curveFn, gradeColor, matchLut, parseCube, resample } from '../../src/engine/color/lut';
 import { measure } from '../../src/engine/color/measure';
 import { ensureLut, lutOf } from '../../src/engine/media/assets';
-import { newAdjust, newMedia, newProject, newText, tfAt, type MediaItem, type Project } from '../../src/engine/model';
+import { newAdjust, newMedia, newProject, newText, tfAt, type AdjustItem, type MediaItem, type Project } from '../../src/engine/model';
 import { find } from '../../src/engine/ops';
 import { db } from '../../src/lib/db';
 
@@ -126,6 +126,14 @@ describe('colour grading', () => {
       expect(q).toMatchObject({ crop: m.crop, chroma: m.chroma, tf: { x: 0.1, scale: 0.5, rot: 5, opacity: 1 } });
       for (const k of Object.keys(done) as (keyof MediaItem)[]) expect(q[k], k).toBeUndefined();
       expect(tfAt(q, 0.5).opacity).toBe(1); expect(tfAt(q, 0.5).x).toBeGreaterThan(0);
+    });
+    test('for a table with sliders and filter, which it is laid over, and without what comes after it', () => {
+      const under = (p: Project, i: MediaItem | AdjustItem) => { let q!: Project; measure(p, i, 1, (x) => { q = x; return { px: new Uint8Array(16).fill(255), w: 2, h: 2 }; }, true); return q; };
+      const own = { adj: { exp: 50 }, filter: { id: 'noir', amt: 1 } }, over = { lut: { asset: 'x', amt: 1 }, str: 0.5 }, none = { lut: undefined, str: undefined };
+      expect(under(film, { ...clip, ...own, ...over, fx: [{ id: 'glow', amt: 1 }] } as MediaItem).main).toMatchObject([{ id: 'clip', ...own, ...none, fx: undefined }]);
+      // a layer is drawn itself then, everywhere and not only where it lies
+      const layer = newAdjust(0, 4, { id: 'layer', ...own, ...over, mask: { type: 'circle', x: 0, y: 0, w: 1, h: 1, rot: 0, feather: 0, round: 0, invert: false } }), q = under({ ...film, layers: [...film.layers, layer] }, layer);
+      expect([...q.main, ...q.layers].map((i) => i.id)).toEqual(['clip', 'layer']); expect(q.layers[0]).toMatchObject({ ...own, ...none, mask: undefined });
     });
     test('of a colour layer what lies below it', () => {
       const low = newAdjust(0, 4, { id: 'low' }), mid = newAdjust(0, 4, { id: 'mid', lane: 1 }), high = newAdjust(0, 4, { id: 'high', lane: 2 }), all = newAdjust(0, 4, { id: 'all', all: true, lane: 3 }), p = { ...film, layers: [...film.layers, low, mid, high, all] };

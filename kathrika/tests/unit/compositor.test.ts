@@ -76,7 +76,7 @@ describe('the shadow of a picture', () => {
   });
 });
 
-test('to be measured, pictures are drawn without ground, borders and shadows, inside combined clips too', () => {
+test('to be measured, pictures are drawn without ground, borders, shadows, dark corners and grain, inside combined clips too', () => {
   const bg: Background = { t: 'grad', c: ['#102030', '#ffffff'], a: 90 }, edge = { c: '#ffffff', w: 2, shadow: 60 };
   const sub = newProject({ w: 1080, h: 1920, bg, main: [newMedia('inside', 4, { edge })] }), p = { ...one({ sub, edge }), bg };
   /** How many grounds are drawn, and how many shadows and borders. */
@@ -84,6 +84,8 @@ test('to be measured, pictures are drawn without ground, borders and shadows, in
   expect(around({})).toEqual([2, 4]);
   expect(around({ transparent: true })).toEqual([1, 4]); // a photo saved without its ground keeps what a combined clip in it brings along
   expect(around({ bare: true })).toEqual([0, 0]);
+  const last = (o: RenderOpts) => draw(one({ adj: { exp: 20, vig: 50, grain: 50 } }), 405, 720, o).find((d) => d.u.uVig)!.u, [seen, bare] = [last({}), last({ bare: true })];
+  expect(seen.uVig).toEqual([0.5, 0.14]); expect(bare.uVig).toEqual([0, 0]); expect(bare.uLut).toBeTruthy();
 });
 
 test('in smooth slow motion nothing of the old place shines through after a jump', () => {

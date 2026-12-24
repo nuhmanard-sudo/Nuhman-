@@ -2,7 +2,7 @@
 import { signal, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { autoAdjust, curveFn, HSL_BANDS, matchLut } from '@/engine/color/lut';
-import { measure } from '@/engine/color/measure';
+import { measure, type Shot } from '@/engine/color/measure';
 import { clamp, type Adjust, type AdjustItem, type CurvePts, type HslBand, type MediaItem } from '@/engine/model';
 import { applyAll, patch } from '@/engine/ops';
 import { addLut, assetOf, assets, ensureBitmap, bitmapOf, importFile, lutOf } from '@/engine/media/assets';
@@ -31,7 +31,7 @@ export function AdjustPanel() {
     return () => { window.removeEventListener('pointerup', up); up(); const pl = thePlayer(); if (pl) { pl.opts = { ...pl.opts, original: false }; pl.redraw(); } };
   }, []);
   const compare = (on: boolean) => { const pl = thePlayer(); if (pl) { pl.opts = { ...pl.opts, original: on }; pl.redraw(); } };
-  const shot = () => { const pl = thePlayer()!; return measure(project.peek()!, host, pl.time.peek(), (p, t, o) => pl.comp.pixels(p, t, pl.frames.provider, { ...o, lut: lutOf }, 180)); };
+  const shot = (under = false) => { const pl = thePlayer()!; return measure(project.peek()!, host, pl.time.peek(), (p, t, o) => pl.comp.pixels(p, t, pl.frames.provider, { ...o, lut: lutOf }, 180), under); };
   const auto = () => { const r = shot(); if (r) write((x) => autoAdjust(r.px, x), ''); else say('nothing_here'); };
   const main = host?.kind === 'media' && project.value!.main.length > 1 && project.value!.main.some((m) => m.id === host.id);
   return (
@@ -117,7 +117,7 @@ function Wheels({ a, write }: { a: Adjust; write: Write }) {
   );
 }
 
-function Luts({ host, shot }: { host: Host | null; shot(): { px: Uint8Array; w: number; h: number } | null }) {
+function Luts({ host, shot }: { host: Host | null; shot(under: boolean): Shot | null }) {
   const list = [...assets.value.values()].filter((x) => x.kind === 'lut').sort((x, y) => y.created - x.created), cur = host?.lut;
   const set = (id: string | null) => { if (!host) { if (id) addColorLayer({ lut: { asset: id, amt: 1 } }); return; } edit((p) => patch<Host>(p, host.id, (x) => ({ ...x, lut: id ? { asset: id, amt: x.lut?.amt ?? 1 } : undefined }))); };
   const open = async () => { const f = await chooseFiles('.cube', true); const got = (await importAll(f)).filter((x) => x.kind === 'lut'); if (got[0]) set(got[0].id); };
@@ -125,7 +125,7 @@ function Luts({ host, shot }: { host: Host | null; shot(): { px: Uint8Array; w: 
     const [f] = await chooseFiles('image/*', false);
     if (!f) return;
     try {
-      const a = await importFile(f), src = shot();
+      const a = await importFile(f), src = shot(true);
       await ensureBitmap(a.id, 512);
       const b = bitmapOf(a.id, () => {}, 512);
       if (!src) return say('nothing_here');

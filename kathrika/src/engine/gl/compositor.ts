@@ -56,7 +56,7 @@ export interface RenderOpts {
   live?: boolean;
   /** Leave the background see-through. */
   transparent?: boolean;
-  /** The pictures alone, for measuring them: without ground, borders and shadows, inside combined clips too. */
+  /** The pictures alone, for measuring them: without ground, borders, shadows, dark corners and grain, inside combined clips too. */
   bare?: boolean;
   /** Show the picture before any colour or effects. */
   original?: boolean;
@@ -400,7 +400,7 @@ export class Compositor {
     const sum = (k: 'sharp' | 'clar' | 'dehaze' | 'vig' | 'grain' | 'glow') => (((a[k] ?? 0) + (f?.r[k] ?? 0) * amt) / 100) * str;
     const detail = [sum('sharp') * 1.6, sum('clar') * 0.9, sum('dehaze') * 0.75, sum('glow')];
     const lut = str > 0.002 ? this.lut(c) : null;
-    const base: Record<string, Uniform> = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra }, vig = sum('vig'), grain = sum('grain') * 0.28;
+    const base: Record<string, Uniform> = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra }, [vig, grain] = this.o.bare ? [0, 0] : [sum('vig'), sum('grain') * 0.28];
     const own = `${base.uMix ? 'm' : ''}${base.uGain ? 'g' : ''}${base.uNr as number > 0 ? 'n' : ''}${base.uKey ? 'k' : ''}`, cut = base.uCut ? 'c' : '', wide = detail[1] || detail[2] || detail[3];
     const prep = (parts: string) => g.program('prep:' + parts, () => prepSource(parts), parts.endsWith('@') ? QUAD_VS : undefined);
     let soft: Target | null = null;

@@ -1351,6 +1351,12 @@ FLOWS.photo = async () => {
   await u.S(async (S) => { const { combine } = await import('/src/engine/ops.ts'), q = S.project.value, r = combine({ ...q, main: q.main.map((m) => ({ ...m, adj: undefined })) }, [q.main[0].id]); S.edit(r.p); S.sel.value = r.id; });
   const within = await auto(1000, 2000);
   check(Object.keys(full).length > 2 && [bars, within].every((a) => Object.keys({ ...full, ...a }).every((k) => near(full[k] ?? 0, a[k] ?? 0, 3))), 'colours are set by themselves for the clip, not for the bars beside it, also when it is combined with them', JSON.stringify([full, bars, within])); await u.shot('auto-colour');
+  // the colours of another picture, on a clip that has a filter and sliders of its own
+  writeFileSync(c.at('amber.png'), Buffer.from(await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 90, height: 60 }), g = c.getContext('2d'); g.fillStyle = 'rgb(176,128,64)'; g.fillRect(0, 0, 90, 60); return c.toDataURL('image/png').split(',')[1]; }), 'base64'));
+  await u.S((S) => S.edit((q) => ({ ...q, main: q.main.map((m) => ({ ...m, adj: { exp: 45, con: 30, vig: 80 }, filter: { id: 'warm', amt: 0.7 } })) }))); await u.tab('LUT');
+  await u.files(['amber.png'], () => u.press('Match', page.locator('.sheet'))); await u.until((S) => S.project.value.main[0].lut); await u.wait(400);
+  const drawn = await u.S(async (S) => { const { lutOf: lut } = await import('/src/engine/media/assets.ts'), pl = S.thePlayer(), r = pl.comp.pixels(S.project.value, 0.5, pl.frames.provider, { lut }, 200), k = (Math.floor(r.h / 2) * r.w + Math.floor(r.w / 2)) * 4; return [...r.px.slice(k, k + 3)]; });
+  check(near(drawn[0], 176, 8) && near(drawn[1], 128, 8) && near(drawn[2], 64, 8), 'a clip takes on the colours of a picture, with a filter and sliders of its own too', drawn.join(' ')); await u.shot('match');
   return u;
 };
 
