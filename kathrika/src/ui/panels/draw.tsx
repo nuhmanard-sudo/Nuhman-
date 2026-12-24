@@ -2,10 +2,10 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { drawStroke, PENS, trimArt, twoPoint } from '@/engine/art';
-import { clamp, covers, duration, newSticker, tfAt, TF0, type Project, type StickerItem, type Stroke } from '@/engine/model';
+import { clamp, covers, newSticker, seenAt, tfAt, TF0, type Project, type StickerItem, type Stroke } from '@/engine/model';
 import { addLayer, hasKeys, patch, place, remove } from '@/engine/ops';
 import { haptic } from '@/platform';
-import { room } from '../actions';
+import { spot } from '../actions';
 import { Icon } from '../icons';
 import { nameOf, t } from '../i18n';
 import { edit, now, project, sel, selected, thePlayer } from '../state';
@@ -15,8 +15,8 @@ const pen = signal({ id: 'pen', w: 1.6, c: '#ffd23f', c2: undefined as string | 
 /** Pens with a second colour: the rim of an outlined line, the core of a neon one. */
 const TWO: Record<string, string> = { edge: '#000000', neon: '#ffffff' };
 const drawing = (): StickerItem | null => { const i = selected.value; return i?.kind === 'sticker' && i.art ? i : null; };
-/** The drawing that takes the next line: only while it is in the picture, or nobody would see where the line went. At the very end the last picture is still there. */
-const shown = (p: Project): StickerItem | null => { const i = drawing(); return i && !i.off && covers(i, Math.min(now(), duration(p) - 0.01)) ? i : null; };
+/** The drawing that takes the next line: only while it is in the picture, or nobody would see where the line went. */
+const shown = (p: Project): StickerItem | null => { const i = drawing(); return i && !i.off && covers(i, seenAt(p, now())) ? i : null; };
 
 /** Another set of strokes for a drawing, at moment `lt` of it, without anything on screen moving: its middle changes with what is drawn. One with keyframes keeps its middle,
  *  because while it grows or turns, the way to a new one is a different one at every moment. */
@@ -34,11 +34,9 @@ function write(i: StickerItem, strokes: Stroke[], tag = '') {
 export function add(s: Stroke) {
   const p = project.peek()!, i = shown(p);
   if (i) return write(i, [...i.art!.strokes, s]);
-  const a = trimArt([s]), k = Math.min(p.w, p.h) / 100;
+  const a = trimArt([s]), k = Math.min(p.w, p.h) / 100, { start, dur } = spot();
   if (!a) return;
-  // where the film is over it lies on the last seconds, whose picture is still there: behind them it would lie on black and make the film longer
-  const end = duration(p), late = end > 0 && end - now() <= 0.4, at = late ? Math.max(0, end - 3) : now();
-  const n = newSticker('drawing', at, late ? end - at : room(), { art: { w: a.w, h: a.h, strokes: a.strokes }, tf: { ...TF0, x: (a.x * k) / p.w, y: (a.y * k) / p.h } });
+  const n = newSticker('drawing', start, dur, { art: { w: a.w, h: a.h, strokes: a.strokes }, tf: { ...TF0, x: (a.x * k) / p.w, y: (a.y * k) / p.h } });
   edit(addLayer(p, n));
   sel.value = n.id;
 }
@@ -57,7 +55,7 @@ function Sample({ id, c, c2 }: { id: string; c: string; c2?: string }) {
 
 export function DrawPanel() {
   const i = drawing(), o = pen.value, art = i?.art, set = (d: Partial<typeof o>) => { pen.value = { ...o, ...d }; };
-  useEffect(() => { const pl = thePlayer(), c = drawing(); pl?.pause(); if (c && pl && !covers(c, now())) pl.seek(c.start + 0.001); }, []);
+  useEffect(() => { const pl = thePlayer(), c = drawing(); pl?.pause(); if (c && pl && !covers(c, seenAt(project.peek()!, now()))) pl.seek(c.start + 0.001); }, []);
   return (
     <Sheet title={t('draw')} onReset={art ? () => write(i!, []) : undefined} extra={<button type="button" class="ib" aria-label={t('undo_last')} disabled={!art} onClick={() => write(i!, art!.strokes.slice(0, -1))}><Icon n="undo" s={21} /></button>}>
       <Strip class="pens">

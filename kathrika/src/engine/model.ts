@@ -412,6 +412,8 @@ export function duration(p: Project): number {
 }
 
 export const covers = (i: Item, t: number): boolean => t >= i.start - 1e-6 && t < i.start + i.dur - 1e-6;
+/** The moment whose picture is seen when the line stands at `t`: where the film is over, the last one is still there. */
+export const seenAt = (p: Project, t: number): number => Math.min(t, Math.max(0, duration(p) - 0.01));
 
 /* ------------------------------------------------------------------ combined clips */
 

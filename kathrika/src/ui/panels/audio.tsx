@@ -8,7 +8,7 @@ import { assets, deleteAsset, type Asset, importFile } from '@/engine/media/asse
 import { startRecording, type Recording } from '@/engine/media/tools';
 import { duration } from '@/engine/model';
 import { canRecord, fetchJson, haptic, NetError, stayAwake } from '@/platform';
-import { addSound, importAll, SOUNDS } from '../actions';
+import { addSound, importAll, isOver, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, nameOf, t, type Str } from '../i18n';
 import { heard, hearFrom, hearing, hearLen, hearWait, hush, listen, soundError } from '../listen';
@@ -236,7 +236,8 @@ function Recorder() {
     try { r = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); } finally { busy.current = false; }
     const p = project.peek(), pl = thePlayer();
     if (!here.current || !p || !pl) return r.cancel();
-    const x = (rec.current = { r, film: p.id, from: now(), ahead: 0 });
+    // like the button for playing, it begins anew where the film is over
+    const x = (rec.current = { r, film: p.id, from: isOver(p) ? 0 : now(), ahead: 0 });
     on.value = true;
     void r.done.then(() => { if (rec.current === x) { say('mic_cut', undefined, 6000); void finish(); } });
     if (duration(p) - x.from > 0.2) { pl.silent = true; await pl.play(x.from); if (pl.playing.peek()) x.ahead = (performance.now() - r.began) / 1000 + 0.05; }

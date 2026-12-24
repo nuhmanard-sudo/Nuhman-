@@ -1,6 +1,6 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
 import {
-  areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, timeOf, uid,
+  areaMask, clamp, covers, duration, mainEnd, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, seenAt, srcSpan, srcTime, TEXT0, timeOf, uid,
   type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
@@ -196,7 +196,7 @@ export function addOver(list: Asset[], scale = 0.55) {
   if (!p || !list.length) return;
   let id = '';
   edit((q) => list.reduce((r, a, i) => {
-    const m = { ...clipFor(a), start: now(), tf: { x: list.length > 1 ? (i % 2 ? 0.16 : -0.16) : 0, y: list.length > 1 ? (Math.floor(i / 2) % 3) * 0.2 - 0.2 : 0, scale, rot: 0, opacity: 1 } };
+    const c = clipFor(a), m = { ...c, start: isOver(p) ? spot(c.dur).start : now(), tf: { x: list.length > 1 ? (i % 2 ? 0.16 : -0.16) : 0, y: list.length > 1 ? (Math.floor(i / 2) % 3) * 0.2 - 0.2 : 0, scale, rot: 0, opacity: 1 } };
     id = m.id;
     return addLayer(r, m);
   }, q));
@@ -207,13 +207,25 @@ export function addMediaFlow(to: 'main' | 'over' = 'main') { sel.value = null; p
 
 /* ------------------------------------------------------------------ layers */
 
-/** Length for a new layer: 3 seconds, or what is left of the video when less. */
-export const room = (want = 3) => { const p = project.peek()!, left = duration(p) - now(); return left > 0.4 ? Math.min(want, Math.max(left, Math.min(want, 1))) : want; };
+/**
+ * Where something new lies: from the line on, for 3 seconds or what is left of the film if that is less. Where the film is over it goes onto the last seconds, whose picture is still to be
+ * seen: behind them it would lie on black and make the film longer. Unless there is something behind the pictures already, or there are none.
+ */
+export function spot(want = 3, least = 1): { start: number; dur: number } {
+  const p = project.peek()!, start = now(), end = duration(p), left = end - start, few = Math.min(want, least);
+  if (left > few || !filmOnly(p)) return { start, dur: left > 0.4 ? clamp(left, few, want) : want };
+  const dur = Math.min(end, isOver(p) ? want : few);
+  return { start: end - dur, dur };
+}
+/** Whether the film ends with its pictures. */
+const filmOnly = (p: Project) => p.main.length > 0 && duration(p) < mainEnd(p) + 0.01;
+/** Whether the line stands there. */
+export const isOver = (p: Project) => filmOnly(p) && duration(p) - now() <= 0.4;
 const put = (item: LayerItem) => { edit((p) => addLayer(p, item)); sel.value = item.id; thePlayer()?.pause(); };
 
 export function addText(preset?: string, text = '') {
   const d = preset ? textPresetById(preset) : undefined;
-  const i = newText(text || d?.sample || '', now(), room(), d ? { style: { ...structuredClone(TEXT0), ...structuredClone(d.style) }, blend: d.blend } : {});
+  const { start, dur } = spot(), i = newText(text || d?.sample || '', start, dur, d ? { style: { ...structuredClone(TEXT0), ...structuredClone(d.style) }, blend: d.blend } : {});
   put(i);
   return i.id;
 }
@@ -222,7 +234,7 @@ export function addTitle(id: string, instead?: Id) {
   const d = titleById(id), p = project.peek();
   if (!d || !p) return;
   const words = (l: LayerItem): l is TextItem => l.kind === 'text', old = instead ? p.layers.filter((l) => l.group === instead) : [], was = old.filter(words), plain = (old[0]?.title && titleById(old[0].title)?.make().layers.filter(words)) || [];
-  const at = old.length ? Math.min(...old.map((l) => l.start)) : now(), { layers, dur } = d.make(), long = old.length ? dur : Math.max(1.2, room(dur)), k = Math.min(1, long / dur);
+  const { layers, dur } = d.make(), { start: at, dur: long } = old.length ? { start: Math.min(...old.map((l) => l.start)), dur } : spot(dur, 1.2), k = Math.min(1, long / dur);
   let n = 0;
   const fresh = placeTitle(p, { layers, at: d.at }, 0, uid('g')).map((l) => {
     const q = { ...l, title: id, start: at + l.start * k, dur: l.dur * k };
@@ -237,23 +249,25 @@ export function addTitle(id: string, instead?: Id) {
   if (pl) { pl.pause(); pl.until = at + dur * k * 0.62; void pl.play(at + 0.001); }
 }
 export function addSticker(id: string, text?: string) {
-  const n = project.peek()!.layers.filter((l) => l.kind === 'sticker' && covers(l, now())).length;
-  put(newSticker(id, now(), room(), { text, tf: { x: ((n % 3) - 1) * 0.12 * Math.min(1, n), y: (n % 4) * 0.06, scale: 1, rot: 0, opacity: 1 } }));
+  const p = project.peek()!, n = p.layers.filter((l) => l.kind === 'sticker' && covers(l, seenAt(p, now()))).length, { start, dur } = spot();
+  put(newSticker(id, start, dur, { text, tf: { x: ((n % 3) - 1) * 0.12 * Math.min(1, n), y: (n % 4) * 0.06, scale: 1, rot: 0, opacity: 1 } }));
 }
-export const addFxLayer = (id: string, amt: number) => put(newFx(id, now(), room(), { fx: { id, amt, speed: 1 } }));
+export const addFxLayer = (id: string, amt: number) => { const { start, dur } = spot(); put(newFx(id, start, dur, { fx: { id, amt, speed: 1 } })); };
 /** Hides a spot, from the line to the end of the clip there. */
 export function addArea() {
-  const p = project.peek()!, c = p.main.find((m) => covers(m, now())), end = c ? c.start + c.dur : 0, start = end - now() > 0.5 || !c ? now() : c.start;
-  put(newFx('pixelate', start, c ? end - start : room(), { fx: { id: 'pixelate', amt: 0.8, a: 1, speed: 1 }, mask: areaMask(p, 'rect') }));
+  const p = project.peek()!, c = p.main.find((m) => covers(m, seenAt(p, now()))), end = c ? c.start + c.dur : 0, { start, dur } = !c ? spot() : end - now() > 0.5 ? { start: now(), dur: end - now() } : c;
+  put(newFx('pixelate', start, dur, { fx: { id: 'pixelate', amt: 0.8, a: 1, speed: 1 }, mask: areaMask(p, 'rect') }));
   panel.value = { id: 'area' };
 }
-export const addColorLayer = (over: Partial<ReturnType<typeof newAdjust>>) => put(newAdjust(now(), room(), over));
+export const addColorLayer = (over: Partial<ReturnType<typeof newAdjust>>) => { const { start, dur } = spot(); put(newAdjust(start, dur, over)); };
 
 export function addSound(asset: Id, name: string, dur: number, over: Partial<AudioItem> = {}) {
   const p = project.peek()!, end = duration(p), long = asset.startsWith('music:') || dur > 20;
+  // nobody hears what begins where the film is over: a song begins with the film then, and a short sound ends with it
+  const from = !isOver(p) ? now() : long ? 0 : Math.max(0, end - dur);
   // songs stop with the video instead of running past it
-  const d = long && end > now() + 0.5 ? (asset.startsWith('music:') ? end - now() : Math.min(dur, end - now())) : dur;
-  const i = newAudio(asset, name, now(), Math.max(MIN_DUR, d), long ? { fadeOut: d === dur ? undefined : 0.8, vol: p.main.some((m) => assetOf(m.asset)?.audio && !m.muted) ? 0.6 : 1, ...over } : over);
+  const d = long && end > from + 0.5 ? (asset.startsWith('music:') ? end - from : Math.min(dur, end - from)) : dur;
+  const i = newAudio(asset, name, from, Math.max(MIN_DUR, d), long ? { fadeOut: d === dur ? undefined : 0.8, vol: p.main.some((m) => assetOf(m.asset)?.audio && !m.muted) ? 0.6 : 1, ...over } : over);
   edit((q) => addAudio(q, i));
   sel.value = i.id;
   void ensurePcm(asset).catch((e: Error) => say(e.message === 'no-net' ? 'no_net' : 'err_unreadable'));

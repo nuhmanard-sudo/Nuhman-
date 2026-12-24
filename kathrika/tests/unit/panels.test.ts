@@ -5,7 +5,7 @@ import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
 import { duration, newMedia, newProject, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
 import { addLayer, combine, compIdOf, find, hasKeys, insertMain, patch, place, placeTitle, setCanvas, toggleKey, uncombine } from '@/engine/ops';
-import { addTitle } from '@/ui/actions';
+import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems } from '@/ui/arrange';
 import { cutTo, onCanvas, SHAPES } from '@/ui/geometry';
 import { Opacity, PlacePanel } from '@/ui/panels/clip';
@@ -200,6 +200,36 @@ describe('the parts of a title', () => {
       const c = combine(p, ids)!; project.value = onCanvas(c.p, 1920, 1080); chooseNone(); sel.value = c.id; apartSel(); right(project.peek()!);
       chooseNone();
     }
+  });
+});
+
+describe('something new', () => {
+  const made = () => get(project.peek()!, sel.peek()!), put = (p: Project, at: number, f: () => void) => { project.value = p; sel.value = null; line.t = at; f(); return project.peek()!; };
+  const layers = { text: () => { addText(); }, sticker: () => addSticker('heart'), effect: () => addFxLayer('glitch', 1), colour: () => addColorLayer({}) };
+
+  it('lies on the last seconds where the film is over, which does not get longer', () => {
+    for (const [at, start, dur] of [[2, 2, 3], [8.5, 8.5, 1.5], [9.3, 9, 1], [9.8, 7, 3], [10, 7, 3]]) for (const [what, f] of Object.entries(layers)) {
+      expect(duration(put(film(), at, f)), what).toBe(10);
+      expect(made().start, `${what} ${at}`).toBeCloseTo(start); expect(made().dur, `${what} ${at}`).toBeCloseTo(dur);
+    }
+    for (const d of TITLES) for (const at of [9, 10]) { const p = put(film(), at, () => addTitle(d.id)), l = p.layers.map((i) => [i.start, i.start + i.dur]).flat(); expect(Math.max(...l), d.id).toBeLessThanOrEqual(10 + 1e-6); expect(Math.min(...l)).toBeLessThan(9); }
+    expect(duration(put(film({ dur: 2 }), 2, layers.text))).toBe(2); expect(made()).toMatchObject({ start: 0, dur: 2 });
+    put(film(), 10, addArea); expect(made()).toMatchObject({ start: 0, dur: 10 }); // the spot is hidden for the whole clip there
+    const photo = { ...assets.value.get('tall')!, kind: 'image' as const, dur: 0 };
+    expect(duration(put(film(), 10, () => addOver([photo])))).toBe(10); expect(made().start + made().dur).toBeCloseTo(10);
+    // stickers put in one after the other do not lie on top of each other
+    put(film(), 10, () => { addSticker('heart'); addSticker('heart'); }); const [a, b] = project.peek()!.layers as StickerItem[]; expect([a.tf.x, a.tf.y]).not.toEqual([b.tf.x, b.tf.y]);
+  });
+  it('follows what is there where nothing but layers is, or where they go on behind the pictures', () => {
+    const words = (p: Project, start: number, dur: number) => addLayer(p, { ...newText('a', start, dur), id: 't' });
+    for (const [p, at] of [[words(newProject(), 0, 3), 3], [words(film(), 9, 4), 13], [newProject(), 0]] as [Project, number][]) for (const f of Object.values(layers)) { put(p, at, f); expect(made()).toMatchObject({ start: at, dur: 3 }); }
+  });
+  it('is heard: a song begins with a film that is over, and a short sound ends with it', () => {
+    const at = (t: number, id: string, dur: number, p = film()) => { put(p, t, () => { addSound(id, 'n', dur); }); const { start, dur: d } = made(); return [start, d]; };
+    expect(at(10, 'sfx:pop', 2)).toEqual([8, 2]); expect(at(1, 'own', 2, film({ dur: 1 }))).toEqual([0, 2]);
+    expect(at(10, 'music:calm', 30)).toEqual([0, 10]); expect(at(9.9, 'own', 200)).toEqual([0, 10]);
+    expect(at(4, 'music:calm', 30)).toEqual([4, 6]); expect(at(4, 'sfx:pop', 2)).toEqual([4, 2]);
+    expect(at(0, 'own', 200, newProject())).toEqual([0, 200]);
   });
 });
 

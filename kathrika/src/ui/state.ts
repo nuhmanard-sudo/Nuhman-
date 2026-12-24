@@ -1,7 +1,7 @@
 /** What the app is showing and the project being edited. */
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { db } from '@/lib/db';
-import { covers, duration, every, uid, type AnyItem, type Id, type Project } from '@/engine/model';
+import { covers, duration, every, seenAt, uid, type AnyItem, type Id, type Project } from '@/engine/model';
 import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
 import { Player, type Quality } from '@/engine/player';
@@ -209,8 +209,7 @@ function keepPlace() {
 /** Item to act on when nothing is chosen: the main clip under the playhead. */
 export function clipAtHead(): Id | null {
   const p = project.peek();
-  const at = Math.min(now(), p ? Math.max(0, duration(p) - 0.01) : 0);
-  return p?.main.find((c) => covers(c, at))?.id ?? null;
+  return p?.main.find((c) => covers(c, seenAt(p, now())))?.id ?? null;
 }
 
 /* ------------------------------------------------------------------ saving */
