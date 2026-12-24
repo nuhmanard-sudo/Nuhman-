@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
-import { duration, newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
+import { duration, newAudio, newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
 import { addLayer, insertMain } from '@/engine/ops';
 
 const with3 = (): Project => [['one two three four', 1, 4], ['അഞ്ച് ആറ്', 5, 2], ['um', 8, 1]].reduce((p, [text, start, dur], n) => addLayer(p, newText(text as string, start as number, dur as number, { id: `t${n}`, cap: true })), newProject());
@@ -62,5 +62,11 @@ describe('caption lines', () => {
     expect(toTheEnd(new5, put(p, [{ start: 8, end: 30, text: 'old' }]))).toEqual(l);
     expect(duration(withoutCaptions(put(p, [{ start: 8, end: 30, text: 'old' }])))).toBe(10);
     expect(toTheEnd(new5, put(newProject(), new5))).toEqual(new5);
+  });
+  it('over a song or a voice alone leave it as long as it is', () => {
+    const song = newProject({ audio: [newAudio('voice', 'Voice 1', 0, 30)] }), line = [{ start: 10, end: 12, text: 'x' }], p = toTheEnd(line, song).reduce((r, c) => addLayer(r, newText(c.text, c.start, c.end - c.start, { cap: true })), song);
+    expect([duration(song), duration(p)]).toEqual([30, 30]);
+    // with pictures the song has nothing to say about it
+    expect(duration(insertMain(p, [newMedia('color:#123456', 11)], 0))).toBe(12);
   });
 });

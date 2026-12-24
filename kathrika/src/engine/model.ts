@@ -403,11 +403,11 @@ export const mainEnd = (p: Project): number => {
 
 /** Made for reels and shorts, which lay their buttons over the picture. */
 export const tall = (p: { w: number; h: number }) => p.h / p.w > 1.5;
-/** Length of the finished video. Layers can outlast the main track; music alone never extends it. */
+/** Length of the finished video. Layers can outlast the main track, music never does. Where there is no main track, it lasts as long as anything: the first line written over a song must not end the film with that line. */
 export function duration(p: Project): number {
   let end = mainEnd(p);
   for (const l of p.layers) if (l.kind === 'media' || l.kind === 'text' || l.kind === 'sticker') end = Math.max(end, l.start + l.dur);
-  if (!end) for (const a of p.audio) end = Math.max(end, a.start + a.dur);
+  if (!p.main.length) for (const a of p.audio) end = Math.max(end, a.start + a.dur);
   return end;
 }
 
