@@ -37,6 +37,14 @@ const BLANK: Omit<Mask, 'type'> = { x: 0, y: 0, w: 0.6, h: 0.6, rot: 0, feather:
 const boxFor = (i: Masked, ar: number, w = 0.62) => { const b = maskBox(project.peek()!, i, clamp(now(), i.start, i.start + i.dur - 0.001)), a = b ? b.w / b.h : 1, h = (w * a) / ar; return h > 0.8 ? { w: (0.8 * ar) / a, h: 0.8 } : { w, h }; };
 /** For words it stays as wide as asked, also where they get no higher: they are not stretched to their box, and the next letter must not begin with less. */
 export const wordsFor = (i: Masked, m: Pick<Mask, 'text' | 'font' | 'weight'>, w: number) => ({ ...boxFor(i, maskTextShape(m), w), w });
+/** As wide as shapes are meant to be. One that would be higher than the picture gets less, and the shape after it must not begin with that. */
+let wide = BLANK.w;
+const shapeAr = (id: string | undefined) => MASK_SHAPES.find((s) => s.id === id)?.ar ?? 1;
+/** The box of a ready shape. It takes the width of the one that is there. */
+export function shapeFor(i: Masked, id: string, was: Mask | null): { w: number; h: number } {
+  if (!was) wide = BLANK.w; else if (!was.id || Math.abs(boxFor(i, shapeAr(was.id), wide).w - was.w) > 1e-6) wide = was.w;
+  return boxFor(i, shapeAr(id), wide);
+}
 
 export function MaskPanel() {
   const i = selected.value as Masked | null, kind = useKind(i?.mask);
@@ -54,11 +62,11 @@ export function MaskPanel() {
     else if (k === 'text') { const text = 'കേരളം', b = { text, font: 'manjari', weight: 700 }; start({ type: 'text', ...b, ...wordsFor(i, b, 0.8) }); }
     else if (m) clear();
   };
-  const pick = (type: Mask['type'], id?: string, ar?: number) => {
+  const pick = (type: Mask['type'], id?: string) => {
     // a new shape takes the place and width of the old one
-    const same = m && kindOf(m) === 'shape' ? m : null, fit = ar ? boxFor(i, ar, same?.w ?? 0.6) : { w: 0.6, h: type === 'band' ? 0.4 : 0.6 };
-    if (same && !ar && !same.id) setMask(i.id, { type, round: type === 'rect' ? same.round || 0.15 : 0, id: undefined }, '');
-    else if (same) setMask(i.id, { type, id, round: type === 'rect' ? 0.15 : 0, ...(ar ? fit : {}) }, '');
+    const same = m && kindOf(m) === 'shape' ? m : null, fit = id ? shapeFor(i, id, same) : { w: BLANK.w, h: type === 'band' ? 0.4 : BLANK.h };
+    if (same && !id && !same.id) setMask(i.id, { type, round: type === 'rect' ? same.round || 0.15 : 0, id: undefined }, '');
+    else if (same) setMask(i.id, { type, id, round: type === 'rect' ? 0.15 : 0, ...(id ? fit : {}) }, '');
     else start({ type, id, round: type === 'rect' ? 0.15 : 0, ...fit });
   };
   const n = kind.value;
@@ -87,7 +95,7 @@ export function MaskPanel() {
         <div class="grid txt">
           <NoneCell on={!m} onClick={clear} />
           {PLAIN.map(([id, name, ml, d]) => <Cell key={id} on={m?.type === id} name={nameOf({ name, ml })} onClick={() => pick(id)}><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d={d} /></svg></Cell>)}
-          {MASK_SHAPES.map((s) => <Cell key={s.id} on={m?.type === 'shape' && m.id === s.id} name={nameOf(s)} onClick={() => pick('shape', s.id, s.ar ?? 1)}><svg width={40 * Math.min(1, s.ar ?? 1)} height={40 / Math.max(1, s.ar ?? 1)} viewBox="-50 -50 100 100" preserveAspectRatio="none" fill="currentColor"><path d={s.d} /></svg></Cell>)}
+          {MASK_SHAPES.map((s) => <Cell key={s.id} on={m?.type === 'shape' && m.id === s.id} name={nameOf(s)} onClick={() => pick('shape', s.id)}><svg width={40 * Math.min(1, s.ar ?? 1)} height={40 / Math.max(1, s.ar ?? 1)} viewBox="-50 -50 100 100" preserveAspectRatio="none" fill="currentColor"><path d={s.d} /></svg></Cell>)}
         </div>
       )}
     </Sheet>

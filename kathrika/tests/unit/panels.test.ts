@@ -3,12 +3,12 @@ import { TEMPLATES } from '@/data/templates';
 import { titleById } from '@/data/titles';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
-import { newMedia, newProject, newSticker, newText, tfAt, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
+import { newMedia, newProject, newSticker, newText, tfAt, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
 import { addLayer, find, hasKeys, insertMain, place, placeTitle, setCanvas, toggleKey } from '@/engine/ops';
 import { cutTo, onCanvas, SHAPES } from '@/ui/geometry';
 import { Opacity } from '@/ui/panels/clip';
 import { add, redrawn } from '@/ui/panels/draw';
-import { wordsFor } from '@/ui/panels/mask';
+import { shapeFor, wordsFor } from '@/ui/panels/mask';
 import { project, sel } from '@/ui/state';
 
 /** Where the line stands: there is no player here. */
@@ -124,6 +124,22 @@ describe('a picture that is cut to a shape', () => {
     expect(get(crop(cut(photo, '16:9'), 0.5), 'c').frame).toEqual([1, 1]);
     let p = cut(photo, '1:1');
     expect([0.9, 0.7, 0.5, 0.4, 0.6].map((w) => px((p = crop(p, w))))).toEqual([1080, 1080, 960, 768, 1080].map((s) => [s, s]));
+  });
+});
+
+describe('a mask of a ready shape', () => {
+  const M0: Mask = { type: 'shape', x: 0, y: 0, w: 0.6, h: 0.6, rot: 0, feather: 0, round: 0, invert: false };
+  it('has its size again after others were tried that would be too high, and keeps one that was given by hand', () => {
+    for (const [w, h] of [[1920, 1080], [1080, 1920]]) {
+      project.value = film({}, w, h);
+      const i = get(project.peek()!, 'c'), try_ = (ids: string[], from: Mask | null = null) => ids.map((id) => { from = { ...M0, id, ...shapeFor(i, id, from) }; return [from.w, from.h]; });
+      const l = try_(['star8', 'lamp', 'boat', 'lamp', 'star6', 'star8']);
+      expect(l[5]).toEqual(l[0]); expect(l[3]).toEqual(l[1]); expect(Math.max(...l.map((x) => x[1]))).toBeLessThanOrEqual(0.8);
+      // the handles have made it small, and later on the panel is opened anew
+      const small = { ...M0, id: 'star8', w: 0.2, h: 0.2 };
+      expect(try_(['lamp', 'star8'], small)[1][0]).toBeCloseTo(0.2);
+      expect(try_(['star8'])).toEqual([l[0]]);
+    }
   });
 });
 
