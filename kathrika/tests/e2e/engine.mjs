@@ -255,30 +255,52 @@ const BREAK = (how) => {
   if (how === 'clip' || how === 'clip and player') deaf('VideoDecoder', real('VideoDecoder'));
   if (how === 'clip and player') window.LATER = () => { Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: () => '', set() {} }); };
   if (how === 'clip unknown') VideoDecoder.isConfigSupported = never;
+  // A chip that refuses the file, or gives up after some pictures, while the web view has a decoder of its own. The page's player is no way out here either
+  if (how.startsWith('chip')) {
+    const D = window.VideoDecoder, most = how === 'chip late' ? 40 : 0, asked = (window.asked = []);
+    window.VideoDecoder = class extends D {
+      constructor(init) { super(init); this.tell = init.error; this.left = most; }
+      configure(c) { this.chip = c.hardwareAcceleration !== 'prefer-software'; asked.push(this.chip ? 'chip' : 'own'); super.configure(c); }
+      decode(...a) { if (!this.chip || this.left-- > 0) return super.decode(...a); if (this.state !== 'closed') { this.close(); T(() => this.tell(new DOMException('Decoding error.', 'EncodingError'))); } }
+    };
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: () => '', set() {} });
+  }
   if (how === 'no sound') { AudioDecoder.isConfigSupported = async () => ({ supported: false }); OfflineAudioContext.prototype.decodeAudioData = () => Promise.reject(new Error('no')); }
 };
 const broken = async (how) => {
-  const q = await browser.newPage();
+  const q = await browser.newPage(), warned = [];
+  q.on('console', (m) => { if (m.type() === 'warning') warned.push(m.text().slice(0, 200)); });
   await q.addInitScript(BREAK, how);
   await q.goto(`${s.url}/tests/e2e/engine.html`);
   await q.waitForFunction(() => window.K, null, { timeout: 60000 });
   const r = await q.evaluate(async (f) => {
     const a = await K.assets.importFile(K.file(f, 'count.mp4', 'video/mp4')), { model: m } = K, p = m.newProject({ w: 1280, h: 720, main: [m.newMedia(a.id, 3)] });
     window.LATER?.();
-    try { const r = await K.exp.exportProject(p, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), ext: r.ext, missing: r.missing, silent: r.silent }; } catch (e) { return { error: String(e?.message ?? e) }; }
+    try { const r = await K.exp.exportProject(p, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); const x = { b: await K.b64(r.blob), ext: r.ext, missing: r.missing, silent: r.silent, pace: r.pace, thumb: a.thumb?.length ?? 0 };
+      if (!window.asked) return x;
+      // everything else that looks at the pictures of a clip
+      const { grabStill, reverseClip } = await import('/src/engine/media/tools.ts'), { look } = await import('/src/engine/media/watch.ts'), { stripOf } = await import('/src/engine/media/assets.ts'), no = new AbortController().signal, seen = [];
+      await look(a.id, 1, 2, 160, () => (d, t) => { seen.push(Math.round(t * 30)); }, { on: () => {}, stop: no });
+      const still = await grabStill(a.id, 1), back = await reverseClip(a.id, 0, 1, () => {}, no), one = stripOf(a.id);
+      for (let i = 0; i < 100 && one.frames.filter(Boolean).length < one.frames.length; i++) await new Promise((ok) => setTimeout(ok, 100));
+      return { ...x, asked: window.asked.join(' '), seen: `${seen[0]}-${seen.at(-1)}, ${seen.length}`, still: still.w, back: back.dur, strip: `${one.frames.filter(Boolean).length} of ${one.frames.length}` };
+    } catch (e) { return { error: String(e?.message ?? e) }; }
   }, c.b64('count.mp4'));
-  await q.close();
+  r.warned = warned; await q.close();
   if (r.error) return r;
   const f = await save(r.b, `${how.replace(/ /g, '-')}.${r.ext}`), l = JSON.parse(probe(f, '-show_streams', '-count_frames')).streams, v = l.find((x) => x.codec_type === 'video'), a = l.find((x) => x.codec_type === 'audio');
   delete r.b;
   return { ...r, frames: +v.nb_read_frames, right: [0, 1, 2.5].every((t) => readBits(rgb(f, t + 0.001, 640, 360), 640, 360, 3) === Math.round(t * 30)), sound: a ? `${a.codec_name} ${(+a.duration).toFixed(1)}` : '' };
 };
 const good = (r) => !r.error && r.frames === 90 && r.right && r.sound === 'aac 3.0' && !r.missing.length, all = async (l) => { const o = []; for (let i = 0; i < l.length; i += 4) o.push(...(await Promise.all(l.slice(i, i + 4).map(broken)))); return o; };
-const [song, dies, unknown, clip, askClip, film, dead, mute] = await all(['song', 'song dies', 'song unknown', 'clip', 'clip unknown', 'film', 'clip and player', 'no sound']);
+const [song, dies, unknown, clip, askClip, film, dead, mute, chip, chipLate] = await all(['song', 'song dies', 'song unknown', 'clip', 'clip unknown', 'film', 'clip and player', 'no sound', 'chip', 'chip late']);
 check([song, dies, unknown].every((r) => good(r) && !r.silent.length), "when the phone's sound encoder does not answer, breaks or cannot be asked, the app writes the sound itself", [song, dies, unknown].map((r) => r.error ?? r.sound).join(' | '));
 check([clip, askClip].every((r) => good(r) && !r.silent.length), "when the video decoder does not answer, the phone's own player reads the clip", [clip, askClip].map((r) => r.error ?? `${r.frames} frames`).join(' | '));
-check(film.error === 'no answer from the video encoder', 'when no video encoder answers, the export ends and says so', JSON.stringify(film));
-check(dead.error === 'no answer from the video decoder', 'when nothing on the phone reads videos any more, it ends as well, and makes no black film', JSON.stringify(dead));
+const byItself = (r) => good(r) && !r.warned.some((x) => /read back/.test(x)) && r.thumb > 500 && r.seen === '30-59, 30' && r.still === 1280 && Math.abs(r.back - 1) < 0.05 && /^(\d+) of \1$/.test(r.strip);
+check(byItself(chip) && /avc 1280x720 [^;]*, decoded by the program/.test(chip.pace) && !/sought/.test(chip.pace) && chip.asked.startsWith('chip own'), 'where the decoder chip refuses a clip, the web view decodes it by itself, for the film and for every tool', JSON.stringify(chip));
+check(byItself(chipLate) && !/sought/.test(chipLate.pace) && /chip chip/.test(chipLate.asked), 'and one that gives up after a while is asked once more', JSON.stringify(chipLate));
+check(film.error === 'no answer from the video encoder', 'when no video encoder answers, the export ends and says so', film.error);
+check(dead.error === 'no answer from the video decoder', 'when nothing on the phone reads videos any more, it ends as well, and makes no black film', dead.error);
 check(good(mute) && mute.silent.join() === 'count', 'a clip whose sound cannot be read is named', JSON.stringify(mute));
 
 /* ---- in a private window a file of its own would be no use, as everything there is only memory */

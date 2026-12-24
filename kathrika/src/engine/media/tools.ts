@@ -1,5 +1,5 @@
 /** Jobs that make a new file out of an old one: a still from a video, footage played backwards, a voice recording. */
-import { BufferTarget, CanvasSink, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
+import { BufferTarget, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
 import { assetOf, assets, blobOf, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
@@ -7,6 +7,7 @@ import { bitrateFor } from '../export/export';
 import { letGo, sinkFor, twice } from '../export/filmFile';
 import { soundIn, writeSound } from '../export/sound';
 import { asked, inMp4, track, waysFor } from '../export/ways';
+import { canvasesIn } from './pictures';
 import { remake } from './remake';
 import { breathe, Cancelled, steadily, within } from '../stop';
 
@@ -22,7 +23,7 @@ export async function grabStill(id: Id, t: number): Promise<Asset> {
   let done = false;
   try {
     const v = await videoIn(openInput(await blobOf(id)));
-    if (v && (await v.canDecode())) { const f = await within(10000, new CanvasSink(v, { width: w, height: h, fit: 'fill' }).getCanvas(Math.max(await v.getFirstTimestamp(), t))); if (f) { x.drawImage(f.canvas, 0, 0); done = true; } }
+    if (v && (await v.canDecode())) { const f = await canvasesIn(v, { width: w, height: h, fit: 'fill' }).one(Math.max(await v.getFirstTimestamp(), t)); if (f) { x.drawImage(f.canvas, 0, 0); done = true; } }
   } catch { /* use the element */ }
   if (!done) { const el = await videoElement(id); await seekTo(el, t, true); x.drawImage(el, 0, 0, w, h); el.removeAttribute('src'); el.load(); }
   return importFile(await jpeg(c), `${a.name} ${t.toFixed(1)}s.jpg`);
@@ -55,7 +56,7 @@ async function backwards(id: Id, from: number, to: number, on: (done: number) =>
     v = (await videoIn(openInput(file)))!;
   }
   const len = to - from, first = await v.getFirstTimestamp();
-  const pics = new CanvasSink(v, { width: w, height: h, fit: 'fill', poolSize: room + 1 }); // they are used over and over
+  const pics = canvasesIn(v, { width: w, height: h, fit: 'fill', poolSize: room + 1 }); // they are used over and over
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const g = canvas.getContext('2d', { alpha: false })!;
@@ -73,7 +74,7 @@ async function backwards(id: Id, from: number, to: number, on: (done: number) =>
     for (let b = len, lo; b > 1e-3; b = lo) {
       const got: { c: HTMLCanvasElement | OffscreenCanvas; t: number }[] = [];
       lo = Math.max(0, b - pack);
-      for await (const f of steadily(20000, pics.canvases(Math.max(first, at0 + lo), Math.max(first, at0 + b)), 'the video decoder')) {
+      for await (const f of pics.range(Math.max(first, at0 + lo), Math.max(first, at0 + b))) {
         check();
         const t = f.timestamp - at0;
         if (t >= b - 1e-4) continue;

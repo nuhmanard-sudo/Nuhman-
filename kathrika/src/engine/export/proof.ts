@@ -3,7 +3,8 @@
  * was drawn.
  */
 import type { EncodedPacket } from 'mediabunny';
-import { within } from '../stop';
+import { OWN, ownCan } from '../media/pictures';
+import { NoAnswer, within } from '../stop';
 
 /** The encoder wrote other pictures than the ones it was given. */
 export class Wrong extends Error {}
@@ -68,6 +69,9 @@ export function wrong(drawn: readonly Stamp[], read: readonly (Stamp | undefined
 
 /** Reads a finished second, and gives small copies of the pictures with the numbers `at`. Fails where a phone cannot do that while it writes. */
 export async function readBack(l: readonly EncodedPacket[], config: VideoDecoderConfig, at: readonly number[], fps: number, w: number, h: number): Promise<(Stamp | undefined)[]> {
+  try { return await once(l, config, at, fps, w, h); } catch (e) { if (e instanceof NoAnswer || !(await ownCan(config))) throw e; return once(l, { ...config, ...OWN }, at, fps, w, h); }
+}
+async function once(l: readonly EncodedPacket[], config: VideoDecoderConfig, at: readonly number[], fps: number, w: number, h: number): Promise<(Stamp | undefined)[]> {
   const out = at.map((): Stamp | undefined => undefined);
   let fail: (e: unknown) => void;
   const failed = new Promise<never>((_, no) => { fail = no; });

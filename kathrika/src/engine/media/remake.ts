@@ -1,10 +1,11 @@
 /** Makes a new video file out of an old one: smaller, or with more pictures to jump to. Upright, without sound. */
-import { Mp4OutputFormat, Output, VideoSampleSink, VideoSampleSource, WebMOutputFormat } from 'mediabunny';
+import { Mp4OutputFormat, Output, VideoSampleSource, WebMOutputFormat } from 'mediabunny';
 import { blobTarget } from '../export/blobTarget';
 import { sinkFor, twice } from '../export/filmFile';
 import { asked, inMp4, waysFor } from '../export/ways';
-import { breathe, Cancelled, steadily, within } from '../stop';
+import { breathe, Cancelled, within } from '../stop';
 import { openInput, videoIn } from './assets';
+import { samplesIn } from './pictures';
 
 export interface Wish {
   w: number; h: number; fps: number; bitrate: number;
@@ -30,7 +31,7 @@ async function make(file: Blob, x: Wish, on: (share: number) => void, stop: Abor
   await out.start();
   let paused = performance.now();
   try {
-    for await (const s of steadily(20000, new VideoSampleSink(v).samples(from, to), 'the video decoder')) {
+    for await (const s of samplesIn(v).range(from, to)) {
       try {
         await x.rest?.();
         if (stop.aborted) throw new Cancelled();

@@ -3,11 +3,12 @@
  * Every phone has chips of its own, so this is how to find out what one of them does differently. What comes out stands in "Report a problem".
  */
 import { signal } from '@preact/signals';
-import { AudioBufferSink, BufferTarget, EncodedAudioPacketSource, EncodedPacketSink, MkvOutputFormat, Mp4OutputFormat, Output, VideoSampleSink, type InputAudioTrack, type VideoSample } from 'mediabunny';
+import { AudioBufferSink, BufferTarget, EncodedAudioPacketSource, EncodedPacketSink, MkvOutputFormat, Mp4OutputFormat, Output, type InputAudioTrack, type VideoSample } from 'mediabunny';
 import { SR } from '@/engine/audio/pcm';
 import { estimate, exportProject, type ExportOpts, type Result } from '@/engine/export/export';
 import { letGo } from '@/engine/export/filmFile';
 import { deleteAsset, importFile, openInput, videoIn } from '@/engine/media/assets';
+import { samplesIn } from '@/engine/media/pictures';
 import { newMedia, newProject, type Project } from '@/engine/model';
 import { breathe, Cancelled, onScreen, steadily, within } from '@/engine/stop';
 import { ownFile } from '@/lib/own';
@@ -74,7 +75,7 @@ async function pictures(film: Blob, p: Project, secs: number, on: (done: number)
     x.restore();
   };
   let k = 0, right = 0, beside = 0, far = 0;
-  for await (const s of steadily(30000, new VideoSampleSink(v).samplesAtTimestamps(l.map((m) => (m.i + 0.5) / FPS)), 'the video decoder')) {
+  for await (const s of samplesIn(v).at(l.map((m) => (m.i + 0.5) / FPS))) {
     if (stop.aborted) { s?.close(); throw new Cancelled(); }
     const m = l[k++];
     if (!s) { bad.push(`none at ${(m.i / FPS).toFixed(2)} s`); continue; }

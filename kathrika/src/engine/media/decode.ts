@@ -6,6 +6,7 @@ import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, seekTo, videoElement, videoIn } from './assets';
 import { stillFrame } from './live';
 import { route, Sides } from './sides';
+import { OWN, ownCan, type By } from './pictures';
 import { needsWatching, readings, watchClip, type Job } from './watch';
 import { sceneById } from '@/data';
 import { Cancelled, Dead, NoAnswer, onScreen, within } from '../stop';
@@ -28,11 +29,18 @@ const firstPicture = async (track: InputVideoTrack) => (await new EncodedPacketS
 /** Which way up and which way round the file says that its pictures are. */
 const turned = (s: VideoSample) => ({ rot: ((s.rotation / 90) % 4) as 0 | 1 | 2 | 3, mirror: s.flip });
 
-async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | null> {
+/** The pictures of a clip for a decoder, or null when there is none for it. */
+async function trackFor(m: MediaItem, by: By): Promise<InputVideoTrack | null> {
   const track = await videoIn(openInput(await blobOf(m.asset)));
-  if (!track || !(await track.canDecode())) return null;
+  return track && (await (by ? ownCan(await track.getDecoderConfig()) : track.canDecode())) ? track : null;
+}
+const decodedBy = (by: By) => (by ? 'decoded by the program' : 'decoded');
+
+async function sampleReader(m: MediaItem, times: number[], by: By): Promise<Reader | null> {
+  const track = await trackFor(m, by);
+  if (!track) return null;
   const first = await firstPicture(track);
-  const it = new VideoSampleSink(track).samplesAtTimestamps(times.map((t) => Math.max(first, t) + SLIP));
+  const it = new VideoSampleSink(track, by).samplesAtTimestamps(times.map((t) => Math.max(first, t) + SLIP));
   let cur: VideoSample | null = null, pic: ReturnType<VideoSample['toCanvasImageSource']> | null = null, ver = 0;
   const drop = () => { if (pic instanceof VideoFrame) pic.close(); pic = null; cur?.close(); cur = null; };
   return {
@@ -48,16 +56,16 @@ async function sampleReader(m: MediaItem, times: number[]): Promise<Reader | nul
     },
     at: () => cur?.timestamp ?? 0,
     close() { drop(); it.return().catch(() => {}); },
-    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, decoded`,
+    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, ${decodedBy(by)}`,
   };
 }
 
 /** Two neighbouring frames at a time, for slow motion that fades from one to the next. */
-async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
-  const track = await videoIn(openInput(await blobOf(m.asset)));
-  if (!track || !(await track.canDecode())) return null;
+async function pairReader(m: MediaItem, start: number, by: By): Promise<Reader | null> {
+  const track = await trackFor(m, by);
+  if (!track) return null;
   type One = { s: VideoSample; pic: ReturnType<VideoSample['toCanvasImageSource']>; n: number; ver: number };
-  const it = new VideoSampleSink(track).samples(Math.max(await firstPicture(track), start));
+  const it = new VideoSampleSink(track, by).samples(Math.max(await firstPicture(track), start));
   let a: One | null = null, b: One | null = null, n = 0, now = start, over = false;
   const drop = (o: One | null) => { if (o?.pic instanceof VideoFrame) o.pic.close(); o?.s.close(); };
   const more = async () => { const r = await it.next(); if (r.done || !r.value) { over = true; return null; } return { s: r.value, pic: r.value.toCanvasImageSource(), n: ++n, ver: ++serial }; };
@@ -77,7 +85,7 @@ async function pairReader(m: MediaItem, start: number): Promise<Reader | null> {
     },
     at: () => a?.s.timestamp ?? 0,
     close() { drop(a); drop(b); a = b = null; it.return().catch(() => {}); },
-    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, decoded in pairs`,
+    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, ${decodedBy(by)}, in pairs`,
   };
 }
 
@@ -116,8 +124,8 @@ export class ExportFrames {
   private t = 0;
   /** Clips that were read well. */
   private fine = new Set<Id>();
-  /** How often the video decoder did not answer while the phone's own player did. */
-  private mute = 0;
+  /** How often a phone's decoder did not answer while the next way of reading did. */
+  private mute = { chip: 0, own: 0 };
   /** Files whose background could not be taken away. */
   readonly uncut = new Set<string>();
   /** The ways in which clips were read, for the report of a problem: a film is slow to make when a clip has to be sought picture by picture. */
@@ -185,30 +193,35 @@ export class ExportFrames {
     for (const m of soon) void this.photo(m);
     for (const [id, r] of this.readers) if (!on.has(id)) { r.close(); this.readers.delete(id); }
     await Promise.all(vids.filter((s) => !this.failed.has(s.m.id)).map(async ({ m, at: local }) => {
-      const at = srcTime(m, local), had = this.readers.get(m.id), show = async (r: Reader) => { this.readers.set(m.id, r); this.how.add(r.how); if (r.slow) await onScreen(true); await within(20000, r.next(at), 'the video decoder'); };
-      const open = async () => {
+      const at = srcTime(m, local), had = this.readers.get(m.id), show = async (r: Reader) => { this.readers.set(m.id, r); if (r.slow) await onScreen(true); await within(20000, r.next(at), 'the video decoder'); this.how.add(r.how); };
+      const open = async (by?: By) => {
         const times: number[] = [], way = route(this.p, m.id)!;
         for (let k = Math.round((t - this.from) * this.fps); ; k++) { const x = this.from + k / this.fps, s = x < this.to ? through(way, x) : null; if (s === null) break; times.push(s); }
-        return (m.smooth ? await pairReader(m, at).catch(() => null) : null) ?? (await sampleReader(m, times.length ? times : [at]).catch(() => null)) ?? (await elementReader(m));
+        return (m.smooth ? await pairReader(m, at, by).catch(() => null) : null) ?? (await sampleReader(m, times.length ? times : [at], by).catch(() => null));
       };
       // One broken frame, or a decoder that never answers, must not end the whole export. One that did its work until now was taken away by another app, and a new one goes on from here;
-      // what fails from the start is read the slower way.
-      const ways = [...(had ? [async () => had] : []), ...(this.mute > 1 ? [] : [open]), () => elementReader(m)];
-      let silent = 0;
-      for (const [k, way] of ways.entries()) try {
-        const job = way();
-        await show(await within(25000, job, 'the video decoder').catch((e) => { void job.then((r) => r.close(), () => {}); throw e; }));
-        this.fine.add(m.id);
-        if (silent) this.mute++;
-        return;
-      } catch (e) {
-        this.readers.get(m.id)?.close(); this.readers.delete(m.id);
-        if (e instanceof NoAnswer) silent++;
-        if (k < ways.length - 1) continue;
-        // Nobody said that anything is wrong with this clip, and it did well until now, or it is the first one of all: then it is the phone that has stopped reading videos, and the film would be black.
-        if (silent === ways.length && (this.fine.has(m.id) || !this.fine.size)) throw new Dead('the video decoder');
-        this.failed.add(m.id); this.miss(m);
+      // where a chip fails from the start the web view decodes by itself, if it can, and what that cannot read either is read the slowest way. Null: that way is not there for this clip.
+      const ways: ['had' | 'chip' | 'own' | 'player', () => Promise<Reader | null>][] = [['chip', () => open()], ['own', () => open(OWN)], ['player', () => elementReader(m)]], silent: string[] = [];
+      let tried = 0;
+      if (had) ways.unshift(['had', async () => had]);
+      for (const [who, way] of ways) {
+        if ((who === 'chip' || who === 'own') && this.mute[who] > 1) continue;
+        try {
+          const job = way(), r = await within(25000, job, 'the video decoder').catch((e) => { void job.then((x) => x?.close(), () => {}); throw e; });
+          if (!r) continue;
+          await show(r);
+          this.fine.add(m.id);
+          for (const s of silent) if (s === 'chip' || s === 'own') this.mute[s]++;
+          return;
+        } catch (e) {
+          this.readers.get(m.id)?.close(); this.readers.delete(m.id);
+          if (e instanceof NoAnswer) silent.push(who);
+        }
+        tried++;
       }
+      // Nobody said that anything is wrong with this clip, and it did well until now, or it is the first one of all: then it is the phone that has stopped reading videos, and the film would be black.
+      if (silent.length === tried && (this.fine.has(m.id) || !this.fine.size)) throw new Dead('the video decoder');
+      this.failed.add(m.id); this.miss(m);
     }));
   }
   /** The next picture may be an earlier one, and what failed gets another chance. */

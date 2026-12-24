@@ -1,14 +1,15 @@
 /** Media library: imported files, plus built-in scenes, colours, sounds and music addressed by id. */
 import { signal } from '@preact/signals';
-import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
+import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { db, renewed } from '@/lib/db';
 import { filmName, inFile, letGo, openFilm } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
-import { onDuty, steadily, within } from '../stop';
+import { onDuty, within } from '../stop';
 import { parseCube, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
 import { readLoop, type Loop } from './loops';
+import { canvasesIn } from './pictures';
 
 export type AssetKind = 'video' | 'image' | 'audio' | 'scene' | 'lut';
 export interface Asset {
@@ -339,7 +340,7 @@ async function probeVideo(id: Id, file: Blob): Promise<Partial<Asset>> {
         fps = await v.computeFrameRateMetrics({ limit: 120 } as never).then((m) => (m as { averageFrameRate?: number }).averageFrameRate).catch(() => undefined);
         const k = 200 / Math.min(w, h);
         // Some phones have a decoder that never answers. Then the phone's own player is asked below.
-        const c = await within(8000, new CanvasSink(v, { width: Math.round(w * k), height: Math.round(h * k), fit: 'fill' }).getCanvas(Math.max(await v.getFirstTimestamp(), Math.min(0.6, dur * 0.2)))).catch(() => null);
+        const c = await canvasesIn(v, { width: Math.round(w * k), height: Math.round(h * k), fit: 'fill' }).one(Math.max(await v.getFirstTimestamp(), Math.min(0.6, dur * 0.2))).catch(() => null);
         if (c) { const cv = document.createElement('canvas'); cv.width = c.canvas.width; cv.height = c.canvas.height; cv.getContext('2d')!.drawImage(c.canvas, 0, 0); thumb = cv.toDataURL('image/jpeg', 0.72); }
       }
       if (thumb && dur > 0) return { w, h, dur, fps, audio: !!a, thumb };
@@ -570,7 +571,7 @@ async function fillStrip(a: Asset, s: Strip) {
       const first = await v.getFirstTimestamp();
       while (order.length) {
         await free();
-        for await (const c of steadily(20000, new CanvasSink(v, { width: W, height: TALL, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(order.map((k) => Math.max(first, (k + 0.3) * s.step))))) {
+        for await (const c of canvasesIn(v, { width: W, height: TALL, fit: 'fill', poolSize: 2 }).at(order.map((k) => Math.max(first, (k + 0.3) * s.step)))) {
           const k = order.shift()!;
           if (c) put(k, c.canvas);
           while (onDuty() === 'wait') await sleep(150);
