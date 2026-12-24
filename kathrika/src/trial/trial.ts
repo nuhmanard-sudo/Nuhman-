@@ -172,7 +172,7 @@ async function film(secs: number, on: (step: Step, done: number) => void, stop: 
     const tenth = (i: number) => tenths[i + 1] - tenths[i], lost = [...r.missing, ...(r.silent ?? [])].length;
     const l: Part[] = [{
       id: 'film', ok: !lost, says: clock(took),
-      more: `${r.w} x ${r.h}, ${FPS} fps, ${secs} s, made in ${took.toFixed(1)} s${secs >= 120 && tenths.length > 10 ? ` (its first tenth in ${tenth(0).toFixed(1)} s, its last in ${tenth(9).toFixed(1)} s)` : ''} with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${lost ? ', files missing' : ''}`,
+      more: `${r.w} x ${r.h}, ${FPS} fps, ${secs} s, made in ${took.toFixed(1)} s${secs >= 120 && tenths.length > 10 ? ` (its first tenth in ${tenth(0).toFixed(1)} s, its last in ${tenth(9).toFixed(1)} s)` : ''} with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${r.pace ? `; ${r.pace}` : ''}${lost ? ', files missing' : ''}`,
       n: { took, bytes: r.blob.size, first: tenths.length > 10 ? tenth(0) : 0, last: tenths.length > 10 ? tenth(9) : 0 },
     }];
     on('read', 0);

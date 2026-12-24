@@ -164,7 +164,7 @@ export function ExportScreen() {
         if (made.missing.length && waiting.peek()) throw new NoRoom(); // on a full phone even what is there cannot be read
         took.value = (performance.now() - from) / 1000;
         const r = (res.value = made), less = ([[r.missing, 'files missing'], [r.silent, 'sounds missing'], [r.uncut, 'kept the background']] as const).filter(([l]) => l?.length).map(([l, what]) => `, ${l!.length} ${what}`).join('');
-        end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}`;
+        end = `made in ${took.value.toFixed(1)} s with ${r.way ?? 'the recorder'}, ${size(r.blob.size)}${less}${r.pace ? `; ${r.pace}` : ''}`;
         if (film) void adAfterFilm();
         // whoever is in another app finds the film in the gallery, whatever becomes of this one until they are back
         if (behind && document.hidden) await Promise.race([save(), new Promise((r) => setTimeout(r, 240000))]);

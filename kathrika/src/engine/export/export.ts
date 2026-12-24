@@ -22,7 +22,7 @@ import { inMp4, named, track, waysFor, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
-export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Files whose sound could not be read. */ silent?: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[]; /** What wrote it, and how often that had to begin anew. */ way?: string }
+export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Files whose sound could not be read. */ silent?: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[]; /** What wrote it, and how often that had to begin anew. */ way?: string; /** How fast it went and where the time of a picture was spent, for the report of a problem. */ pace?: string }
 export type Progress = (p: { stage: 'sound' | 'cut' | 'render' | 'finish'; done: number; left?: number }) => void;
 export { Cancelled };
 
@@ -107,6 +107,12 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
   const frames = new ExportFrames(p, o.fps, from, to, [w, h]);
   const n = Math.max(1, Math.round(len * o.fps));
   let began = performance.now(), paused = began, idle = 0;
+  /**
+   * Where the milliseconds of the pictures went: waiting for the clips' own pictures, telling the graphics chip what to draw, waiting until it has drawn
+   * and the picture is taken off it, waiting for the encoder, and the sound. A film that is slow to make is slow in one of these, and which one differs
+   * from phone to phone: the report of a problem says it.
+   */
+  const spent = { get: 0, draw: 0, snap: 0, enc: 0, sound: 0, n: 0 };
   /** Draws frame i at full quality. */
   const draw = async (i: number) => {
     check();
@@ -117,8 +123,11 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       for (let k = 0; !comp.render(shot.p, shot.at, front.provider, { lut: lutOf, lazy: true, fine: true }) && k < 4; k++) await new Promise((r) => setTimeout(r, 30));
       return;
     }
+    const t0 = performance.now();
     await frames.prepare(t);
+    const t1 = performance.now();
     for (let k = 0; !comp.render(p, t, frames.provider, { lut: lutOf, lazy: true, fine: true }) && k < 4 && !frames.missing.size; k++) await new Promise((r) => setTimeout(r, 30));
+    spent.get += t1 - t0; spent.draw += performance.now() - t1;
     if (gone()) throw new Error('gpu');
   };
   const report = async (i: number) => {
@@ -175,17 +184,21 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     const holes = new Set<string>(); // files that are missing in the part that stays
     let i = 0, pic: VideoSample | null = null, tries = 0, anew = 0, got = 0, was = timesAway();
     began = performance.now(); idle = 0;
+    Object.assign(spent, { get: 0, draw: 0, snap: 0, enc: 0, sound: 0, n: 0 });
     try {
       for (;;) try {
         for (; i < n; i++) {
           await draw(i);
-          const when = { timestamp: i / o.fps, duration: 1 / o.fps };
+          const when = { timestamp: i / o.fps, duration: 1 / o.fps }, t0 = performance.now();
           // where nothing has changed the same picture is handed over once more, without reading it from the graphics chip again
           if (pic && !comp.fresh) { pic.setTimestamp(when.timestamp); pic.setDuration(when.duration); } else { pic?.close(); pic = new VideoSample(comp.canvas as HTMLCanvasElement, when); }
           if (gone()) throw new Error('gpu');
           reel.note(i, comp.canvas as HTMLCanvasElement, i === n - 1);
+          const t1 = performance.now();
           await within(i < 12 ? 20000 : 40000, reel.add(pic), 'the video encoder');
+          const t2 = performance.now();
           await feed(i / o.fps + 1);
+          spent.snap += t1 - t0; spent.enc += t2 - t1; spent.sound += performance.now() - t2; spent.n++;
           await report(i + 1);
         }
         await within(180000, reel.finish(n), 'the video encoder');
@@ -216,8 +229,10 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       await sink?.drop();
       throw e;
     } finally { pic?.close(); }
-    const mime = mp4 ? 'video/mp4' : 'video/webm';
-    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
+    const mime = mp4 ? 'video/mp4' : 'video/webm', each = (ms: number) => { const v = ms / Math.max(1, spent.n); return v < 9.95 ? v.toFixed(1) : v.toFixed(0); }, secs = (performance.now() - began - idle) / 1000;
+    // the clips' pictures, the drawing, the picture taken off the chip, the encoder, the sound: as said above
+    const pace = `${(spent.n / Math.max(0.001, secs)).toFixed(1)} pictures a second; of each ${each(spent.get)} ms for the clips, ${each(spent.draw)} to draw, ${each(spent.snap)} off the chip, ${each(spent.enc)} at the encoder, ${each(spent.sound)} for the sound; clips: ${[...frames.how].join('; ') || 'none'}`;
+    return { blob: await (sink ? sink.blob(mime) : sure(new Blob([buffer!.buffer!], { type: mime }))), ext: mp4 ? 'mp4' : 'webm', mime, w, h, missing: [...new Set([...holes, ...frames.missing.keys()])], silent: lostSounds(p), uncut: [...frames.uncut], pace, way: `${named(way)}${anew ? `, begun anew ${anew} times` : ''}${prove ? '' : ', although its pictures look wrong'}${failed.length ? ` (before that ${failed.join('; ')})` : ''}` };
   }
 }
 
