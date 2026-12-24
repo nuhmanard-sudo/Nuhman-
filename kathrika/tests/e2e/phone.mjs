@@ -710,8 +710,12 @@ FLOWS.behind = async () => {
   for (const [code, text] of [['NO_SPACE', /not enough free space/], ['DENIED', /may not save files/]]) {
     await page.evaluate((code) => { window.Capacitor.Plugins.Kathrika.saveToGallery = async () => { throw Object.assign(new Error('no'), { code }); }; }, code);
     if (!await page.locator('.xp-a').count()) { await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 60000 }); }
-    await page.locator('.xp-a .btn.pri').click(); await u.wait(400);
-    check(text.test(await page.locator('.toast').textContent()) && (await foot()).at(-1) !== 'Saved', `a file that cannot be saved says why (${code})`, await page.locator('.toast').textContent());
+    await page.locator('.xp-a .btn.pri').click();
+    // until the way to the phone is over and the app has said its word: beside other tests on a slow machine a fixed moment is too short. Once this
+    // check failed on GitHub with the right words on the screen, so it now says what the buttons read and what was asked of the phone
+    await page.waitForFunction((want) => new RegExp(want).test(document.querySelector('.toast')?.textContent ?? '') && !document.querySelector('.xp-a .btn:disabled'), text.source, { timeout: 15000 }).catch(() => {});
+    const says = await page.locator('.toast').textContent().catch(() => ''), buttons = await foot();
+    check(text.test(says) && buttons.at(-1) !== 'Saved', `a file that cannot be saved says why (${code})`, `${says} | the buttons: ${buttons.join(', ')} | asked of the phone: ${JSON.stringify(await way()).slice(0, 300)}`);
   }
   return { ...u, errors: u.errors.filter((e) => !/Out of memory|Error: no\b/.test(e)) };
 };
