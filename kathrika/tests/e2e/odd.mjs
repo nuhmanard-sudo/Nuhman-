@@ -15,9 +15,9 @@ const open = async (before, ...args) => {
   await page.waitForFunction(() => window.K, null, { timeout: 60000 });
   await page.evaluate(() => {
     window.add = async (b, name, type = 'video/mp4') => K.assets.importFile(K.file(b, name, type));
-    window.film = async (p, o = {}, stop = new AbortController().signal) => {
+    window.film = async (p, o = {}, stop = new AbortController().signal, on = () => {}) => {
       const t = performance.now();
-      try { const r = await K.exp.exportProject(p, { kind: 'video', short: 360, fps: 30, quality: 'normal', ...o }, () => {}, stop); return { b: await K.b64(r.blob), ext: r.ext, missing: r.missing, silent: r.silent, way: r.way, ms: Math.round(performance.now() - t) }; }
+      try { const r = await K.exp.exportProject(p, { kind: 'video', short: 360, fps: 30, quality: 'normal', ...o }, on, stop); return { b: await K.b64(r.blob), ext: r.ext, missing: r.missing, silent: r.silent, way: r.way, ms: Math.round(performance.now() - t) }; }
       catch (e) { return { error: e.constructor.name === 'Cancelled' ? 'stopped' : String(e?.message ?? e), ms: Math.round(performance.now() - t) }; }
     };
   });
@@ -98,7 +98,12 @@ const stopped = async () => {
 
   /* ---- somebody stops it */
   const halt = await page.evaluate(async (song) => {
-    const { model: m } = K, a = await add(song, 'song.mp3', 'audio/mpeg'), out = {}, stop = async (p, when) => { const ac = new AbortController(); let at = 0; when(() => { at = performance.now(); ac.abort(); }); const r = await film(p, {}, ac.signal); return { after: Math.round(performance.now() - at), got: r.error ?? 'a film' }; };
+    const { model: m } = K, a = await add(song, 'song.mp3', 'audio/mpeg'), out = {}, stop = async (p, when) => {
+      const ac = new AbortController(), l = { late: 0 }; let at = 0;
+      when(() => { at = performance.now(); ac.abort(); });
+      const r = await film(p, {}, ac.signal, () => { if (ac.signal.aborted) l.late++; });
+      return Object.assign(l, { after: Math.round(performance.now() - at), got: r.error ?? 'a film' });
+    };
     const long = m.newProject({ w: 320, h: 180, main: [m.newMedia('color:#2050c0', 48)], audio: [0, 1, 2, 3].map((i) => m.newAudio(a.id, 'n', i * 12, 12, { denoise: 60 + i, clean: 'voice', pitch: 2 + i })) });
     out.sounds = await stop(long, (f) => setTimeout(f, 250));
     // a browser without a video encoder records the film while it plays, and is stopped while the clips are still getting ready
@@ -111,9 +116,11 @@ const stopped = async () => {
     await new Promise((f) => setTimeout(f, 300));
     out.recorders = all.map((r) => r.state).join();
     window.VideoEncoder = V; window.MediaRecorder = M;
+    await new Promise((f) => setTimeout(f, 2500)); // the sounds of the first one still get cleaned meanwhile
     return out;
   }, c.b64('song.mp3'));
   check([halt.sounds, halt.tape, halt.later].every((r) => r.got === 'stopped' && r.after < 400) && /^inactive(,inactive)*$/.test(halt.recorders), 'an export that is stopped ends at once: while sounds are read, while a recording starts and while it runs', JSON.stringify(halt));
+  check(![halt.sounds, halt.tape, halt.later].some((r) => r.late), 'and nothing more is heard of it, or the screen that shows how far it is would come back', JSON.stringify(halt));
   await page.close();
 };
 

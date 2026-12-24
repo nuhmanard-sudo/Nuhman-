@@ -73,8 +73,8 @@ export async function exportProject(p: Project, o: ExportOpts, on: Progress, sto
   given.catch(() => {});
   stop.addEventListener('abort', end);
   if (stop.aborted) end();
-  // whatever still waits for something after this was given up lets go of its things as soon as it wakes up
-  try { return await attended(180, Promise.race([given, make(p, o, (x) => { alive(); on(x); }, quit.signal)])); } finally { end(); stop.removeEventListener('abort', end); release(me); }
+  // whatever still waits for something after this was given up lets go of its things as soon as it wakes up, and nobody hears of it any more
+  try { return await attended(180, Promise.race([given, make(p, o, (x) => { alive(); if (!quit.signal.aborted) on(x); }, quit.signal)])); } finally { end(); stop.removeEventListener('abort', end); release(me); }
 }
 async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
   const check = () => { if (stop.aborted) throw new Cancelled(); };
