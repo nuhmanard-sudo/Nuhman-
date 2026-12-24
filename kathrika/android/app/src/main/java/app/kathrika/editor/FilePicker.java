@@ -20,12 +20,13 @@ import java.util.List;
 /**
  * What opens when the page asks for files.
  *
- * Photos and videos come from the phone's own gallery, or from its file browser when the page says so: see Gallery. This class opens those itself
- * and reads what they answer. Capacitor reads an answer as Android's own picker gives it: with a gallery that says all went well and sends nothing
- * along, or a list with an entry that has no address, the app would close there. And a gallery that cannot be opened would count as nothing chosen.
- * For everything else Android's file picker opens. It only knows kinds of files, not endings. For an ending it has never heard of (.cube, .lrc) it
- * would grey out the very files that are wanted, or none would be left to ask for, which closes the app. Then all files are offered, and the page
- * checks what it gets.
+ * Photos and videos come from the phone's own gallery, or from its file browser when the page says so: see Gallery. For everything else Android's
+ * file picker opens. This class opens all of them itself and reads what they answer; only the phone's camera is left to Capacitor. Capacitor reads
+ * an answer as Android's own picker gives it: with an app that says all went well and sends nothing along, or a list with an entry that has no
+ * address, the app would close there. After a double tap two pickers lie on top of each other, Capacitor gives both answers to the second question,
+ * and the web view closes an app that answers twice. And a gallery that cannot be opened would count as nothing chosen.
+ * Android's picker only knows kinds of files, not endings. For an ending it has never heard of (.cube, .lrc) it would grey out the very files that
+ * are wanted, or none would be left to ask for. Then all files are offered, and the page checks what it gets.
  * What was chosen in the app's own gallery comes with the question, and is the answer to it: see PhotosPlugin. Whoever wants to look elsewhere as
  * well gets both together, and has lost nothing when they come back without having chosen anything there.
  * What was chosen is also kept for the page to ask for: see chosen() in KathrikaPlugin.
@@ -61,8 +62,11 @@ class FilePicker extends BridgeWebChromeClient {
             else if (kind.startsWith("video/")) videos = true;
             else if (!kind.isEmpty()) more = true;
         }
-        // a list may hold an entry without an address, whoever read the answer: the page gets only what it can open
+        // a list may hold an entry without an address, whoever read the answer: the page gets only what it can open, and gets it once
+        boolean[] told = { false };
         ValueCallback<Uri[]> answer = (got) -> {
+            if (told[0]) return;
+            told[0] = true;
             Uri[] real = usable(here, got);
             KathrikaPlugin.chose(real);
             page.onReceiveValue(real);
@@ -71,7 +75,8 @@ class FilePicker extends BridgeWebChromeClient {
             answer.onReceiveValue(new Uri[0]);
             return true;
         }
-        if (!more && (images || videos) && !asked.isCaptureEnabled()) {
+        if (asked.isCaptureEnabled()) return super.onShowFileChooser(view, answer, asked);
+        if (!more && (images || videos)) {
             String what = files ? "the file browser could not be opened" : "the gallery could not be looked for";
             try {
                 Intent to = picker ? null : files ? Gallery.files(images, videos) : gallery(view, images, videos);
@@ -81,18 +86,26 @@ class FilePicker extends BridgeWebChromeClient {
                 // the gallery or the file browser does not let itself be opened after all, or the search for the gallery failed. Android's own picker is always there
                 Gallery.failed(what, e);
             }
-            try {
-                return open(answer, new From(asked, asked.createIntent()));
-            } catch (RuntimeException e) {
-                // not even that one opens. The page has to hear it: as long as a question of its is open, it cannot ask another
-                answer.onReceiveValue(null);
-                return true;
-            }
         }
-        for (String kind : asked.getAcceptTypes()) {
-            if (kind.startsWith(".") && MimeTypeMap.getSingleton().getMimeTypeFromExtension(kind.substring(1)) == null) return super.onShowFileChooser(view, answer, new From(asked, asked.createIntent().setType("*/*"), "*/*"));
+        try {
+            String[] kinds = known(From.real(asked.getAcceptTypes()));
+            return open(answer, kinds != null ? new From(asked, asked.createIntent(), kinds) : new From(asked, asked.createIntent().setType("*/*"), "*/*"));
+        } catch (RuntimeException e) {
+            // not even that one opens. The page has to hear it: as long as a question of its is open, it cannot ask another
+            answer.onReceiveValue(null);
+            return true;
         }
-        return super.onShowFileChooser(view, answer, asked);
+    }
+
+    /** The kinds of files that a page named, with the kind in place of an ending. null when Android has never heard of one of the endings. */
+    private static String[] known(String[] named) {
+        List<String> kinds = new ArrayList<>();
+        for (String one : named) {
+            String kind = one.startsWith(".") ? MimeTypeMap.getSingleton().getMimeTypeFromExtension(one.substring(1)) : one;
+            if (kind == null) return null;
+            if (!kind.isEmpty() && !kinds.contains(kind)) kinds.add(kind);
+        }
+        return kinds.toArray(new String[0]);
     }
 
     /** The request for the phone's gallery, or null when this phone has none to ask. A step of its own, so that the played phones of tests/android can answer in place of a web view's. */
@@ -104,11 +117,11 @@ class FilePicker extends BridgeWebChromeClient {
     private boolean open(ValueCallback<Uri[]> answer, FileChooserParams asked) {
         Intent to = asked.createIntent();
         String[] kinds = asked.getAcceptTypes();
-        // Android's own request takes the page's first word for the kind, also when that one only says where to look
+        // Android's own request takes the page's first word for the kind, also when that one is an ending or only says where to look
         boolean word = to.getType() != null && to.getType().startsWith(".");
         if (asked.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) to.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         if (kinds.length > 1 || word) to.putExtra(Intent.EXTRA_MIME_TYPES, kinds);
-        if (word) to.setType(kinds[0]);
+        if (word) to.setType(kinds.length > 0 ? kinds[0] : "*/*");
         opener.launch(to);
         waiting = answer;
         return true;

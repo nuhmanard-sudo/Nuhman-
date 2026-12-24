@@ -14,6 +14,7 @@ import com.getcapacitor.Bridge;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import libcore.content.type.MimeMap;
 
 /**
  * FilePicker.java with galleries that answer as Android's own picker never does, and with ones that cannot be opened. The gallery of the simulated
@@ -158,13 +159,34 @@ public class Answers {
         is("a gallery that was found and refuses: Android's picker", refused.opened(), PICKER);
         is("and the report tells that it was the gallery", says(), pixel + "; once the gallery could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
 
-        // everything else is Capacitor's, as before
-        Asks sound = new Asks(false, "audio/*"), camera = new Asks(null, null, false, true, "image/*");
-        is("a song is asked for by Capacitor", (sound.picker.passedOn != null) + ", " + sound.phone.opened.size(), "true, 0");
-        sound.picker.answer.onReceiveValue(new Uri[] { A });
-        is("and its answer reaches the page", sound.page.heard(), only);
+        // songs and all other files come from Android's picker, and go the same way
+        Asks sound = new Asks(false, "audio/*");
+        is("a song is asked for in Android's picker", sound.opened() + ", Capacitor " + (sound.picker.passedOn != null), "GET_CONTENT, kind audio/*, several false, kinds null, Capacitor false");
+        is("and its answer reaches the page", sound.answered(Activity.RESULT_OK, one(A)).page.heard(), only);
         is("and is kept for the page to ask for", Arrays.toString(KathrikaPlugin.chosen), only);
+        is("an app for songs that says all went well and sends nothing", new Asks(false, "audio/*").answered(Activity.RESULT_OK, null).page.heard(), "no files");
+        is("sounds and videos together", new Asks(true, "audio/*", "video/*").opened(), "GET_CONTENT, kind audio/*, several true, kinds [audio/*, video/*]");
+        // the kind that belongs to an ending stands in a file of the phone, which is not here
+        MimeMap.setDefaultSupplier(() -> MimeMap.builder().addMimeMapping("application/zip", "zip").addMimeMapping("audio/mpeg", "mp3").build());
+        is("a kind and an ending that says the same", new Asks(false, "audio/*", ".mp3").opened(), "GET_CONTENT, kind audio/*, several false, kinds [audio/*, audio/mpeg]");
+        is("an ending in place of a kind", new Asks(false, ".zip").opened(), "GET_CONTENT, kind application/zip, several false, kinds [application/zip]");
+        is("an ending that Android has never heard of: all files", new Asks(false, ".cube", ".zip").opened(), "GET_CONTENT, kind */*, several false, kinds null");
+        is("a page that names nothing", new Asks(false, "").opened(), "GET_CONTENT, kind , several false, kinds null");
+        Asks none = new Asks(null, new ActivityNotFoundException("none"), false, false, "audio/*");
+        is("a phone that opens nothing for a song", none.opened() + ", " + none.page.heard(), "0 apps, no files");
+
+        // a double tap: two pickers lie on top of each other, and both answer
+        Asks twice = new Asks(false, "audio/*");
+        Page second = new Page();
+        twice.picker.onShowFileChooser(null, second, new Asked(false, false, "audio/*"));
+        twice.answered(Activity.RESULT_OK, one(A)).answered(Activity.RESULT_CANCELED, null);
+        is("after a double tap no question hears two answers", twice.page.heard() + ", " + second.heard(), "nothing yet, " + only);
+
+        Asks camera = new Asks(null, null, false, true, "image/*");
         is("the camera is opened by Capacitor", (camera.picker.passedOn != null) + ", " + camera.phone.opened.size(), "true, 0");
+        camera.picker.answer.onReceiveValue(new Uri[] { B });
+        camera.picker.answer.onReceiveValue(null);
+        is("and its answer reaches the page once", camera.page.heard(), "[" + B + "]");
         System.out.println("every question of the page gets its answer, whatever a gallery says: " + checks + " checks");
     }
 }

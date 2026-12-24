@@ -72,8 +72,13 @@ export async function chooseFiles(accept: string, multiple: boolean | number = t
 export const filesHere = (ids: string[]) => open('image/*,video/*' + here(ids), ids.length > 1);
 const here = (ids: string[]) => ids.map((id) => `,.here-${id}`).join('');
 
+let opened = -1e9;
 /** Null when the person did not want to wait. Older web views say nothing at all when somebody comes back without having chosen anything: then this never ends, and nothing may wait for it. */
 function open(accept: string, multiple: boolean, camera = false): Promise<File[] | null> {
+  // the second tap of a double tap would open the phone's files once more over the first ones, and a page can only have one such question open
+  const t0 = performance.now(), again = t0 - opened < 800 && !accept.includes('.here-');
+  if (again) return Promise.resolve([]);
+  opened = t0;
   return new Promise((ok) => {
     const i = document.createElement('input');
     i.type = 'file'; i.accept = accept; i.multiple = multiple;
@@ -82,7 +87,7 @@ function open(accept: string, multiple: boolean, camera = false): Promise<File[]
     document.body.append(i);
     let over = false, mine: typeof busy.value = null;
     const atWork = () => { if (!over && !busy.peek()) busy.value = mine = { text: t('importing'), stop: () => end(null) }; };
-    const end = (f: File[] | null) => { if (over) return; over = true; if (mine && busy.peek() === mine) busy.value = null; i.remove(); ok(f); };
+    const end = (f: File[] | null) => { if (over) return; over = true; opened = -1e9; if (mine && busy.peek() === mine) busy.value = null; i.remove(); ok(f); };
     i.onchange = () => { if (!over) void readable([...(i.files ?? [])], atWork).then(end); };
     i.addEventListener('cancel', () => end([]));
     i.click();
