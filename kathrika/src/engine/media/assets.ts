@@ -5,7 +5,7 @@ import { db, renewed } from '@/lib/db';
 import { filmName, inFile, letGo, openFilm } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
 import { onDuty, within } from '../stop';
-import { parseCube, type LutData } from '../color/lut';
+import { parseCube, resample, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
 import { readLoop, type Loop } from './loops';
@@ -472,12 +472,14 @@ export function loopOf(id: Id, ready: () => void): Loop | null {
   return l ?? null;
 }
 
+/** A table that was stored before. One that an earlier version took in although it cannot be read leaves the colours alone. */
+const readLut = (t: string): LutData => { try { return parseCube(t); } catch { return resample(() => {}, 2); } };
 export function lutOf(id: Id): LutData | undefined {
   const l = luts.get(id);
-  if (!l && !loading.has(id)) loading.set(id, blobOf(id).then((b) => b.text()).then((t) => { luts.set(id, parseCube(t)); assets.value = new Map(assets.peek()); }, () => {}).finally(() => loading.delete(id)));
+  if (!l && !loading.has(id)) loading.set(id, blobOf(id).then((b) => b.text()).then((t) => { luts.set(id, readLut(t)); assets.value = new Map(assets.peek()); }, () => {}).finally(() => loading.delete(id)));
   return l;
 }
-export async function ensureLut(id: Id) { if (!luts.has(id)) luts.set(id, parseCube(await (await blobOf(id)).text())); }
+export async function ensureLut(id: Id) { if (!luts.has(id)) luts.set(id, readLut(await (await blobOf(id)).text())); }
 
 /** Saves a generated table (for example from colour match) as a library item. */
 export async function addLut(name: string, l: LutData): Promise<Asset> {

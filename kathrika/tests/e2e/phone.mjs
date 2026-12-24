@@ -1303,6 +1303,9 @@ FLOWS.photo = async () => {
   check(p.w === 1000 && p.h === 700, 'an own canvas size', `${p.w}x${p.h}`);
   await u.none(); await u.tool('Background'); await u.wait(300); await u.tab('Colour'); await page.locator('.sheet .sw').nth(4).click(); await u.wait(200); await u.shot('background');
   check(!!(await u.project()).bg, 'a background', JSON.stringify((await u.project()).bg));
+  await u.none(); await u.clip(0); await u.tool('Adjust');
+  const auto = async (w, h) => { await u.S((S, [w, h]) => S.edit((q) => ({ ...q, w, h, bg: { t: 'color', c: '#000000' } })), [w, h]); await u.wait(500); await u.press('Auto', page.locator('.sheet')); return (await u.project()).main[0].adj ?? {}; }, full = await auto(1500, 1000), bars = await auto(1000, 2000);
+  check(Object.keys(full).length > 2 && Object.keys({ ...full, ...bars }).every((k) => near(full[k] ?? 0, bars[k] ?? 0, 3)), 'colours are set by themselves for the clip, not for the bars beside it', JSON.stringify([full, bars])); await u.shot('auto-colour');
   return u;
 };
 

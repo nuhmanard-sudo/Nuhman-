@@ -2,9 +2,10 @@
 import { signal, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { autoAdjust, curveFn, HSL_BANDS, matchLut } from '@/engine/color/lut';
+import { measure } from '@/engine/color/measure';
 import { clamp, type Adjust, type AdjustItem, type CurvePts, type HslBand, type MediaItem } from '@/engine/model';
 import { applyAll, patch } from '@/engine/ops';
-import { addLut, assetOf, assets, ensureBitmap, bitmapOf, importFile } from '@/engine/media/assets';
+import { addLut, assetOf, assets, ensureBitmap, bitmapOf, importFile, lutOf } from '@/engine/media/assets';
 import { addColorLayer, importAll } from '../actions';
 import { Icon } from '../icons';
 import { t, type Str } from '../i18n';
@@ -30,8 +31,8 @@ export function AdjustPanel() {
     return () => { window.removeEventListener('pointerup', up); up(); const pl = thePlayer(); if (pl) { pl.opts = { ...pl.opts, original: false }; pl.redraw(); } };
   }, []);
   const compare = (on: boolean) => { const pl = thePlayer(); if (pl) { pl.opts = { ...pl.opts, original: on }; pl.redraw(); } };
-  const shot = (ref?: boolean) => { const pl = thePlayer()!, p = project.peek()!; void ref; return pl.comp.pixels(p, Math.min(pl.time.peek(), 1e9), pl.frames.provider, { original: true, hide: new Set(p.layers.map((l) => l.id)) }, 180); };
-  const auto = () => { const r = shot(); if (r) write((x) => ({ ...x, ...autoAdjust(r.px) }), ''); };
+  const shot = () => { const pl = thePlayer()!; return measure(project.peek()!, host, pl.time.peek(), (p, t, o) => pl.comp.pixels(p, t, pl.frames.provider, { ...o, lut: lutOf }, 180)); };
+  const auto = () => { const r = shot(); if (r) write((x) => autoAdjust(r.px, x), ''); else say('nothing_here'); };
   const main = host?.kind === 'media' && project.value!.main.length > 1 && project.value!.main.some((m) => m.id === host.id);
   return (
     <Sheet title={t('adjust')} tall own
@@ -127,7 +128,8 @@ function Luts({ host, shot }: { host: Host | null; shot(): { px: Uint8Array; w: 
       const a = await importFile(f), src = shot();
       await ensureBitmap(a.id, 512);
       const b = bitmapOf(a.id, () => {}, 512);
-      if (!b?.src || !src) return;
+      if (!src) return say('nothing_here');
+      if (!b?.src) return;
       const c = document.createElement('canvas'), k = 180 / Math.max(b.w, b.h);
       c.width = Math.max(1, Math.round(b.w * k)); c.height = Math.max(1, Math.round(b.h * k));
       const g = c.getContext('2d')!;

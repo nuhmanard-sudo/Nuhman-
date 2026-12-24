@@ -267,34 +267,40 @@ export function gradeColor(g: Grade, rgb: [number, number, number]): [number, nu
   return [c[0], c[1], c[2]];
 }
 
-/** Reads Adobe/Resolve .cube files, 1D or 3D. */
+/** Reads Adobe/Resolve .cube files: a cube, a 1D table, or a cube with a 1D table in front that every colour goes through first. */
 export function parseCube(text: string): LutData {
   let size = 0, one = 0;
   let lo = [0, 0, 0], hi = [1, 1, 1];
-  const v: number[] = [];
+  const v: number[] = [], range: Record<string, number[]> = {}, nums = (l: string[]) => l.slice(0, 3).map((x) => +x.replace(',', '.')); // some programs write 0,5 for 0.5
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/#.*/, '').trim();
     if (!line) continue;
     const p = line.split(/\s+/);
     if (p[0] === 'LUT_3D_SIZE') size = +p[1];
     else if (p[0] === 'LUT_1D_SIZE') one = +p[1];
-    else if (p[0] === 'DOMAIN_MIN') lo = p.slice(1, 4).map(Number);
-    else if (p[0] === 'DOMAIN_MAX') hi = p.slice(1, 4).map(Number);
-    else if (/^[-+.\d]/.test(p[0]) && p.length >= 3) v.push(+p[0], +p[1], +p[2]);
+    else if (p[0] === 'DOMAIN_MIN') lo = nums(p.slice(1));
+    else if (p[0] === 'DOMAIN_MAX') hi = nums(p.slice(1));
+    else if (/^LUT_[13]D_INPUT_RANGE$/.test(p[0])) range[p[0][4]] = nums(p.slice(1));
+    else if (/^[-+.\d]/.test(p[0]) && p.length >= 3) { const row = nums(p); if (row.every(Number.isFinite)) v.push(...row); }
   }
-  if (size && v.length >= size ** 3 * 3 && size <= 129) {
-    const src: LutData = { size, data: Float32Array.from(v.slice(0, size ** 3 * 3)) };
+  const cube = size ** 3, front = one && v.length > cube * 3 ? one : 0;
+  const curve: Op = (c) => {
+    for (let i = 0; i < 3; i++) {
+      const x = clamp((c[i] - lo[i]) / (hi[i] - lo[i]), 0, 1) * (one - 1), k = Math.min(one - 2, Math.floor(x));
+      c[i] = lin(v[k * 3 + i], v[(k + 1) * 3 + i], x - k);
+    }
+  };
+  if (size && v.length >= (front + cube) * 3 && size <= 129) {
+    const src: LutData = { size, data: Float32Array.from(v.slice(front * 3, (front + cube) * 3)) };
+    if (front) {
+      if (range[1]) { lo = Array(3).fill(range[1][0]); hi = Array(3).fill(range[1][1]); }
+      const [a, b] = range[3] ?? [0, 1];
+      return resample((c) => { curve(c); for (let i = 0; i < 3; i++) c[i] = (c[i] - a) / (b - a); sample(src, c); });
+    }
     if (lo.every((x) => x === 0) && hi.every((x) => x === 1) && size <= 65) return src;
     return resample((c) => { for (let i = 0; i < 3; i++) c[i] = (c[i] - lo[i]) / (hi[i] - lo[i]); sample(src, c); });
   }
-  if (one && v.length >= one * 3) {
-    return resample((c) => {
-      for (let i = 0; i < 3; i++) {
-        const x = clamp((c[i] - lo[i]) / (hi[i] - lo[i]), 0, 1) * (one - 1), k = Math.min(one - 2, Math.floor(x));
-        c[i] = lin(v[k * 3 + i], v[(k + 1) * 3 + i], x - k);
-      }
-    });
-  }
+  if (one && !size && v.length >= one * 3) return resample(curve);
   throw new Error('bad-cube');
 }
 
@@ -311,23 +317,29 @@ export function resample(f: Op, n = LUT_N): LutData {
 
 /* ------------------------------------------------------------------ automatic correction */
 
-/** RGBA pixels -> slider values that balance the picture. */
-export function autoAdjust(px: Uint8Array | Uint8ClampedArray): Adjust {
+/** From this opacity on a point counts as part of the picture. */
+export const SEEN = 200;
+/** What `autoAdjust` sets. */
+const AUTO = ['exp', 'wh', 'bl', 'con', 'sh', 'vib', 'temp', 'tint'] as const;
+
+/** RGBA pixels -> slider values that balance the picture. Of the present values only those stay that are not set here. */
+export function autoAdjust(px: Uint8Array | Uint8ClampedArray, was: Adjust = {}): Adjust {
   const hist = new Uint32Array(256);
   let sr = 0, sg = 0, sb = 0, n = 0, satSum = 0;
   for (let i = 0; i < px.length; i += 4) {
-    if (px[i + 3] < 200) continue;
+    if (px[i + 3] < SEEN) continue;
     const r = px[i], g = px[i + 1], b = px[i + 2], l = LUM(r, g, b) | 0;
     hist[l]++; n++;
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
     satSum += mx ? (mx - mn) / mx : 0;
     if (l > 25 && l < 235 && mx - mn < 90) { sr += r; sg += g; sb += b; }
   }
-  if (!n) return {};
+  if (!n) return was;
   const pct = (q: number) => { let s = 0; for (let i = 0; i < 256; i++) { s += hist[i]; if (s >= n * q) return i / 255; } return 1; };
   const p2 = pct(0.02), p50 = pct(0.5), p98 = pct(0.98), sat = satSum / n;
-  const a: Adjust = {};
-  const put = (k: keyof Adjust, v: number, lim: number) => { const r = Math.round(clamp(v, -lim, lim)); if (Math.abs(r) >= 2) (a as Record<string, number>)[k] = r; };
+  const a: Adjust = { ...was };
+  for (const k of AUTO) delete a[k];
+  const put = (k: (typeof AUTO)[number], v: number, lim: number) => { const r = Math.round(clamp(v, -lim, lim)); if (Math.abs(r) >= 2) a[k] = r; };
   put('exp', clamp(Math.log2(0.46 / clamp(p50, 0.12, 0.9)) * 34, -45, 45), 45);
   put('wh', (0.95 - p98) * 110, 55);
   put('bl', (0.03 - p2) * 160, 50);
@@ -355,7 +367,8 @@ export function matchLut(src: Uint8Array | Uint8ClampedArray, ref: Uint8Array | 
   const stats = (px: ArrayLike<number>) => {
     const s = [0, 0, 0], q = [0, 0, 0];
     let n = 0;
-    for (let i = 0; i < px.length; i += 4) { const o = opp(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255); n++; for (let k = 0; k < 3; k++) { s[k] += o[k]; q[k] += o[k] * o[k]; } }
+    for (let i = 0; i < px.length; i += 4) { if (px[i + 3] < SEEN) continue; const o = opp(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255); n++; for (let k = 0; k < 3; k++) { s[k] += o[k]; q[k] += o[k] * o[k]; } }
+    if (!n) throw new Error('empty');
     return { m: s.map((v) => v / n), d: q.map((v, k) => Math.sqrt(Math.max(1e-5, v / n - (s[k] / n) ** 2))) };
   };
   const a = stats(src), b = stats(ref);
