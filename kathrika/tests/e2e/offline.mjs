@@ -2,20 +2,21 @@
 /** Checks the installed web version (public/sw.js) on finished builds: starts without a network, never shows an old page, tidies up, leaves video alone. Run: node tests/e2e/offline.mjs */
 import { build } from 'vite';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { check, chromium, clips, finish, root } from './lib.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'kathrika-offline-')), at = (n) => join(dir, n), clip = readFileSync(clips().at('count.mp4'));
-/** A finished build; `mark` changes one script, as a new version would. */
-const make = (name, mark) => build({
+/** A finished build; `mark` changes one script, as a new version would, and `sound` one of the recorded sounds. */
+const SOUND = `sounds/${readdirSync(join(root, 'public/sounds')).filter((f) => f.endsWith('.mp3'))[0]}`, FONT = 'fonts/LICENSES.txt', LICENCES = 'licenses.txt';
+const make = (name, mark, sound) => build({
   root, logLevel: 'error', build: { outDir: at(name), emptyOutDir: true },
-  plugins: [{ name: 'mark', transform: (code, id) => (id.endsWith('/src/main.tsx') ? `${code}\nwindow.mark = '${mark}';` : null) }],
+  plugins: [{ name: 'mark', enforce: 'pre', transform: (code, id) => (id.endsWith('/src/main.tsx') ? `${code}\nwindow.mark = '${mark}';` : null), writeBundle: () => { if (sound) appendFileSync(at(`${name}/${SOUND}`), sound); } }],
 });
 await make('one', 'one');
-await make('two', 'two');
+await make('two', 'two', 'louder');
 
 /** A web host with the usual habits (files may be reused for ten minutes, video in pieces) that can be updated, get stuck and go away. */
 const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
@@ -52,7 +53,7 @@ const fresh = async () => {
 const started = (page) => page.getByText('New project').first().waitFor({ timeout: 15000 }).then(() => page.evaluate(() => window.mark), () => 'did not start');
 /** Forgets the browser's own cache, so that only the worker can answer. */
 const forget = async (page) => { const c = await context.newCDPSession(page); await c.send('Network.clearBrowserCache'); await c.detach(); };
-const kept = (page) => page.evaluate(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (n) => [n, (await (await caches.open(n)).keys()).map((r) => r.url.slice(document.baseURI.length))]))));
+const kept = (page) => page.evaluate(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (n) => [n, (await (await caches.open(n)).keys()).map((r) => r.url.slice(document.baseURI.length).replace(/\?.*/, ''))])))); // without the mark of what is in a file
 const list = (all, kind) => Object.entries(all).filter(([n]) => n.startsWith(`kathrika-${kind}`));
 
 /* ---- first visit */
@@ -73,6 +74,12 @@ const runtime = readdirSync(at('one/assets')).filter(large).map((f) => `assets/$
 check(runtime.length === 1 && !list(store, 'build')[0][1].some(large) && !list(store, 'files')[0][1].some(large), 'but not what only captions from speech need', runtime.join());
 check(used.size > 1 && letters().some((r) => !r.worker) && !missing().length, 'fonts of the first visit are kept, also those from before the worker', `${used.size} fonts, ${letters().filter((r) => !r.worker).length} from before${missing().length ? `, missing: ${missing().join(' ')}` : ''}`);
 
+// later somebody chooses another font, hears a sound and opens the licences
+const more = [SOUND, LICENCES, FONT, `fonts/${readdirSync(join(root, 'public/fonts')).find((f) => f.endsWith('.woff2') && !used.has(`fonts/${f}`))}`];
+const had = (l) => page.evaluate((l) => Promise.all(l.map((f) => fetch(`./${f}`).then(async (r) => `${f} ${r.status} ${(await r.arrayBuffer()).byteLength}`, () => `${f} is missing`))), l), sizes = (build, l) => l.map((f) => `${f} 200 ${statSync(at(`${build}/${f}`)).size}`);
+await had(more);
+for (let k = 0; k < 16 && !more.every((f) => list(store, 'files')[0][1].includes(f)); k++) { await page.waitForTimeout(500); store = await kept(page); }
+
 /* ---- no network */
 await stop();
 await forget(page);
@@ -82,6 +89,7 @@ check((await started(page)) === 'one', 'the app opens without a network');
 await page.waitForTimeout(1500);
 check(page.seen.every((r) => r.worker && r.code === 200) && !page.faults.length, 'and nothing it asks for is missing', page.faults.join(' | ') || `${page.seen.length} files`);
 check(await page.evaluate(async (f) => { const m = await import(new URL(f, document.baseURI).href); return Object.keys(m).length > 0; }, scripts.find((f) => f.includes('aac-encoder'))), 'the sound encoder, loaded only for some exports, is there too');
+check(`${await had(more)}` === `${sizes('one', more)}`, 'a font, a sound and the licences are there too, once they have been used', `${await had(more)}`);
 await page.close();
 page = await fresh();
 await page.goto(url + '?from=home');
@@ -93,21 +101,28 @@ host.files = 'two'; host.page = 'one'; // halfway through an update: new files, 
 await page.reload();
 await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update().catch(() => {}); for (let i = 0; r.installing && i < 50; i++) await new Promise((ok) => setTimeout(ok, 100)); });
 check(await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return r.active?.state === 'activated' && !r.waiting && !r.installing; }), 'a half-finished update is not taken over');
-host.page = null;
+host.page = null; // the other half: the new page is there, and its scripts do not come
+host.answer = (path, r) => path.startsWith('assets/') && !existsSync(at(`one/${path}`)) && !!r.writeHead(404).end('not yet');
+const t1 = Date.now();
+await page.reload();
+check((await started(page)) === 'one' && Date.now() - t1 < 5000, 'a new page whose scripts are not to be had does not take the place of the app', `${((Date.now() - t1) / 1000).toFixed(1)} s`);
+host.answer = null;
 await page.reload();
 check((await started(page)) === 'two', 'the new version shows at once, although the old one is kept and still fresh');
+const asked = host.asked.length;
 await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); for (let i = 0; !r.waiting && i < 100; i++) await new Promise((ok) => setTimeout(ok, 100)); });
 await stop();
 await forget(page);
 await page.reload();
-check((await started(page)) === 'one', 'without a network, an open window keeps the version it has in full');
+check((await started(page)) === 'one' && `${await had(more)}` === `${sizes('one', more)}`, 'without a network, an open window keeps the version it has in full');
 await page.close();
 page = await fresh();
 await page.goto(url);
 check((await started(page)) === 'two', 'the next start without a network has the new version');
 const after = await kept(page), gone = scripts.filter((f) => !readdirSync(at('two/assets')).includes(f.slice(7)));
 check(list(after, 'build').length === 1 && gone.length > 0 && gone.every((f) => !list(after, 'build')[0][1].includes(f)), 'the files of the old version are gone', gone.join(' '));
-check(list(after, 'files').length === 1 && list(after, 'files')[0][0] === list(store, 'files')[0][0] && list(after, 'files')[0][1].length >= used.size, 'fonts that did not change are not fetched again');
+const lost = list(store, 'files')[0][1].filter((f) => !list(after, 'files')[0][1].includes(f)), again = host.asked.slice(asked).filter((f) => /^(fonts|sounds)\//.test(f) || f === LICENCES), same = more.slice(1);
+check(`${lost}` === SOUND && !again.length && `${await had(same)}` === `${sizes('two', same)}`, 'of the fonts and sounds only the one that has changed goes, and the others are not fetched again', `gone: ${lost.join(' ')}; asked for: ${again.join(' ') || 'none'}`);
 
 /* ---- a host in trouble */
 await start(port);
@@ -123,6 +138,7 @@ host.answer = null;
 /* ---- video, blobs and sending go past the worker */
 await page.reload();
 await started(page);
+check(`${await had([SOUND])}` === `${sizes('two', [SOUND])}`, 'with a network the changed sound comes in its new form');
 page.seen.length = 0;
 const video = await page.evaluate(async (b64) => {
   const play = async (src) => {

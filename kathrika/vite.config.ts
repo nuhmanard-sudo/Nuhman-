@@ -19,8 +19,8 @@ const offline: Plugin = {
     const mark = (files: string[]) => files.reduce((h, f) => h.update(f).update(readFileSync(join(dir, f))), createHash('sha256')).digest('hex').slice(0, 10);
     // what runs the speech models is 15 MB, and only whoever wants captions from speech needs it: it is kept from first use, like a font
     const scripts = Object.keys(bundle).filter((f) => f.startsWith('assets/') && !RUNTIME.test(f)).sort();
-    const kept = ['manifest.webmanifest', ...Object.keys(bundle).filter((f) => RUNTIME.test(f)), ...['data', 'fonts', 'icons', 'nets', 'sounds', 'speech'].flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => relative(dir, join(f.parentPath, f.name)).replaceAll('\\', '/')).sort())];
-    const line = `const BUILD = 'kathrika-build-${mark(['index.html', ...scripts])}', FILES = 'kathrika-files-${mark(kept)}', SCRIPTS = ${JSON.stringify(scripts)}, KEPT = ${JSON.stringify(kept)};`;
+    const kept = ['manifest.webmanifest', 'licenses.txt', ...Object.keys(bundle).filter((f) => RUNTIME.test(f)), ...['data', 'fonts', 'icons', 'nets', 'sounds', 'speech'].flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => relative(dir, join(f.parentPath, f.name)).replaceAll('\\', '/')).sort())];
+    const line = `const BUILD = 'kathrika-build-${mark(['index.html', ...scripts])}', SCRIPTS = ${JSON.stringify(scripts)}, KEPT = ${JSON.stringify(Object.fromEntries(kept.map((f) => [f, mark([f])])))};`;
     const code = readFileSync(sw, 'utf8').replace(/^const BUILD = .*$/m, () => line);
     if (!code.includes(line)) this.error('sw.js has no "const BUILD = …" line to fill in');
     writeFileSync(sw, code);
