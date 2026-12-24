@@ -43,6 +43,22 @@ describe('what is listened to', () => {
       expect(cues.map((c) => c.text)).toEqual(['word']); expect(cues[0].start).toBeCloseTo(1 + 1.88 + 0.2, 1);
     }
   });
+  it('a voice whose two sides were recorded the wrong way round to each other is not handed over as silence', async () => {
+    // added up, such sides take each other away: the model would get nothing to hear in a piece that was found as speech
+    const p = O.addAudio(newProject(), newAudio('voice', 'voice', 1, 6)), v = voice(6, 2, 4), loud = (sides: Int16Array[]) => {
+      sound.set('voice', finish(sides, SR));
+      let peak = 0;
+      const l = { hear: async (wav: Float32Array) => { for (const x of wav) peak = Math.max(peak, Math.abs(x)); return [{ text: 'word', from: 0.2, to: 0.6, sure: 1 }]; } } as unknown as Listener;
+      return hear(p, l).then(() => peak);
+    };
+    const one = await loud([v]);
+    expect(one).toBeGreaterThan(0.2);
+    expect(await loud([v, v.map((x) => -x)])).toBeCloseTo(one, 2);
+    expect(await loud([v, v.map((x) => Math.round(-0.9 * x))])).toBeCloseTo(one, 2);
+    // and what was right before stays as it was: both sides as one, so a voice beside a silent side at half its strength
+    expect(await loud([v, v])).toBeCloseTo(one, 2);
+    expect(await loud([v, new Int16Array(v.length)])).toBeCloseTo(one / 2, 2);
+  });
   it('two people, each on a side of their own', async () => {
     sound.set('voice', finish([voice(6, 0.5, 2), voice(6, 3.5, 5)], SR));
     const e = ear(), { cues } = await hear(O.addAudio(newProject(), newAudio('voice', 'voice', 0, 6)), e.l);
