@@ -57,6 +57,8 @@ export async function stillOf(m: MediaItem, at: number): Promise<string> {
 export const target = signal<{ x: number; y: number; w: number; h: number } | null>(null);
 
 type Placed = MediaItem | TextItem | StickerItem;
+/** Where an item was left when the thing it followed got lost, and how far from that thing it was by then. */
+let left: { x: number; y: number; dx: number; dy: number } | null = null;
 /** Lets the chosen item move along with whatever is inside the frame, from the line to the item's end. */
 export async function trackSel(resize: boolean) {
   const p = project.peek(), i = selected.peek(), box = target.peek(), from = now();
@@ -69,10 +71,14 @@ export async function trackSel(resize: boolean) {
   const m = 'tf' in i ? null : maskAt(i, from - i.start)!, base = 'tf' in i ? tfAt(i, from - i.start) : m!, s0 = steps[0], old = i.kf ?? {}, path: Partial<Record<KfProp, Keyframe[]>> = {};
   const put = (k: KfProp, f: (s: (typeof steps)[number]) => number) => { path[k] = [...(old[k] ?? []).filter((x) => x.t < from - i.start - 0.01), ...steps.map((s) => ({ t: s.t - i.start, v: f(s) }))]; };
   const grow = (k: number) => (resize ? k / s0.k : 1);
-  put(m ? 'mx' : 'x', (s) => s.x + (base.x - s0.x) * grow(s.k)); put(m ? 'my' : 'y', (s) => s.y + (base.y - s0.y) * grow(s.k));
+  // an item that still waits where the thing got lost keeps the distance it had: the frame was put on the thing again, which has gone on meanwhile
+  const at = (q: { x: number; y: number }) => Math.hypot(base.x - q.x, base.y - q.y) < 1e-6, waits = !!left && !!old[m ? 'mx' : 'x']?.length && at(left) && !at(box);
+  const { dx, dy } = waits ? left! : { dx: base.x - s0.x, dy: base.y - s0.y };
+  put(m ? 'mx' : 'x', (s) => s.x + dx * grow(s.k)); put(m ? 'my' : 'y', (s) => s.y + dy * grow(s.k));
   if (resize && m) { put('mw', (s) => m.w * grow(s.k)); put('mh', (s) => m.h * grow(s.k)); } else if (resize) put('scale', (s) => (base as Transform).scale * grow(s.k));
   edit((q) => patch<Placed>(q, i.id, (x) => followPath(x, path, { x: 0.0025, y: 0.0025, mx: 0.0025, my: 0.0025, scale: 0.01 })));
-  const pl = thePlayer(), last = steps[steps.length - 1];
+  const pl = thePlayer(), last = steps[steps.length - 1], g = grow(last.k);
+  left = r.lost ? { x: last.x + dx * g, y: last.y + dy * g, dx: dx * g, dy: dy * g } : null;
   if (r.lost) { say('track_lost', undefined, 5000); pl?.seek(last.t); target.value = { ...box, x: last.x, y: last.y }; return; }
   panel.value = null;
   say('track_done');
