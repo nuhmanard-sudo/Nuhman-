@@ -46,7 +46,7 @@ export function complete(prefix: string, n = 6): string[] {
 }
 
 /** Not where there are no letters at all, or some that code does not use. */
-const mayBeCode = (text: string) => /[A-Za-z\u00C0-\u00FE]/.test(text) && !/(?![\0-\u00FF])\p{L}/u.test(text);
+export const mayBeCode = (text: string): boolean => /[A-Za-z\u00C0-\u00FE]/.test(text) && !/(?![\0-\u00FF])\p{L}/u.test(text);
 /** Pasted FML / ML-TT code as Malayalam, or null when the text is something else. */
 export const fromPasted = async (text: string): Promise<string | null> => (mayBeCode(text) && looksLikeLegacyText(text, await loadWords()) ? fromLegacyText(text) : null);
 
@@ -58,14 +58,8 @@ const TIMED = /-->|\[\d+:\d+/;
 const oneEnd = (s: string) => s.replace(/\r\n?/g, '\n'); // a field knows only this line end
 const writer = (el: Field, put: Put) => (v: string, c: number, end = c) => { if (el.isConnected) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); } put(v, c, end); };
 
-/**
- * A piece `s` that has just come into a field, at `a`. If it proves to be FML code, which can take until the word list is here, it is exchanged
- * for Malayalam, as long as nobody has changed it. `now` tells the text as it is, also when the field is closed by then; `put` keeps a new one,
- * in which the piece goes up to `end`.
- */
-async function exchange(el: Field, a: number, s: string, now: Now, put: Put): Promise<void> {
-  const ml = TIMED.test(s) ? null : await fromPasted(s);
-  if (!ml) return;
+/** Exchanges the piece of code `s` at `a` for Malayalam, as long as nobody has changed it, and offers the way back. */
+function swapIn(el: Field, a: number, s: string, ml: string, now: Now, put: Put): void {
   const swap = (from: string, to: string) => {
     const v = now() ?? '', l = v.lastIndexOf(from, a), r = v.indexOf(from, a), c = el.selectionEnd ?? 0;
     if (l < 0 && r < 0) return false;
@@ -76,6 +70,16 @@ async function exchange(el: Field, a: number, s: string, now: Now, put: Put): Pr
   };
   if (swap(s, ml)) say('fml_found', { label: t('keep_code'), run: () => void swap(ml, s) });
 }
+/**
+ * A piece `s` that has just come into a field, at `a`. If it proves to be FML code, which can take until the word list is here, it becomes Malayalam.
+ * `now` tells the text as it is, also when the field is closed by then; `put` keeps a new one, in which the piece goes up to `end`.
+ */
+async function exchange(el: Field, a: number, s: string, now: Now, put: Put): Promise<void> {
+  const ml = TIMED.test(s) ? null : await fromPasted(s);
+  if (ml) swapIn(el, a, s, ml, now, put);
+}
+/** Somebody says that all of a field's text is FML code: it was typed letter by letter, or is a word that no list knows. */
+export function readCode(el: Field, now: Now, put: Put): void { const s = now(); if (s) { seal(); swapIn(el, 0, s, fromLegacyText(s), now, put); } }
 
 /** Takes over what is pasted into a field. It stands there at once, and becomes Malayalam if it is FML code. */
 export async function takePaste(e: ClipboardEvent, now: Now, put: Put): Promise<void> {

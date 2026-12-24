@@ -18,8 +18,8 @@ const JOIN: Record<string, string> = {
 };
 const SIGN = /[\u0D3E-\u0D44\u0D46-\u0D48\u0D4A-\u0D4C\u0D57]$/;
 
-/** `type` replaces the last `cut` characters before the caret with `s`, `back` deletes the last one. */
-export function MalayalamKeys({ before, type, back, enter }: { before: string; type(s: string, cut?: number): void; back(): void; enter(): void }) {
+/** `type` replaces the last `cut` characters before the caret with `s`, `word` does so with a whole word and a space, `back` deletes the last one. */
+export function MalayalamKeys({ before, type, word: take, back, enter }: { before: string; type(s: string, cut?: number): void; word(s: string, cut: number): void; back(): void; enter(): void }) {
   const page = useSignal<'main' | 'more' | 'num'>('main'), rep = useRef(0);
   useEffect(() => { void loadWords(); return () => clearTimeout(rep.current); }, []);
   void words.value;
@@ -37,22 +37,22 @@ export function MalayalamKeys({ before, type, back, enter }: { before: string; t
     <div class="kbd" onContextMenu={(e) => e.preventDefault()}>
       <Strip class="kb-s">
         {joins.map((j) => <button type="button" key={'j' + j} class="j" onPointerDown={(e) => e.preventDefault()} onClick={() => { haptic(5); type(j, 1); }}>{j}</button>)}
-        {list.map((w) => <button type="button" key={w} onPointerDown={(e) => e.preventDefault()} onClick={() => { haptic(5); type(w + ' ', word.length); }}>{w}</button>)}
+        {list.map((w) => <button type="button" key={w} onPointerDown={(e) => e.preventDefault()} onClick={() => { haptic(5); take(w, word.length); }}>{w}</button>)}
       </Strip>
       {page.value !== 'num' && <div class="kr">{page.value === 'more' ? <>{VOWELS2.map(v)}{VOWELS.slice(0, 8).map(v)}</> : VOWELS.map(v)}</div>}
       {rows.map((r, n) => (
         <div class="kr" key={n}>
-          {n === rows.length - 1 && page.value !== 'num' && <button type="button" class={`k fn ${page.value === 'more' ? 'on' : ''}`} aria-label="ഖഘ" onPointerDown={hit(() => { page.value = page.value === 'more' ? 'main' : 'more'; })}>{page.value === 'more' ? 'കഗ' : 'ഖഘ'}</button>}
+          {n === rows.length - 1 && page.value !== 'num' && <button type="button" class={`k fn ${page.value === 'more' ? 'on' : ''}`} aria-label={t(page.value === 'more' ? 'key_letters' : 'key_more')} onPointerDown={hit(() => { page.value = page.value === 'more' ? 'main' : 'more'; })}>{page.value === 'more' ? 'കഗ' : 'ഖഘ'}</button>}
           {r.split(' ').map((s) => (s === 'ണ്' ? <>{key('ണ')}{key(VIRAMA, 'vi')}</> : key(s)))}
-          {n === rows.length - 1 && <button type="button" class="k fn" aria-label="⌫" onPointerDown={hold} onPointerUp={free} onPointerLeave={free} onPointerCancel={free}><Icon n="bksp" s={21} /></button>}
+          {n === rows.length - 1 && <button type="button" class="k fn bk" aria-label={t('delete')} onPointerDown={hold} onPointerUp={free} onPointerLeave={free} onPointerCancel={free}><Icon n="bksp" s={21} /></button>}
         </div>
       ))}
       <div class="kr">
-        <button type="button" class="k fn w2" onPointerDown={hit(() => { page.value = page.value === 'num' ? 'main' : 'num'; })}>{page.value === 'num' ? 'കഖ' : '123'}</button>
+        <button type="button" class="k fn w2" aria-label={t(page.value === 'num' ? 'key_letters' : 'key_num')} onPointerDown={hit(() => { page.value = page.value === 'num' ? 'main' : 'num'; })}>{page.value === 'num' ? 'കഖ' : '123'}</button>
         {key('ൻ')}{key('ർ')}
         <button type="button" class="k sp" aria-label={t('space')} onPointerDown={hit(() => type(' '))} />
         {key('ൽ')}{key('ൾ')}{key('.')}
-        <button type="button" class="k fn w2" aria-label="⏎" onPointerDown={hit(enter)}>⏎</button>
+        <button type="button" class="k fn w2" aria-label={t('key_line')} onPointerDown={hit(enter)}>⏎</button>
       </div>
     </div>
   );

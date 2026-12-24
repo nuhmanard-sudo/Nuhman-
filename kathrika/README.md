@@ -37,7 +37,8 @@ Left out on purpose: text to speech and retouching, which need large AI models o
 - The phone's own Malayalam keyboard works, and there is a built-in one. With *Manglish*, `ente keralam` becomes എന്റെ കേരളം.
 - **FML, ML-TT and ML-KV fonts need no converter.** Add the font file, type ordinary Malayalam, and it appears in that font.
 - Text copied from an FML converter is recognised when it is pasted or chosen from the keyboard's own clipboard strip, and turned back into Malayalam: `tIcfw`
-  becomes കേരളം. The *FML text* page goes the other way, for use in other programs.
+  becomes കേരളം. Code that is typed by hand becomes Malayalam with a tap on *FML* beside the keyboards. The *FML text* page goes the other way, for use in
+  other programs.
 - 35 Malayalam fonts are included. All keep joined letters together in animations and karaoke.
 
 ### Other languages

@@ -94,6 +94,8 @@ const FLOWS = {};
 /* ---- cut, write, colour, music, export */
 FLOWS.edit = async () => {
   const u = await phone('edit'), { page, check } = u;
+  // the list of Malayalam words takes its time, as on a slow connection
+  let come; const list = new Promise((r) => { come = r; }); await page.route('**/ml-words.txt', async (r) => { await list; await r.continue(); });
   await u.start(['count.mp4', 'phone.mov']);
   let p = await u.project();
   check(p.main.length === 2 && near(p.main[0].dur, 6, 0.05) && near(p.main[1].dur, 4, 0.05), 'a new project starts with the chosen clips', p.main.map((m) => m.dur.toFixed(2)).join(' '));
@@ -127,16 +129,24 @@ FLOWS.edit = async () => {
   const words = async () => (await u.project()).layers.find((l) => l.kind === 'text')?.text;
   check(await words() === 'കേരളം', 'the built-in keyboard writes Malayalam', await words());
   await u.shot('keyboard');
-  await page.locator('.kbd .k[aria-label="⌫"]').dispatchEvent('pointerdown'); await page.locator('.kbd .k[aria-label="⌫"]').dispatchEvent('pointerup');
+  await page.locator('.kbd .k.bk').dispatchEvent('pointerdown'); await page.locator('.kbd .k.bk').dispatchEvent('pointerup');
   check(await words() === 'കേരള', 'and deletes', await words());
-  const field = page.locator('.sheet textarea'), del = () => page.locator('.kbd .k[aria-label="⌫"]').evaluate((e) => { for (const t of ['pointerdown', 'pointerup']) e.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true })); });
+  const field = page.locator('.sheet textarea'), del = () => page.locator('.kbd .k.bk').evaluate((e) => { for (const t of ['pointerdown', 'pointerup']) e.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true })); });
   await field.click(); await page.keyboard.press('Home'); await u.wait(150);
   const vowel = await page.locator('.kbd .k.v').nth(1).textContent();
   check(vowel === 'ആ', 'its keys follow the caret: in front of the first letter there is nothing for a sign to join', vowel);
   await page.keyboard.press('Control+A'); await page.keyboard.insertText('👍🏽ഒന്ന്\nരണ്ട്\nമൂന്ന്\nനാല്\nഅഞ്ച്\nആറ്\nഏഴ്\nഎട്ട്'); await page.keyboard.press('Control+Home'); await page.keyboard.press('ArrowRight'); await u.wait(150); await del(); await u.wait(150);
   const at = await field.evaluate((e) => ({ line: e.value.split('\n')[0], caret: e.selectionStart, top: e.scrollTop }));
+  const named = await page.locator('.kbd .fn').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
+  check(named.join() === 'More letters,Delete,Numbers and signs,New line', 'its other keys have names that can be read out', named.join());
   check(at.line === 'ഒന്ന്', 'it deletes an emoji whole', JSON.stringify(at)); check(at.caret === 0 && at.top === 0, 'and the field stays at the line that is written in', JSON.stringify(at));
   const wipe = async () => { await page.locator('.sheet textarea').click(); await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await u.wait(120); };
+  await wipe(); await u.tab('Manglish'); await field.click(); await page.keyboard.type('ente keralam ', { delay: 25 }); await u.wait(200); const early = await words();
+  come(); await u.until(async () => !!(await import('/src/ui/malayalam.ts')).words.value, undefined, 20000); await page.keyboard.type('oru ', { delay: 25 }); await u.wait(300);
+  check(early === 'ente keralam ' && await words() === 'എന്റെ കേരളം ഒരു ', 'what was typed before the word list was here becomes Malayalam as well', [early, await words()].join('| '));
+  await u.tab('മലയാളം'); await wipe(); await field.click(); await page.keyboard.insertText('കേ ഓണം'); await field.evaluate((e) => e.setSelectionRange(2, 2)); await u.wait(500);
+  const offer = await page.locator('.kbd .kb-s button:not(.j)').first().textContent(); await page.locator('.kbd .kb-s button:not(.j)').first().click(); await u.wait(150); await key('ക');
+  check(offer.startsWith('കേ') && await words() === `${offer} കഓണം`, 'a word that it offers brings no second space', JSON.stringify(await words()));
   await wipe(); await u.tab('Manglish'); await page.locator('.sheet textarea').click();
   await page.keyboard.type('ente keralam ', { delay: 25 }); await u.wait(500);
   check((await words())?.trim() === 'എന്റെ കേരളം', 'English letters become Malayalam', await words());
@@ -146,6 +156,9 @@ FLOWS.edit = async () => {
   const paste = async (t, typed) => { await field.evaluate((el, [t, typed]) => { const d = new DataTransfer(); d.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); if (typed) { el.setRangeText(typed, el.selectionStart, el.selectionEnd, 'end'); el.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true })); } }, [t, typed]); await u.wait(500); };
   await wipe(); await paste('www.youtube.com');
   check(await words() === 'www.youtube.com', 'but not those that are pasted', await words());
+  await wipe(); await page.keyboard.type("don't oru me@gmail ", { delay: 25 }); await u.wait(200); const mixed = await words(); await wipe(); await page.keyboard.type('ente', { delay: 25 }); await page.keyboard.press('Home'); await page.keyboard.type('oru ', { delay: 25 }); await u.wait(200);
+  check(mixed === "don't ഒരു me@gmail " && await words() === 'ഒരു എന്റെ', "don't and addresses stay, and a word that the caret has left is finished", [mixed, await words()].join('| '));
+  await wipe(); await page.keyboard.type('ente', { delay: 25 }); await paste('!! 2025'); check(await words() === 'എന്റെ!! 2025', 'also one behind which something is pasted', await words());
   await wipe(); await paste('tIcfw FsâtIcfw', ' ente');
   check(await words() === 'കേരളം എന്റെകേരളം എന്റെ', 'and what is typed behind pasted FML code before that is Malayalam does not count as pasted', await words());
   await wipe(); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').click();
@@ -156,6 +169,9 @@ FLOWS.edit = async () => {
   check(/കേരളം/.test(fml ?? ''), 'pasted FML code is recognised', fml);
   await wipe(); await paste('In the end we are the family');
   check(await words() === 'In the end we are the family', 'and English is not taken for it', await words());
+  await wipe(); await page.keyboard.type('HmWw', { delay: 20 }); await u.wait(400); const typed = await words(); await u.press('Change FML code to Malayalam'); await u.wait(200); const read = await words(), then = await page.locator('.kbm .ib').getAttribute('aria-label');
+  await page.locator('.toast button').click(); await u.wait(200);
+  check(typed === 'HmWw' && read === 'ഓണം' && then === 'Copy as FML code' && await words() === 'HmWw', 'code that was typed becomes Malayalam with one tap, and again what it was', [typed, read, then, await words()].join(' | '));
   await wipe(); await page.keyboard.insertText('എന്റെ കേരളം'); await u.wait(200);
   await u.tab('Looks'); await u.wait(700); await page.locator('.sheet .grid .cell').nth(6).click(); await u.wait(300); await u.shot('looks');
   await u.tab('Font'); await u.wait(500); await page.locator('.sheet .fonts .font').nth(5).click(); await u.wait(400); await u.shot('font');

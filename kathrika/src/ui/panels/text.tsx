@@ -21,7 +21,7 @@ import { catOf, lang, nameOf, t } from '../i18n';
 import { MalayalamKeys } from '../keyboard';
 import { addLang, fontsFor, langOf, missing, tabs, writtenIn, type Tab } from '../langs';
 import { Languages } from '../languages';
-import { isCode, loadWords, manglish, pieceOf, takePaste, takePiece, words, wordsIn } from '../malayalam';
+import { isCode, loadWords, manglish, mayBeCode, pieceOf, readCode, takePaste, takePiece, words, wordsIn } from '../malayalam';
 import { busy, edit, panel, prefs, project, say, seal, sel, selected } from '../state';
 import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, star, starred, used, useShelf } from '../shelf';
@@ -55,7 +55,12 @@ const nearest = (f: FontDef, w: number) => weightsOf(f).reduce((a, b) => (Math.a
 
 /* ------------------------------------------------------------------ typing */
 
-const SEP = /([A-Za-z]+)([\s.,!?;:)\]"'\-–…]+)$/;
+/** What may stand behind a word in English letters when it is finished. */
+const SEP = /[\s.,!?;:)\]"'’\-–…]/;
+/** Such words. One with an apostrophe in it, like "don't", is English. */
+const WORDS = /[A-Za-z]+(?:['’][A-Za-z]+)*/g;
+/** The one in front of the caret, which is still being typed. An apostrophe behind it may yet turn out to be in it. */
+const LAST = /([A-Za-z]+(?:['’][A-Za-z]+)*)(['’]?)$/;
 
 /** Rolls a field to the line with its caret. Browsers do that only for what the phone's own keyboard types. */
 function reveal(el: HTMLTextAreaElement) {
@@ -86,51 +91,63 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
     return () => document.removeEventListener('selectionchange', follow);
   }, []);
   // the word being typed is shown in Malayalam on the picture straight away
-  const pending = m === 'manglish' ? /[A-Za-z]+$/.exec(raw.value.slice(0, caret.value))?.[0] ?? '' : '';
+  const last = m === 'manglish' ? LAST.exec(raw.value.slice(0, caret.value)) : null, pending = last && !last[2] ? last[1] : '';
   void words.value;
-  const picks = pending ? manglish(pending, 5) : [];
-  /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. */
-  const typed = (w: string, a: number) => !english.current.has(w) && !kept.current.some(([x, y]) => x < a + w.length && y > a);
+  /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. What stands behind an @ is a name or an address. */
+  const typed = (w: string, a: number) => /^[A-Za-z]+$/.test(w) && raw.peek()[a - 1] !== '@' && !english.current.has(w) && !kept.current.some(([x, y]) => x < a + w.length && y > a);
+  const picks = /^[A-Za-z]+$/.test(pending) ? manglish(pending, 5) : [];
 
   /** `end`: where what is new ends, which is not at the caret when a pasted piece is exchanged later. */
   const note = (v: string, c: number, pasted = false, end = c) => { kept.current = keptIn(kept.current, raw.peek(), v, end, pasted); raw.value = v; caret.value = c; };
   const push = (v: string, c: number, pasted = false, end = c) => {
     note(v, c, pasted, end);
     let shown = v;
-    if (mode.peek() === 'manglish') { const w = /[A-Za-z]+$/.exec(v.slice(0, c))?.[0]; if (w && typed(w, c - w.length)) { const best = manglish(w, 1)[0]; if (best) shown = v.slice(0, c - w.length) + best + v.slice(c); } }
+    if (mode.peek() === 'manglish') { const g = LAST.exec(v.slice(0, c)), a = c - (g?.[0].length ?? 0), best = g && typed(g[1], a) && manglish(g[1], 1)[0]; if (best) shown = v.slice(0, a) + best + g[2] + v.slice(c); }
     sent.current = shown;
     set(shown);
   };
+  /** Every word that was typed becomes Malayalam, but for the one that is still being typed in front of the caret, unless that is done as well. Also those from before the word list was here. */
+  const finish = (all = false) => {
+    const at = caret.peek(), from = all ? at : at - (LAST.exec(raw.peek().slice(0, at))?.[0].length ?? 0);
+    for (const g of [...raw.peek().matchAll(WORDS)].reverse()) {
+      const v = raw.peek(), c = caret.peek(), a = g.index, b = a + g[0].length;
+      if ((a >= from && a < at) || (v[b] && !SEP.test(v[b])) || !typed(g[0], a)) continue;
+      const w = manglish(g[0], 1)[0], end = a + (w?.length ?? 0);
+      if (w) note(v.slice(0, a) + w + v.slice(b), c >= b ? c + end - b : Math.min(c, end), false, end);
+    }
+    const el = ta.current, v = raw.peek(), c = caret.peek();
+    if (el && el.value !== v) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); else caret.value = v.length; }
+  };
   const put = (v: string, c: number) => { const el = ta.current!; el.value = v; el.setSelectionRange(c, c); push(v, c); };
-  /** Inserts at the caret, first removing the selection or `cut` characters before it. */
-  const insert = (s: string, cut = 0) => { const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, from = a === b ? Math.max(0, a - cut) : a; if (document.activeElement !== el) el.focus({ preventScroll: true }); put(el.value.slice(0, from) + s + el.value.slice(b), from + s.length); reveal(el); };
-  const back = () => { const el = ta.current!; insert('', lastUnits(el.value.slice(0, el.selectionStart))); };
+  /** Inserts at the caret, in the place of the selection, of `cut` characters before it and `more` behind it. */
+  const insert = (s: string, cut = 0, more = 0) => { const el = ta.current!, from = Math.max(0, el.selectionStart - cut), to = el.selectionEnd + more; if (document.activeElement !== el) el.focus({ preventScroll: true }); put(el.value.slice(0, from) + s + el.value.slice(to), from + s.length); reveal(el); };
+  const back = () => { const el = ta.current!, a = el.selectionStart; insert('', a === el.selectionEnd ? lastUnits(el.value.slice(0, a)) : 0); };
+  /** A whole word that was offered. The space behind it may be there already. */
+  const offered = (w: string, cut: number) => { const el = ta.current!; insert(w + ' ', cut, el.value[el.selectionEnd] === ' ' ? 1 : 0); };
   // for what comes in one piece and may be FML code
-  const here = () => ta.current?.value ?? now(), given = (v: string, c: number, end: number) => push(v, c, true, end);
+  const here = () => ta.current?.value ?? now(), given = (v: string, c: number, end: number) => { push(v, c, true, end); const el = ta.current; if (el && document.activeElement === el) reveal(el); };
   const input = (e: InputEvent) => {
     const el = e.currentTarget as HTMLTextAreaElement, piece = pieceOf(e, raw.peek());
-    let v = el.value, c = el.selectionStart;
-    note(v, c, /Paste|Drop/.test(e.inputType));
-    if (m === 'manglish' && !e.isComposing && !e.inputType.startsWith('delete') && !isCode(piece)) {
-      const g = SEP.exec(v.slice(0, c)), at = c - (g?.[0].length ?? 0);
-      if (g && typed(g[1], at)) { const w = manglish(g[1], 1)[0]; if (w) { v = v.slice(0, at) + w + g[2] + v.slice(c); c = at + w.length + g[2].length; el.value = v; el.setSelectionRange(c, c); } }
-    }
-    push(v, c);
+    note(el.value, el.selectionStart, /Paste|Drop/.test(e.inputType));
+    if (m === 'manglish' && !e.isComposing && !e.inputType.startsWith('delete') && !isCode(piece)) finish();
+    push(raw.peek(), caret.peek());
     void takePiece(e, piece, here, given);
   };
-  const settle = () => { rest(sent.current); seal(); };
-  const choose = (w: string, plain: boolean) => { if (plain) english.current.add(pending); const el = ta.current!, c = caret.peek(), from = c - pending.length, s = w + ' '; el.focus({ preventScroll: true }); put(raw.peek().slice(0, from) + s + raw.peek().slice(c), from + s.length); };
+  const paste = (e: ClipboardEvent) => { const el = ta.current!; if (m === 'manglish' && el.selectionStart === el.selectionEnd) finish(true); void takePaste(e, here, given); };
+  const settle = () => { if (mode.peek() === 'manglish') { finish(true); if (raw.peek() !== sent.current) push(raw.peek(), caret.peek()); } rest(sent.current); seal(); };
+  const choose = (w: string, plain: boolean) => { if (plain) english.current.add(pending); offered(w, pending.length); };
   const setMode = (v: Mode) => { settle(); mode.value = v; keep('kb', v); const el = ta.current!; el.blur(); setTimeout(() => el.focus({ preventScroll: true }), 30); };
+  const code = !isMalayalam(text) && mayBeCode(text), fml = t(code ? 'read_fml' : 'copy_fml');
   return (
     <div class="wr">
       <textarea ref={ta} class="in ta" rows={rows} value={raw.value} placeholder={hint ?? t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : m === 'ml' || isMalayalam(raw.value) ? 'ml' : undefined} dir={wayOf(raw.value)}
-        onInput={input} onPaste={(e) => void takePaste(e, here, given)} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
+        onInput={input} onPaste={paste} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
       <div class="row kbm">
         <Seg small opts={[['ml', <Two l={t('kb_ml')} s="മ" />, t('kb_ml')], ['manglish', <Two l={t('kb_manglish')} s="ma" />, t('kb_manglish')], ['phone', <Two l={t('kb_phone')} s={<Icon n="keyboard" s={22} />} />, t('kb_phone')]]} value={m} onPick={setMode} />
-        <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(text)} onClick={async () => say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
+        <button type="button" class="ib" aria-label={fml} title={fml} disabled={!code && !isMalayalam(text)} onClick={async () => { if (code) readCode(ta.current!, here, given); else say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed'); }}><b class="fml">FML</b></button>
       </div>
       {m === 'manglish' && <Strip class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 && typed(pending, caret.value - pending.length) ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</Strip>}
-      {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} back={back} enter={() => insert('\n')} />}
+      {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} word={offered} back={back} enter={() => insert('\n')} />}
     </div>
   );
 }
