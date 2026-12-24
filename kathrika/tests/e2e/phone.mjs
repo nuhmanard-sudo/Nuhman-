@@ -233,6 +233,11 @@ FLOWS.backup = async () => {
   // an own sticker, an own font, an own look and an own template
   await u.tool('Stickers'); await u.wait(500); await u.tab('My files'); await u.files(['photo.jpg'], () => page.locator('.sheet .pickbig').first().click()); await u.until((S) => S.project.value.layers.length === 1);
   await u.none(); await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('കേരളം'); await u.tab('Font'); await u.wait(400);
+  // a file that lies in a cloud and cannot be read just now
+  await page.evaluate(() => { const read = Blob.prototype.arrayBuffer; File.prototype.arrayBuffer = function () { return this.name === 'Away.ttf' ? Promise.reject(new DOMException('gone', 'NotReadableError')) : read.call(this); }; });
+  await u.files([{ name: 'Away.ttf', mimeType: 'font/ttf', buffer: font }], () => page.locator('.sheet .fonts button').first().click());
+  const told = await u.until((S) => S.toast.value !== null, undefined, 8000).then(() => u.S((S) => { const l = [String(S.toast.value?.text), S.busy.value]; S.toast.value = null; return l; }), String);
+  check(/Away\.ttf/.test(told[0]) && told[1] === null, 'a font file that cannot be read is told, and nothing stays in the way', JSON.stringify(told));
   await u.files([{ name: 'My font.ttf', mimeType: 'font/ttf', buffer: font }], () => page.locator('.sheet .fonts button').first().click());
   await u.until((S) => S.toast.value !== null, undefined, 30000); await u.wait(500); await u.shot('own-font');
   await u.tab('My fonts').catch(() => {}); await page.locator('.sheet .fonts .font').last().click(); await u.wait(300);

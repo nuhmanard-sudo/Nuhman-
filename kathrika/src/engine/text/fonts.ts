@@ -163,7 +163,7 @@ export async function loadFonts(list: { id: string; weight: number; text?: strin
   await Promise.all(jobs);
 }
 
-/** Registers imported files. Several weights of one family become one entry. */
+/** Registers imported files. Several weights of one family become one entry. Throws when the browser cannot use the file, as when part of it is missing: its text would be drawn in another font. */
 export async function addCustomFont(id: string, name: string, f: Pick<ImportedFont, 'enc' | 'codes' | 'weight' | 'can'>, data: ArrayBuffer): Promise<FontDef> {
   const codes = new Set(f.codes);
   const old = fonts.get(id);
@@ -171,10 +171,11 @@ export async function addCustomFont(id: string, name: string, f: Pick<ImportedFo
     id, name, tag: 'mine', script: f.can.find((s) => s !== 'latin' && s !== 'west') ?? 'latin', can: new Set(f.can), files: {}, custom: true,
     legacy: f.enc === 'unicode' ? undefined : { enc: f.enc, has: (c) => codes.has(c) },
   };
-  const w = String(f.weight);
+  const w = String(f.weight), k = `${id}/${w}`;
   def.files = { ...def.files, [w]: '' };
   fonts.set(id, def);
-  await track(`${id}/${w}`, new FontFace(`k-${id}`, data, { weight: w }));
+  await track(k, new FontFace(`k-${id}`, data, { weight: w }));
+  if (faces.get(k)?.state === 'failed') { removeCustomFont(id); throw new Error('damaged-font'); }
   return def;
 }
 export function removeCustomFont(id: string) {

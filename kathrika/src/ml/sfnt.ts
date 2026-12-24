@@ -4,7 +4,7 @@
  */
 import { unzipSync, unzlibSync } from 'fflate';
 import { writable, type ScriptId } from '@/engine/text/scripts';
-import { legacyCodesOf, puaOf, type LegacyEnc } from './legacy';
+import { codeOf, legacyCodesOf, puaOf, type LegacyEnc } from './legacy';
 
 export interface ImportedFont {
   family: string;
@@ -151,7 +151,9 @@ export function importFont(bytes: Uint8Array, fileName = '', force?: ImportedFon
 
   const malayalam = cmap.uni.has(0x0d15) && cmap.uni.has(0x0d2e), others = writable((c) => cmap.uni.has(c), 0.85).filter((s) => s !== 'ml' && s !== 'latin' && s !== 'west');
   const byCode = new Map<number, number>();
-  for (const [c, g] of cmap.uni) byCode.set(c, g);
+  // fonts out of a zip were once kept as built below instead of as they came: read again as another kind, they need their codes back
+  const built = !!force && [...cmap.uni.keys()].every((c) => codeOf(c) !== c);
+  for (const [c, g] of cmap.uni) byCode.set(built ? codeOf(c) : c, g);
   if (!byCode.size) for (const [c, g] of cmap.sym) byCode.set(c >= 0xf000 && c <= 0xf0ff ? c - 0xf000 : c, g);
   if (!byCode.size) for (const [c, g] of cmap.mac) byCode.set(macToUnicode(c), g);
 
@@ -185,7 +187,7 @@ export function importFont(bytes: Uint8Array, fileName = '', force?: ImportedFon
   const latin: ScriptId[] = byCode.has(0x61) ? ['latin'] : [], can: ScriptId[] = enc === 'unicode' ? [...(malayalam ? ['ml' as const] : []), ...others, ...latin] : ['ml', ...(enc === 'mlb' ? ['latin' as const] : [])];
   const info = { family, weight, italic, enc, unsure, can };
   if (enc === 'unicode') {
-    const data = f.tables.get('OS/2') && cmap.uni.size ? bytes.slice().buffer : build(f, byCode);
+    const data = f.tables.get('OS/2') && cmap.uni.size && !built ? bytes.slice().buffer : build(f, byCode);
     return { ...info, codes: [], data: data as ArrayBuffer };
   }
   const codes = legacyCodesOf(enc).filter(drawn);
@@ -289,13 +291,14 @@ function writeOs2(f: Sfnt, map: Map<number, number>): Uint8Array {
   return out;
 }
 
-export interface FontFileResult { fonts: { name: string; font: ImportedFont }[]; failed: string[] }
+/** `raw`: the bytes of the font's own file, to read it again as another kind. */
+export interface FontFileResult { fonts: { name: string; font: ImportedFont; raw: ArrayBuffer }[]; failed: string[] }
 
 /** Accepts font files and zip packs, which is how FML collections are usually passed around. */
 export function importFontFile(bytes: Uint8Array, name: string): FontFileResult {
   const res: FontFileResult = { fonts: [], failed: [] };
   const one = (b: Uint8Array, n: string) => {
-    try { res.fonts.push({ name: n, font: importFont(b, n) }); } catch { res.failed.push(n.replace(/^.*\//, '')); }
+    try { res.fonts.push({ name: n, font: importFont(b, n), raw: (b.length === b.buffer.byteLength ? b : b.slice()).buffer as ArrayBuffer }); } catch { res.failed.push(n.replace(/^.*\//, '')); }
   };
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const files = unzipSync(bytes, { filter: (f) => /\.(ttf|otf|ttc|woff)$/i.test(f.name) && !f.name.startsWith('__MACOSX') && f.originalSize < 20e6 });

@@ -22,10 +22,11 @@ export function FontsPage() {
       {list.length ? <p class="hint">{t('fonts_hint')}</p> : <div class="nil"><i><Icon n="font" s={36} /></i><b>{t('no_own_fonts')}</b><p>{t('fonts_hint')}</p></div>}
       <button type="button" class="btn pri big" onClick={() => void importFonts()}><Icon n="plus" s={21} />{t('import_font')}</button>
       {list.some((f) => f.unsure) && <p class="hint">{t('font_enc')}</p>}
-      <div class="flist">{list.map((f) => { const d = fonts.get(f.id); return d && (
+      <div class="flist">{list.map((f) => { const d = fonts.get(f.id); return (
         <div key={f.id + f.enc}>
-          <FontCell f={d} on={false} text={d.can.has('ml') ? 'മലയാളം കത്രിക' : d.script === 'latin' || d.script === 'phone' ? f.name : SCRIPTS[d.script].say} onClick={() => {}} />
-          <select class="in" aria-label={t('font_enc')} value={f.enc} onChange={(e) => void retype(f.id, e.currentTarget.value as 'ml').catch(() => say('font_failed'))}><option value="ml">FML / ML-TT</option><option value="mlb">MLB / ML-KV</option><option value="unicode">{t('enc_uni')}</option></select>
+          {!d && <p class="font" style={{ justifyContent: 'center' }}><small>{f.name}</small><small>{t('font_failed')}</small></p> /* damaged, and kept by an earlier version */}
+          {d && <FontCell f={d} on={false} text={d.can.has('ml') ? 'മലയാളം കത്രിക' : d.script === 'latin' || d.script === 'phone' ? f.name : SCRIPTS[d.script].say} onClick={() => {}} />}
+          {d && <select class="in" aria-label={t('font_enc')} value={f.enc} onChange={(e) => void retype(f.id, e.currentTarget.value as 'ml').catch(() => say('font_failed'))}><option value="ml">FML / ML-TT</option><option value="mlb">MLB / ML-KV</option><option value="unicode">{t('enc_uni')}</option></select>}
           <IconBtn n="trash" label={`${t('delete')}: ${f.name}`} onClick={async () => { if (await confirmBox(`${t('delete')}: ${f.name}?`, t('delete'), true)) await dropFont(f.id); }} s={20} />
         </div>
       ); })}</div>

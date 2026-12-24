@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { db } from '@/lib/db';
 import { uid } from '@/engine/model';
-import { addCustomFont, removeCustomFont } from '@/engine/text/fonts';
+import { addCustomFont, fonts, removeCustomFont } from '@/engine/text/fonts';
 import { importFont, importFontFile, type ImportedFont } from '@/ml/sfnt';
 
 export interface MyFont { id: string; name: string; file: string; enc: ImportedFont['enc']; unsure: boolean; codes: number[]; weight: number; can: ImportedFont['can']; data: ArrayBuffer; raw: ArrayBuffer }
@@ -24,19 +24,19 @@ export async function addFontFiles(files: File[], step: (done: number) => void):
   for (const [n, file] of files.entries()) {
     step(n / files.length);
     let r: ReturnType<typeof importFontFile>;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    try { r = importFontFile(bytes, file.name); } catch { failed.push(file.name); continue; }
+    // one that lies in a cloud and not on the phone cannot always be read
+    try { r = importFontFile(new Uint8Array(await file.arrayBuffer()), file.name); } catch { failed.push(file.name); continue; }
     failed.push(...r.failed);
-    for (const { name, font } of r.fonts) {
+    for (const { name, font, raw } of r.fonts) {
       const old = [...myFonts.peek(), ...added].find((f) => f.name === font.family && f.weight === font.weight);
-      if (old) { had.push(old); continue; }
-      const zip = r.fonts.length > 1 || /\.zip$/i.test(file.name);
-      const f: MyFont = { id: uid('my'), name: font.family, file: name, enc: font.enc, unsure: font.unsure, codes: font.codes, weight: font.weight, can: font.can, data: font.data, raw: zip ? font.data : (bytes.buffer as ArrayBuffer) };
+      if (old && fonts.has(old.id)) { had.push(old); continue; }
+      // a damaged file that an earlier version has kept makes way for a good one, also in the texts written with it
+      const f: MyFont = { id: old?.id ?? uid('my'), name: font.family, file: name, enc: font.enc, unsure: font.unsure, codes: font.codes, weight: font.weight, can: font.can, data: font.data, raw };
       try { await addCustomFont(f.id, f.name, f, f.data.slice(0)); added.push(f); await db.put('fonts', f.id, f).catch(() => {}); } catch { failed.push(name.replace(/^.*\//, '')); }
       if (added.length % 8 === 0) await new Promise((ok) => setTimeout(ok));
     }
   }
-  myFonts.value = [...myFonts.peek(), ...added].sort((a, b) => a.name.localeCompare(b.name));
+  myFonts.value = [...myFonts.peek().filter((f) => !added.some((x) => x.id === f.id)), ...added].sort((a, b) => a.name.localeCompare(b.name));
   return { added, failed, had };
 }
 
@@ -46,7 +46,11 @@ export async function retype(id: string, enc: ImportedFont['enc']) {
   if (!f) return;
   const g = importFont(new Uint8Array(f.raw), f.file, enc), n: MyFont = { ...f, enc: g.enc, codes: g.codes, can: g.can, data: g.data, unsure: false };
   removeCustomFont(id);
-  await addCustomFont(id, n.name, n, n.data.slice(0));
+  try { await addCustomFont(id, n.name, n, n.data.slice(0)); } catch (e) { // it stays what it was
+    await addCustomFont(id, f.name, f, f.data.slice(0)).catch(() => {});
+    myFonts.value = [...myFonts.peek()];
+    throw e;
+  }
   await db.put('fonts', id, n).catch(() => {});
   myFonts.value = myFonts.peek().map((x) => (x.id === id ? n : x));
 }
