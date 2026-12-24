@@ -233,7 +233,7 @@ FLOWS.backup = async () => {
   await u.tab('My fonts').catch(() => {}); await page.locator('.sheet .fonts .font').last().click(); await u.wait(300);
   await u.tab('Looks'); await u.tab('My looks'); await page.locator('.sheet .pickbig').first().click(); await page.waitForSelector('.box'); await page.locator('.box input').fill('Mine'); await page.locator('.box .btn.pri').click(); await u.wait(300);
   await u.done();
-  await u.S((S) => import('/src/ui/mine.ts').then((m) => { m.addLooks({ trans: [{ id: 'mine-1', name: 'Love', dur: 0.8, own: { how: 'heart' } }] }); return m.storeLooks(); }));
+  await u.S((S) => import('/src/ui/mine.ts').then((m) => m.addLooks({ trans: [{ id: 'mine-1', name: 'Love', dur: 0.8, own: { how: 'heart' } }] })));
   const before = await u.project();
   await u.back();
   const menu = async (label) => { await page.locator('.draft .ib').first().click(); await u.press(label, page.locator('.menu')); };
@@ -615,16 +615,16 @@ FLOWS.full = async () => {
   await page.evaluate(async () => { const { db } = await import('/src/lib/db.ts'); await db.put('blobs', 'light:old', new Blob(['small copy'])); document.querySelector('.toast')?.remove(); window.full = 'until a file goes'; });
   await rename('Without its small copies'); for (let i = 0; i < 20 && await there() !== 'Without its small copies'; i++) await u.wait(200); // a busy computer needs longer
   check(await there() === 'Without its small copies' && await page.locator(sign).count() === 0 && !/no room/.test(await toast()) && !(await page.evaluate(async () => (await (await import('/src/lib/db.ts')).db.keys('blobs')).includes('light:old'))), 'the app first throws away what it can make anew', `${await there()} | ${await toast()}`);
-  // files that nobody uses any more
-  await page.evaluate(async (b64) => { const { importFile } = await import('/src/engine/media/assets.ts'); await importFile(new File([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))], 'left over.mp4', { type: 'video/mp4' })); window.full = 'until a file goes'; }, readFileSync(c.at('count.mp4')).toString('base64'));
+  // files that nobody uses any more. One that has only just come may be on its way into a project, so this one is made to be some minutes old
+  await page.evaluate(async (b64) => { const { importFile, assets } = await import('/src/engine/media/assets.ts'), a = await importFile(new File([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))], 'left over.mp4', { type: 'video/mp4' })); assets.value = new Map(assets.value).set(a.id, { ...a, created: a.created - 300e3 }); window.full = 'until a file goes'; }, readFileSync(c.at('count.mp4')).toString('base64'));
   await rename('With room again'); await page.locator(sign).click(); await page.waitForSelector('.box'); await u.shot('unused');
   const offer = await page.locator('.box .btn').last().innerText(); await page.locator('.box .btn').last().click();
   check(/^Delete \(2(\.\d)? MB\)$/.test(offer) && await u.count(sign, 0) && await there() === 'With room again' && (await u.project()).main.length === 2, 'and it offers to clear files that no project uses', `${offer} | ${await there()}`);
   await u.back();
   // a backup that does not fit
   const back = await page.evaluate(async () => {
-    const { backup } = await import('/src/ui/parcel.ts'), { openFile } = await import('/src/ui/share.tsx'), { deleteForever, allProjects } = await import('/src/ui/projects.ts'), { assets } = await import('/src/engine/media/assets.ts'), { db, roomRules } = await import('/src/lib/db.ts');
-    const ids = (await allProjects()).map((p) => p.id), zip = await backup(ids, () => {}), says = () => document.querySelector('.toast')?.textContent, soon = () => new Promise((ok) => setTimeout(ok, 300)), now = async () => [(await allProjects()).length, assets.value.size, (await db.keys('blobs')).length].join(), all = [await now()];
+    const { backup } = await import('/src/ui/parcel.ts'), { openFile } = await import('/src/ui/share.tsx'), { deleteForever } = await import('/src/ui/projects.ts'), { assets } = await import('/src/engine/media/assets.ts'), { db, roomRules } = await import('/src/lib/db.ts'), allProjects = () => db.all('projects');
+    const ids = (await allProjects()).map((p) => p.id), { file: zip } = await backup(ids, () => {}), says = () => document.querySelector('.toast')?.textContent, soon = () => new Promise((ok) => setTimeout(ok, 300)), now = async () => [(await allProjects()).length, assets.value.size, (await db.keys('blobs')).length].join(), all = [await now()];
     await deleteForever(ids); all.push(await now());
     window.full = true; await openFile(zip); await soon(); all.push(await now(), says()); window.full = false; // nobody knows how much is free
     roomRules({ giveUp: async () => false, left: async () => 51e6 }); await openFile(zip); await soon(); all.push(await now(), says());
