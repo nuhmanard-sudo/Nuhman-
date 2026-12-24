@@ -48,7 +48,7 @@ const PICTURES = async (times) => {
   const own = await ask(from('assets').getAll()).then((l) => ask(from('blobs').get(l.find((a) => a.kind === 'video').id))); db.close();
   const stills = async (src) => {
     const v = document.createElement('video'), l = []; v.muted = v.playsInline = true; v.preload = 'auto'; v.src = src;
-    await Promise.race([new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error(v.error?.message)); }), wait(20000).then(() => { throw new Error('the video does not open'); })]);
+    await Promise.race([new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error(`the player says: ${v.error?.code} ${v.error?.message}`)); }), wait(20000).then(() => { throw new Error('the video does not open'); })]);
     await Promise.race([v.play().then(() => v.pause(), () => {}), wait(4000)]); // an iPhone draws nothing of a video that has never played
     for (const t of times) {
       await Promise.race([new Promise((ok) => { v.onseeked = ok; v.currentTime = t; }), wait(8000)]); await wait(250);
@@ -84,7 +84,8 @@ const ENCODES = async (w, h, bitrate) => {
       e.configure({ codec, width: w, height: h, bitrate, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' }, ...more });
       for (let i = 0; i < 16 && !says; i++) {
         const f = new VideoFrame(draw(chip, i), { timestamp: i * 33333, alpha: 'discard' });
-        if (i === 9) { const all = new Uint8Array(f.allocationSize()); await f.copyTo(all); let s = 0, n = 0; for (let k = 0; k < all.length; k += 997) { s += all[k]; n++; } bright = Math.round(s / n); }
+        // some browsers cannot hand a picture's points over this way: that is noted, and the encoder is tried all the same
+        if (i === 9) try { const all = new Uint8Array(f.allocationSize()); await f.copyTo(all); let s = 0, n = 0; for (let k = 0; k < all.length; k += 997) { s += all[k]; n++; } bright = Math.round(s / n); } catch (y) { bright = `nothing (${String(y).slice(0, 60)})`; }
         e.encode(f, { keyFrame: !(i % 8) }); f.close(); while (e.encodeQueueSize > 3 && performance.now() - t < 20000) await wait(10);
       }
       await Promise.race([e.flush(), wait(20000).then(() => { throw new Error('no answer'); })]); e.close();
@@ -389,7 +390,7 @@ export async function use(u) {
 
   /** Whether the finished film shows what it should. */
   const right = async (what) => {
-    const l = await u.run(PICTURES, [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]).catch((e) => String(e.message).slice(0, 200)), fine = Array.isArray(l) && l.every((p) => p.apart < 30 && p.apart < p.other);
+    const l = await u.run(PICTURES, [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]).catch((e) => `could not be looked at: ${String(e?.message || e?.stack || e).slice(0, 300)}`), fine = Array.isArray(l) && l.every((p) => p.apart < 30 && p.apart < p.other);
     check(fine, `the pictures in ${what} are right`, Array.isArray(l) ? l.map((p) => `${p.t} s: ${p.apart} apart, ${p.other} from another moment, bright ${p.bright} (the clip ${p.clip}), red, green, blue ${p.rgb}`).join(' | ') : l);
     console.log('     that film:', JSON.stringify(await u.look?.()));
     if (!fine) for (const [how, says] of Object.entries(await u.run(ENCODES, 1080, 1920, 11.8e6).catch((e) => ({ 'the trial': e.message })))) console.log(`     the encoder, ${how}: ${says}`);

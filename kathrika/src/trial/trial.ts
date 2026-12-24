@@ -3,7 +3,7 @@
  * Every phone has chips of its own, so this is how to find out what one of them does differently. What comes out stands in "Report a problem".
  */
 import { signal } from '@preact/signals';
-import { AudioBufferSink, BufferTarget, EncodedAudioPacketSource, EncodedPacketSink, MkvOutputFormat, Mp4OutputFormat, Output, VideoSampleSink, type InputAudioTrack } from 'mediabunny';
+import { AudioBufferSink, BufferTarget, EncodedAudioPacketSource, EncodedPacketSink, MkvOutputFormat, Mp4OutputFormat, Output, VideoSampleSink, type InputAudioTrack, type VideoSample } from 'mediabunny';
 import { SR } from '@/engine/audio/pcm';
 import { estimate, exportProject, type ExportOpts, type Result } from '@/engine/export/export';
 import { letGo } from '@/engine/export/filmFile';
@@ -61,14 +61,24 @@ async function pictures(film: Blob, p: Project, secs: number, on: (done: number)
   const v = await videoIn(openInput(film));
   if (!v) return { id: 'pictures', ok: false, says: '', more: 'the film has no pictures' };
   const l = some(picturesIn(p), 120), want = Math.round(secs * FPS), there = (await v.computePacketStats()).packetCount, c = document.createElement('canvas'), bad: string[] = [];
-  c.width = 64; c.height = 24;
+  // The whole picture, small: its top eighth is the strip that says which picture it is. An iPhone's browser draws nothing when only a part of a film's
+  // picture is asked for, so all of it is drawn, the plain way, as the check of what an encoder wrote does it. A film that lies on its side in its file
+  // is turned here as its mark says
+  c.width = 64; c.height = 192;
   const x = c.getContext('2d', { willReadFrequently: true })!;
+  const drawn = (s: VideoSample) => {
+    const lying = s.rotation % 180 !== 0;
+    x.save();
+    x.translate(32, 96); x.rotate((s.rotation * Math.PI) / 180);
+    x.drawImage(s.toCanvasImageSource(), lying ? -96 : -32, lying ? -32 : -96, lying ? 192 : 64, lying ? 64 : 192);
+    x.restore();
+  };
   let k = 0, right = 0, beside = 0, far = 0;
   for await (const s of steadily(30000, new VideoSampleSink(v).samplesAtTimestamps(l.map((m) => (m.i + 0.5) / FPS)), 'the video decoder')) {
     if (stop.aborted) { s?.close(); throw new Cancelled(); }
     const m = l[k++];
     if (!s) { bad.push(`none at ${(m.i / FPS).toFixed(2)} s`); continue; }
-    s.draw(x, 0, 0, s.displayWidth, s.displayHeight / 8, 0, 0, 64, 24); s.close();
+    drawn(s); s.close();
     const { n, tones } = strip(x.getImageData(0, 0, 64, 24).data);
     if (n !== null && Math.abs(n - m.want) <= 1) { right++; if (n !== m.want) beside++; } else bad.push(`${n ?? 'something else'} instead of ${m.want} at ${(m.i / FPS).toFixed(2)} s`);
     if (m.plain && n !== null) far = Math.max(far, offBy(tones));
