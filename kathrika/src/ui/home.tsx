@@ -67,7 +67,7 @@ export function Home() {
         {!!q && !list.length && <p class="hint">{t('none_found')}</p>}
         <div class="drafts">{list.map((d) => (
           <div class="draft" key={d.id}>
-            <button type="button" class={`dr-o ${many?.includes(d.id) ? 'on' : ''}`} aria-pressed={many ? many.includes(d.id) : undefined} onClick={() => tap(d)}><Shot d={d} />{many && <i class="dr-c">{many.includes(d.id) && <Icon n="check" s={16} w={2.6} />}</i>}<b>{d.name || t('untitled')}</b><small>{day(d.updated)}</small></button>
+            <button type="button" class={`dr-o ${many?.includes(d.id) ? 'on' : ''}`} aria-pressed={many ? many.includes(d.id) : undefined} onClick={() => tap(d)}><Shot d={d} />{many && <i class="dr-c">{many.includes(d.id) && <Icon n="check" s={16} w={2.6} />}</i>}<b dir="auto">{d.name || t('untitled')}</b><small>{day(d.updated)}</small></button>
             {!many && <button type="button" class="ib" aria-label={`${t('more')}: ${d.name}`} aria-expanded={menu.value === d.id} onClick={() => { menu.value = menu.value === d.id ? null : d.id; }}><Icon n="more" s={20} /></button>}
             {menu.value === d.id && (
               <div class="menu">
@@ -81,7 +81,7 @@ export function Home() {
         {!!binned.value.length && !many && (
           <div class="bin">
             <button type="button" class="tx" aria-expanded={bin.value} onClick={() => { bin.value = !bin.peek(); }}><Icon n="trash" s={17} />{t('bin')} ({binned.value.length})</button>
-            {bin.value && <><p class="hint">{t('bin_hint')}</p>{binned.value.map((d) => <div class="bin-i" key={d.id}><Shot d={d} /><span><b>{d.name || t('untitled')}</b><small>{Math.max(1, Math.ceil(BIN_DAYS - (Date.now() - d.trash!) / 864e5))} {t('days_left')}</small></span><button type="button" class="pill" onClick={() => void unbin([d.id])}><Icon n="undo" s={17} />{t('bring_back')}</button><button type="button" class="ib" aria-label={`${t('delete')}: ${d.name}`} onClick={async () => { if (await confirmBox(t('confirm_delete'), t('delete'), true)) await deleteForever([d.id]); }}><Icon n="close" s={19} /></button></div>)}</>}
+            {bin.value && <><p class="hint">{t('bin_hint')}</p>{binned.value.map((d) => <div class="bin-i" key={d.id}><Shot d={d} /><span><b dir="auto">{d.name || t('untitled')}</b><small>{Math.max(1, Math.ceil(BIN_DAYS - (Date.now() - d.trash!) / 864e5))} {t('days_left')}</small></span><button type="button" class="pill" onClick={() => void unbin([d.id])}><Icon n="undo" s={17} />{t('bring_back')}</button><button type="button" class="ib" aria-label={`${t('delete')}: ${d.name}`} onClick={async () => { if (await confirmBox(t('confirm_delete'), t('delete'), true)) await deleteForever([d.id]); }}><Icon n="close" s={19} /></button></div>)}</>}
           </div>
         )}
       </section>

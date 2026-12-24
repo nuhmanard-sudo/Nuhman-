@@ -122,7 +122,7 @@ const HEAR = () => {
 /** In the page: keeps from now on what the clock shows while it plays. On a slow machine the tap itself can take longer than the film, so this begins before it. */
 const TIMEKEEPER = () => {
   const l = (window.clockwork = []), t0 = performance.now();
-  const f = () => { if (document.querySelector('.tp .play[aria-label="pause"]')) l.push([performance.now(), document.querySelector('.tm b').textContent]); if (performance.now() - t0 < 120000) requestAnimationFrame(f); };
+  const f = () => { if (document.querySelector('.tp .play[aria-label="Pause"]')) l.push([performance.now(), document.querySelector('.tm b').textContent]); if (performance.now() - t0 < 120000) requestAnimationFrame(f); };
   requestAnimationFrame(f);
 };
 /** In the page: how many pictures a second were drawn while it played, and whether the clock ran. */
@@ -459,7 +459,7 @@ export async function use(u) {
     const play = await u.run(PLAYED);
     await u.shot('playing');
     check(play.from !== play.to, 'it plays', `${play.from} to ${play.to}, ${play.pictures} pictures a second`);
-    if (await u.run(there, '.tp .play[aria-label="pause"]')) await u.tap('.tp .play');
+    if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
   });
 
   /** Whether the finished film shows what it should. */

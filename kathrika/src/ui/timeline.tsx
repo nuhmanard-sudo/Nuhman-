@@ -5,7 +5,7 @@ import { clamp, duration, srcTime, timeOf, transDur, type AnyItem, type AudioIte
 import { find, groupOf, keyTimes, members, move, moveAll, moveKey, patch, reorder, trim, valueAt, type Group } from '@/engine/ops';
 import { assetOf, bitmapOf, builtinSounds, stripOf, stripVersion } from '@/engine/media/assets';
 import { pcmNow, pcmVersion, repeats } from '@/engine/audio/pcm';
-import { filterById, fxById, stickerById } from '@/data';
+import { filterById, fxById, sceneById, stickerById } from '@/data';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
@@ -120,7 +120,7 @@ function Ruler({ k, pad, total, p }: { k: number; pad: number; total: number; p:
 
 /** A marker: tap to go there, tap again to change it. */
 function Flag({ m, x }: { m: { t: number; c: string; name?: string }; x: number }) {
-  return <button type="button" class="mkr" aria-label={`${t('marker')} ${clock(m.t)}`} style={{ left: x, color: m.c }} onClick={(e) => { e.stopPropagation(); if (performance.now() - dragged < 150) return; const pl = thePlayer(); if (pl && Math.abs(now() - m.t) > 0.03) pl.seek(m.t + 1e-4); else { chooseNone(); panel.value = { id: 'markers' }; } }}><i />{m.name && <span>{m.name}</span>}</button>;
+  return <button type="button" class="mkr" aria-label={`${t('marker')} ${clock(m.t)}`} style={{ left: x, color: m.c }} onClick={(e) => { e.stopPropagation(); if (performance.now() - dragged < 150) return; const pl = thePlayer(); if (pl && Math.abs(now() - m.t) > 0.03) pl.seek(m.t + 1e-4); else { chooseNone(); panel.value = { id: 'markers' }; } }}><i />{m.name && <span dir="auto">{m.name}</span>}</button>;
 }
 
 /** Beat marks of the music, drawn across the clips so cuts can be lined up. */
@@ -263,9 +263,10 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
       pl?.seek(side === 'l' ? it.start + 0.001 : it.start + it.dur - 0.5 / base.fps);
     }, () => { const n = slide && still(i.id); finish(n ? n.start + 0.001 : undefined); }, !slide);
   };
+  // Its body is what a screen reader finds and names. It must not take the focus (`tabIndex`): a phone gives a finger to the nearest thing that does, and the handles and keyframes would hardly get one
   return (
     <div class={`it k-${i.kind} ${main ? 'm' : ''} ${on || many ? 'on' : ''} ${moving ? 'mv' : ''} ${w < 26 ? 'thin' : ''} ${i.off ? 'off' : ''}`} style={{ left: x, top: y, width: w, height: h }} onClick={pick} onPointerDown={press} onContextMenu={(e) => e.preventDefault()}>
-      <div class={`it-b ${waves(i) ? 'wv' : ''}`}><Body i={i} w={w} h={h} x={pad + i.start * k} /><Motion i={i} w={w} k={k} a={a - pad - i.start * k} b={b - pad - i.start * k} keys={!on} />{i.kind === 'media' && <CutBar id={i.id} />}</div>
+      <div class={`it-b ${waves(i) ? 'wv' : ''}`} role="button" aria-pressed={on || many} aria-label={spoken(i, main)}><Body i={i} w={w} h={h} x={pad + i.start * k} /><Motion i={i} w={w} k={k} a={a - pad - i.start * k} b={b - pad - i.start * k} keys={!on} />{i.kind === 'media' && <CutBar id={i.id} />}</div>
       {(i.off || i.lock || i.group) && <span class="st">{i.group && <Icon n="group" s={12} />}{i.lock && <Icon n="lock" s={12} />}{i.off && <Icon n="eyeoff" s={12} />}</span>}
       {on && !lift.value && !i.lock && <><i class="h l" onPointerDown={edge('l')} /><i class="h r" onPointerDown={edge('r')} /><Keys i={i} c={c} /></>}
       {on && <span class="len">{i.dur.toFixed(1)}s</span>}
@@ -292,15 +293,30 @@ function Keys({ i, c }: { i: AnyItem; c: Ctx }) {
 
 /* ------------------------------------------------------------------ what an item looks like */
 
+/** What is written on an item. A clip has only pictures on it: for that one, what kind they are. */
+function called(i: AnyItem): string {
+  switch (i.kind) {
+    case 'media': { const s = i.asset.startsWith('scene:') && sceneById(i.asset.slice(6).split('?')[0]); return i.sub ? t(i.sub.collage ? 'split_screen' : 'in_combined') : s ? nameOf(s) : t(i.asset.startsWith('color:') ? 'color' : assetOf(i.asset)?.kind === 'video' ? 'as_video' : 'as_photo'); }
+    case 'text': return i.text.replace(/\n/g, ' ');
+    case 'sticker': return i.art ? t('draw') : nameOf(stickerById(i.sticker) ?? { name: '' });
+    case 'fx': return nameOf(fxById(i.fx.id) ?? { name: '' });
+    case 'adjust': return i.filter ? nameOf(filterById(i.filter.id) ?? { name: '' }) : t('adjust');
+    case 'audio': return nameOf(builtinSounds.get(i.asset) ?? { name: i.name });
+  }
+}
+const KINDS = { media: 'overlay', text: 'text', sticker: 'sticker', fx: 'effects', adjust: 'adjust', audio: 'sound' } as const;
+/** The same for somebody who hears the screen instead of seeing it, with what others see from its row, its icon and its place. */
+export const spoken = (i: AnyItem, main?: boolean) => `${[main ? '' : t(KINDS[i.kind]), called(i)].filter((x, n, l) => x && l.indexOf(x) === n).join(': ')}, ${t('at_for').replace('{at}', clock(i.start)).replace('{n}', i.dur.toFixed(1))}`;
+
 function Body({ i, w, h, x }: { i: AnyItem; w: number; h: number; x: number }) {
   const more = i.kind !== 'media' && <Signs i={i} room={w - 64} />; // some of the name stays
   switch (i.kind) {
     case 'media': return <><Film i={i} w={w} h={h} x={x} /><span class="tag"><Signs i={i} room={w - 12} /></span></>;
-    case 'text': return <span class="cap"><Icon n="text" s={14} />{more}<bdi>{i.text.replace(/\n/g, ' ')}</bdi></span>;
-    case 'sticker': return i.art ? <span class="cap"><Icon n="brush" s={14} />{more}{t('draw')}</span> : <span class="cap"><StickerThumb id={i.sticker} s={24} text={i.text} color={i.color} />{more}{nameOf(stickerById(i.sticker) ?? { name: '' })}</span>;
-    case 'fx': return <span class="cap"><Icon n="fx" s={14} />{more}{nameOf(fxById(i.fx.id) ?? { name: '' })}</span>;
-    case 'adjust': return <span class="cap"><Icon n={i.filter ? 'filter' : 'adjust'} s={14} />{more}{i.filter ? nameOf(filterById(i.filter.id) ?? { name: '' }) : t('adjust')}</span>;
-    case 'audio': return <><Wave i={i} w={w} h={h} x={x} /><span class="cap">{i.asset.startsWith('sfx:') ? null : <Icon n="music" s={13} />}{more}{nameOf(builtinSounds.get(i.asset) ?? { name: i.name })}</span></>;
+    case 'text': return <span class="cap"><Icon n="text" s={14} />{more}<bdi>{called(i)}</bdi></span>;
+    case 'sticker': return <span class="cap">{i.art ? <Icon n="brush" s={14} /> : <StickerThumb id={i.sticker} s={24} text={i.text} color={i.color} />}{more}{called(i)}</span>;
+    case 'fx': return <span class="cap"><Icon n="fx" s={14} />{more}{called(i)}</span>;
+    case 'adjust': return <span class="cap"><Icon n={i.filter ? 'filter' : 'adjust'} s={14} />{more}{called(i)}</span>;
+    case 'audio': return <><Wave i={i} w={w} h={h} x={x} /><span class="cap">{i.asset.startsWith('sfx:') ? null : <Icon n="music" s={13} />}{more}<bdi>{called(i)}</bdi></span></>;
   }
 }
 

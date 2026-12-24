@@ -22,7 +22,7 @@ export function Layers() {
     <div class="lys">
       <Strip class="lys-s" show={sel.value ?? undefined}>
         {list.map((i) => <button type="button" key={i.id} class={`ly ${sel.value === i.id ? 'on' : ''} ${i.off ? 'off' : ''}`} aria-label={labelOf(i) || t(i.kind === 'media' ? 'as_photo' : i.kind === 'fx' ? 'effects' : 'sticker')} aria-pressed={sel.value === i.id} onClick={() => { sel.value = sel.peek() === i.id ? null : i.id; }}>
-          <span><Picture i={i} />{(i.off || i.lock) && <em><Icon n={i.off ? 'eyeoff' : 'lock'} s={12} /></em>}</span>{i.kind === 'text' && <b>{i.text.split('\n')[0]}</b>}
+          <span><Picture i={i} />{(i.off || i.lock) && <em><Icon n={i.off ? 'eyeoff' : 'lock'} s={12} /></em>}</span>{i.kind === 'text' && <b dir="auto">{i.text.split('\n')[0]}</b>}
         </button>)}
         <button type="button" class="ly add" aria-label={t('add_clip')} onClick={() => addMediaFlow('over')}><span><Icon n="plus" s={22} /></span></button>
       </Strip>

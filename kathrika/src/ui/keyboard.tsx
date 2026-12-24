@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { isConsonant, VIRAMA } from '@/ml/script';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
+import { t } from './i18n';
 import { complete, loadWords, words } from './malayalam';
 import { Strip } from './widgets';
 
@@ -49,7 +50,7 @@ export function MalayalamKeys({ before, type, back, enter }: { before: string; t
       <div class="kr">
         <button type="button" class="k fn w2" onPointerDown={hit(() => { page.value = page.value === 'num' ? 'main' : 'num'; })}>{page.value === 'num' ? 'കഖ' : '123'}</button>
         {key('ൻ')}{key('ർ')}
-        <button type="button" class="k sp" aria-label="space" onPointerDown={hit(() => type(' '))} />
+        <button type="button" class="k sp" aria-label={t('space')} onPointerDown={hit(() => type(' '))} />
         {key('ൽ')}{key('ൾ')}{key('.')}
         <button type="button" class="k fn w2" aria-label="⏎" onPointerDown={hit(enter)}>⏎</button>
       </div>

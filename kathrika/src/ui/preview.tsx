@@ -48,7 +48,7 @@ export function Preview() {
   return (
     <div class="pv" ref={box}>
       <div class="pv-c" ref={hold} style={p ? { width: Math.round(p.w * k), height: Math.round(p.h * k) } : undefined}>
-        {p && !view.value && (full.value ? <button type="button" class="touch" aria-label={p.photo ? t('back') : pl!.playing.value ? 'pause' : 'play'} onClick={() => { if (p.photo) full.value = false; else pl!.toggle(); }} /> : <><Touch k={k} /><Guides p={p} /></>)}
+        {p && !view.value && (full.value ? <button type="button" class="touch" aria-label={t(p.photo ? 'back' : pl!.playing.value ? 'pause' : 'play')} onClick={() => { if (p.photo) full.value = false; else pl!.toggle(); }} /> : <><Touch k={k} /><Guides p={p} /></>)}
         {p && !view.value && panel.value?.id === 'draw' && !pick.value && <DrawPad k={k} p={p} />}
         {p && !view.value && panel.value?.id === 'cutout' && !pick.value && <CutPad k={k} p={p} />}
         {p && !view.value && panel.value?.id === 'track' && target.value && <Target w={p.w * k} h={p.h * k} />}

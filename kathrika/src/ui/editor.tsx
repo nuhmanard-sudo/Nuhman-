@@ -96,7 +96,7 @@ export function Editor() {
         <IconBtn n="back" label={t('back')} onClick={() => { if (inside) leave(); else void closeProject(); }} />
         <IconBtn n="undo" label={t('undo')} off={!canUndo.value} onClick={undo} />
         <IconBtn n="redo" label={t('redo')} off={!canRedo.value} onClick={redo} />
-        {inside ? <b class="title lv">{t(inside.what)}</b> : <button type="button" class="title" onClick={async () => { const v = await promptBox(t('name'), p.name, t('save')); if (v !== null) edit((q) => ({ ...q, name: v.trim() })); }}>{p.name || t('untitled')}</button>}
+        {inside ? <b class="title lv">{t(inside.what)}</b> : <button type="button" class="title" dir="auto" onClick={async () => { const v = await promptBox(t('name'), p.name, t('save')); if (v !== null) edit((q) => ({ ...q, name: v.trim() })); }}>{p.name || t('untitled')}</button>}
         <Unkept />
         {inside ? <button type="button" class="btn acc" onClick={leave}>{t('done')}</button> : <button type="button" class="btn pri" onClick={() => { pl.pause(); if (!duration(p)) return say('nothing_export'); panel.value = null; exporting.value = true; }}>{t('export')}</button>}
       </header>
@@ -123,7 +123,7 @@ function Transport() {
     <div class="tp">
       <button type="button" class="tm" aria-label={t('goto_time')} onClick={() => void goToTime()}><b>{clock(time)}</b><span>/ {clock(end)}</span>{pl.loading.value && <i class="spin" title={t('preparing_sound')} />}</button>
       <span class="tp-c">
-        <Step d={-1} /><button type="button" class="ib play" aria-label={on ? 'pause' : 'play'} onClick={() => { haptic(8); pl.toggle(); }} disabled={!end}><Icon n={on ? 'pause' : 'play'} s={26} /></button><Step d={1} />
+        <Step d={-1} /><button type="button" class="ib play" aria-label={t(on ? 'pause' : 'play')} onClick={() => { haptic(8); pl.toggle(); }} disabled={!end}><Icon n={on ? 'pause' : 'play'} s={26} /></button><Step d={1} />
       </span>
       <span class="tp-r">
         {keyed && <IconBtn n={at !== undefined ? 'keydel' : 'keyadd'} label={t('keyframe')} on={at !== undefined} onClick={keyHere} s={23} />}
