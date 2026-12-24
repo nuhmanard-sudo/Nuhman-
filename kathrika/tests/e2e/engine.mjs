@@ -95,6 +95,26 @@ for (const [short, name] of [[1440, '2K'], [2160, '4K']]) {
   const { f, ms, v } = await large(short), w = short * 16 / 9;
   check(v.codec_name === 'h264' && v.width === w && v.height === short && +v.nb_read_frames === 6 && readBits(rgb(f, 0.001, w, short), w, short, 3) === 60, `${name} export`, `${v.width}x${v.height} ${v.codec_name}, ${v.nb_read_frames} frames, ${Math.round(ms / 6)} ms each`);
 }
+// Where a phone's encoder chip takes upright pictures only lying on their side, the film is written so, with a mark by which players turn it: as a phone's
+// camera writes an upright video. Here it is asked for by hand. To whoever plays it, it has to be the same film: ffmpeg turns it by that mark
+const lying = await large(720, { side: true }), mark = lying.v.side_data_list?.find((x) => x.rotation !== undefined)?.rotation, counted = readBits(rgb(lying.f, 0.001, 1280, 720), 1280, 720, 3);
+check(lying.v.codec_name === 'h264' && lying.v.width === 720 && lying.v.height === 1280 && Math.abs(mark) === 90 && +lying.v.nb_read_frames === 6 && counted === 60, 'a film written on its side plays upright, with the right pictures', `${lying.v.width}x${lying.v.height} in the file, to be turned by ${mark}, ${lying.v.nb_read_frames} frames, the first counts ${counted}`);
+const side = await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'video', short: 480, fps: 30, quality: 'normal', from: 1, to: 1.5, side: true }, () => {}, new AbortController().signal); return { way: r.way, w: r.w, h: r.h, pace: r.pace }; });
+check(/, on its side/.test(side.way.split(' (before that')[0]) && side.w === 854 && side.h === 480, 'and the app says so, and knows its size as it is shown', JSON.stringify(side).slice(0, 200));
+// A chip that says no to the film as it is and yes to its pictures on their side, and then does not take them: this machine has no encoder chip at all, so
+// whatever is asked of one alone fails. The film is made as it always was, and says what was tried before
+await page.evaluate(() => { const V = VideoEncoder, ask = V.isConfigSupported.bind(V); window.ASK0 = V.isConfigSupported; V.isConfigSupported = async (c) => (c.hardwareAcceleration === 'prefer-hardware' ? { supported: c.height > c.width, config: c } : ask(c)); });
+const lied = await page.evaluate(async () => { const r = await K.exp.exportProject(P, { kind: 'video', short: 480, fps: 30, quality: 'normal', from: 1, to: 1.5, mbps: 1.37 }, () => {}, new AbortController().signal); return { way: r.way, b: await K.b64(r.blob), ext: r.ext, pace: r.pace }; });
+await page.evaluate(() => { VideoEncoder.isConfigSupported = window.ASK0; });
+const liedAt = await save(lied.b, `lied.${lied.ext}`), liedV = JSON.parse(probe(liedAt, '-show_streams', '-count_frames')).streams.find((x) => x.codec_type === 'video');
+check(/^[^(]*\(before that [^)]*on its side for the chip: /.test(lied.way) && !/on its side/.test(lied.way.split(' (before that')[0]) && liedV.width === 854 && liedV.height === 480 && !liedV.side_data_list?.some((x) => x.rotation) && +liedV.nb_read_frames === 15 && readBits(rgb(liedAt, 0.001, 1280, 720), 1280, 720, 3) === 60 && /encoder chip for this size: no, but for pictures on their side/.test(lied.pace), 'a chip that takes pictures on their side only in words leaves the film as it was', `${lied.way.slice(0, 260)}; ${liedV.width}x${liedV.height}, ${liedV.nb_read_frames} frames; ${lied.pace.split('; ').find((x) => x.startsWith('encoder chip'))}`);
+// A phone that has no encoder for the film as it is, only a chip that says yes to its pictures on their side and then does not take them. Before films could
+// lie on their side such a phone had no way at all, and the film was recorded while it played. That is what becomes of it now as well
+await page.evaluate(() => { const V = VideoEncoder; window.ASK3 = V.isConfigSupported; V.isConfigSupported = async (c) => ({ supported: c.hardwareAcceleration === 'prefer-hardware' && c.height > c.width, config: c }); });
+const taped = await page.evaluate(async () => { try { const r = await K.exp.exportProject(P, { kind: 'video', short: 480, fps: 30, quality: 'normal', from: 1, to: 2.5, mbps: 1.91 }, () => {}, new AbortController().signal); return { way: r.way ?? null, b: await K.b64(r.blob), ext: r.ext, w: r.w, h: r.h }; } catch (e) { return { error: String(e?.message ?? e) }; } });
+await page.evaluate(() => { VideoEncoder.isConfigSupported = window.ASK3; });
+const tapedV = taped.error ? null : JSON.parse(probe(await save(taped.b, `taped.${taped.ext}`), '-show_streams')).streams.find((x) => x.codec_type === 'video');
+check(!taped.error && taped.way === null && tapedV?.width === 854 && tapedV?.height === 480, 'where only a chip for pictures on their side is there, and it does not take them, the film is recorded while it plays, as before', taped.error ?? `${tapedV?.codec_name} ${tapedV?.width}x${tapedV?.height} in a ${taped.ext}`);
 // many Android phones offer H.264 in its Baseline profile only, and some say yes to one that then does not start
 await page.evaluate(() => { const V = VideoEncoder, ask = V.isConfigSupported.bind(V); window.ASK = V.isConfigSupported; V.isConfigSupported = async (config) => (/^avc1\.(64|4d)/.test(config.codec) ? { supported: false, config } : ask(config)); });
 const plain = await large(480, { fps: 24 });
@@ -140,6 +160,29 @@ const torn = await under('torn', '(n, e) => (n === 45 || n === 60 ? e.take() : u
 check(whole(torn, same.worst - 6) && torn.encoders === 3, 'an encoder that is taken away twice is replaced, and no picture is missing, doubled or wrong', tell(torn));
 const dark = await under('dark', "(n) => { if (n === 70) X.gl.getExtension('WEBGL_lose_context').loseContext(); }");
 check(whole(dark, same.worst - 6), 'the same when the graphics chip is gone for a moment', tell(dark));
+// A phone whose encoder chip takes films only with the bits kept constant, and whose encoder program takes every wording: the chip is asked first, in its
+// own wording. Here that chip says yes, takes the pictures and never gives one back. The program made this phone's films until now, and it has to get its
+// turn: the silence of the chip is not its own
+const stuck = await under('stuck', "(n, e) => { if (e.cfg?.bitrateMode !== 'constant') return undefined; e.held = (e.held ?? 0) + 1; if (e.held === 1) Object.defineProperty(e, 'encodeQueueSize', { get: () => e.held }); return 'gone'; }", { mbps: 2.71 }, () => {
+  const V = VideoEncoder, ask = V.isConfigSupported.bind(V);
+  window.ASK1 = V.isConfigSupported; window.START1 = V.prototype.configure;
+  V.isConfigSupported = async (c) => (c.hardwareAcceleration === 'prefer-hardware' ? { supported: c.bitrateMode === 'constant', config: c } : ask(c));
+  V.prototype.configure = function (c) { this.cfg = c; return window.START1.call(this, c); };
+});
+await page.evaluate(() => { VideoEncoder.isConfigSupported = window.ASK1; VideoEncoder.prototype.configure = window.START1; });
+check(whole(stuck, same.worst - 8) && stuck.ext === 'mp4' && /^avc \(before that avc \(constant\): [^;]*no answer[^;)]*\)$/.test(stuck.way ?? ''), "a chip that takes the pictures and never answers does not keep the encoder program from its turn", `${tell(stuck)}; ${stuck.ext}; ${(stuck.way ?? '').slice(0, 220)}`);
+// the same while a film is written with its pictures on their side: the new drawer has to lay them on their side again
+const LOSE = "(n) => { if (n === 70) X.gl.getExtension('WEBGL_lose_context').loseContext(); }";
+const darkSide = await under('dark-side', LOSE, { side: true });
+check(whole(darkSide, same.worst - 6) && /on its side.*begun anew/.test((darkSide.way ?? '').split(' (before that')[0]), 'and when it is gone for a moment while a film is written on its side', `${tell(darkSide)}; ${darkSide.way ?? ''}`);
+// A chip that is gone before the first picture, when the canvas is made: that is no canvas that came out too small, which would end the film at once.
+// The first drawer of the film loses its chip as it is made, upright and on its side
+const fromStart = () => { const G0 = (window.G0 = HTMLCanvasElement.prototype.getContext); let done = false; HTMLCanvasElement.prototype.getContext = function (...a) { const x = G0.apply(this, a); if (a[0] === 'webgl2' && x && !done) { done = true; x.getExtension('WEBGL_lose_context').loseContext(); } return x; }; };
+for (const [name, o] of [['upright', {}], ['on its side', { side: true }]]) {
+  const r = await under(`dark-start-${o.side ? 'side' : 'up'}`, '() => {}', o, fromStart);
+  await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = window.G0; });
+  check(whole(r, same.worst - 6) && /begun anew/.test(r.way ?? '') && !!o.side === /on its side/.test((r.way ?? '').split(' (before that')[0]), `and when it is gone before the first picture of a film written ${name}`, `${tell(r)}; ${r.way ?? ''}`);
+}
 const cdp = await browser.newBrowserCDPSession();
 await page.exposeFunction('crash', () => cdp.send('Browser.crashGpuProcess').catch((e) => String(e)));
 const crashed = await under('crashed', '(n) => { if (n === 65) void window.crash(); }');

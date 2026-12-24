@@ -21,7 +21,7 @@ import { Reel, Unlike } from './reel';
 import { inMp4, named, onChip, track, waysFor, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
-export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean }
+export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean; /** For trying it out: the film's pictures lie on their side in the file (see `Way.side`) although no chip asked for it. */ side?: boolean }
 export interface Result { blob: Blob; ext: string; mime: string; w: number; h: number; missing: string[]; /** Files whose sound could not be read. */ silent?: string[]; /** Clips that kept their background, because this device could not take it away. */ uncut?: string[]; /** What wrote it, and how often that had to begin anew. */ way?: string; /** How fast it went and where the time of a picture was spent, for the report of a problem. */ pace?: string }
 export type Progress = (p: { stage: 'sound' | 'cut' | 'render' | 'finish'; done: number; left?: number }) => void;
 export { Cancelled };
@@ -57,7 +57,7 @@ export function fontsIn(p: Project): { id: string; weight: number; text?: string
 
 export const canHevc = async (p: { w: number; h: number }): Promise<boolean> => { const [w, h] = sizeFor(p, 1080); return (await waysFor(w, h, 30, 6e6, true))[0]?.codec === 'hevc'; };
 /** How this phone will write a film, for the export menu. Null when it can only be recorded while it plays. */
-export async function wayOf(p: { w: number; h: number }, o: ExportOpts): Promise<Way | null> { const [w, h] = sizeFor(p, o.short); return (await waysFor(w, h, o.fps, rateOf(w, h, o), o.hevc))[0] ?? null; }
+export async function wayOf(p: { w: number; h: number }, o: ExportOpts): Promise<Way | null> { const [w, h] = sizeFor(p, o.short); return (await waysFor(w, h, o.fps, rateOf(w, h, o), o.hevc, o.side ? 'always' : 'chip'))[0] ?? null; }
 
 export async function exportProject(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
   const me = {}, quit = new AbortController(), end = () => quit.abort();
@@ -89,16 +89,20 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
 
   const [w, h] = sizeFor(p, o.short);
   const bitrate = rateOf(w, h, o);
-  const ways = o.kind === 'gif' ? [] : await waysFor(w, h, o.fps, bitrate, o.hevc);
+  const ways = o.kind === 'gif' ? [] : await waysFor(w, h, o.fps, bitrate, o.hevc, o.side ? 'always' : 'chip');
   if (o.kind === 'video' && !ways.length) return record(p, o, w, h, bitrate, from, to, on, stop);
 
   const shot = o.cover && o.kind === 'video' && !from ? coverShot(p) : null, front = shot && new ExportFrames(shot.p, o.fps, shot.at, shot.at + 1 / o.fps, [w, h]);
   await within(30000, loadFonts([...fontsIn(p), ...(shot ? fontsIn(shot.p) : [])]), 'the fonts');
-  const drawer = () => {
+  /**
+   * A browser may quietly give a canvas fewer points than it was asked for, and it is asked anew whenever the canvas is made for pictures that lie the other
+   * way. A graphics chip that is gone gives none at all, which is another matter: whoever draws next finds that out, and begins anew with another drawer.
+   */
+  const fits = (c: Compositor, side = false) => c.g.lost || c.g.gl.isContextLost() || (c.g.gl.drawingBufferWidth >= (side ? h : w) && c.g.gl.drawingBufferHeight >= (side ? w : h));
+  const drawer = (side = false) => {
     const c = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
-    c.resize(w, h);
-    // a browser may quietly give a canvas fewer points than it was asked for
-    if (c.g.gl.drawingBufferWidth < w || c.g.gl.drawingBufferHeight < h) { c.dispose(); throw new Error('gpu-size'); }
+    c.resize(w, h, side);
+    if (!fits(c, side)) { c.dispose(); throw new Error('gpu-size'); }
     return c;
   };
   let comp = drawer(), heard: Song | null = null;
@@ -151,28 +155,39 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
 
     let why: unknown = new Error('no-encoder'), doubted: Way | null = null;
     const silent = new Map<string, number>();
+    // The chip, the chip with pictures on their side, and the program are three encoders, and the silence of one says nothing about the others: the way
+    // that the program takes is the one that made this phone's films until now, and it has to get its turn when the chip does not answer
+    const who = (x: Way) => `${x.codec}${x.side ? ' on its side' : x.soft ? ' by the program' : ''}`, spare = new Set(ways.filter((x) => x.soft).map((x) => x.codec));
     for (const way of ways) {
-      // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance
-      if ((silent.get(way.codec) ?? 0) > (way.codec === ways[0].codec ? 1 : 0)) continue;
+      // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance, unless the program stands
+      // ready to write that kind: then nobody waits for the chip twice
+      if ((silent.get(who(way)) ?? 0) > (way.codec === ways[0].codec && !(spare.has(way.codec) && !way.soft) ? 1 : 0)) continue;
       for (let k = 0; k < 3; k++) try { return await write(way); } catch (e) {
         if (e instanceof Cancelled || e instanceof Dead || e instanceof NoRoom || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
         console.warn('this encoder did not finish the film', JSON.stringify(way), String(e));
         why = e;
-        if (e instanceof Wrong) doubted ??= way;
+        // of those whose film did not look right, an upright one is trusted before one that lies on its side
+        if (e instanceof Wrong && (!doubted || (doubted.side && !way.side))) doubted = way;
         failed.push(`${named(way)}: ${e instanceof Error ? e.message : e}`);
         frames.rewind(); front?.rewind();
-        if (e instanceof NoAnswer) silent.set(way.codec, (silent.get(way.codec) ?? 0) + 1);
+        if (e instanceof NoAnswer) silent.set(who(way), (silent.get(who(way)) ?? 0) + 1);
         if (!(e instanceof Unlike || e instanceof FileLost)) break;
       }
     }
     // Every encoder seems to be wrong? Then this phone rather has trouble with reading pictures back.
     if (doubted) return await write(doubted, false);
-    throw why;
+    // Only ways on their side were there, and none of them wrote the film. Without them this phone has no encoder at all for a film of this size, and such
+    // a film is recorded while it plays: that is done now, as it was before films could lie on their side
+    if (!ways.every((x) => x.side)) throw why;
+    console.warn('no encoder wrote the film on its side, so it is recorded while it plays', failed.join('; '));
   } finally { frames.close(); front?.close(); comp.dispose(); }
+  return record(p, o, w, h, bitrate, from, to, on, stop);
 
   /** Writes the film with one encoder. Fails when that one gives up at once although it had said yes, as some phones' do, or again and again. */
   async function write(way: Way, prove = true): Promise<Result> {
     const mp4 = inMp4(way);
+    comp.resize(w, h, !!way.side);
+    if (!fits(comp, !!way.side)) throw new Error('gpu-size');
     heard = await sing(mp4, (done) => on({ stage: 'sound', done: 0.5 + done / 2 }), heard);
     const sink = await sinkFor((len * bitrate) / 8), buffer = sink ? null : new BufferTarget();
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: sink ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target: (sink?.target ?? buffer)! });
@@ -216,7 +231,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
         await rest(tries);
         await onScreen();
         was = timesAway();
-        if (gone()) { comp.dispose(); comp = drawer(); }
+        if (gone()) { comp.dispose(); comp = drawer(!!way.side); }
         frames.rewind(); front?.rewind();
         i = reel.next;
       }

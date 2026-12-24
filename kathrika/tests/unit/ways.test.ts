@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { sizeFor } from '../../src/engine/export/export';
-import { asked, inMp4, levelOf, track, waysFor } from '../../src/engine/export/ways';
+import { asked, inMp4, levelOf, named, onChip, track, waysFor } from '../../src/engine/export/ways';
 
-type Config = { codec: string; width: number; height: number; bitrate?: number; framerate?: number; bitrateMode?: string };
+type Config = { codec: string; width: number; height: number; bitrate?: number; framerate?: number; bitrateMode?: string; hardwareAcceleration?: string };
 /** A phone whose encoders take only what `takes` says. */
 const phone = (takes: (c: Config) => boolean) => { (globalThis as Record<string, unknown>).VideoEncoder = { isConfigSupported: async (config: Config) => ({ supported: takes(config), config }) }; };
 afterEach(() => { delete (globalThis as Record<string, unknown>).VideoEncoder; });
@@ -47,6 +47,104 @@ describe('which encoder writes a film', () => {
   });
 
   test('without any encoder there is no way, and it is recorded while it plays', async () => { expect(await waysFor(1080, 1920, 30, 8e6)).toEqual([]); });
+
+  /** A phone whose encoder chip takes pictures as `chip` says. Its encoder program takes them all. */
+  const withChip = (chip: (c: Config) => boolean, kinds = /^avc1|^hev1|^hvc1|^vp/) => phone((c) => kinds.test(c.codec) && (c.hardwareAcceleration !== 'prefer-hardware' || chip(c)));
+
+  test('a chip that takes upright pictures only on their side is given them so, before the program is asked', async () => {
+    withChip((c) => c.height <= 1088);
+    const list = await waysFor(1080, 1920, 30, 7_000_011, false, 'chip'), [first] = list, up = list.find((x) => !x.side)!;
+    expect(first).toMatchObject({ codec: 'avc', side: true, chip: true });
+    expect(track(first, 30)).toEqual({ frameRate: 30, rotation: 90 });
+    expect(asked(first, 7_000_011, 30).hardwareAcceleration).toBe('prefer-hardware');
+    expect(named(first)).toMatch(/^avc.*, on its side for the chip$/);
+    expect(inMp4(first)).toBe(true);
+    // on their side the chip is asked in two wordings that differ: without a name of its own a wording asks for the High profile, as the first name does
+    expect(list.filter((x) => x.side && x.codec === 'avc').map((x) => x.more.fullCodecString?.slice(0, 9) ?? 'avc1.6400')).toEqual(['avc1.6400', 'avc1.4d00']);
+    // the upright ways follow, asked as ever: when the chip fails after all, the film is made as before, by the program
+    expect(list.indexOf(up)).toBe(2);
+    expect(up.soft).toBe(true);
+    expect({ ...up, soft: undefined }).toEqual({ ...(await waysFor(1080, 1920, 30, 7_000_011))[0], soft: undefined });
+    expect(asked(up, 7_000_011, 30)).not.toHaveProperty('hardwareAcceleration');
+    expect(track(up, 30)).toEqual({ frameRate: 30 });
+    expect(named(up)).not.toMatch(/side/);
+    expect(await onChip(up, 1080, 1920, 30, 7_000_011)).toBe(false);
+    expect(await onChip(up, 1920, 1080, 30, 7_000_011)).toBe(true);
+    // whoever cannot write such films is given none: the other tools take the first way as it is
+    expect((await waysFor(1080, 1920, 30, 7_000_011)).some((x) => x.side)).toBe(false);
+  });
+
+  test('where the chip takes upright pictures, or none of that size at all, nothing lies on its side', async () => {
+    withChip(() => true);
+    expect((await waysFor(1080, 1920, 30, 7_000_012, false, 'chip')).some((x) => x.side)).toBe(false);
+    withChip(() => false);
+    expect((await waysFor(1080, 1920, 30, 7_000_013, false, 'chip')).some((x) => x.side)).toBe(false);
+    // a square film is the same on its side, also for whoever asks for it by hand
+    withChip((c) => c.height <= 1088);
+    expect((await waysFor(1440, 1440, 30, 7_000_014, false, 'chip')).some((x) => x.side)).toBe(false);
+    expect((await waysFor(1440, 1440, 30, 7_000_014, false, 'always')).some((x) => x.side)).toBe(false);
+    expect((await waysFor(1440, 1442, 30, 7_000_014, false, 'always'))[0].side).toBe(true);
+    // and a film that the chip takes as it lies is left alone
+    expect((await waysFor(1920, 1080, 30, 7_000_015, false, 'chip')).some((x) => x.side)).toBe(false);
+  });
+
+  test('a wording that the chip takes goes before one that only the program takes', async () => {
+    // the chip keeps the bits constant and knows the Main profile; the program takes whatever it is asked
+    withChip((c) => c.bitrateMode === 'constant' && /^avc1\.4d/.test(c.codec));
+    const list = await waysFor(1080, 1920, 30, 7_000_021, false, 'chip'), [first] = list;
+    expect(first.more).toMatchObject({ bitrateMode: 'constant' });
+    expect(first.more.fullCodecString).toMatch(/^avc1\.4d/);
+    expect(await onChip(first, 1080, 1920, 30, 7_000_021)).toBe(true);
+    // it is asked as ever, so the browser may still fall back by itself, and nothing lies on its side: the chip takes the film upright
+    expect(asked(first, 7_000_021, 30)).not.toHaveProperty('hardwareAcceleration');
+    expect(list.some((x) => x.side)).toBe(false);
+    // the program's wording stays in the list, for when the chip gives up, and is known as the program's: its silence is not the chip's
+    expect(list.filter((x) => x.codec === 'avc').some((x) => !x.more.bitrateMode && x.soft)).toBe(true);
+    expect(first.soft).toBeUndefined();
+    // also where the chip takes more wordings than a list holds: the one that made this phone's films until now is still there, as the last of its kind
+    withChip((c) => c.bitrateMode === 'constant');
+    const many = (await waysFor(1080, 1920, 30, 7_000_022, false, 'chip')).filter((x) => x.codec === 'avc'), [before] = await waysFor(1080, 1920, 30, 7_000_022);
+    expect(many.map((x) => x.more.bitrateMode)).toEqual(['constant', 'constant', undefined]);
+    expect(many[2]).toEqual({ ...before, soft: true });
+    // The tools that take the first way and have nothing behind it get the order as it always was: a chip that says yes and then fails would leave
+    // them with nothing, where the program did the work until now
+    const [plain] = await waysFor(1080, 1920, 30, 7_000_021);
+    expect(plain.more).toEqual({});
+    expect(plain.soft).toBeUndefined();
+  });
+
+  test('a tall film that nobody takes as it is, but the chip takes on its side, is written so', async () => {
+    // the chip takes pictures that lie, up to 3840 x 2160; the program stops at 1080p; nothing else is there
+    phone((c) => /^avc1/.test(c.codec) && (c.hardwareAcceleration === 'prefer-hardware' ? c.width > c.height && c.width <= 3840 && c.height <= 2160 : c.width * c.height <= 1920 * 1088));
+    expect(await waysFor(2160, 3840, 30, 28_000_031)).toEqual([]);
+    const [first, ...rest] = await waysFor(2160, 3840, 30, 28_000_031, false, 'chip');
+    expect(first).toMatchObject({ codec: 'avc', side: true, chip: true });
+    expect(rest.every((x) => x.side)).toBe(true);
+    // and at a size that the program takes too, the chip is asked on its side first and the program stays behind it
+    const small = await waysFor(1080, 1920, 30, 7_000_032, false, 'chip');
+    expect(small[0]).toMatchObject({ side: true, chip: true });
+    expect(small.some((x) => !x.side && x.soft)).toBe(true);
+  });
+
+  test('only a film in MP4 can say that its pictures are turned', async () => {
+    withChip((c) => c.height <= 1088, /^vp/);
+    const list = await waysFor(1080, 1920, 30, 7_000_016, false, 'chip');
+    expect(list.length).toBeGreaterThan(0);
+    expect(list.some((x) => x.side)).toBe(false);
+  });
+
+  test('each kind of film is asked for itself, and one can be tried on its side where no chip asks for it', async () => {
+    // the chip for H.264 takes everything, the one for HEVC only what lies on its side
+    withChip((c) => c.codec.startsWith('avc1') || c.height <= 1088);
+    const list = await waysFor(1080, 1920, 30, 7_000_017, true, 'chip');
+    expect(list[0]).toMatchObject({ codec: 'hevc', side: true, chip: true });
+    expect(list.filter((x) => x.codec === 'avc').some((x) => x.side)).toBe(false);
+    const tried = await waysFor(1080, 1920, 30, 7_000_018, false, 'always');
+    expect(tried[0]).toMatchObject({ codec: 'avc', side: true });
+    expect(tried[0].chip).toBeUndefined();
+    expect(asked(tried[0], 7_000_018, 30)).not.toHaveProperty('hardwareAcceleration');
+    expect(named(tried[0])).toMatch(/, on its side$/);
+  });
 
   test('4K of a very wide film stays within what encoders take', () => {
     expect(sizeFor({ w: 1080, h: 1920 }, 2160)).toEqual([2160, 3840]);

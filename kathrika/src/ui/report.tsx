@@ -48,7 +48,16 @@ const lines = (l: readonly Note[]) => [...l].reverse().map((x) => `  ${when(x.at
 
 async function facts(): Promise<string> {
   const gl = thePlayer()?.comp.g.gl, more = gl?.getExtension('WEBGL_debug_renderer_info'), nav = navigator as Navigator & { deviceMemory?: number };
-  const films = async () => { const l: string[] = []; for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) { const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), way = (await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal')))[0]; l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}` : 'no'}`); } return l.join(', '); };
+  // Which encoder would write an upright film of each size, and whether the phone's chip does it: upright, lying on its side, or not at all, in which case
+  // a program encodes, several times slower. That is the first thing to know about a phone whose films take long
+  const films = async () => {
+    const l: string[] = [];
+    for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) {
+      const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), [way] = await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal'), false, 'chip');
+      l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}${way.side ? ' on its side for the chip' : way.soft ? ' by the program' : ''}` : 'no'}`);
+    }
+    return l.join(', ');
+  };
   await soon(lookForModels(), 2000);
   const from = (await soon(pickedFrom(), 2000)) ?? '';
   // the projects too: when the storage itself is stuck, which is when somebody needs this report, it must come all the same

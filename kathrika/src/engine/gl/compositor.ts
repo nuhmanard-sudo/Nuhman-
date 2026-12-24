@@ -137,9 +137,11 @@ export class Compositor {
     this.g.onRestore = () => { this.texs.clear(); this.luts.clear(); this.baking.clear(); this.sprites.clear(); this.white = null; };
   }
 
-  resize(w: number, h: number) {
+  /** `turned`: the canvas gets every picture lying on its side, a quarter turn against the clock, for an encoder that takes it only so. The size is the picture's own all the same. */
+  resize(w: number, h: number, turned = false) {
     w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h));
-    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.g.forget(); }
+    const [cw, ch] = turned ? [h, w] : [w, h];
+    if (this.canvas.width !== cw || this.canvas.height !== ch || this.g.turned !== turned) { this.canvas.width = cw; this.canvas.height = ch; this.g.turned = turned; this.g.forget(); }
     this.W = w; this.H = h;
   }
   /** For pictures that do not go on the canvas yet, which would be emptied by another size. */

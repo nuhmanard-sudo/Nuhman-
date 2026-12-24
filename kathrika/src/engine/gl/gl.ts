@@ -25,6 +25,8 @@ const HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\npre
 const VS = HEAD + `in vec2 aPos; out vec2 vUV; uniform float uFlip;
 void main(){ vUV = aPos; vec2 p = aPos * 2. - 1.; gl_Position = vec4(p.x, uFlip > .5 ? -p.y : p.y, 0., 1.); }`;
 const COPY = 'in vec2 vUV; out vec4 oC; uniform sampler2D uTex; void main(){ oC = texture(uTex, vUV); }';
+/** The picture a quarter turn against the clock: what was its right edge becomes the top. A player that turns it a quarter with the clock shows it upright again. */
+const TURN = 'in vec2 vUV; out vec4 oC; uniform sampler2D uTex; void main(){ oC = texture(uTex, vec2(1. - vUV.y, vUV.x)); }';
 
 export class Gl {
   readonly gl: WebGL2RenderingContext;
@@ -33,6 +35,8 @@ export class Gl {
   frame = 0;
   /** Nothing is drawn. Programs are handed to the driver, and words and tables become textures, so that all of it is there when it is needed. */
   dry = false;
+  /** The canvas takes its pictures lying on their side (see TURN), and is as wide as they are high. */
+  turned = false;
   private progs = new Map<string, Prog>();
   private making = new Map<string, Made>();
   /** Tells whether a program is ready without waiting for it. */
@@ -251,7 +255,8 @@ export class Gl {
     const on = this.screen;
     if (on.w !== this.canvas.width || on.h !== this.canvas.height) on.used = false;
     on.w = this.canvas.width; on.h = this.canvas.height;
-    if (!this.straight(pic, on)) this.copy(pic, on);
+    if (this.turned) this.draw(this.program('turn', () => TURN), on, { uTex: pic.tex });
+    else if (!this.straight(pic, on)) this.copy(pic, on);
     const now = this.torn ? null : this.listed(), was = this.shown;
     this.shown = now;
     if (lazy && now && was && now.length === was.length && now.every((v, i) => Object.is(v, was[i]))) { this.steps = []; this.run(); return false; }

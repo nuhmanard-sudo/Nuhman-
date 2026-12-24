@@ -7,6 +7,7 @@
  * VOICE=1 insists on the voice: without espeak-ng the test stops, and does not go on with a clip in which nobody talks.
  * ACCURATE=1 also tries captions from speech with the accurate model for Malayalam: 201 MB to fetch, and much memory on the phone.
  * PACE=1 lets "Test this phone" measure its three ways to the encoder on a simulated phone as well, where it leaves them out by itself.
+ * SIDE=1 has "Test this phone" write its film with the pictures on their side, as the app does for an encoder chip that takes upright ones only so.
  * At the end a simulated phone is filled to the brim, to see that the projects stay. On a real phone that is left out, because it takes the room from every other app
  * for minutes: FULL=1 does it there too.
  */
@@ -370,6 +371,7 @@ else console.log('     this machine has no voice (espeak-ng), so nobody talks in
 if (['small', 'none'].includes(process.env.ADS)) u.adsMeant = process.env.ADS;
 if (process.env.ACCURATE === '1') u.accurate = true;
 if (process.env.PACE === '1') u.pace = true;
+if (process.env.SIDE === '1') u.side = true;
 u.frame = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=480x854', '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-f', 'h264', '-']).toString('base64');
 sh('mkdir -p /sdcard/DCIM/Camera'); adb('push', clip, '/sdcard/DCIM/Camera/clip.mp4');
 sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');

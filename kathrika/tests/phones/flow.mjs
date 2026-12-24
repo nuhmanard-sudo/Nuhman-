@@ -639,6 +639,10 @@ export async function use(u) {
     // The three ways to the encoder are measured on a real phone by themselves. On a simulated one only where whoever starts the test asks for it
     // (PACE=1): its numbers say nothing, and it is tried there once to see that the ways themselves do not break a web view
     if (u.pace) await u.run(() => { try { localStorage.setItem('kathrika.trial.pace', 'always'); } catch { /* then it is left out */ } });
+    // Where a phone's encoder chip takes upright pictures only lying on their side, the app writes the film so, with a mark by which players turn it. A
+    // simulated phone has no such chip, so whoever starts the test can ask for that film (SIDE=1): all of it but the chip is then tried in a real web view
+    if (u.side) await u.run(() => { try { localStorage.setItem('kathrika.trial.side', 'always'); } catch { /* then the film is upright */ } });
+    try {
     await u.tap('.trl-b .btn', 'Short test'); await u.until(there, '.trl-n', 20000).catch(() => {});
     for (let told = Date.now(), was = ''; Date.now() - t0 < 1500000; await sleep(3000)) {
       const says = await now();
@@ -654,9 +658,15 @@ export async function use(u) {
     // every chip reckons a little differently: a fine grid lies a fraction of a point elsewhere, something thrown at random flies another way. What the app allows for that is the measure
     check(!!looks?.ok, 'everything that the app can draw looks as it should: effects, transitions, filters, words, stickers', looks?.n ? `${looks.n.wrong} of ${looks.n.all} do not; ${looks.n.all - looks.n.close} are further off than between two computers, the furthest ${looks.n.most.toFixed(1)} of 255; drawn in ${Math.round(looks.n.secs)} s` : looks?.more ?? says);
     check(!!film?.ok, 'it makes a film with cuts, filters, transitions, words and music', film?.more ?? says);
+    // the name of the encoder that made it says so. What was tried before stands in brackets behind that name, and does not count
+    if (u.side) check(/ with [^;]*, on its side/.test((film?.more ?? '').split(' (before that')[0]), 'and that film lies on its side in its file, as it was asked to', film?.more ?? says);
     check(!!pics?.ok, 'every picture of that film is the one that belongs there', pics?.more ?? says);
     check(!!sound?.ok, 'and its sound is where its pictures are', sound?.more ?? says);
     check(x?.took > 0 && says === 'Everything that was tested is right.', 'the app says what it found', `${says} (${since()})`);
+    } finally {
+      // on a real phone the next test, by hand or by this one, is to be the app's own again, however this one ended
+      await u.run(() => { try { localStorage.removeItem('kathrika.trial.pace'); localStorage.removeItem('kathrika.trial.side'); } catch { /* nothing was set then */ } }).catch(() => {});
+    }
   });
 
   // The accurate model for Malayalam is four times as large as the small one: 201 MB to fetch, and most of a gigabyte of memory while it listens. A phone

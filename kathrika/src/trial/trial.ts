@@ -30,6 +30,8 @@ export const testing = signal(false);
 function keep(x: Trial | null) { trial.value = x; try { if (x) localStorage.setItem(KEY, JSON.stringify(x)); else localStorage.removeItem(KEY); } catch { /* then only until the app is closed */ } }
 
 const OPTS: ExportOpts = { kind: 'video', short: 1080, fps: FPS, quality: 'normal' };
+/** Whoever tries the app out can have the test film written with its pictures on their side, as the app does for a chip that takes them only so. */
+const asked = (what: string) => { try { return localStorage.getItem(`kathrika.trial.${what}`) === 'always'; } catch { return false; } };
 /** How much room a film of so many seconds takes on the phone while it is made. */
 export const needs = (secs: number) => estimate(newProject({ w: 1080, h: 1920, main: [newMedia('', secs)] }), OPTS) * 1.1 + 1e8;
 const secs1 = (ms: number) => (ms / 1000).toFixed(1);
@@ -161,7 +163,7 @@ async function film(secs: number, on: (step: Step, done: number) => void, stop: 
   try {
     clip = (await importFile(new File([await ownFile('data/trial.mp4')], 'trial.mp4', { type: 'video/mp4' }), 'trial.mp4', {}, false)).id;
     const p = testFilm(clip, secs);
-    r = await exportProject(p, OPTS, (x) => {
+    r = await exportProject(p, asked('side') ? { ...OPTS, side: true } : OPTS, (x) => {
       done = x.stage === 'sound' ? x.done * 0.05 : x.stage === 'finish' ? 1 : x.stage === 'cut' ? done : 0.05 + x.done * 0.95;
       if (x.stage === 'render') while (tenths.length <= Math.floor(x.done * 10)) tenths.push(since());
       behind?.tell(done);
@@ -197,8 +199,7 @@ async function pace(on: (done: number) => void, stop: AbortSignal): Promise<Part
   try {
     // Where a phone's graphics chip is only played by its processor, as on simulated phones, the numbers say nothing about a phone, and three more ways
     // of using that chip are three more chances for a simulated one to fall over. There it is measured only where somebody asks for it, as the tests do
-    const asked = (() => { try { return localStorage.getItem('kathrika.trial.pace') === 'always'; } catch { return false; } })();
-    if (!asked && !(await import('@/engine/cut/gpu')).chip()) return { id: 'pace', ok: true, says: '–', more: 'not measured: the graphics chip of this phone is played by its processor' };
+    if (!asked('pace') && !(await import('@/engine/cut/gpu')).chip()) return { id: 'pace', ok: true, says: '–', more: 'not measured: the graphics chip of this phone is played by its processor' };
     const x = await (await import('./handover')).handOver(on, stop);
     return { id: 'pace', ok: true, says: x.says, more: x.text, n: x.n };
   } catch (e) {
