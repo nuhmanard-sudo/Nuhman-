@@ -344,7 +344,7 @@ select.in{width:auto;padding-right:6px}
 /* panels */
 .sheet{position:absolute;inset:0;background:var(--s1);display:flex;flex-direction:column;z-index:8;border-top:1px solid var(--line);animation:up .17s ease-out}
 @keyframes up{from{transform:translateY(18px);opacity:.4}}
-.sheet{container-type:inline-size}
+.sheet{container-type:inline-size;padding-right:var(--sar)}
 .sheet header{display:flex;align-items:center;gap:2px;flex:none;padding:0 6px 0 14px;min-height:48px;border-bottom:1px solid var(--line)}
 .sheet h2{font-size:15px;font-weight:650;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .sheet h3{font-size:13px;color:var(--tx2);padding:10px 2px 6px}
@@ -769,6 +769,8 @@ body.kb .adr{display:none}
   .ed.open .sheet{position:absolute;inset:auto 0 auto auto;top:calc(52px + var(--sat));width:400px;height:calc(100% - 52px - var(--sat) - clamp(260px,38%,420px));border-left:1px solid var(--line)}
   .ed.open .pv,.ed.open .tp{margin-right:400px}
   .ed.tall .low{height:clamp(260px,38%,420px)}
+  /* the phone's keyboard takes the place of the timeline, and the panel stays where it is */
+  body.kb .ed.open .sheet{position:absolute;max-height:none;height:calc(100% - 52px - var(--sat))}
   .grid{justify-content:start}
 }
 @media (max-height:520px) and (orientation:landscape){
