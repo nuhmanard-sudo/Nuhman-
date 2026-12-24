@@ -6,8 +6,8 @@ import { ensurePcm } from '@/engine/audio/pcm';
 import { assetOf, importFile } from '@/engine/media/assets';
 import { followOn } from '@/engine/media/follow';
 import type { Job } from '@/engine/media/watch';
-import { clamp, duration, maskAt, MIN_DUR, newMedia, newProject, srcSpan, srcTime, tfAt, type AudioItem, type Keyframe, type KfProp, type MediaItem, type Project, type StickerItem, type TextItem, type Transform } from '@/engine/model';
-import { followPath, patch, setInner } from '@/engine/ops';
+import { clamp, duration, maskAt, MIN_DUR, newMedia, newProject, srcSpan, srcTime, tfAt, timeOf, type AudioItem, type Keyframe, type KfProp, type MediaItem, type Project, type StickerItem, type TextItem, type Transform } from '@/engine/model';
+import { followPath, offFront, patch, setInner } from '@/engine/ops';
 import { alive, attended, Cancelled } from '@/engine/stop';
 import { t, type Str } from './i18n';
 import { busy, edit, enter, now, panel, project, say, selected, thePlayer } from './state';
@@ -40,8 +40,8 @@ export async function syncSel() {
   if (!at) return;
   if (at.v === null) return say('sync_no');
   // the sound's own time that belongs to the clip's start; what would begin before the video is cut off
-  const s = i.speed, start = m.start - (at.v - i.in) / s, late = Math.max(0, -start);
-  edit((p) => patch<AudioItem | MediaItem>(p, i.id, (x) => ({ ...x, start: Math.max(0, start), in: x.in + late * s, dur: Math.max(MIN_DUR, x.dur - late) })));
+  const start = m.start - timeOf(i, at.v), late = clamp(-start, 0, i.dur - MIN_DUR);
+  edit((p) => patch<AudioItem | MediaItem>(p, i.id, (x) => ({ ...(late > 0 ? offFront(x, late) : x), start: Math.max(0, start) })));
   say('synced', m.muted ? undefined : { label: t('sync_mute'), run: () => edit((p) => patch<MediaItem>(p, m.id, (x) => ({ ...x, muted: true }))) }, 6000);
 }
 

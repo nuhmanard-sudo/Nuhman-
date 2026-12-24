@@ -134,7 +134,7 @@ const marks = list(thing<Mark>({ a: must(count(0, LETTERS)), b: must(count(0, LE
 /* ------------------------------------------------------------------ the project */
 
 const ITEM: Table<Item> = { id: must(key), start: must(time, 0), dur: must(num(0.01, DAY)), lane: must(count(0, 500), 0), group: key, off: flag, lock: flag, title: key };
-const CLIP = { asset: must(place), in: must(time, 0), speed: must(num(0.01, 1000), 1), keepPitch: must(flag, true) };
+const CLIP = { asset: must(place), in: must(time, 0), speed: must(num(0.01, 1000), 1), curve: most(list(row<[number, number]>(num(-1, 2), num(0.01, 1000)), 500), 1), keepPitch: must(flag, true) };
 
 /** Steep enough for everything that was ever made, and too little to keep a phone busy for ever. */
 const MOST = 20000, DEEPEST = 8;
@@ -143,7 +143,7 @@ const counted = <T extends AnyItem>(good: Check<T>): Check<T> => (v) => (room-- 
 const inside: Check<Project> = (v) => { if (deep >= DEEPEST) return undefined; deep++; try { return timeline(v); } finally { deep--; } };
 
 const mediaLine = thing<MediaItem>({
-  ...ITEM, ...COLOR, ...SOUND, ...CLIP, kind: must(among<'media'>({ media: 1 })), curve: most(list(row<[number, number]>(num(-1, 2), num(0.01, 1000)), 500), 1), tf: must(tf, { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }), kf, fit: must(among<MediaItem['fit']>({ fit: 1, fill: 1 }), 'fit'),
+  ...ITEM, ...COLOR, ...SOUND, ...CLIP, kind: must(among<'media'>({ media: 1 })), tf: must(tf, { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }), kf, fit: must(among<MediaItem['fit']>({ fit: 1, fill: 1 }), 'fit'),
   crop, mask, chroma, blend, cut, frame: row<[number, number]>(num(0.0001, 20), num(0.0001, 20)), pan: thing({ x: must(num(-5, 5), 0), y: must(num(-5, 5), 0), z: must(num(0.05, 100), 1) }), cell: count(0, 500),
   edge: thing<Edge>({ c: must(colour), w: must(num(0, 200), 0), foot: num(0, 200), shadow: strong }), fx: effects, anim: moves, str: share, steady: step<1 | 2 | 3>(1, 2, 3), flicker: flag, mblur: strong, smooth: flag, bg: ground, sub: inside,
   trans: thing<TransRef>({ id: must(key), dur: must(num(0, 600), 0.6), own: ownTrans }), slot: count(0, 5000),

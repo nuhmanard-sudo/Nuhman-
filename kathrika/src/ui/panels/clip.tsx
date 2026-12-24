@@ -36,9 +36,9 @@ export function SpeedPanel() {
   const i = selected.value as MediaItem | AudioItem | null, tab = useSignal<'normal' | 'curve'>(i?.kind === 'media' && i.curve ? 'curve' : 'normal');
   if (!i) return null;
   const still = i.kind === 'media' && isStill(assetOf(i.asset));
-  const v = i.kind === 'media' && i.curve ? meanSpeed(i) : i.speed, put = (s: number, c?: [number, number][], tag = 'speed') => edit((p) => setSpeed(p, i.id, s, c), tag);
+  const v = i.curve ? meanSpeed(i) : i.speed, put = (s: number, c?: [number, number][], tag = 'speed') => edit((p) => setSpeed(p, i.id, s, c), tag);
   const song = i.kind === 'media' && !still ? musicOver(project.value!, i) : undefined;
-  const LO = Math.log(0.1), HI = Math.log(still ? QUIET : FASTEST), curve = (i.kind === 'media' && i.curve) || null;
+  const LO = Math.log(0.1), HI = Math.log(still ? QUIET : FASTEST), curve = i.curve ?? null;
   return (
     <Sheet title={t('speed')} onReset={v !== 1 || curve ? () => put(1, undefined, '') : undefined} tabs={i.kind === 'media' && !still ? <Seg opts={[['normal', t('normal')], ['curve', t('curve')]]} value={tab.value} onPick={(x) => { tab.value = x; }} /> : undefined}>
       {tab.value === 'normal' || i.kind === 'audio' ? (

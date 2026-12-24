@@ -1,6 +1,6 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
 import {
-  areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, uid,
+  areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, srcSpan, srcTime, TEXT0, timeOf, uid,
   type AnyItem, type AudioItem, type BeatPlan, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
 } from '@/engine/model';
 import {
@@ -361,7 +361,7 @@ async function findBeats(i: AnyItem | null): Promise<number | null> {
   try {
     // the tempo of built-in music is known, and its beats go on for as long as it repeats
     const bpm = i.asset.startsWith('music:') ? (await soundLibrary()).music.find((m) => 'music:' + m.id === i.asset)?.bpm : undefined;
-    const r = bpm ? { bpm, beats: Array.from({ length: Math.ceil(((i.in + i.dur * i.speed) * bpm) / 60) }, (_, k) => (k * 60) / bpm) } : await beatsOf(i.asset);
+    const r = bpm ? { bpm, beats: Array.from({ length: Math.ceil(((i.in + srcSpan(i)) * bpm) / 60) }, (_, k) => (k * 60) / bpm) } : await beatsOf(i.asset);
     busy.value = null;
     if (!r.beats.length) { say('no_beats'); return null; }
     edit((p) => patch<AudioItem>(p, i.id, (x) => ({ ...x, beats: r.beats })));
@@ -376,14 +376,14 @@ export async function rampToBeats() {
   if (i?.kind !== 'media' || !song) return;
   if (!song.beats?.length && !(await findBeats(song))) return;
   const beats = project.peek()!.audio.find((a) => a.id === song.id)?.beats ?? [], a = assetOf(i.asset), all = i.sub ? duration(i.sub) : a?.dur ?? 0;
-  const curve = beatRamp(i.dur, beats.map((b) => song.start + (b - song.in) / song.speed - i.start), Math.max(0.2, all - i.in));
+  const curve = beatRamp(i.dur, beats.map((b) => song.start + timeOf(song, b) - i.start), Math.max(0.2, all - i.in));
   edit((p) => patch<MediaItem>(p, i.id, (x) => ({ ...x, speed: 1, curve })));
   haptic(14);
 }
 export function cutMainToBeats(every: number) {
   const i = selected.peek(), p = project.peek();
   if (i?.kind !== 'audio' || !i.beats?.length || !p) return;
-  edit(cutToBeats(p, i.beats.map((b) => i.start + (b - i.in) / i.speed).filter((b) => b >= 0 && b <= i.start + i.dur), every));
+  edit(cutToBeats(p, i.beats.map((b) => i.start + timeOf(i, b)).filter((b) => b >= 0 && b <= i.start + i.dur), every));
   haptic(14);
 }
 

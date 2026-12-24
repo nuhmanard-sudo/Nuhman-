@@ -168,10 +168,10 @@ const splitKeys = (kf: Keyframes | undefined, at: number, base: (k: KfProp) => n
 };
 /** The ramp of a longer or shorter piece of the footage. `a` and `b` are its new ends, in shares of the old piece: what was there keeps its speed, what is added goes on as fast as the ramp began or ended. */
 const rampOf = (c: [number, number][], a: number, b: number): [number, number][] => [[0, rampAt(c, a)], ...c.filter(([x]) => x > a + 1e-6 && x < b - 1e-6).map(([x, v]): [number, number] => [(x - a) / (b - a), v]), [1, rampAt(c, b)]];
-const rampIn = (i: AnyItem): [number, number][] | undefined => (i.kind === 'media' && i.curve?.length && !isStill(assetOf(i.asset)) ? i.curve : undefined);
+const rampIn = (i: AnyItem): [number, number][] | undefined => ((i.kind === 'media' || i.kind === 'audio') && i.curve?.length && !isStill(assetOf(i.asset)) ? i.curve : undefined);
 
 /** An item without its first `d` seconds, or with so much more of its file before them when `d` is less than 0. It ends where it ended. */
-function offFront<T extends AnyItem>(i: T, d: number): T {
+export function offFront<T extends AnyItem>(i: T, d: number): T {
   const n = { ...i, start: i.start + d, dur: i.dur - d } as AnyItem, c = rampIn(i);
   if (c) {
     const m = i as MediaItem, N = n as MediaItem;
@@ -207,7 +207,7 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
   if ('anim' in item && item.anim) { (a as MediaItem).anim = { ...item.anim, out: undefined }; (b as MediaItem).anim = { ...item.anim, in: undefined }; }
   if (item.kind === 'media' || item.kind === 'audio') {
     const A = a as MediaItem, B = b as MediaItem, mid = srcTime(item, at);
-    if (item.kind === 'media' && item.curve?.length) { const u = clamp((mid - item.in) / srcSpan(item), 1e-5, 1 - 1e-5); A.curve = rampOf(item.curve, 0, u); B.curve = rampOf(item.curve, u, 1); A.dur = (mid - item.in) / meanSpeed(A); B.dur = (item.in + srcSpan(item) - mid) / meanSpeed(B); }
+    if (item.curve?.length) { const u = clamp((mid - item.in) / srcSpan(item), 1e-5, 1 - 1e-5); A.curve = rampOf(item.curve, 0, u); B.curve = rampOf(item.curve, u, 1); A.dur = (mid - item.in) / meanSpeed(A); B.dur = (item.in + srcSpan(item) - mid) / meanSpeed(B); }
     if (item.kind !== 'media' || !isStill(assetOf(item.asset)) || isLoop(item.asset)) B.in = mid;
     A.fadeOut = undefined; B.fadeIn = undefined;
     delete (A as Partial<MediaItem>).trans; delete B.slot;
@@ -250,7 +250,7 @@ export function keepOnly(p: Project, id: Id, keep: [number, number][]): Project 
   const clip = f.item as MediaItem, last = stay[stay.length - 1].id;
   let r = closeUp(q, settle(q, { ...q, main: q.main.filter((x) => !gone.has(x.id)).map((x) => (x.id === last && clip.trans && !x.trans ? { ...x, trans: clip.trans } : x)) }), true);
   // its sound, taken off it and still in step with it, loses the same stretches
-  if (p.link) for (const a of p.audio) if (ofClip(a, clip) && Math.abs(a.start - clip.start) < 0.05 && Math.abs(a.in - clip.in) < 0.05 && a.speed === clip.speed && !clip.curve) r = keepOnly(r, a.id, keep);
+  if (p.link) for (const a of p.audio) if (ofClip(a, clip) && Math.abs(a.start - clip.start) < 0.05 && Math.abs(a.in - clip.in) < 0.05 && a.speed === clip.speed && JSON.stringify(a.curve) === JSON.stringify(clip.curve)) r = keepOnly(r, a.id, keep);
   return r;
 }
 
@@ -592,7 +592,7 @@ export function setSpeed(p: Project, id: Id, speed: number, curve?: [number, num
   if (isStill(assetOf(i.asset))) return isLoop(i.asset) ? patch(p, id, (x) => ({ ...x, speed: clamp(speed, SLOWEST, QUIET) }) as AnyItem) : p;
   // a short clip cannot be so fast that nothing is left of it
   const span = srcSpan(i), n = { ...i, speed: clamp(speed, SLOWEST, clamp(span / MIN_DUR, 1, FASTEST)) } as MediaItem;
-  if (i.kind === 'media') n.curve = curve?.length ? curve : undefined;
+  n.curve = curve?.length ? curve : undefined;
   n.dur = Math.max(MIN_DUR, span / meanSpeed(n));
   if (i.kf) n.kf = scaleKeys(i.kf, n.dur / i.dur);
   return settle(p, put(p, f, n), { id, at: (t) => timeOf(n, srcTime(i, t)) });
@@ -636,7 +636,7 @@ const heard = (p: Project): Project => {
 export function detachAudio(p: Project, id: Id): { p: Project; id: Id } | null {
   const c = find(p, id)?.item;
   if (c?.kind !== 'media') return null;
-  const a = newAudio(c.asset, assetOf(c.asset)?.name ?? '', c.start, c.dur, { in: c.in, speed: c.curve ? meanSpeed(c) : c.speed, keepPitch: c.keepPitch, vol: c.vol, voice: c.voice, denoise: c.denoise, clean: c.clean, pitch: c.pitch, eq: c.eq, even: c.even, fadeIn: c.fadeIn, fadeOut: c.fadeOut, kf: c.kf?.vol && { vol: structuredClone(c.kf.vol) }, sub: c.sub && heard(c.sub) });
+  const a = newAudio(c.asset, assetOf(c.asset)?.name ?? '', c.start, c.dur, { in: c.in, speed: c.speed, curve: c.curve && structuredClone(c.curve), keepPitch: c.keepPitch, vol: c.vol, voice: c.voice, denoise: c.denoise, clean: c.clean, pitch: c.pitch, eq: c.eq, even: c.even, fadeIn: c.fadeIn, fadeOut: c.fadeOut, kf: c.kf?.vol && { vol: structuredClone(c.kf.vol) }, sub: c.sub && heard(c.sub) });
   return { p: addAudio(patch<MediaItem>(p, id, (i) => ({ ...i, muted: true })), a), id: a.id };
 }
 

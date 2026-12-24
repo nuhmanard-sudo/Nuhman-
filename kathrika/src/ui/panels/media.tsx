@@ -4,7 +4,7 @@ import { useMemo } from 'preact/hooks';
 import { SCENES } from '@/data';
 import { SCENE_CATS } from '@/data/scenes';
 import { assetOf, assets, deleteAsset, type Asset } from '@/engine/media/assets';
-import type { AudioItem } from '@/engine/model';
+import { speedNow, srcTime, type AudioItem } from '@/engine/model';
 import { patch } from '@/engine/ops';
 import { haptic, native } from '@/platform';
 import { addMain, addOver, cutMainToBeats, findBeatsSel, importAll, PICTURES, replaceWith } from '../actions';
@@ -68,7 +68,7 @@ export function BeatsPanel() {
   const i = selected.value as AudioItem | null, bpm = useSignal<number | null>(null);
   void thePlayer()?.time.value;
   if (i?.kind !== 'audio') return null;
-  const at = i.in + (now() - i.start) * i.speed, beats = i.beats ?? [], near = beats.find((b) => Math.abs(b - at) < 0.07 * i.speed);
+  const t0 = now() - i.start, at = srcTime(i, t0), beats = i.beats ?? [], near = beats.find((b) => Math.abs(b - at) < 0.07 * speedNow(i, t0));
   const set = (b: number[] | undefined) => edit((p) => patch<AudioItem>(p, i.id, (x) => ({ ...x, beats: b?.length ? b : undefined })));
   return (
     <Sheet title={t('beats')} onReset={beats.length ? () => set(undefined) : undefined}>

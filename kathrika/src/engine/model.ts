@@ -261,6 +261,8 @@ export interface AudioItem extends Item, SoundProps {
   kind: 'audio';
   asset: Id;
   in: number; speed: number; keepPitch: boolean;
+  /** Speed ramp of the clip this sound was taken off, so that it stays in step with it. */
+  curve?: [number, number][];
   name: string;
   kf?: Keyframes;
   /** Beat markers in source seconds. */

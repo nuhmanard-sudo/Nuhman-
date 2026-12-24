@@ -1,7 +1,7 @@
 /** Timeline: native scrolling under a fixed line in the middle, pinch to zoom, drag to trim, hold to move. */
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { clamp, duration, srcTime, transDur, type AnyItem, type AudioItem, type Id, type MediaItem, type Project } from '@/engine/model';
+import { clamp, duration, srcTime, timeOf, transDur, type AnyItem, type AudioItem, type Id, type MediaItem, type Project } from '@/engine/model';
 import { find, groupOf, keyTimes, members, move, moveAll, moveKey, patch, reorder, trim, valueAt, type Group } from '@/engine/ops';
 import { assetOf, bitmapOf, builtinSounds, stripOf, stripVersion } from '@/engine/media/assets';
 import { pcmNow, pcmVersion, repeats } from '@/engine/audio/pcm';
@@ -124,7 +124,7 @@ function Flag({ m, x }: { m: { t: number; c: string; name?: string }; x: number 
 /** Beat marks of the music, drawn across the clips so cuts can be lined up. */
 function Beats({ p, k, pad, top, h }: { p: Project; k: number; pad: number; top: number; h: number }) {
   const [a, b] = win.value;
-  return <>{p.audio.flatMap((x) => (x.beats ?? []).map((s) => x.start + (s - x.in) / x.speed).filter((s) => s >= x.start && s <= x.start + x.dur && pad + s * k > a && pad + s * k < b).map((s) => <i key={x.id + s.toFixed(3)} class="bt" style={{ left: pad + s * k, top, height: h }} />))}</>;
+  return <>{p.audio.flatMap((x) => (x.beats ?? []).map((s) => x.start + timeOf(x, s)).filter((s) => s >= x.start && s <= x.start + x.dur && pad + s * k > a && pad + s * k < b).map((s) => <i key={x.id + s.toFixed(3)} class="bt" style={{ left: pad + s * k, top, height: h }} />))}</>;
 }
 
 /* ------------------------------------------------------------------ items */
@@ -135,7 +135,7 @@ interface Ctx { sc: { current: HTMLDivElement | null }; pad: number; k: number; 
 function targets(p: Project, mine: ReadonlySet<Id>): number[] {
   const out = [0, now(), ...(p.markers ?? []).map((m) => m.t)];
   for (const c of [...p.main, ...p.layers, ...p.audio]) if (!mine.has(c.id)) out.push(c.start, c.start + c.dur);
-  for (const a of p.audio) for (const s of a.beats ?? []) out.push(a.start + (s - a.in) / a.speed);
+  for (const a of p.audio) for (const s of a.beats ?? []) out.push(a.start + timeOf(a, s));
   return out;
 }
 let stuck = NaN;
@@ -352,7 +352,7 @@ function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number })
     c.fillStyle = 'rgba(255,255,255,.5)';
     const mid = h / 2 + 4, amp = h / 2 - 7, bar = 3, N = pcm.peaks.length, end = repeats(i.asset) ? Infinity : N;
     for (let px = Math.floor(from / bar) * bar; px < to; px += bar) {
-      const t0 = px / k, a = Math.floor((i.in + t0 * i.speed) * 100), b = Math.max(a + 1, Math.floor((i.in + ((px + bar) / k) * i.speed) * 100));
+      const t0 = px / k, a = Math.floor(srcTime(i, t0) * 100), b = Math.max(a + 1, Math.floor(srcTime(i, (px + bar) / k) * 100));
       let m = 0;
       for (let q = a; q < b && q < end; q += Math.max(1, Math.floor((b - a) / 12))) m = Math.max(m, pcm.peaks[q % N]);
       let g = Math.min(1, i.muted ? 0 : keyed ? valueAt(i, 'vol', t0) : i.vol);
@@ -362,7 +362,7 @@ function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number })
       c.fillRect(px, mid - y, bar - 1, y * 2);
     }
     if (keyed) { c.strokeStyle = '#f3ece0'; c.lineWidth = 1.5; c.beginPath(); for (let px = from; px <= to; px += 4) c.lineTo(px, h - 3 - clamp(valueAt(i, 'vol', px / k) / 2, 0, 1) * (h - 8)); c.stroke(); }
-  }, [i.asset, i.in, i.dur, i.speed, i.vol, i.muted, i.fadeIn, i.fadeOut, i.kf, k, v]);
+  }, [i.asset, i.in, i.dur, i.speed, i.curve, i.vol, i.muted, i.fadeIn, i.fadeOut, i.kf, k, v]);
 }
 
 /* ------------------------------------------------------------------ changing the order */
