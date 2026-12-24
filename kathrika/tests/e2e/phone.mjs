@@ -855,7 +855,7 @@ FLOWS.closed = async () => {
   const speak = (l) => page.evaluate(async (l) => { (await import('/src/ui/i18n.ts')).setLang(l); }, l);
   await policy.locator('summary').click(); await page.waitForTimeout(200); await shot('policy');
   const en = await read(); await speak('ml'); await page.waitForTimeout(300); const ml = await read();
-  check(en.name === 'Privacy policy' && en.parts >= 5 && /stay on it/.test(en.text) && /camera and the microphone/.test(en.text) && !/Google gets/.test(en.text) && en.fits, 'the privacy policy is inside the app, and says nothing of ads in an app without them', `${en.name}: ${en.parts} parts`);
+  check(en.name === 'Privacy policy' && en.parts >= 6 && /stay on it/.test(en.text) && /camera and the microphone/.test(en.text) && /You can delete projects and files/.test(en.text) && !/Google gets/.test(en.text) && !/iPhone/.test(en.text) && en.fits, 'the privacy policy is inside the app, says how things are deleted, and says nothing of ads in an app without them', `${en.name}: ${en.parts} parts`);
   check(ml.name === 'സ്വകാര്യതാ നയം' && ml.parts === en.parts && /ഈ ഫോണിൽ തന്നെ/.test(ml.text) && ml.fits, 'in Malayalam too', `${ml.name}: ${ml.parts} parts`);
   await speak('en');
   return { ...u, errors: [...u.errors.filter((e) => !/Out of memory/.test(e)), ...faults] };
@@ -960,8 +960,9 @@ FLOWS.speech = async () => {
   check(/could not be loaded/.test(await said()) && asked.length === 1 && await u.count('.hear-n', 0), 'a second tap at the same moment starts nothing of its own', asked.join());
   check(!(await faults()).some((x) => /gone|NetError/.test(x)), 'a file that cannot be fetched is trouble of the network, and is not written down as a fault of the app', (await faults()).join(' | '));
   // Stop while the phone is still being asked to keep its screen on: the run ends there, and nothing is fetched
-  await page.evaluate(() => { Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => new Promise((ok) => setTimeout(() => ok({ release: async () => {} }), 700)) } }); });
-  asked.length = 0; await page.locator('.hear .btn.pri').click(); await page.locator('.hear-n .btn').click(); await u.wait(1000);
+  // the played lock answers when the test says so, after Stop: however slow the machine is, Stop comes during that wait
+  await page.evaluate(() => { Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => new Promise((ok) => { window.lockNow = () => ok({ release: async () => {} }); }) } }); });
+  asked.length = 0; await page.locator('.hear .btn.pri').click(); await page.locator('.hear-n .btn').click(); await page.evaluate(() => window.lockNow?.()); await u.wait(1000);
   check(!asked.length && await u.count('.hear-n', 0) && await page.locator('.hear .btn.pri').count() === 1 && !await page.locator('.toast').count(), 'Stop during the first wait ends the run before anything is fetched', asked.join());
   await page.evaluate(() => { delete navigator.wakeLock; });
   // a phone that has no room for a model

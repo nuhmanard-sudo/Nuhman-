@@ -113,7 +113,7 @@ jobs:
           mkdir -p phone
           nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --keep-alive-timeout 3600 --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &
           until curl -sf http://127.0.0.1:4723/status > /dev/null; do [ $SECONDS -lt 120 ] || { tail -n 60 phone/appium.txt; exit 1; }; sleep 2; done
-          CLIP_TALKS=1 node tests/phones/iphone.mjs "$PWD/ios/App/build/Build/Products/Debug-iphonesimulator/App.app" film/clip.mp4 phone || {
+          ADS=small CLIP_TALKS=1 node tests/phones/iphone.mjs "$PWD/ios/App/build/Build/Products/Debug-iphonesimulator/App.app" film/clip.mp4 phone || {
             echo '--- apps and pages that its inspector saw'; grep -oE '(name|bundleId|title|url): .*' phone/appium.txt | sort | uniq -c | sort -rn | head -n 40
             echo '--- the last words of Appium'; tail -n 80 phone/appium.txt | cut -c1-400; exit 1; }
       - uses: actions/upload-artifact@v7

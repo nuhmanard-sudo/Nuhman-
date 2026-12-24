@@ -3,13 +3,15 @@
  * Uses the finished Android app on a phone or a simulated one that adb can see: real touches, Android's own keyboard, picker, camera and gallery.
  * Run: node tests/phones/android.mjs <app.apk> <folder for pictures and films>     Needs adb and ffmpeg. The phone's screen must be on and unlocked.
  * With espeak-ng on the machine a voice talks in the video that is edited, and the captions from speech must hold words of it (clip.mjs).
+ * ADS=small says that the build is meant to have small ads (every test app has Google's test ads), ADS=none that it is meant to have none: the test then fails when it is otherwise.
+ * VOICE=1 insists on the voice: without espeak-ng the test stops, and does not go on with a clip in which nobody talks.
  * At the end a simulated phone is filled to the brim, to see that the projects stay. On a real phone that is left out, because it takes the room from every other app
  * for minutes: FULL=1 does it there too.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check, failures, FIND, sleep, use } from './flow.mjs';
+import { check, failures, FIND, SEEN, sleep, use } from './flow.mjs';
 import { HEARD, makeClip } from './clip.mjs';
 
 const [apk, out, gallery] = process.argv.slice(2), APP = 'app.kathrika.editor', GALLERY = 'app.kathrika.test.gallery', PORT = 9333;
@@ -310,7 +312,15 @@ async function brim(drafts) {
     do { r = await run(() => ({ title: document.querySelector('.ed .title')?.textContent, box: !!document.querySelector('.box'), waits: !!document.querySelector('.top .unk'), says: document.querySelector('.toast')?.textContent ?? '' })); says = r.says || says; if (sign ? r.waits : says) break; await sleep(400); } while (Date.now() - t0 < 15000);
     return { ...r, says: `${says || 'no message'}, after ${((Date.now() - t0) / 1000).toFixed(1)} s. On the screen it is called ${r.title}${r.box ? ' and the question is still there' : ''}, stored are ${await run(NAMES)}` };
   };
-  await drafts(); await u.tap('.draft .dr-o'); await until(() => !!document.querySelector('.ed .title'));
+  await drafts();
+  // Right after a start on a phone this full, one tap on the project was once without effect for twenty seconds. What the page showed then is said, and it is tapped once more
+  for (let i = 0; ; i++) {
+    await u.tap('.draft .dr-o');
+    if (await until(() => !!document.querySelector('.ed .title'), undefined, i ? 40000 : 15000).catch(() => false)) break;
+    const shows = JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200)));
+    if (i) throw new Error(`the project did not open in the editor, tapped twice. On the screen: ${shows}`);
+    console.log('     the project did not open after the first tap. On the screen:', shows);
+  }
   const a = await fill(1), one = await name('Into what was put aside'); await u.shot('brim');
   // Android may clear what apps can fetch again just then. Then the change fits without what was put aside, and nothing has to be said
   const aside = /almost full/.test(one.says), there = one.says.split('stored are ')[1].includes('Into what was put aside');
@@ -335,7 +345,10 @@ async function start() { sh(`am start -W -n ${APP}/.MainActivity`); await attach
 
 const clip = join(out, 'clip.mp4');
 // a voice says a sentence in it where this machine has one, and the step with captions from speech then wants words of it
-if (makeClip(clip)) u.spoken = HEARD; else console.log('     this machine has no voice (espeak-ng), so nobody talks in the clip and no words are looked for in its captions');
+if (makeClip(clip)) u.spoken = HEARD;
+else if (process.env.VOICE === '1') { console.error('VOICE=1, and this machine has no voice (espeak-ng) for the clip'); process.exit(2); }
+else console.log('     this machine has no voice (espeak-ng), so nobody talks in the clip and no words are looked for in its captions');
+if (['small', 'none'].includes(process.env.ADS)) u.adsMeant = process.env.ADS;
 u.frame = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=480x854', '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-f', 'h264', '-']).toString('base64');
 sh('mkdir -p /sdcard/DCIM/Camera'); adb('push', clip, '/sdcard/DCIM/Camera/clip.mp4');
 sh('content call --uri content://media/external/file --method scan_volume --arg external_primary > /dev/null 2>&1 || true');
@@ -362,6 +375,8 @@ try {
 } catch (e) {
   if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
   check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());
+  // the pictures are not always at hand, so the page says in words what it shows
+  console.log('     on the screen:', JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200))));
 }
 // the program that reads the screen for this test ends badly at times, when the app is closed under it. That is no crash of the app
 const told = sh("logcat -d -b crash | head -400 || true").split('\n').filter((l) => l && !l.startsWith('---------')), pid = (l) => l.match(/^\S+ +\S+ +(\d+)/)?.[1], reader = new Set(told.filter((l) => l.includes('FATAL EXCEPTION: UiAutomation')).map(pid));

@@ -3,6 +3,7 @@
  * Uses the finished iPhone app on a simulated iPhone: real touches, the phone's own picker, keyboard, questions, share list and Photos.
  * Run on a Mac: node tests/phones/iphone.mjs <App.app> <clip.mp4> <folder for pictures and films>
  * The clip is made by tests/phones/clip.mjs on a machine that has ffmpeg. CLIP_TALKS=1 says that a voice talks in it: the captions from speech must then hold words of it.
+ * ADS=small says that the build is meant to have small ads (every test app has Google's test ads), ADS=none that it is meant to have none.
  * Needs Xcode and a running Appium with its driver for iPhones, which carries the touches over (see .github/workflows/kathrika-iphone.yml).
  */
 import { execFileSync } from 'node:child_process';
@@ -234,7 +235,8 @@ await ask('POST', '/timeouts', { script: 600000 });
 log(`iOS ${c?.platformVersion ?? c?.['appium:platformVersion'] ?? ''}, the app is open`);
 try {
   await attach();
-  if (process.env.CLIP_TALKS) u.spoken = HEARD;
+  if (process.env.CLIP_TALKS === '1') u.spoken = HEARD;
+  if (['small', 'none'].includes(process.env.ADS)) u.adsMeant = process.env.ADS;
   await use(u);
 } catch (e) { check(false, lost ? 'Appium stays with the phone to the end' : 'every step can be taken', `${lost ? 'the steps after this one could not be tried: ' : ''}${e.message.slice(0, 300)}`); await Promise.resolve().then(() => u.shot('stuck')).catch(() => {}); }
 // the last of what went wrong. A page that cannot be asked any more may have had more of it, so that is no clean end either

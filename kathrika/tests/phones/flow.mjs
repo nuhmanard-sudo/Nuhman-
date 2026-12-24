@@ -185,7 +185,11 @@ const GOOGLE = () => {
  * In the page: what this build has of ads, as its own side says. One without ad numbers, as the Play Store build until its owner enters them, has none;
  * one with only the number of the ad over the whole screen has no small ones.
  */
-const HAS = async () => { const s = await window.Capacitor?.Plugins?.KathrikaAds?.look().catch(() => null); return { any: !!s?.has, small: !!s?.has && s.small !== false }; };
+const HAS = async () => {
+  // no answer is not "no ads": a build with small ads that is taken for one without would be asked to show none
+  const s = await Promise.race([window.Capacitor?.Plugins?.KathrikaAds?.look().catch(() => null), new Promise((r) => setTimeout(r, 30000, null))]);
+  return s ? { any: !!s.has, small: !!s.has && s.small !== false } : null;
+};
 /** In the page: the ad over the whole screen that the app has asked for and neither shown nor let go of since. Only such a one can come when a finished film is left. */
 const WAITS = () => { const l = window.asked ?? [], i = l.findLastIndex((e) => e.what === 'fetchFull'); return i < 0 || l.slice(i).some((e) => e.what === 'showFull' || e.what === 'dropFull') ? null : l[i]; };
 /** In the page: what was written down since the last time. */
@@ -195,7 +199,7 @@ const STRIP = () => { const r = document.querySelector('.adr > div')?.getBoundin
 const count = (sel) => document.querySelectorAll(sel).length;
 const there = (sel) => !!document.querySelector(sel);
 /** In the page: what can be seen, in words, and how long the page takes to answer and to draw. */
-const SEEN = async () => {
+export const SEEN = async () => {
   const words = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().height).map((e) => (e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300), v = visualViewport, t = performance.now();
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
   return { drawn: `${Math.round(performance.now() - t)} ms`, page: document.querySelector('.hero') ? 'home' : document.querySelector('.ed') ? 'editor' : document.body.innerText.slice(0, 80), clips: document.querySelectorAll('.it').length, tools: words('.tool'), sheet: words('.sheet'), over: words('.veil, .xp, .cam, .toast'), touched: window.touched?.slice(-6).map(([what, on, at]) => `${what} on ${on}, ${((performance.now() - at) / 1000).toFixed(1)} s ago`), field: document.activeElement?.tagName, room: [innerHeight, Math.round(v.height), Math.round(v.offsetTop)] };
@@ -290,10 +294,10 @@ export async function use(u) {
   /** Leaves the page of a finished film. That is the only moment for an ad over the whole screen. `made`: the film has just been made there, so the app has asked for that ad if it has any. */
   const leave = async (made) => {
     const gone = () => !document.querySelector('.xp'), size = () => u.run(() => [innerWidth, innerHeight].join('×')), was = await size(), ad = await google.asked();
-    // an app that has asked for small ads has Google's part awake, and nothing but a fault keeps it from asking for this one. Without small ones the test cannot know whether there are ads at all
+    // an app that has asked for small ads has Google's part awake, and nothing but a fault keeps it from asking for this one. Without small ones the test knows from the build whether it has ads (has, below), but not whether Google's part is awake: so a request that is missing is only noted, also in a build that has only the ad after a film
     const strips = made && !ad ? await u.run(() => window.asked?.some((e) => e.what === 'banner')) : undefined;
     if (strips) check(false, 'the app asks for an ad over the whole screen when a film is finished', 'it has asked for small ones, but not for this one');
-    else if (strips === false) console.log('     the app has asked Google for no ad since the test listens, so none was looked for after the film');
+    else if (strips === false) console.log(has?.any && !has.small ? "     this build has only the ad after a film, and the app has not asked Google for it since the test listens. Whether Google's part was awake cannot be seen from here, so this is only noted" : '     the app has asked Google for no ad since the test listens, so none was looked for after the film');
     await u.tap('.xp header .ib');
     if (!ad?.says?.ready) { if (ad) console.log('     Google has no ad for after the film:', JSON.stringify(ad.says)); return void await u.until(gone, undefined, 6000); }
     const seen = await u.closeAd();
@@ -311,8 +315,11 @@ export async function use(u) {
   };
 
   // What a build has of ads is asked of the build itself. One without them must show none and keep no room for one, and that is looked at as well
-  const has = await u.run(GOOGLE) ? await u.run(HAS).catch(() => ({ any: false, small: false })) : null;
-  if (has) console.log(`     ads in this build: ${has.small ? 'small ones, and one after a film' : has.any ? 'only the one after a film' : 'none'}`);
+  const ads = await u.run(GOOGLE), has = ads ? await u.run(HAS).catch(() => null) : null;
+  if (ads) check(!!has, "the app's side for ads says what this build has", has ? '' : 'no answer in 30 s, so nothing about ads is looked at');
+  // what the build is meant to have, where whoever starts the test knows it: a test app always has Google's test ads, a store build has none until its owner enters the numbers
+  if (has && u.adsMeant) check(u.adsMeant === 'none' ? !has.any : has.small, `this build has the ads that it is meant to have (${u.adsMeant === 'none' ? 'none' : 'small ones'})`, JSON.stringify(has));
+  if (has) console.log(`     ads in this build: ${has.small ? 'small ones (whether also one after a film, the build does not say)' : has.any ? 'only the one after a film' : 'none'}`);
   if (has?.small) await part('a small ad on the first page', home, small); // also because Google may have to ask something before all else
   else if (has) await part('no ad on the first page', home, async () => {
     await sleep(4000); await u.shot('no-ad');
