@@ -93,16 +93,18 @@ check(film.b && film.stages.includes('cut') && !film.uncut.length && !film.left 
 await page.close();
 
 /* ---- a graphics chip that hangs takes its helper with it: at the first trial, or on a phone where it used to work. The processor goes on */
-const hangs = async (knows) => {
-  const page = await open((knows) => {
+const hangs = async (knows, dead = false) => {
+  const page = await open(([knows, dead]) => {
     if (knows) localStorage.setItem('kathrika.cut.way', 'gpu');
     const W = Worker, later = setTimeout.bind(window);
     window.asked = [];
-    window.setTimeout = (f, ms, ...a) => later(f, ms === 90000 ? 9000 : ms === 30000 ? 2000 : ms, ...a);
+    let made = 0;
+    window.setTimeout = (f, ms, ...a) => later(f, ms === 90000 ? 9000 : ms === 30000 ? 2000 : dead && ms === 20000 ? 1500 : ms, ...a);
     window.Worker = class extends W {
-      postMessage(m, ...a) { if (m.op === 'start') this.chip = m.way === 'gpu'; asked.push(m.op + (this.chip ? ' with the chip' : '')); if (m.op !== 'trial' && !(m.op === 'find' && this.chip)) super.postMessage(m, ...a); }
+      // `dead`: every helper after the first never gets going, as it went on a simulated iPhone
+      postMessage(m, ...a) { if (m.op === 'start') { this.chip = m.way === 'gpu'; this.late = ++made > 1; } asked.push(m.op + (this.chip ? ' with the chip' : '')); if (m.op !== 'trial' && !(m.op === 'find' && this.chip) && !(dead && this.late)) super.postMessage(m, ...a); }
     };
-  }, knows);
+  }, [knows, dead]);
   const r = await page.evaluate(async () => {
     const i = film({ what: 'thing' }, { dur: 0.5 }).main[0], c = await C.cutClip(i, quiet);
     return { what: c.what, masks: [0.05, 0.25, 0.45].map((t) => right(C.cutAt(i, i.in + t), i.in + t)), way: localStorage.getItem('kathrika.cut.way'), facts: C.cutFacts(), asked: [...new Set(asked)], starts: asked.filter((x) => x.startsWith('start')).length };
@@ -113,6 +115,9 @@ const hangs = async (knows) => {
 const [fresh, known] = await Promise.all([hangs(false), hangs(true)]);
 check(fresh.masks?.every((v) => v > 0.8) && fresh.way === 'cpu' && fresh.asked.includes('trial') && fresh.starts > 1 && /^processor \(.*processor \d+ ms/.test(fresh.facts), 'a graphics chip that hangs when it is tried does not stop it', JSON.stringify(fresh));
 check(known.masks?.every((v) => v > 0.8) && known.way === 'cpu' && known.asked.includes('find with the chip') && known.asked.includes('find') && !known.asked.includes('trial'), 'nor one that hangs later on', JSON.stringify(known));
+// the helper that is to go on with the processor does not get going either: then the page does the work itself, and the background still comes off
+const lone = await hangs(true, true);
+check(lone.masks?.every((v) => v > 0.8) && lone.way === 'cpu' && lone.asked.includes('find with the chip') && lone.starts > 1 && !lone.asked.includes('find'), 'nor when the next helper does not start: the page goes on by itself', JSON.stringify(lone));
 
 /* ---- where the networks cannot be had, the clip stays whole and is named */
 const poor = await open();

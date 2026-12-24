@@ -145,18 +145,32 @@ class Hand {
       }
     }
   }
-  /** The graphics chip hangs, and the helper with it. Another one goes on with the processor. */
-  private async anew() {
+  /**
+   * The graphics chip hangs, and the helper with it. Another one goes on with the processor. Where that one does not get going either, as on a simulated
+   * iPhone, the work is done here on the page, as on a phone that has no helpers at all: slower, but the background comes off. Before, the pictures that
+   * were still on their way went to a helper that had never started.
+   */
+  private anew(): Promise<void> { return (this.renew ??= this.again().finally(() => { this.renew = null; })); }
+  /** One new helper serves all the pictures that were on their way when the chip hung: each of them asks for it, and none takes it away from the others. */
+  private renew: Promise<void> | null = null;
+  private async again() {
+    if (this.here) return;
     this.w?.terminate();
     this.fail(new NoAnswer(WHO));
     settle('cpu');
-    await this.start(false);
+    try { await this.start(false); } catch (e) {
+      console.warn('the background removal goes on without a helper', String(e));
+      this.w?.terminate(); this.w = null;
+      this.fail(new NoAnswer(WHO));
+      const { Finder } = await import('./find');
+      this.here = new Finder(new URL('./', document.baseURI).href, way, false, (_, t) => { took = t; });
+    }
   }
   async find(shot: Shot, wish: Wish): Promise<Answer> {
     if (this.here) { await breathe(); return { ...(await this.here.find(shot, wish)), way: this.here.way }; }
     const ask = (s: Shot) => this.patient(90000, this.ask<Answer>({ op: 'find', shot: s, wish }, [s.px.buffer as ArrayBuffer])), spare = way === 'gpu' ? { ...shot, px: shot.px.slice() } : null;
     let r: Answer;
-    try { r = await ask(shot); } catch (e) { if (!spare || !(e instanceof NoAnswer)) throw e; await this.anew(); r = await ask(spare); }
+    try { r = await ask(shot); } catch (e) { if (!spare || !(e instanceof NoAnswer)) throw e; await this.anew(); if (this.here) return this.find(spare, wish); r = await ask(spare); }
     settle(r.way);
     return r;
   }
