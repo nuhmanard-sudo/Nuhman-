@@ -185,7 +185,7 @@ export function StickerPanel() {
       ) : shelf.at === 'emoji' ? (
         <>
           <div class="emo">{EMOJI.map((e) => <button type="button" key={e} onClick={() => tap('emoji', e)}>{e}</button>)}</div>
-          <form class="fl" onSubmit={(e) => { e.preventDefault(); if (extra.value.trim()) { tap('emoji', extra.value.trim()); extra.value = ''; } }}><input class="in" placeholder="😊" value={extra.value} aria-label="emoji" onInput={(e) => { extra.value = e.currentTarget.value; }} /><button type="submit" class="btn" aria-label={t('add')}><Icon n="plus" s={18} /></button></form>
+          <form class="fl" onSubmit={(e) => { e.preventDefault(); if (extra.value.trim()) { tap('emoji', extra.value.trim()); extra.value = ''; } }}><input class="in" placeholder="😊" value={extra.value} aria-label={t('own_emoji')} onInput={(e) => { extra.value = e.currentTarget.value; }} /><button type="submit" class="btn" aria-label={t('add')}><Icon n="plus" s={18} /></button></form>
         </>
       ) : <div class="grid">{shelf.items.filter((s) => s.id !== 'emoji').map((s) => <Item key={s.id} lib="sticker" d={s} on={panel.value?.tab === 'swap' && own?.sticker === s.id} onClick={() => tap(s.id, s.text)}><StickerThumb id={s.id} s={S} /></Item>)}</div>}
     </Sheet>

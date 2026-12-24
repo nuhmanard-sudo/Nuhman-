@@ -216,7 +216,7 @@ function Picker({ value, onPick }: { value: string; onPick(c: string): void }) {
     <div class="pk">
       <div class="pk-s" data-k="s" {...h} style={{ background: `linear-gradient(#0000,#000),linear-gradient(90deg,#fff,${toHex(hsv2rgb(hsv[0], 1, 1))})` }}><i style={{ left: `${hsv[1] * 100}%`, top: `${(1 - hsv[2]) * 100}%`, background: value }} /></div>
       <div class="pk-h" data-k="h" {...h}><i style={{ left: `${hsv[0] * 100}%` }} /></div>
-      <input class="in" value={value} maxLength={7} spellcheck={false} aria-label="hex" onChange={(e) => { const v = e.currentTarget.value.trim(); if (/^#?[0-9a-f]{6}$/i.test(v)) { onPick(v.startsWith('#') ? v : '#' + v); seal(); } }} />
+      <input class="in" value={value} maxLength={7} spellcheck={false} aria-label={t('color_code')} onChange={(e) => { const v = e.currentTarget.value.trim(); if (/^#?[0-9a-f]{6}$/i.test(v)) { onPick(v.startsWith('#') ? v : '#' + v); seal(); } }} />
     </div>
   );
 }

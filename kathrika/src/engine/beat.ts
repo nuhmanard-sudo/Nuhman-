@@ -7,7 +7,7 @@ export interface Source { id: Id; dur: number; still: boolean }
 /** How the pictures follow each other: transitions in turn, or a movement inside every picture. */
 export const JOINS: { id: string; name: string; ml: string; trans: string[]; loop?: string; ramp?: boolean }[] = [
   { id: 'mix', name: 'Mixed', ml: 'പലതരം', trans: ['', 'rush-zoom', '', 'flash', 'whip-bounce', '', 'zoom-out', 'rgb-cut'] },
-  { id: 'cut', name: 'Cuts only', ml: 'വെറും മുറി', trans: [''] },
+  { id: 'cut', name: 'Cuts only', ml: 'വെറും കട്ട്', trans: [''] },
   { id: 'pulse', name: 'Pulse', ml: 'തുടിപ്പ്', trans: [''], loop: 'l-beat' },
   { id: 'ramp', name: 'Speed ramp', ml: 'വേഗം മാറി മാറി', trans: [''], ramp: true },
   { id: 'zoom', name: 'Zoom', ml: 'സൂം', trans: ['rush-zoom', 'zoom-out', 'punch-in'] },
