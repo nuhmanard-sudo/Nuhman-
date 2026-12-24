@@ -293,9 +293,9 @@ export class Compositor {
 
   /* ---------------------------------------------------------------- media */
 
-  /** Uploads the picture if it changed. Null for scenes. */
   /** Bytes of clips and photos taken in since the last time some were let go. */
   private taken = 0;
+  /** Uploads the picture if it changed. Null for scenes. */
   private texture(f: FrameIn, mip = !!f.still): WebGLTexture | null {
     if (this.g.dry && !(f.still && f.src)) return this.g.nothing;
     if (f.exact === false) this.ok = false;
