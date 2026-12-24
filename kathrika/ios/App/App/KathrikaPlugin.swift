@@ -31,10 +31,11 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         let message: String
     }
 
-    /// Files are handled one after the other, away from the page and the screen. `made`, `handed` and `lent` are only touched there, `finger` and `inFilesDialog` only on the main queue.
+    /// Files are handled one after the other, away from the page and the screen. `made`, `leftover`, `handed` and `lent` are only touched there, `finger` and `inFilesDialog` only on the main queue.
     private let files = DispatchQueue(label: "app.kathrika.files", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Kathrika", isDirectory: true)
     private var made: [String: URL] = [:] // the files that the page is still filling
+    private var leftover: Set<String> = [] // what lay in the Inbox at the start and has not been handed over since
     private var handed: [URL] = [] // what another app has handed over and the page has not asked for yet
     private var lent: [URL] = [] // what the page is reading of it
     private var pageLoads: NSKeyValueObservation?
@@ -44,6 +45,7 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc override public func load() {
         files.async {
             try? FileManager.default.removeItem(at: self.folder) // from the last time, when the app was stopped halfway
+            self.leftover = Set((try? FileManager.default.contentsOfDirectory(atPath: Self.inbox.path)) ?? [])
         }
         NotificationCenter.default.addObserver(self, selector: #selector(opened(_:)), name: .capacitorOpenURL, object: nil)
         files.asyncAfter(deadline: .now() + 60) { [weak self] in
@@ -63,6 +65,7 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc private func opened(_ note: Notification) {
         guard let file = (note.object as? [String: Any])?["url"] as? URL, file.isFileURL else { return }
         files.async {
+            self.leftover.remove(file.lastPathComponent)
             self.handed.append(file)
             DispatchQueue.main.async {
                 self.notifyListeners("given", data: [:])
@@ -90,13 +93,15 @@ public class KathrikaPlugin: CAPPlugin, CAPBridgedPlugin {
         file.deletingLastPathComponent().lastPathComponent == "Inbox"
     }
 
-    /// Copies from another time, when the app was stopped before the page had read them.
+    private static let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox", isDirectory: true)
+
+    /// Copies from another time, when the app was stopped before the page had read them. What came after the start stays: when iOS wakes the app to hand
+    /// a file over, a minute may just be up, and the file lies in the Inbox before anybody here has heard of it.
     private func tidyInbox() {
-        let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox", isDirectory: true)
-        let needed = Set((handed + lent).map(\.lastPathComponent))
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: inbox.path)) ?? [] where !needed.contains(name) {
-            try? FileManager.default.removeItem(at: inbox.appendingPathComponent(name))
+        for name in leftover {
+            try? FileManager.default.removeItem(at: Self.inbox.appendingPathComponent(name))
         }
+        leftover = []
     }
 
     @objc func tick(_ call: CAPPluginCall) {
