@@ -160,8 +160,8 @@ change that in the phone's settings, under **Apps → Kathrika**. Phones without
   and for photos and videos together where a phone has several galleries and none of them can be told to be its own: Android could only be asked for both with a
   made-up kind, which some galleries take for photos alone. **Files** in the list for adding opens Android's file browser with every folder, and in the settings
   somebody can choose Android's picker. A gallery that hands over only one file a visit cannot fill a collage or a split screen: when only one file
-  comes for one of them, the app says that two or more are needed, and that Android's picker in the settings takes several. "Report a problem" names the
-  app that answered.
+  comes for one of them, the app says that two or more are needed, and names the choice in the settings that takes several: **In the app**, or
+  **Android's picker** in a build without a gallery of its own. "Report a problem" names the app that answered.
   The app needs no permission for any of these ways: it gets only what somebody chooses.
 - **iPhone:** the phone's own list opens, with the photo library, the camera and Files. It opens inside the app, shows the albums and takes several at once, all without
   asking for a permission. Apple wants apps to use it wherever that is possible (App Review Guidelines, 5.1.1), so the app has no gallery of its own there.
@@ -187,7 +187,7 @@ Google goes by what an app says of itself, so the description in the store has t
 and choose many at once, in the order in which you want them.* If Google wants a video of it, record the screen of a phone: open the app, tap **New project**, allow the photos and
 videos, open the list of folders, choose three clips, tap **Add**, cut something and export.
 
-**If Google says no**, or you do not want to wait for an answer: write `kathrika.gallery=false` into `android/gradle.properties`, [raise the version](#a-new-version), build and upload.
+**If Google says no**, or you do not want to wait for an answer: write `kathrika.gallery=false` into `android/gradle.properties`, [raise the version](#a-new-version), build and upload. Put the new version into every track that has the old one, also those for tests: Google looks at all of them.
 That app does not ask for the right any more, and nothing has to be declared. It notices that by itself: the phone's gallery opens in place of its own, and the settings and the
 privacy policy inside the app no longer speak of it. GitHub tries that switch after every push.
 
@@ -223,8 +223,8 @@ words together. As the app is now, this is true and can go into the page:
 - The camera and the microphone are only used while the camera of the app is open or a voice is recorded in it.
 - A problem report goes only to the person you send it to yourself.
 - The same is true of templates. A template that is sent on holds only those pictures and sounds of its maker that the page before sending lists.
-- On Android the app shows the photos and videos of the phone in its own gallery, if you allow that. It neither copies nor sends them, and only what you choose goes
-  into a video. (For a build without the gallery: the app sees only the photos and videos that you choose.)
+- On Android the app shows the photos and videos of the phone in its own gallery, if you allow that. It uses only those that you choose, and neither copies nor sends
+  the others. (For a build without the gallery: the app sees only the photos and videos that you choose.)
 - On the iPhone the app only adds finished videos and pictures to Photos. It sees only those that you choose.
 - What the app keeps is on the phone. People can delete projects and files in the app at any time, and removing the app removes all of it. Films and
   backups that were saved to the phone stay where they were saved. You as the maker hold nothing of theirs, so you have nothing to keep, to protect or to

@@ -1,13 +1,22 @@
 import { signal } from '@preact/signals';
 import { again, native, photosBridge, readable, type Kinds, type Right } from '@/platform';
 import { onLost } from '@/engine/media/assets';
+import { NoRoom } from '@/engine/stop';
 import { t } from './i18n';
 import { busy, prefs } from './state';
 
-onLost(again);
+onLost((f) => again(f).catch(() => { throw new NoRoom(); }));
 
-/** What the app's own gallery (gallery.tsx) is asked for. `done` hears the files, none when nothing was chosen, or the other place where the person wants to look for them. */
-export interface Wish { kinds: Kinds; /** How many can be used. */ most: number; done(got: File[] | 'gallery' | 'files'): void }
+/** What the app's own gallery (gallery.tsx) is asked for. */
+export interface Wish {
+  kinds: Kinds;
+  /** How many can be used. */
+  most: number;
+  /** Closes it. Hears the files, none when nothing was chosen, or that this build may not have a gallery of its own and the phone's has to be opened instead. */
+  done(got: File[] | 'gallery'): void;
+  /** Looks in the phone's gallery or in its files. Must run inside a tap. What comes back has those that were chosen already (`ids`) in front. None when the person comes back without any. */
+  elsewhere(to: 'gallery' | 'files', ids: string[]): Promise<File[] | null>;
+}
 /** Somebody is choosing in it. */
 export const wanted = signal<Wish | null>(null);
 /** What the phone lets it see. Null until the phone has said so. */
@@ -39,12 +48,19 @@ export async function chooseFiles(accept: string, multiple: boolean | number = t
   const kinds = kindsOf(accept), most = multiple === true ? Infinity : Math.max(1, +multiple);
   came = 'app';
   if (kinds && !camera && !browse && prefs.peek().from === 'app' && photosBridge() && right.peek()?.access !== 'none') {
-    const got = await new Promise<File[] | 'gallery' | 'files'>((ok) => {
-      const wish: Wish = { kinds, most, done: (x) => { if (wanted.peek() === wish) wanted.value = null; ok(x); } }; // it may be closed and open for something else by the time files come
+    const got = await new Promise<File[] | 'gallery'>((ok) => {
+      const wish: Wish = {
+        kinds, most,
+        done: (x) => { if (wanted.peek() === wish) wanted.value = null; ok(x); }, // it may be closed and open for something else by the time files come
+        elsewhere: async (to, ids) => {
+          const l = await open(accept + (to === 'files' ? ',.files' : ids.length ? ',.gallery' : '') + here(ids), most > 1);
+          if (l?.length) came = to === 'gallery' ? to : '';
+          return l;
+        },
+      };
       wanted.value = wish;
     });
-    if (typeof got !== 'string') return got;
-    browse = got === 'files'; // the tap that said so is still good for opening it
+    if (got !== 'gallery') return got;
   }
   came = kinds && !camera && !browse && prefs.peek().from !== 'android' ? 'gallery' : '';
   return (await open(accept + (camera ? '' : where(accept, browse)), most > 1, camera)) ?? [];
@@ -53,24 +69,20 @@ export async function chooseFiles(accept: string, multiple: boolean | number = t
  * The files behind what was chosen in the app's own gallery. Must run inside a tap: the page asks for files as ever, and the phone's side answers at once with exactly these
  * (FilePicker.java). So a film of gigabytes is neither copied nor sent through the page. Null when the person did not want to wait for it.
  */
-export const filesHere = (ids: string[]) => open(`image/*,video/*${ids.map((id) => `,.here-${id}`).join('')}`, ids.length > 1);
+export const filesHere = (ids: string[]) => open('image/*,video/*' + here(ids), ids.length > 1);
+const here = (ids: string[]) => ids.map((id) => `,.here-${id}`).join('');
 
-/** Whether the page hears of it when somebody comes back without having chosen anything. Older web views say nothing at all then. */
-const hearsNo = () => +(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0) >= 113;
-
+/** Null when the person did not want to wait. Older web views say nothing at all when somebody comes back without having chosen anything: then this never ends, and nothing may wait for it. */
 function open(accept: string, multiple: boolean, camera = false): Promise<File[] | null> {
   return new Promise((ok) => {
-    const i = document.createElement('input'), here = accept.includes(',.here-');
+    const i = document.createElement('input');
     i.type = 'file'; i.accept = accept; i.multiple = multiple;
     if (camera) i.setAttribute('capture', 'environment');
     i.style.cssText = 'position:fixed;left:-99px;opacity:0';
     document.body.append(i);
-    let over = false, back = here, quiet = 0, mine: typeof busy.value = null;
+    let over = false, mine: typeof busy.value = null;
     const atWork = () => { if (!over && !busy.peek()) busy.value = mine = { text: t('importing'), stop: () => end(null) }; };
-    const end = (f: File[] | null) => { if (over) return; over = true; clearInterval(watch); if (mine && busy.peek() === mine) busy.value = null; i.remove(); ok(f); };
-    // An Android phone makes photos anew that web views cannot show (Shown.java), and many of them take a while. The person has chosen by then, the phone's gallery is gone
-    // again, and the page would look as if nothing had happened
-    const watch = native() === 'android' && (here || hearsNo()) ? window.setInterval(() => { if (document.hidden) { back = true; quiet = 0; } else if (back && ++quiet === 3) atWork(); }, 200) : 0;
+    const end = (f: File[] | null) => { if (over) return; over = true; if (mine && busy.peek() === mine) busy.value = null; i.remove(); ok(f); };
     i.onchange = () => { if (!over) void readable([...(i.files ?? [])], atWork).then(end); };
     i.addEventListener('cancel', () => end([]));
     i.click();

@@ -48,6 +48,7 @@ function fitScreen() {
 function backButton() {
   const back = (): boolean => {
     if (ask.peek()) { ask.peek()!.done(null); ask.value = null; return true; }
+    if (busy.peek()) { busy.peek()!.stop?.(); return true; } // it covers everything else, so nothing beneath may close unseen
     if (wanted.peek()) { leaveGallery.peek()?.(); return true; }
     if (reporting.peek()) { reporting.value = false; return true; }
     if (sharing.peek()) { sharing.value = null; return true; }

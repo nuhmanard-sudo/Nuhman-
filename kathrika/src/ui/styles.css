@@ -640,6 +640,10 @@ body.kb .adr{display:none}
 .gal>.seg{flex:none;margin:0 calc(12px + var(--sar)) 8px calc(12px + var(--sal))}
 .gal-a{flex:none;display:flex;align-items:center;gap:10px;margin:0 calc(12px + var(--sar)) 8px calc(12px + var(--sal));padding:7px 7px 7px 14px;border-radius:12px;background:var(--s1);color:var(--tx2);font-size:13px;line-height:1.35}
 .gal-a span{flex:1;min-width:0;text-wrap:pretty}.gal-a .pill{background:var(--s3);color:var(--tx)}
+/* what comes up under a finger that is about to tap a second time does not take that tap */
+.gal-g,.gal-f{animation:calm .4s}
+@keyframes calm{from,to{pointer-events:none}}
+.under{display:contents}.gal:focus{outline:none}
 .gal-g{flex:1;min-height:0;position:relative;margin:0 var(--sar) 0 var(--sal)}
 .gal-s{position:absolute;inset:0;overflow:hidden auto;scrollbar-width:none;overscroll-behavior:contain;padding-bottom:calc(8px + var(--sab))}.gal-s>div{position:relative}.gal-s::-webkit-scrollbar{display:none}
 .gt{position:absolute;left:0;top:0;background:var(--s2);overflow:hidden}

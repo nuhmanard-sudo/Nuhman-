@@ -25,6 +25,7 @@ export function App() {
   if (fault) return reporting.value ? <><Report /><Overlays /></> : <div class="page oops"><p>{t('fault')}</p><button type="button" class="btn pri" onClick={() => { panel.value = null; again(); }}>{t('go_on')}</button><button type="button" class="tx" onClick={() => { panel.value = null; filming.value = null; screen.value = 'home'; again(); }}>{t('to_home')}</button><button type="button" class="tx" onClick={() => { reporting.value = true; }}>{t('report')}</button></div>;
   return (
     <>
+      <div class="under" inert={!!wanted.value}>
       {s === 'home' && <Home />}
       {s === 'templates' && <Templates />}
       {s === 'fonts' && <FontsPage />}
@@ -36,6 +37,7 @@ export function App() {
       {filming.value && <CameraScreen />}
       {reporting.value && <Report />}
       <Sharing />
+      </div>
       {wanted.value && <Gallery />}
       <Overlays />
     </>

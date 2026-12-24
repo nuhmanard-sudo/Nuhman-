@@ -6,7 +6,9 @@ import { keyAt, type KeySet } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { addMediaFlow, deleteSel, keyHere, keySet, splitHere } from './actions';
 import { copyItems, goToTime, groupSel, jump, markHere, pasteItems, step, trimTo } from './arrange';
+import { filming } from './camera';
 import { ExportScreen, exporting } from './export';
+import { wanted } from './files';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { Layers } from './layers';
@@ -59,7 +61,7 @@ export function Editor() {
   }, [pan?.id, sel.value]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek()) return;
+      if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek() || wanted.peek() || filming.peek()) return;
       const cmd = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       if (e.key === ' ') { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); pl.toggle(); }
       else if (cmd && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }

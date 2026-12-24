@@ -8,7 +8,8 @@ import {
 } from '@/engine/ops';
 import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
-import { assetOf, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
+import { assetOf, deleteAsset, ImportError, importFile, isStill, type Asset } from '@/engine/media/assets';
+import { NoRoom } from '@/engine/stop';
 import { beatsOf, ensurePcm, soundLibrary } from '@/engine/audio/pcm';
 import { titleById } from '@/data/titles';
 import { captionsOf } from '@/engine/captions';
@@ -27,20 +28,24 @@ export const SOUNDS = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.amr';
 
 /* ------------------------------------------------------------------ files */
 
-/** Reads files one by one and tells the person about any that cannot be used. */
-export async function importAll(files: File[]): Promise<Asset[]> {
-  const out: Asset[] = [];
-  let bad: string | null = null;
-  const slow = setTimeout(() => { busy.value ??= { text: t('importing') }; }, 700);
-  for (let i = 0; i < files.length; i++) {
-    if (files.length > 1 || files[i].size > 30e6) busy.value = { text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length };
-    try { out.push(await importFile(files[i])); }
-    catch (e) { const c = e instanceof ImportError ? e.code : 'unreadable'; bad = `${files[i].name}: ${t(`err_${c}`)}`; }
-  }
-  clearTimeout(slow);
-  busy.value = null;
-  if (bad) say(bad, undefined, 6000);
-  return out;
+/** Reads files one by one and tells the person about any that cannot be used. Nothing comes when they do not want to wait: a phone may have to make many photos anew first (Shown.java). */
+export function importAll(files: File[]): Promise<Asset[]> {
+  return new Promise((ok) => {
+    const out: Asset[] = [];
+    let bad: string | null = null, over = false;
+    const end = (l: Asset[]) => { over = true; clearTimeout(slow); busy.value = null; ok(l); }, sign = (more = {}) => ({ text: t('importing'), stop: () => end([]), ...more });
+    const slow = setTimeout(() => { busy.value ??= sign(); }, 700);
+    void (async () => {
+      for (let i = 0; i < files.length && !over; i++) {
+        if (files.length > 1 || files[i].size > 30e6) busy.value = sign({ text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length });
+        try { out.push(await importFile(files[i])); }
+        catch (e) { bad = e instanceof NoRoom ? t('no_space') : `${files[i].name}: ${t(`err_${e instanceof ImportError ? e.code : 'unreadable'}`)}`; }
+      }
+      if (over) return out.forEach((a) => void deleteAsset(a.id));
+      end(out);
+      if (bad) say(bad, undefined, 6000);
+    })();
+  });
 }
 
 export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? Math.max(prefs.peek().photo, Math.min(a.loop ?? 0, 15)) : Math.max(MIN_DUR, a.dur), a.look);
@@ -127,7 +132,7 @@ const pictures = (l: Asset[]) => l.filter((a) => a.kind === 'video' || a.kind ==
 const onlyOne = (files: File[]) => {
   if (files.length !== 1 || native() !== 'android') return;
   if (cameFrom() === 'app') say('pick_two', undefined, 6000);
-  else if (cameFrom() === 'gallery') say(t('pick_one').replace('{w}', t(photosBridge() && right.peek()?.access !== 'none' ? 'pick_app' : 'pick_android')), undefined, 8000);
+  else if (cameFrom() === 'gallery') say(t('pick_one').replace('{w}', t(photosBridge() && right.peek()?.access !== 'none' && prefs.peek().from !== 'app' ? 'pick_app' : 'pick_android')), undefined, 8000);
 };
 export async function newCollage(files: File[]) {
   const got = pictures(await importAll(files)), still = got.every((a) => a.kind === 'image');

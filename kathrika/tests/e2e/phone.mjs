@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from 'fflate';
 import { check as note, chromium, clips, devices, finish, footage, heavy, NETS, pcm, probe, rgb, serve } from './lib.mjs';
 
@@ -1149,7 +1150,7 @@ FLOWS.fetched = async () => {
   const one = async () => { await u.wait(700); const said = await page.locator('.toast').count() ? await page.locator('.toast').innerText() : ''; for (let i = 0; i < 80 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } return said; };
   await u.files(['photo.jpg'], () => u.press('Collage')); await page.waitForSelector('.ed');
   let said = await one();
-  check(/^This needs two or more files/.test(said) && !(await u.project()).collage, 'a collage that gets one file says that it needs more, and where several can be taken', said || 'not a word');
+  check(/^This needs two or more files.* choose "Android's picker" in the settings\.$/.test(said) && !(await u.project()).collage, 'a collage that gets one file says that it needs more, and where several can be taken', said || 'not a word');
   await u.back(); await u.S((S) => S.setPref({ from: 'android' }));
   await u.files(['photo.jpg'], () => u.press('Collage')); await page.waitForSelector('.ed');
   said = await one();
@@ -1158,7 +1159,7 @@ FLOWS.fetched = async () => {
   await u.files(['count.mp4'], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); await u.wait(400);
   await u.files(['phone.mov'], () => u.tool('Split screen')); await u.until((S) => S.project.value.main.length === 2);
   said = await one();
-  check(/^This needs two or more files/.test(said), 'a split screen that gets one file says the same', said || 'not a word');
+  check(/^This needs two or more files.* choose "Android's picker" in the settings\.$/.test(said), 'a split screen that gets one file says the same', said || 'not a word');
   await u.back();
   // Galleries of some phones hand a file over without an ending to its name and without a kind. The app looks into the file then
   const bare = (file, name) => ({ name, mimeType: '', buffer: readFileSync(c.at(file)) });
@@ -1634,18 +1635,19 @@ FLOWS.online = async () => {
 
 /* ---- the app's own gallery (gallery.tsx), on a phone that is played here: its photos and videos, its folders, and an owner who allows all of it, some of it or nothing */
 FLOWS.gallery = async () => {
-  const u = await phone('gallery'), { page, check } = u, film = readFileSync(c.at('count.mp4'));
-  await page.route(/\/_capacitor_content_\//, (r) => r.fulfill({ body: film, contentType: 'video/mp4' }));
+  const u = await phone('gallery'), { page, check } = u, film = readFileSync(c.at('count.mp4')), leaf = readFileSync(c.at('photo.jpg'));
+  await page.route(/\/_capacitor_content_\//, (r) => r.fulfill(/\/made\//.test(r.request().url()) ? { body: leaf, contentType: 'image/jpeg' } : { body: film, contentType: 'video/mp4' }));
   await page.addInitScript(() => {
     const none = async () => ({}), was = JSON.parse(localStorage.getItem('t') ?? '{}'), n = was.n ?? 20000, wait = (ms) => new Promise((r) => setTimeout(r, ms)), FOLD = ['Camera', 'WhatsApp Video', 'ഓണം', 'Download'];
     // every third is a video of 10 to 39 seconds; most lie in the camera's folder
     const all = Array.from({ length: n }, (_, i) => ({ id: `${i % 3 ? 'i' : 'v'}${50000 - i}`, secs: i % 3 ? -1 : 10 + (i % 30), at: 1798140000 - i * 3000, folder: i % 4 === 3 ? 1 + ((i >> 2) % 3) : 0 }));
-    const t = (window.T = { right: was.right ?? { access: 'no' }, answers: was.answers ?? [], calls: [], small: [], broken: false, all, fails: new Set() }), c = document.createElement('canvas'), x = c.getContext('2d');
+    const t = (window.T = { right: was.right ?? { access: 'no' }, answers: was.answers ?? [], calls: [], small: [], broken: false, all, fails: new Set(), given: [], slow: 0, full: false }), c = document.createElement('canvas'), x = c.getContext('2d');
     c.width = c.height = 8;
     const seen = (kinds, folder) => (t.right.access === 'some' ? all.slice(0, 4) : all).filter((q) => (kinds === 'all' || (kinds === 'video') === (q.secs >= 0)) && (!folder || `f${q.folder}` === folder));
     const paint = (id) => { x.fillStyle = `hsl(${(+id.slice(1) * 47) % 360} 60% 50%)`; x.fillRect(0, 0, 8, 8); return c.toDataURL('image/jpeg').split(',')[1]; };
     window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (a) => location.origin + a.replace('content:/', '/_capacitor_content_'), Plugins: {
-      Kathrika: { tick: none, awake: none, leave: async () => { t.calls.push('leave'); return {}; }, given: async () => ({ files: [] }), pictures: async () => ({ says: 'com.sec.android.gallery3d, asked for files' }), addListener: () => {} },
+      Kathrika: { tick: none, awake: none, leave: async () => { t.calls.push('leave'); return {}; }, given: async () => ({ files: [] }), pictures: async () => ({ says: 'com.sec.android.gallery3d, asked for files' }), addListener: () => {},
+        chosen: async () => ({ files: t.given }), shown: async ({ url }) => { t.calls.push(`shown ${url}`); await wait(t.slow); if (t.full) throw Object.assign(new Error('full'), { code: 'NO_SPACE' }); return { files: [{ url: 'content://made/leaf.jpg', name: 'leaf.jpg', type: 'image/jpeg' }] }; } },
       KathrikaPhotos: {
         access: async () => t.right, settings: async () => { t.calls.push('settings'); return {}; }, ask: async () => { t.calls.push('ask'); await wait(60); t.right = t.answers.shift() ?? { access: 'all' }; return t.right; },
         list: async (o) => { t.calls.push(`list ${o.kinds} ${o.folder || '-'} ${o.from}`); await wait(20); if (t.broken) throw new Error('the list is broken'); const l = seen(o.kinds, o.folder), p = l.slice(o.from, o.from + o.count); return { all: l.length, ids: p.map((q) => q.id), secs: p.map((q) => q.secs), at: p.map((q) => q.at) }; },
@@ -1659,10 +1661,10 @@ FLOWS.gallery = async () => {
   const calls = () => page.evaluate(() => T.calls), tile = (i) => page.locator('.gt-b').nth(i), text = async (at) => (await page.locator(at).innerText()).replace(/\s+/g, ' ').trim();
   /** What the page asks the phone for, and what it gets. */
   const gives = async (list, act) => { const [f] = await Promise.all([page.waitForEvent('filechooser'), act()]), a = await f.element().evaluate((e) => `${e.accept}${e.multiple ? ' (several)' : ''}`); await f.setFiles(list.map((x) => c.at(x))); return a; };
-  const add = () => page.locator('.gal-f .btn.pri').click();
+  const add = () => page.locator('.gal-f .btn.pri').click(), shut = async () => { await page.locator('.gal header .ib').click(); await u.wait(100); };
 
   // the first time: what for, before the phone asks anything, and a way without it
-  await set({ answers: [{ access: 'no' }, { access: 'no', never: true }] });
+  await set({ answers: [{ access: 'no' }, { access: 'no', never: true, name: 'Photos and videos of the test' }] });
   await page.click('.hero'); await page.waitForSelector('.gal-m .btn.pri'); await u.wait(200); await u.shot('why');
   check(/^Your photos and videos, right here .*They stay on the phone, and only what you choose goes into your video\. Allow Or choose without allowing it: Phone's gallery Files$/.test(await text('.gal-m')) && !(await calls()).length, 'before anything is asked, the app says what it wants to show and that there is another way', `${await text('.gal-m')} ${await calls()}`);
   check(await gives(['count.mp4'], () => u.press("Phone's gallery")) === 'image/*,video/* (several)', "the phone's own gallery opens without any permission"); await page.waitForSelector('.ed .it.m'); await u.back();
@@ -1670,7 +1672,7 @@ FLOWS.gallery = async () => {
   await page.click('.hero'); await u.press('Allow'); await u.wait(300);
   check(await page.locator('.gal-m .btn.pri').innerText() === 'Allow' && !(await page.locator('.gt').count()), 'refused once, it can be allowed later');
   await u.press('Allow'); await page.waitForSelector('.gal-m .btn.pri:has-text("Open the settings")'); await u.shot('never');
-  check(/The phone does not ask any more/.test(await text('.gal-m')), 'refused for good, it says so'); await u.press('Open the settings');
+  check(/If the phone does not ask any more, allow "Photos and videos of the test" for Kathrika in its settings\. Open the settings Allow Or choose/.test(await text('.gal-m')), 'refused for good, it says where it can still be allowed, by the name that the phone gives it', await text('.gal-m')); await u.press('Open the settings');
   check((await calls()).join() === 'ask,ask,settings', "and leads to the phone's settings", (await calls()).join());
   await page.evaluate(() => { T.right = { access: 'all' }; document.dispatchEvent(new Event('visibilitychange')); }); await page.waitForSelector('.gt img');
   check(true, 'allowed there, everything is shown as soon as the app is back');
@@ -1679,7 +1681,7 @@ FLOWS.gallery = async () => {
   await u.until(async () => window.T.calls.some((c) => c.startsWith('list all - 16'))); await u.wait(400); await u.shot('grid');
   const grid = await page.evaluate(() => { const l = [...document.querySelectorAll('.gt')], b = document.querySelector('.gal-s'), r = l[0].getBoundingClientRect(); return { tiles: l.length, pictures: document.querySelectorAll('.gt img').length, tall: b.scrollHeight, wide: b.scrollWidth - b.clientWidth, first: l[0].querySelector('button').ariaLabel, side: Math.round(r.width), asked: T.small.length, px: T.side }; });
   check(grid.tiles < 60 && grid.pictures === grid.tiles && grid.asked < 60 && Math.abs(grid.tall - Math.ceil(20000 / 3) * (grid.side + 3)) < 6700 && !grid.wide, 'twenty thousand photos and videos: only those on the screen are there, and only their pictures are asked for', JSON.stringify(grid));
-  check(/^Video, 00:10, (2\d December|December 2\d)$/.test(grid.first), 'the newest comes first, with its kind, its length and its day', grid.first);
+  check(/^Video, 00:10, (2\d December|December 2\d)(,? 2026)?$/.test(grid.first), 'the newest comes first, with its kind, its length and its day', grid.first);
   await page.evaluate(() => { T.small.length = 0; }); // a long way in one pull: what flies past is not asked for
   const bar = await page.locator('.gal-h').evaluate((e) => { document.querySelector('.gal-s').scrollTop = 1; return new Promise((r) => setTimeout(() => { const b = e.getBoundingClientRect(); r([b.x + b.width - 8, b.y + 20]); }, 300)); });
   await page.mouse.move(...bar); await page.mouse.down(); for (let i = 1; i <= 30; i++) await page.mouse.move(bar[0], bar[1] + i * 12); await u.shot('pulled'); const month = await page.locator('.gal-h b').textContent(); await page.mouse.up(); await u.wait(900);
@@ -1693,6 +1695,15 @@ FLOWS.gallery = async () => {
   const size = page.viewportSize(), up = await onTop(); await page.setViewportSize({ width: size.height, height: size.width }); await u.wait(400); const over = await onTop(); await page.setViewportSize(size); await u.wait(400); const again = await onTop();
   check(up.n > 1000 && over.cols > up.cols && over.below && again.below && Math.abs(over.n - up.n) < over.cols && Math.abs(again.n - up.n) < over.cols, 'when the phone is turned, the same ones stay in sight', JSON.stringify([up, over, again]));
 
+  await page.click('.gal-t'); await u.wait(150); await page.click('.gal-t'); await u.wait(700); const kept = await onTop(); check(Math.abs(kept.n - again.n) < again.cols, 'and after a look at the folders, too', JSON.stringify([again, kept]));
+
+  // the first tap lifts the button "Add" to where the finger is: a second quick one there must not press it
+  await page.evaluate(() => { document.querySelector('.gal-s').scrollTop = 0; }); await u.wait(400);
+  let asked = 0; const counts = () => { asked++; }; page.on('filechooser', counts); const low = await page.locator('.gal-s').evaluate((e) => { const b = e.getBoundingClientRect(); return [b.right - 60, b.bottom - 30]; });
+  await page.touchscreen.tap(...low); await u.wait(120); await page.touchscreen.tap(...low); await u.wait(400);
+  check(!asked && await page.locator('.gt.on').count() === 1 && await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.gal-f .btn'), low), 'two quick taps choose one, and do not press what has come up under the finger', `${asked} questions to the phone, ${await page.locator('.gt.on').count()} chosen`); page.off('filechooser', counts);
+  await page.locator('.gal-c button').first().click(); await u.wait(500);
+
   // choosing, in the order of the taps
   await page.evaluate(() => { document.querySelector('.gal-s').scrollTop = 0; }); await u.wait(400);
   for (const i of [3, 1, 0, 1, 2]) { await tile(i).click(); await u.wait(60); }
@@ -1704,6 +1715,21 @@ FLOWS.gallery = async () => {
   const names = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'); return S.project.value.main.map((i) => assetOf(i.asset).name).join(); });
   check(names === 'phone,count,photo' && !(await page.locator('.gal').count()), 'and they follow each other on the timeline', names);
 
+  // some from here and more from elsewhere: what is chosen already comes with them, and stays when nothing comes
+  await page.locator('.plus').first().click(); await page.locator('.sheet .from .btn').first().click(); await page.waitForSelector('.gt img');
+  for (const i of [1, 0]) { await tile(i).click(); await u.wait(60); }
+  await page.click('.gal-t'); await u.wait(500); await u.shot('elsewhere');
+  check(/Not here\? Look elsewhere\. The 2 you have chosen are added as well: Phone's gallery Files$/.test(await text('.gal-l')) && await text('.gal-f > div:last-child') === '2 chosen · 00:10 Add (2)', 'in the list of folders stands that what is chosen comes with those from elsewhere', await text('.gal-l'));
+  const gallery = await gives([], () => u.press("Phone's gallery")), files = await gives([], () => u.press('Files', page.locator('.gal'))); await u.wait(150);
+  check(gallery === 'image/*,video/*,.gallery,.here-i49999,.here-v50000 (several)' && files === 'image/*,video/*,.files,.here-i49999,.here-v50000 (several)', 'the phone hears which ones, and where to look', `${gallery} | ${files}`);
+  check(await page.locator('.gal-f').innerText().then((x) => /2 chosen/.test(x)) && !(await page.locator('.busy, .toast').count()), 'who comes back without any still has the two');
+  // beneath it nothing can be reached: not with keys, and not by what reads the screen
+  const before = await u.S((S) => S.project.value.main.length); await u.S((S) => { S.sel.value = S.project.value.main[0].id; }); for (const k of ['Space', 'Delete', 'Backspace', 'ArrowRight']) await page.keyboard.press(k); await u.wait(200);
+  check(await u.S((S) => S.project.value.main.length) === before && !await u.S((S) => S.thePlayer().playing.value) && await page.evaluate(() => !!document.querySelector('.under').inert && !!document.activeElement.closest('.gal')), 'keys do nothing to the video beneath the gallery');
+  await gives(['photo.jpg', 'count.mp4', 'phone.mov'], () => u.press('Files', page.locator('.gal'))); await u.until((S, n) => S.project.value.main.length === n + 3 && !S.busy.value, before);
+  check(!(await page.locator('.gal').count()), 'and with those from elsewhere all of them come into the video');
+  await u.none();
+
   // kinds and folders, and what was open the last time
   await page.locator('.plus').first().click(); await page.locator('.sheet .from .btn').first().click(); await page.waitForSelector('.gt img');
   const tab = async (name) => { await page.locator('.gal .seg button', { hasText: name }).click(); await u.wait(300); };
@@ -1711,12 +1737,19 @@ FLOWS.gallery = async () => {
   check((await page.locator('.gt-b').evaluateAll((l) => l.map((e) => e.ariaLabel.split(',')[0]))).every((x) => x === 'Video'), 'videos alone');
   await page.click('.gal-t'); await u.wait(250); await u.shot('folders');
   const rows = await page.locator('.gal-r').evaluateAll((l) => l.map((e) => `${e.querySelector('b').textContent} ${e.querySelector('small').textContent}`));
-  check(rows.join('|') === 'All 20000|Camera 15000|WhatsApp Video 1667|ഓണം 1667|Download 1666', 'the folders of the phone, with how much is in them', rows.join('|'));
+  check(rows.join('|') === 'All 6667|Camera 5000|WhatsApp Video 1667', 'the folders of the phone that hold videos, with how many', rows.join('|'));
   await page.locator('.gal-r', { hasText: 'WhatsApp' }).click(); await u.wait(300);
   check((await calls()).includes('list video f1 0') && await text('.gal-t') === 'WhatsApp Video', 'one of them, still with videos alone', `${(await calls()).slice(-2)}, ${await text('.gal-t')}`);
   await page.locator('.gal header .ib').click(); await page.locator('.sheet .from .btn').first().click(); await page.waitForSelector('.gt img');
   check(await text('.gal-t') === 'WhatsApp Video' && await page.locator('.gal .seg .on').innerText() === 'Videos', 'the next time it opens where one was');
-  await page.click('.gal-t'); await page.locator('.gal-r').first().click(); await tab('All');
+  await page.click('.gal-t'); await page.locator('.gal-r').first().click(); await tab('All'); await page.click('.gal-t'); await u.wait(250);
+  const every = await page.locator('.gal-r').evaluateAll((l) => l.map((e) => `${e.querySelector('b').textContent} ${e.querySelector('small').textContent}`));
+  check(every.join('|') === 'All 20000|Camera 15000|WhatsApp Video 1667|ഓണം 1667|Download 1666', 'and all of them for photos and videos', every.join('|'));
+  // a folder without any video, and then only videos are wanted
+  await page.locator('.gal-r', { hasText: 'Download' }).click(); await page.waitForSelector('.gt img'); await shut(); await u.none(); await u.tool('Sound'); await u.tab('My files'); await u.press('From video'); await page.waitForSelector('.gt img');
+  check(await text('.gal-t') === 'Gallery' && !(await page.locator('.gal .seg').count()), 'where the folder of the last time holds nothing of what is wanted, all are shown', await text('.gal-t'));
+  await shut(); await u.none(); await page.locator('.plus').first().click(); await page.locator('.sheet .from .btn').first().click(); await page.waitForSelector('.gt img'); check(await text('.gal-t') === 'Download', 'and the next time it is that folder again', await text('.gal-t'));
+  await page.click('.gal-t'); await page.locator('.gal-r').first().click(); await page.waitForSelector('.gt img'); await u.wait(500);
 
   // one of them, large
   await u.hold(tile(1)); await page.waitForSelector('.gal-p img'); await u.wait(200); await u.shot('large');
@@ -1735,22 +1768,40 @@ FLOWS.gallery = async () => {
   const single = await gives(['count.mp4'], () => tile(4).click()); await u.until((S) => !S.busy.value && !document.querySelector('.gal')); check(single === 'image/*,video/*,.here-i49996', 'and one tap takes it', single);
   await u.none(); await u.back(); await u.press('Collage'); await page.waitForSelector('.gt img'); for (let i = 0; i < 11; i++) { await tile(i).click(); await u.wait(30); } await u.shot('limit');
   check(/^9 \/ 9 chosen/.test(await text('.gal-f > div:last-child')) && await page.locator('.toast').innerText() === 'No more than 9 fit here', 'a collage takes nine, and says so', await text('.gal-f > div:last-child'));
-  await page.locator('.gal header .ib').click(); check(await page.locator('.hero').isVisible(), 'closed, nothing is taken');
+  await shut(); check(await page.locator('.hero').isVisible(), 'closed, nothing is taken');
+  const hint = async () => { await u.wait(700); const x = await page.locator('.toast').count() ? await page.locator('.toast').innerText() : ''; for (let i = 0; i < 80 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } return x; };
+  await u.press('Collage'); await page.click('.gal-t'); await gives(['photo.jpg'], () => u.press("Phone's gallery")); await page.waitForSelector('.ed'); const first = await hint(); await u.back();
+  await u.S((S) => S.setPref({ from: 'gallery' })); await gives(['photo.jpg'], () => u.press('Collage')); await page.waitForSelector('.ed'); const second = await hint(); await u.back(); await u.S((S) => S.setPref({ from: 'app' }));
+  check(/^This needs two or more files.*Android's picker/.test(first) && /^This needs two or more files.*In the app/.test(second), "one file for a collage: the app names the place where several can be taken, and not the one that is chosen already", `${first} | ${second}`);
   // files that do not come
   await page.click('.hero'); await page.waitForSelector('.gt img'); await tile(0).click(); await gives([], add); await page.waitForSelector('.toast:has-text("could not be opened")');
   check(await page.locator('.gt.on').count() === 1, 'when the phone hands nothing over it says so, and what was chosen is still chosen');
-  // photos that web views cannot show are made anew by the phone, and many of them take a while (Shown.java): the page says that it is at work, and nobody has to wait for it
-  for (let i = 0; i < 40 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); }
-  const slow = async () => { const [f] = await Promise.all([page.waitForEvent('filechooser'), add()]); await page.waitForSelector('.busy'); return f; }, late = await slow(); await u.shot('making');
-  check(await page.evaluate(() => { const r = document.querySelector('.busy').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.busy'); }), 'while the phone needs time for the files, the page says that it is at work');
-  await u.press('Cancel', page.locator('.busy')); await late.setFiles([c.at('photo.jpg')]); await u.wait(500);
-  check(await page.locator('.gt.on').count() === 1 && !(await page.locator('.busy, .toast, .ed').count()), 'stopped, it is as before, and what comes too late is not used');
-  await slow(); await page.goBack(); await u.wait(200); check(await page.locator('.gt.on').count() === 1 && !(await page.locator('.busy').count()), "the phone's back button stops it as well");
-  await (await slow()).setFiles([c.at('photo.jpg')]); await page.waitForSelector('.ed .it.m'); check(!(await page.locator('.busy, .gal').count()), 'and when they come, they go into the video'); await u.back();
+  // photos of a kind that web views cannot show are made anew by the phone, which takes a while (Shown.java): the page says that it is at work, and nobody has to wait for it
+  await hint();
+  const strange = async (o) => {
+    await page.evaluate((o) => Object.assign(T, { given: [{ url: 'content://media/external/images/media/7', name: 'leaf.heic', type: 'image/heic' }] }, o), o); if (!(await page.locator('.gal').count())) { await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(500); await tile(0).click(); }
+    const [f] = await Promise.all([page.waitForEvent('filechooser'), add()]); await f.setFiles(fileURLToPath(new URL('../phones/photo.heic', import.meta.url)));
+  }, kept7 = () => page.evaluate(async () => (await import('/src/engine/media/assets.ts')).assets.value.size), had = await kept7();
+  await strange({ slow: 2500 }); await page.waitForSelector('.busy'); await u.shot('making');
+  check(await page.evaluate(() => { const r = document.querySelector('.busy').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.busy'); }), 'while the phone makes a photo anew, the page says that it is at work');
+  await u.press('Cancel', page.locator('.busy')); await u.wait(3000);
+  check(await page.locator('.hero').isVisible() && !(await page.locator('.busy, .toast, .ed').count()) && await kept7() === had, 'nobody has to wait for it, and what comes too late is not kept', `${await kept7() - had} more files`);
+  await strange({ slow: 2500 }); await page.waitForSelector('.busy'); await page.goBack(); await u.wait(200); check(await page.locator('.hero').isVisible() && !(await page.locator('.busy').count()), "the phone's back button stops it as well"); await u.wait(2600);
+  await strange({ slow: 0, full: true }); await page.waitForSelector('.toast'); const full = await hint(); check(/^There is not enough free space on this phone/.test(full), 'a phone without any room for it says so', full);
+  await strange({ slow: 0, full: false }); await page.waitForSelector('.ed .it.m');
+  const made = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'), a = assetOf(S.project.value.main[0].asset); return `${a.name} ${a.kind} ${a.mime} ${a.w > 0}`; });
+  check(made === 'photo image image/jpeg true' && (await calls()).includes('shown content://media/external/images/media/7'), 'and when it comes, it goes into the video under its own name', made); await u.back();
+
+  // another app hands over a video while somebody is choosing: that was for what is closed now
+  await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(500); await tile(0).click();
+  await page.evaluate(async () => { const b = await (await fetch('/_capacitor_content_/made/x.jpg')).blob(), { receive } = await import('/src/ui/receive.ts'); await receive(async () => [new File([b], 'shared.jpg', { type: 'image/jpeg' })]); });
+  await page.waitForSelector('.ed .it.m'); check(!(await page.locator('.gal').count()), 'what another app hands over meanwhile opens, and the gallery is closed'); await u.back();
 
   // only what the owner has picked for the app, a picture that cannot be made, a list that cannot be read
   await set({ right: { access: 'some' }, answers: [{ access: 'all' }] }); await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(200); await u.shot('some');
   check(await page.locator('.gt').count() === 4 && /^You see only what you have picked for Kathrika\. Change$/.test(await text('.gal-a')), 'who shows the app only some sees that, and how to change it', await text('.gal-a'));
+  await tab('Photos'); await tab('Videos'); await u.wait(200); const none1 = await page.locator('.gal .gt').count(); await tab('All');
+  check(none1 === 2, 'of those only the videos', none1);
   await u.press('Change'); await u.until(() => document.querySelectorAll('.gt').length > 20); check(!(await page.locator('.gal-a').count()), 'and it can be all of them after that');
   await page.locator('.gal header .ib').click(); await set({ right: { access: 'all' }, n: 7 }); await page.evaluate(() => { T.fails.add('i49999'); }); await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(300);
   check(await page.locator('.gt').nth(1).locator('.gt-b > svg').count() === 1 && await page.locator('.gt').count() === 7, 'one without a picture shows what it is, and can be chosen like the others'); await page.locator('.gal header .ib').click();

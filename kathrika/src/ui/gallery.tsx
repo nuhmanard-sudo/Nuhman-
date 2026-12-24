@@ -70,8 +70,8 @@ interface Chosen { id: string; secs: number }
 const TILE = 112, GAP = 3, HANDLE = 52;
 
 /** A phone may hold twenty thousand. Only the tiles on the screen, and a few rows around them, are there as elements. The handle at the side goes through years in one pull. */
-function Grid({ lot, chosen, one, tap, look }: { lot: Lot; chosen: Chosen[]; one: boolean; tap(c: Chosen): void; look(id: string): void }) {
-  const box = useRef<HTMLDivElement>(null), handle = useRef<HTMLDivElement>(null), size = useSignal({ w: 0, h: 0 }), first = useSignal(0), top1 = useRef(0), calm = useRef(0), grip = useRef<number | null>(null);
+function Grid({ lot, chosen, one, top1, tap, look }: { lot: Lot; chosen: Chosen[]; one: boolean; /** The first one in sight. It outlives a look at the folders. */ top1: { current: number }; tap(c: Chosen): void; look(id: string): void }) {
+  const box = useRef<HTMLDivElement>(null), handle = useRef<HTMLDivElement>(null), size = useSignal({ w: 0, h: 0 }), first = useSignal(0), calm = useRef(0), grip = useRef<number | null>(null);
   const { w, h } = size.value, cols = Math.max(3, Math.floor((w + GAP) / (TILE + GAP))), side = (w - GAP * (cols - 1)) / cols, row = side + GAP, lines = Math.ceil(lot.all / cols), tall = Math.max(0, lines * row - GAP), reach = Math.max(1, tall - h);
   const places = new Map(chosen.map((c, i) => [c.id, i + 1]));
   const moved = () => {
@@ -139,7 +139,7 @@ function Look({ c, n, one, tap, leave }: { c: Chosen; n: number; one: boolean; t
     <div class="gal-p" role="dialog" aria-label={t(video ? 'a_video' : 'a_photo')}>
       <header class="top"><IconBtn n="close" label={t('close')} onClick={leave} /></header>
       <div class="gal-v">
-        {video && !fault.value ? <video src={playsAt(c.id)} poster={src.value || undefined} controls autoplay playsInline disablePictureInPicture onError={() => { fault.value = true; }} /> : src.value ? <img src={src.value} alt="" /> : <Icon n={video ? 'video' : 'image'} s={48} />}
+        {video && !fault.value ? <video src={playsAt(c.id)} poster={src.value || undefined} controls controlsList="nofullscreen nodownload" autoplay playsInline disablePictureInPicture onError={() => { fault.value = true; }} /> : src.value ? <img src={src.value} alt="" /> : <Icon n={video ? 'video' : 'image'} s={48} />}
         {fault.value && <p class="hint">{t('gal_noplay')}</p>}
       </div>
       <footer><button type="button" class={`btn big ${n ? '' : 'pri'}`} onClick={() => { tap(c); leave(); }}><Icon n={n ? 'close' : 'check'} s={20} />{t(one ? 'gal_use' : n ? 'gal_drop' : 'gal_choose')}</button></footer>
@@ -158,7 +158,7 @@ const FIRST = 300, THEN = 4000;
 export function Gallery() {
   const w = wanted.value!, b = photosBridge()!, one = w.most <= 1;
   const kinds = useSignal<Kinds>(w.kinds === 'all' ? last.kinds : w.kinds), folder = useSignal(last.folder), lot = useSignal<Lot | null>(null), folders = useSignal<Folder[] | null>(null), listing = useSignal(false);
-  const chosen = useSignal<Chosen[]>([]), seen = useSignal<Chosen | null>(null), broken = useSignal(false), taking = useSignal(false), turn = useRef(0);
+  const chosen = useSignal<Chosen[]>([]), seen = useSignal<Chosen | null>(null), broken = useSignal(false), taking = useSignal(false), turn = useRef(0), top1 = useRef(0), went = useRef(false), page = useRef<HTMLDivElement>(null);
   const access = right.value?.access, open = access === 'all' || access === 'some';
 
   const load = async () => {
@@ -166,6 +166,7 @@ export function Gallery() {
     lot.value = old ?? null; broken.value = false;
     try {
       let l = await b.list({ ...o, from: 0, count: FIRST });
+      if (mine === turn.current && !l.all && o.folder && !went.current) { folder.value = null; return; } // the folder of the last time holds nothing of this kind
       // what was there the last time stays on the screen until all of the new list is here: that is mostly the same, and nothing jumps
       while (mine === turn.current) {
         const all = l.ids.length >= l.all;
@@ -177,7 +178,7 @@ export function Gallery() {
       }
       if (mine !== turn.current) return;
       last = { ...last, lot: l, key };
-      folders.value = (await b.folders({ kinds: w.kinds })).folders;
+      folders.value = (await b.folders({ kinds: o.kinds })).folders;
     } catch (e) { console.error(e); if (mine === turn.current && !lot.peek()?.all) broken.value = true; }
   };
   useEffect(() => { if (open) void load(); }, [access, kinds.value, folder.value?.id]);
@@ -189,7 +190,7 @@ export function Gallery() {
     document.addEventListener('visibilitychange', back);
     return () => { turn.current++; document.removeEventListener('visibilitychange', back); };
   }, [access]);
-  useEffect(() => () => { leaveGallery.value = null; }, []);
+  useEffect(() => { page.current?.focus(); return () => { leaveGallery.value = null; }; }, []);
   useEffect(() => { if (access === 'none') w.done('gallery'); }, [access]); // tapped before the phone had said that this build may not have one
   leaveGallery.value = () => { if (taking.peek()) busy.peek()?.stop?.(); else if (seen.peek()) seen.value = null; else if (listing.peek()) listing.value = false; else w.done([]); };
 
@@ -209,26 +210,27 @@ export function Gallery() {
     else chosen.value = [...l, c];
   };
   const look = (id: string) => { const i = lot.peek()!.ids.indexOf(id); seen.value = { id, secs: lot.peek()!.secs[i] ?? 0 }; };
-  const goTo = (f: Folder | null) => { folder.value = f; last = { ...last, folder: f }; listing.value = false; };
+  const goTo = (f: Folder | null) => { top1.current = 0; went.current = true; folder.value = f; last = { ...last, folder: f }; listing.value = false; };
   const n = chosen.value.length, secs = chosen.value.reduce((s, c) => s + Math.max(0, c.secs), 0), place = seen.value ? chosen.value.findIndex((c) => c.id === seen.value!.id) + 1 : 0;
-  const others = <div class="gal-o"><button type="button" class="btn" onClick={() => w.done('gallery')}><Icon n="image" s={20} />{t('gal_phone')}</button><button type="button" class="btn" onClick={() => w.done('files')}><Icon n="file" s={20} />{t('files')}</button></div>;
+  const elsewhere = (to: 'gallery' | 'files') => async () => { const l = await w.elsewhere(to, chosen.peek().map((c) => c.id)); if (l?.length) w.done(l); };
+  const others = <div class="gal-o"><button type="button" class="btn" onClick={elsewhere('gallery')}><Icon n="image" s={20} />{t('gal_phone')}</button><button type="button" class="btn" onClick={elsewhere('files')}><Icon n="file" s={20} />{t('files')}</button></div>;
 
   return (
-    <div class="gal" role="dialog" aria-label={t('gallery')}>
+    <div class="gal" role="dialog" aria-modal="true" aria-label={t('gallery')} tabIndex={-1} ref={page}>
       <header class="top">
-        <IconBtn n="close" label={t('close')} onClick={() => w.done([])} />
+        <IconBtn n="close" label={t('close')} off={taking.value} onClick={() => w.done([])} />
         {open ? <button type="button" class="gal-t" aria-expanded={listing.value} aria-label={`${t('gal_folders')}: ${folder.value?.name ?? t('all')}`} onClick={() => { listing.value = !listing.value; }}><b dir="auto">{folder.value?.name ?? t('gallery')}</b><Icon n={listing.value ? 'up' : 'down'} s={18} /></button> : <b>{t('gallery')}</b>}
       </header>
-      {open && !listing.value && w.kinds === 'all' && <Seg opts={[['all', t('all')], ['video', t('gal_videos')], ['photo', t('gal_photos')]]} value={kinds.value} onPick={(v) => { kinds.value = v; last = { ...last, kinds: v }; }} />}
+      {open && !listing.value && w.kinds === 'all' && <Seg opts={[['all', t('all')], ['video', t('gal_videos')], ['photo', t('gal_photos')]]} value={kinds.value} onPick={(v) => { top1.current = 0; went.current = true; kinds.value = v; last = { ...last, kinds: v }; }} />}
       {access === 'some' && !listing.value && <div class="gal-a"><span>{t('gal_some')}</span><button type="button" class="pill" onClick={() => void b.ask().then((r) => { right.value = r; if (r.access === access) void load(); })}>{t('gal_change')}</button></div>}
-      {listing.value ? <Folders l={folders.value} now={folder.value} pick={goTo}>{others}</Folders>
+      {listing.value ? <Folders l={folders.value} now={folder.value} n={n} pick={goTo}>{others}</Folders>
         : !right.value ? <div class="gal-m" />
         : !open ? <Why>{others}</Why>
         : broken.value ? <Middle icon="warn" title={t('gal_broken')}>{others}</Middle>
         : !lot.value ? <div class="gal-m" />
-        : !lot.value.all ? <Middle icon="image" title={t(folder.value || access === 'all' ? 'gal_none' : 'gal_none_some')}>{others}</Middle>
-        : <Grid key={`${kinds.value} ${folder.value?.id ?? ''}`} lot={lot.value} chosen={chosen.value} one={one} tap={tap} look={look} />}
-      {!one && open && !!n && !listing.value && (
+        : !lot.value.all ? <Middle icon="image" title={t(folder.value || access === 'all' || kinds.value !== 'all' ? 'gal_none' : 'gal_none_some')}>{others}</Middle>
+        : <Grid key={`${kinds.value} ${folder.value?.id ?? ''}`} lot={lot.value} chosen={chosen.value} one={one} top1={top1} tap={tap} look={look} />}
+      {!one && open && !!n && (
         <footer class="gal-f">
           <Strip class="gal-c" show={n}>{chosen.value.map((c, i) => <button type="button" key={c.id} class={i === n - 1 ? 'on' : ''} aria-label={`${t('gal_drop')}: ${i + 1}`} onClick={() => tap(c)}><Small id={c.id} video={isVideo(c.id)} /><Icon n="close" s={13} /></button>)}</Strip>
           <div><span>{Number.isFinite(w.most) ? `${n} / ${w.most}` : n} {t('n_chosen')}{!!secs && ` · ${clock(secs)}`}</span><button type="button" class="btn pri" disabled={taking.value} onClick={() => void take(chosen.peek())}>{t('add')} ({n})</button></div>
@@ -251,19 +253,20 @@ function Why({ children }: { children: ComponentChildren }) {
     <div class="gal-m">
       <i><Icon n="image" s={34} /></i>
       <h2>{t('gal_why')}</h2>
-      <p>{t(never ? 'gal_never' : 'gal_why_text')}</p>
-      <button type="button" class="btn pri big" disabled={asking.value} onClick={() => void (never ? b.settings() : allow())}>{t(never ? 'gal_settings' : 'gal_allow')}</button>
+      <p>{never ? t('gal_never').replace('{name}', right.value?.name || 'Photos and videos') : t('gal_why_text')}</p>
+      {never && <button type="button" class="btn pri big" onClick={() => void b.settings()}>{t('gal_settings')}</button>}
+      <button type="button" class={`btn big ${never ? '' : 'pri'}`} disabled={asking.value} onClick={() => void allow()}>{t('gal_allow')}</button>
       <p class="hint">{t('gal_or')}</p>
       {children}
     </div>
   );
 }
 
-function Folders({ l, now, pick, children }: { l: Folder[] | null; now: Folder | null; pick(f: Folder | null): void; children: ComponentChildren }) {
+function Folders({ l, now, n, pick, children }: { l: Folder[] | null; now: Folder | null; /** So many are chosen already. */ n: number; pick(f: Folder | null): void; children: ComponentChildren }) {
   const all = l?.reduce((s, f) => s + f.n, 0) ?? 0, Row = ({ f }: { f: Folder | null }) => (
     <button type="button" class={`gal-r ${(f?.id ?? '') === (now?.id ?? '') ? 'on' : ''}`} aria-pressed={(f?.id ?? '') === (now?.id ?? '')} onClick={() => pick(f)}>
       <span>{f ? <Small id={f.cover} video={isVideo(f.cover)} /> : l?.[0] ? <Icon n="layers" s={22} /> : null}</span><b dir="auto">{f?.name ?? t('all')}</b><small>{f ? f.n : all || ''}</small>
     </button>
   );
-  return <div class="gal-l"><Row f={null} />{l?.map((f) => <Row key={f.id} f={f} />)}<p class="hint">{t('gal_else')}</p>{children}</div>;
+  return <div class="gal-l"><Row f={null} />{l?.map((f) => <Row key={f.id} f={f} />)}<p class="hint">{t(n ? 'gal_else_n' : 'gal_else').replace('{n}', String(n))}</p>{children}</div>;
 }
