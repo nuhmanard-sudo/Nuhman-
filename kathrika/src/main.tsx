@@ -2,11 +2,11 @@ import './ui/px';
 import { computed, effect } from '@preact/signals';
 import { render } from 'preact';
 import { App } from './ui/app';
-import { loadAssets } from '@/engine/media/assets';
+import { copying, loadAssets } from '@/engine/media/assets';
 import { clearFilms } from '@/engine/export/filmFile';
 import { dropCopies, lighten, useFiles, useLight } from '@/engine/media/light';
 import { newMedia, newProject } from '@/engine/model';
-import { keepStorage, roomRules } from '@/lib/db';
+import { keepStorage, renewed, roomRules, shut, waiting } from '@/lib/db';
 import { listen } from '@/lib/notes';
 import { dutyIs, needsScreen } from '@/engine/stop';
 import { isIOS, native, onGiven, reserve, room } from '@/platform';
@@ -21,7 +21,7 @@ import { receive } from './ui/receive';
 import { reporting } from './ui/report';
 import { hearing } from './ui/speech';
 import { sharing } from './ui/share';
-import { ask, busy, chooseNone, closeProject, full, hush, leave, levels, multi, panel, prefs, project, screen, sel, thePlayer } from './ui/state';
+import { ask, busy, catchUp, chooseNone, closeProject, full, hush, leave, levels, multi, panel, prefs, project, saveNow, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -78,13 +78,30 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 listen();
 fitScreen();
 backButton();
-roomRules({ giveUp: dropCopies, left: async () => (await room())?.free, reserve: () => reserve(true) });
+/** An iPhone gives a page only a part of its storage, however much is free. (Chrome's own count of what a page has stored can be wrong.) */
+async function left(): Promise<number | undefined> {
+  const free = (await room())?.free, e = isIOS ? await navigator.storage?.estimate?.().catch(() => undefined) : undefined;
+  return e?.quota ? Math.min(free ?? Infinity, e.quota - (e.usage ?? 0)) : free;
+}
+roomRules({ giveUp: dropCopies, left, reserve: () => reserve(true) });
 setTimeout(() => void reserve().catch(() => {}), 8000);
-void loadAssets().then(() => { onGiven(receive); return emptyOldBin(); });
-void loadMyFonts();
+let reading: Promise<unknown> | null = null;
+/** What is stored. When the storage does not open at the start, but a little later, it is read then. */
+const library = () => (reading ??= Promise.all([loadAssets(), loadMyFonts()]).then(([ok]) => {
+  if (!ok) { reading = null; return; }
+  void clearFilms(native() ? 0 : 864e5); // in a browser another window may be showing one. Recordings that are still to be copied have been found by now
+  return emptyOldBin();
+}));
+void library().finally(() => onGiven(receive));
+effect(() => { void renewed.value; if (!shut.value) void library(); });
 void seeRight();
 void keepStorage();
-void clearFilms(native() ? 0 : 864e5); // in a browser another window may be showing one
+if (!native()) {
+  // two windows of a browser can have the same project open
+  const back = () => { if (!document.hidden && !exporting.peek() && !filming.peek() && !busy.peek() && !ask.peek()) void catchUp(); };
+  document.addEventListener('visibilitychange', back); window.addEventListener('focus', back); window.addEventListener('blur', () => void saveNow());
+  window.addEventListener('beforeunload', (e) => { if (copying.peek() || waiting.peek()) { e.preventDefault(); e.returnValue = true; } });
+}
 render(<App />, document.getElementById('app')!);
 
 const light = computed(() => prefs.value.light), sharp = computed(() => prefs.value.preview === 'high');

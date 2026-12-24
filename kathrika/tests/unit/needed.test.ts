@@ -1,0 +1,91 @@
+/** Files that something still needs are never offered for deletion, and what is damaged takes nothing with it. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Asset } from '@/engine/media/assets';
+import { storage, type Rows } from './storage';
+
+beforeEach(() => { vi.resetModules(); vi.stubGlobal('window', globalThis); vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const file = (id: string, kind: Asset['kind'] = 'image', more: Partial<Asset> = {}): Asset => ({ id, kind, name: id, mime: '', size: 5, w: 800, h: 600, dur: kind === 'image' ? 0 : 20, created: 5, ...more });
+/** The app, opened anew on the same phone. */
+async function app(kept: Rows = new Map(), refuse = '') {
+  vi.resetModules();
+  const p = Object.assign(storage({ kept }), { refuse }), { db } = await import('@/lib/db'), A = await import('@/engine/media/assets'), P = await import('@/ui/projects'), M = await import('@/ui/mine'), S = await import('@/ui/state'), E = await import('@/engine/model');
+  const put = async (...l: Asset[]) => { for (const a of l) await A.putAsset(a, new Blob([a.id])); };
+  return { ...P, ...M, ...S, ...E, ...A, db, phone: p, put, unused: async () => (await P.unusedFiles()).map((a) => a.id).sort() };
+}
+
+describe('files that something still needs', () => {
+  it('are those of own templates, looks and stickers too', async () => {
+    const a = await app();
+    await a.put(file('xlogo'), file('xsong', 'audio'), file('xsticker'), file('xcube', 'lut'));
+    await a.changeTemplates(() => [{ id: 't1', name: 'My shop', p: a.newProject({ layers: [a.newMedia('xlogo', 5)] }) }]); await a.addStickers(['xsticker']); await a.addLooks({ color: [{ id: 'l1', name: 'warm', lut: { asset: 'xcube', amt: 1 } }] });
+    expect([await a.inUse('xlogo'), await a.inUse('xsticker'), await a.inUse('xcube'), await a.inUse('xsong'), await a.unused()]).toEqual([true, true, true, false, ['xsong']]);
+    // after the next start the lists are read a moment later than somebody can ask
+    const b = await app(a.phone.kept); await b.loadAssets();
+    expect(await b.unused()).toEqual(['xsong']);
+    await b.dropTemplate('t1'); expect([...b.assets.peek().keys()].sort()).toEqual(['xcube', 'xsong', 'xsticker']);
+  });
+  it('are the photos that a beat video does not show at this pace', async () => {
+    const { makeBeat } = await import('@/engine/beat'), a = await app(), ids = Array.from({ length: 40 }, (_, i) => `xp${i}`);
+    await a.put(...ids.map((id) => file(id)), file('xsong', 'audio'));
+    const p = makeBeat(a.newProject({ id: 'p1' }), { music: 'xsong', pace: 0, join: 'mix', clips: ids, seed: 0 }, ids.map((id) => ({ id, dur: 0, still: true })), Array.from({ length: 41 }, (_, k) => k / 2), 'Song'), shown = new Set(p.main.map((m) => m.asset));
+    expect(shown.size).toBeLessThan(40);
+    await a.db.put('projects', 'p1', p);
+    expect(await a.unused()).toEqual([]);
+    const { backup, openParcel } = await import('@/ui/parcel');
+    expect((await openParcel((await backup(['p1'], () => {})).file)).b.assets.length).toBe(41);
+    await a.deleteForever(['p1']); expect(a.assets.peek().size).toBe(0);
+  });
+  it('are the originals of reversed clips, to which a second tap goes back', async () => {
+    const a = await app();
+    await a.put(file('xfilm', 'video'), file('xback', 'video', { rev: { of: 'xfilm', from: 2, to: 6 } }));
+    await a.db.put('projects', 'p1', a.newProject({ id: 'p1', main: [a.newMedia('xback', 4)] }));
+    expect(await a.unused()).toEqual([]);
+    await a.deleteForever(['p1']); expect([...a.assets.peek().keys()]).toEqual([]);
+  });
+  it('are those that undo brings back, and those that were copied', async () => {
+    const a = await app(), { copyOut } = await import('@/engine/ops');
+    await a.put(file('xclip', 'video'), file('xother', 'video'));
+    const p = a.newProject({ id: 'p1', main: [a.newMedia('scene:sunset', 4), a.newMedia('xclip', 9), a.newMedia('xother', 9)] });
+    a.openProject(p);
+    a.edit((q) => ({ ...q, main: q.main.slice(0, 1) })); await a.saveNow();
+    expect(await a.unused()).toEqual([]);
+    a.clipboard.value = copyOut(p, [p.main[2].id]);
+    await a.closeProject(); // now there is no way back to the first
+    expect(await a.unused()).toEqual(['xclip']);
+  });
+  it('are takes of the camera that is still open, and files that have only just come', async () => {
+    const a = await app();
+    await a.put(file('xtake', 'video'), file('xnew', 'image', { created: Date.now() }), file('xold'));
+    a.coming.add('xtake');
+    expect(await a.unused()).toEqual(['xold']);
+    await a.clearUnused(); a.coming.clear();
+    expect([await a.unused(), [...a.assets.peek().keys()].sort()]).toEqual([['xtake'], ['xnew', 'xtake']]);
+  });
+});
+
+describe('a project that is damaged', () => {
+  it('does not hide the others, and its files stay until the person deletes it', async () => {
+    const a = await app();
+    await a.put(file('xclip', 'video'), file('xspare'));
+    for (const [id, name] of [['p1', 'Wedding'], ['p2', 'Lecture'], ['p3', 'Shop']]) await a.db.put('projects', id, a.newProject({ id, name, main: [a.newMedia(id === 'p2' ? 'xclip' : 'scene:rain', 4)] }));
+    a.phone.damaged.add('projects/p2');
+    await a.loadDrafts();
+    expect([a.drafts.value.map((d) => d.name).sort(), a.unread.value]).toEqual([['Shop', 'Wedding'], ['p2']]);
+    await expect(a.unusedFiles()).rejects.toThrow(); expect(await a.inUse('xspare')).toBe(true); // nobody can tell what is in it
+    await a.deleteForever(['p1']); expect([...a.assets.peek().keys()].sort()).toEqual(['xclip', 'xspare']);
+    await a.deleteForever(a.unread.value!);
+    expect([a.drafts.value.map((d) => d.name), a.unread.value, await a.unused()]).toEqual([['Shop'], [], ['xclip', 'xspare']]);
+  });
+  it('is not the same as no projects', async () => {
+    vi.useFakeTimers();
+    const kept: Rows = new Map(), a = await app(kept);
+    await a.db.put('projects', 'p1', a.newProject({ id: 'p1', name: 'Wedding' }));
+    const b = await app(kept, 'UnknownError');
+    const l = b.loadDrafts(); await vi.advanceTimersByTimeAsync(3000); await l;
+    expect([b.listed.value, b.unread.value, b.drafts.value]).toEqual([true, null, []]);
+    b.phone.refuse = ''; await b.loadDrafts();
+    expect([b.unread.value, b.drafts.value.map((d) => d.name)]).toEqual([[], ['Wedding']]);
+    vi.useRealTimers();
+  });
+});

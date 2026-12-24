@@ -1,13 +1,13 @@
 /** What the app is showing and the project being edited. */
 import { computed, effect, signal } from '@preact/signals';
 import { db } from '@/lib/db';
-import { covers, duration, every, type AnyItem, type Id, type Project } from '@/engine/model';
+import { covers, duration, every, uid, type AnyItem, type Id, type Project } from '@/engine/model';
 import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
 import { Player, type Quality } from '@/engine/player';
 import { hold } from '@/engine/audio/pcm';
-import { keepStrips } from '@/engine/media/assets';
-import type { SaveResult } from '@/platform';
+import { absent, assetOf, keepStrips } from '@/engine/media/assets';
+import { native, type SaveResult } from '@/platform';
 import { t, type Str } from './i18n';
 import type { OwnLang } from './langs';
 import { isOpen } from './left';
@@ -180,10 +180,12 @@ export function openProject(p: Project, at = 0) {
   const end = duration(p);
   // long videos start zoomed out enough to see where things are
   pps.value = Math.max(12, Math.min(80, end > 0 ? Math.max(1400 / end, 40) : 60));
+  seen = p.updated;
   project.value = p;
   screen.value = 'edit';
   thePlayer()?.seek(Math.min(at, end));
   keepPlace();
+  void absent(filesOf(p)).then((l) => { if (l.length && project.peek()?.id === p.id) say(`${t('missing_files')}: ${[...new Set(l.map((id) => assetOf(id)?.name || t('file_unknown')))].join(', ')}`, undefined, 7000); }, () => {});
 }
 export async function closeProject() {
   while (levels.peek().length) leave();
@@ -210,23 +212,47 @@ export function clipAtHead(): Id | null {
 /* ------------------------------------------------------------------ saving */
 
 export interface Draft { id: Id; name: string; updated: number; dur: number; w: number; h: number; thumb?: string; photo?: boolean; trash?: number }
-/** Projects on the home screen, and those in the bin. `listed` once they have been read. */
-export const drafts = signal<Draft[]>([]), binned = signal<Draft[]>([]), listed = signal(false);
-let timer = 0, dirty = false;
+/** Projects on the home screen, and those in the bin. `listed` once they have been read. `unread`: those that cannot be read, or null when that is so for the whole list. */
+export const drafts = signal<Draft[]>([]), binned = signal<Draft[]>([]), listed = signal(false), unread = signal<Id[] | null>([]);
+let timer = 0, dirty = false, seen = 0, saving: Promise<void> = Promise.resolve();
 /** Something that belongs to the project has changed: it is written down again, with a new picture for the home screen. */
 export function keepSoon() { dirty = true; clearTimeout(timer); timer = window.setTimeout(saveNow, 900); }
 effect(() => { if (project.value) keepSoon(); });
 
-export async function saveNow(): Promise<void> {
+/** One after the other. */
+export const saveNow = (): Promise<void> => (saving = saving.then(save));
+async function save(): Promise<void> {
   clearTimeout(timer);
-  const p = whole();
+  let p = whole();
   if (!p || !dirty) return;
   dirty = false;
   if (!p.main.length && !p.layers.length && !p.audio.length) return;
+  if (await elsewhere(p)) { // nothing of either is lost: what was done here goes on as a project of its own
+    const name = `${p.name || t('untitled')} – ${t('copy_word')}`;
+    goOnAs(uid('p'), name); p = whole()!;
+    say(t('two_windows').replace('{n}', name), undefined, 9000);
+  }
   keepPlace();
   // on a full phone this waits in memory until there is room, and room.tsx says so
-  try { await db.put('projects', p.id, p); } catch (e) { console.error(e); dirty = true; return; }
+  try { await db.put('projects', p.id, p); seen = p.updated; } catch (e) { console.error(e); dirty = true; return; }
   await keepCover(p).catch(() => {});
+}
+/** The project as another window of the browser has stored it since this one read or wrote it. The phone apps have only one window. */
+async function elsewhere(p: Project): Promise<Project | undefined> {
+  const there = native() ? undefined : await db.get<Project>('projects', p.id).catch(() => undefined);
+  return there && there.updated !== seen ? there : undefined;
+}
+function goOnAs(id: Id, name: string) {
+  const as = (p: Project): Project => ({ ...p, id, name }), l = levels.peek()[0];
+  for (const list of l ? [l.past, l.future] : [past, future]) list.forEach((p, i) => { list[i] = as(p); });
+  if (l) levels.value = [{ ...l, host: as(l.host) }, ...levels.peek().slice(1)]; else project.value = as(project.peek()!);
+}
+/** Back in this window: what was changed in another one meanwhile goes on here, when nothing was changed here. */
+export async function catchUp(): Promise<void> {
+  const p = whole(), there = p && !dirty ? await elsewhere(p) : undefined;
+  if (!there || dirty || there.trash || whole()?.id !== there.id) return;
+  openProject(there, levels.peek()[0]?.at ?? now());
+  say('newest_here', undefined, 4000);
 }
 let coverTimer = 0;
 /** The small picture for the home screen. While a clip is still being opened this tries again: half a picture must not take the place of a good one. */
@@ -243,8 +269,10 @@ export let coverOf: ((p: Project) => { url: string; whole: boolean } | null) | n
 export const setCoverMaker = (f: typeof coverOf) => { coverOf = f; };
 
 export async function loadDrafts() {
-  const list = await db.all<Project>('projects').catch(() => null);
-  if (!list) { listed.value = true; return; } // cannot be read at the moment: what was there before stays on the page
+  const got = await db.most<Project>('projects').catch(() => null);
+  unread.value = got && got.lost;
+  if (!got) { listed.value = true; return; } // what was there before stays on the page
+  const list = got.list;
   const thumbs = await Promise.all(list.map((p) => db.get<string>('kv', 'thumb:' + p.id).catch(() => undefined)));
   const every = list.map((p, i): Draft => ({ id: p.id, name: p.name, updated: p.updated, dur: duration(p), w: p.w, h: p.h, thumb: thumbs[i], photo: p.photo, trash: p.trash })).sort((a, b) => b.updated - a.updated);
   drafts.value = every.filter((d) => !d.trash); binned.value = every.filter((d) => d.trash).sort((a, b) => b.trash! - a.trash!); listed.value = true;

@@ -10,11 +10,11 @@ import { Icon, Logo, type IconName } from './icons';
 import { MAX_CELLS } from '@/engine/collage';
 import { appName, lang, setLang, t } from './i18n';
 import { BIN_DAYS, binProjects, copyProject, deleteForever, renameProject, unbin } from './projects';
-import { UnkeptCard } from './room';
+import { OnlyWeek, UnkeptCard } from './room';
 import { exporting } from './export';
 import { cutShort, isOpen, left } from './left';
 import { openSaved, saveBackup, toTemplate } from './share';
-import { binned, confirmBox, drafts, listed, loadDrafts, openProject, say, screen, type Draft } from './state';
+import { binned, confirmBox, drafts, listed, loadDrafts, openProject, say, screen, unread, type Draft } from './state';
 import { goTemplates, TemplateCard } from './templates';
 import { clock } from './timeline';
 import { startFilming } from './camera';
@@ -31,7 +31,7 @@ async function readProject(id: string): Promise<Project | null | undefined> {
 }
 
 export function Home() {
-  const every = drafts.value, menu = useSignal<string | null>(null), picked = useSignal<readonly string[] | null>(null), words = useSignal<string | null>(null), bin = useSignal(false), q = words.value?.trim().toLowerCase() ?? '', list = q ? every.filter((d) => d.name.toLowerCase().includes(q)) : every, many = picked.value;
+  const every = drafts.value, lost = unread.value, menu = useSignal<string | null>(null), picked = useSignal<readonly string[] | null>(null), words = useSignal<string | null>(null), bin = useSignal(false), q = words.value?.trim().toLowerCase() ?? '', list = q ? every.filter((d) => d.name.toLowerCase().includes(q)) : every, many = picked.value;
   useEffect(() => { void loadDrafts(); }, []);
   // a project that is no longer there cannot be opened by trying once more: the list is read anew, and its tile goes
   const open = async (d: Draft) => { const p = await readProject(d.id); if (p) openProject(p); else if (p === null) say('no_open'); else void loadDrafts(); };
@@ -58,7 +58,12 @@ export function Home() {
         <h2>{t('drafts')}{every.length > 5 && <button type="button" class="ib" aria-label={t('search')} aria-pressed={words.value !== null} onClick={() => { words.value = words.peek() === null ? '' : null; }}><Icon n="search" s={20} /></button>}<button type="button" class="tx" onClick={() => { menu.value = null; if (every.length) picked.value = many ? null : []; else void openSaved(); }}>{t(!every.length ? 'restore' : many ? 'cancel' : 'choose_word')}</button></h2>
         {words.value !== null && <label class="find"><Icon n="search" s={17} /><input class="in" type="search" ref={(el) => el?.focus({ preventScroll: true })} placeholder={t('search')} aria-label={t('search')} value={words.value} onInput={(e) => { words.value = e.currentTarget.value; }} /></label>}
         {!durable && <p class="hint bad">{t('not_kept')}</p>}
-        {!every.length && <p class="hint">{t('no_drafts')}</p>}
+        <OnlyWeek />
+        {lost?.length !== 0 && <p class="hint bad" role="alert">
+          {t(lost ? 'unread_some' : 'unread_all').replace('{n}', `${lost?.length}`)} <button type="button" class="tx" onClick={() => void loadDrafts()}>{t('try_again')}</button>
+          {lost && <button type="button" class="tx" onClick={async () => { if (await confirmBox(t('unread_drop'), t('delete'), true)) void deleteForever(lost); }}>{t('delete')}</button>}
+        </p>}
+        {!every.length && lost?.length === 0 && <p class="hint">{t('no_drafts')}</p>}
         {!!q && !list.length && <p class="hint">{t('none_found')}</p>}
         <div class="drafts">{list.map((d) => (
           <div class="draft" key={d.id}>
@@ -87,7 +92,7 @@ export function Home() {
 /** The way back to what was open when the app was closed without a word: by the phone, by a fault, or by hand. */
 function Back() {
   const l = left.value, d = drafts.value.find((x) => x.id === l?.id);
-  if (!l || (listed.value && !d)) return null;
+  if (!l || (listed.value && unread.value?.length === 0 && !d)) return null;
   const go = async () => {
     const p = await readProject(l.id);
     if (!p) return p === undefined ? isOpen(null) : void say('no_open'); // null: only not now
