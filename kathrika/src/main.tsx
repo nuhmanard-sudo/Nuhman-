@@ -16,7 +16,7 @@ import { exporting, leaveExport } from './ui/export';
 import { filming, leaveCamera } from './ui/camera';
 import { seeRight, wanted } from './ui/files';
 import { leaveGallery } from './ui/gallery';
-import { emptyOldBin } from './ui/projects';
+import { emptyOldBin, learnOf } from './ui/projects';
 import { receive } from './ui/receive';
 import { reporting } from './ui/report';
 import { hearing } from './ui/speech';
@@ -98,7 +98,7 @@ void seeRight();
 void keepStorage();
 if (!native()) {
   // two windows of a browser can have the same project open
-  const back = () => { if (!document.hidden && !exporting.peek() && !filming.peek() && !busy.peek() && !ask.peek()) void catchUp(); };
+  const back = () => { if (!document.hidden && !exporting.peek() && !filming.peek() && !busy.peek() && !ask.peek()) void catchUp(learnOf); };
   document.addEventListener('visibilitychange', back); window.addEventListener('focus', back); window.addEventListener('blur', () => void saveNow());
   window.addEventListener('beforeunload', (e) => { if (copying.peek() || waiting.peek()) { e.preventDefault(); e.returnValue = true; } });
 }

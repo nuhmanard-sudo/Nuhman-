@@ -5,8 +5,8 @@ import * as O from '@/engine/ops';
 import { db } from '@/lib/db';
 import { openZip, packZip } from '@/lib/zip';
 import { myFonts, type MyFont } from '@/ui/fontstore';
-import { backup, fontsOf, Foreign, forOthers, openParcel, packGift, takeIn } from '@/ui/parcel';
-import { asTemplate, changeTemplates, ownPictures, ownTemplates, templateOf, type OwnTemplate } from '@/ui/projects';
+import { backup, Foreign, forOthers, openParcel, packGift, takeIn } from '@/ui/parcel';
+import { asTemplate, changeTemplates, fontsOf, ownPictures, ownTemplates, templateOf, type OwnTemplate } from '@/ui/projects';
 import { fillTemplate, makerOf } from '@/ui/templates';
 import type { TemplateDef } from '@/data/templates';
 

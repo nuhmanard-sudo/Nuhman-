@@ -1,11 +1,14 @@
 /** Looking after what the person made: copies, the bin, own templates, and clearing files nobody uses any more. */
 import type { TemplateDef } from '@/data/templates';
-import { assetOf, assets, coming, deleteAsset, type Asset } from '@/engine/media/assets';
-import { cutAnew, newProject, uid, type AnyItem, type Id, type MediaItem, type Project } from '@/engine/model';
+import { assetOf, assets, coming, deleteAsset, loadAssets, type Asset } from '@/engine/media/assets';
+import { cutAnew, every, newProject, uid, type AnyItem, type Id, type MediaItem, type Project } from '@/engine/model';
 import { assetIds, mapItems, mediaIn, type Copied } from '@/engine/ops';
+import { within } from '@/engine/stop';
+import { fonts } from '@/engine/text/fonts';
 import { db } from '@/lib/db';
 import { kept } from '@/lib/kept';
-import { myFonts, type MyFont } from './fontstore';
+import { native } from '@/platform';
+import { loadMyFonts, myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
 import { myLooks, myStickers, type Looks } from './mine';
 import { clipboard, loadDrafts, promptBox, states } from './state';
@@ -14,6 +17,22 @@ import { clipboard, loadDrafts, promptBox, states } from './state';
 export const BIN_DAYS = 30;
 /** Taken or added by the person, not something that comes with the app. */
 export const made = (id: Id) => !/^(sfx|music|scene|color|comp|snap):/.test(id);
+
+/** Every font that writes something in a project. */
+export function fontsOf(p: Project): Set<string> {
+  const s = new Set<string>(p.cover?.sub && fontsOf(p.cover.sub));
+  every(p, (i) => {
+    if (i.kind === 'text') { s.add(i.style.font); for (const m of i.marks ?? []) if (m.font) s.add(m.font); }
+    if ('mask' in i && i.mask?.font) s.add(i.mask.font);
+  });
+  return s;
+}
+/** Another window of the browser may have added files and fonts since this one read what there is. They are read before a project is shown that uses them. The phone apps have only one window. */
+export async function learnOf(p: Project): Promise<void> {
+  if (native()) return;
+  const files = [...assetIds(p)].some((id) => made(id) && !assets.peek().has(id)), letters = [...fontsOf(p)].some((id) => !fonts.has(id));
+  await within(8000, Promise.all([files && loadAssets(), letters && loadMyFonts()]), 'the storage').catch((e) => console.warn('what another window added could not be read:', String(e)));
+}
 
 /* ------------------------------------------------------------------ files that are still needed */
 

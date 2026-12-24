@@ -193,7 +193,7 @@ export function openProject(p: Project, at = 0) {
 }
 export async function closeProject() {
   while (levels.peek().length) leave();
-  await saveNow();
+  await saveNow(); if (dirty) await saveNow(); // it went wrong the first time
   thePlayer()?.pause();
   view.value = null; project.value = null; chooseNone(); panel.value = null;
   past.length = future.length = 0; tag = ''; flags();
@@ -223,7 +223,7 @@ let timer = 0, dirty = false, seen = 0, saving: Promise<void> = Promise.resolve(
 export function keepSoon() { dirty = true; clearTimeout(timer); timer = window.setTimeout(saveNow, 900); }
 effect(() => { if (project.value) keepSoon(); });
 
-/** One after the other. */
+/** One after the other. It never fails: when something goes wrong, the project counts as changed, and the next one tries again. */
 export const saveNow = (): Promise<void> => (saving = saving.then(save));
 async function save(): Promise<void> {
   clearTimeout(timer);
@@ -231,14 +231,15 @@ async function save(): Promise<void> {
   if (!p || !dirty) return;
   dirty = false;
   if (!p.main.length && !p.layers.length && !p.audio.length) return;
-  if (await elsewhere(p)) { // nothing of either is lost: what was done here goes on as a project of its own
-    const name = `${p.name || t('untitled')} – ${t('copy_word')}`;
-    goOnAs(uid('p'), name); p = whole()!;
-    say(t('two_windows').replace('{n}', name), undefined, 9000);
-  }
-  keepPlace();
-  // on a full phone this waits in memory until there is room, and room.tsx says so
-  try { await db.put('projects', p.id, p); seen = p.updated; } catch (e) { console.error(e); dirty = true; return; }
+  try {
+    if (await elsewhere(p)) { // nothing of either is lost: what was done here goes on as a project of its own
+      const name = `${p.name || t('untitled')} – ${t('copy_word')}`;
+      goOnAs(uid('p'), name); p = whole()!;
+      say(t('two_windows').replace('{n}', name), undefined, 9000);
+    }
+    keepPlace();
+    await db.put('projects', p.id, p); seen = p.updated; // on a full phone this waits in memory until there is room, and room.tsx says so
+  } catch (e) { console.error(e); dirty = true; return; }
   await keepCover(p).catch(() => {});
 }
 /** The project as another window of the browser has stored it since this one read or wrote it. The phone apps have only one window. */
@@ -251,10 +252,12 @@ function goOnAs(id: Id, name: string) {
   for (const list of l ? [l.past, l.future] : [past, future]) list.forEach((p, i) => { list[i] = as(p); });
   if (l) levels.value = [{ ...l, host: as(l.host) }, ...levels.peek().slice(1)]; else project.value = as(project.peek()!);
 }
-/** Back in this window: what was changed in another one meanwhile goes on here, when nothing was changed here. */
-export async function catchUp(): Promise<void> {
+/** Back in this window: what was changed in another one meanwhile goes on here, when nothing was changed here. `learn` reads the files and fonts that were added there. */
+export async function catchUp(learn: (p: Project) => Promise<void>): Promise<void> {
   const p = whole(), there = p && !dirty ? await elsewhere(p) : undefined;
-  if (!there || dirty || there.trash || whole()?.id !== there.id) return;
+  if (!there || there.trash) return;
+  await learn(there);
+  if (dirty || whole()?.id !== there.id) return;
   openProject(there, levels.peek()[0]?.at ?? now());
   say('newest_here', undefined, 4000);
 }

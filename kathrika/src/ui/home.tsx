@@ -9,7 +9,7 @@ import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, 
 import { Icon, Logo, type IconName } from './icons';
 import { MAX_CELLS } from '@/engine/collage';
 import { appName, lang, setLang, t } from './i18n';
-import { BIN_DAYS, binProjects, copyProject, deleteForever, renameProject, unbin } from './projects';
+import { BIN_DAYS, binProjects, copyProject, deleteForever, learnOf, renameProject, unbin } from './projects';
 import { OnlyWeek, UnkeptCard } from './room';
 import { exporting } from './export';
 import { cutShort, isOpen, left } from './left';
@@ -27,7 +27,7 @@ const FEATURED = ['onam-pookkalam', 'wed-gold', 'reel-beat', 'lyr-glow', 'travel
  * without any effect then, as it once did on a nearly full phone: the person is told, and the report of a problem keeps why.
  */
 async function readProject(id: string): Promise<Project | null | undefined> {
-  try { return await within(8000, db.get<Project>('projects', id), 'the storage'); } catch (e) { console.warn('a project could not be read:', String(e)); return null; }
+  try { const p = await within(8000, db.get<Project>('projects', id), 'the storage'); if (p) await learnOf(p); return p; } catch (e) { console.warn('a project could not be read:', String(e)); return null; }
 }
 
 export function Home() {

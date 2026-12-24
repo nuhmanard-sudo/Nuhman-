@@ -2,7 +2,7 @@
 import { among, count, flag, goodAsset, goodPicture, goodProject, key, list, LOOKS, must, num, textStyle, thing, words, type Check, type Table } from '@/engine/check';
 import { assetOf, assets, blobOf, deleteAsset, loadAssets, putAsset, type Asset } from '@/engine/media/assets';
 import { plainCopy, soundOf } from '@/engine/media/plain';
-import { every, uid, type Id, type Project } from '@/engine/model';
+import { uid, type Id, type Project } from '@/engine/model';
 import { assetIds, mapItems, mediaIn, shownIds } from '@/engine/ops';
 import { letGo, ownCopy, takesParts } from '@/engine/export/filmFile';
 import { NoRoom } from '@/engine/stop';
@@ -12,7 +12,7 @@ import { openZip, packZip, type ZipEntry } from '@/lib/zip';
 import { loadMyFonts, myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
 import { addLooks, addStickers, allLooks, allStickers, type ColorLook, type Looks, type TextLook, type TransLook } from './mine';
-import { allTemplates, changeTemplates, made, ownTemplates, unbin, withSources, type Letters, type OwnTemplate } from './projects';
+import { allTemplates, changeTemplates, fontsOf, made, ownTemplates, unbin, withSources, type Letters, type OwnTemplate } from './projects';
 import { loadDrafts } from './state';
 
 type FontNote = Omit<MyFont, 'data' | 'raw'>;
@@ -25,16 +25,6 @@ interface Parcel {
 const HEAD = 'kathrika.json';
 /** Throws a RangeError when it becomes too big for a zip file. */
 const wrap = (p: Omit<Parcel, 'app' | 'v'>, files: ZipEntry[], on?: (share: number) => void, without?: (name: string) => void) => packZip([{ name: HEAD, data: new Blob([JSON.stringify({ app: 'kathrika', v: 1, ...p } satisfies Parcel)]) }, ...files], on, without);
-
-/** Every font that writes something in a project. */
-export function fontsOf(p: Project): Set<string> {
-  const s = new Set<string>(p.cover?.sub && fontsOf(p.cover.sub));
-  every(p, (i) => {
-    if (i.kind === 'text') { s.add(i.style.font); for (const m of i.marks ?? []) if (m.font) s.add(m.font); }
-    if ('mask' in i && i.mask?.font) s.add(i.mask.font);
-  });
-  return s;
-}
 
 /* ------------------------------------------------------------------ backups */
 

@@ -11,7 +11,11 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-const tab = async () => { vi.resetModules(); return { ...(await import('@/ui/state')), ...(await import('@/engine/model')), db: (await import('@/lib/db')).db }; };
+const tab = async () => {
+  vi.resetModules();
+  const { assets, loadAssets } = await import('@/engine/media/assets'), { myFonts } = await import('@/ui/fontstore'), { learnOf } = await import('@/ui/projects');
+  return { ...(await import('@/ui/state')), ...(await import('@/engine/model')), db: (await import('@/lib/db')).db, assets, loadAssets, myFonts, learnOf };
+};
 type Tab = Awaited<ReturnType<typeof tab>>;
 const stored = () => Object.values(phone.of('projects') as Record<string, Project>).map((p) => `${p.name}: ${p.layers.length} texts, ${p.main[0]?.vol === 0 ? 'muted' : 'loud'}`).sort();
 const write = (t: Tab, n: number) => { for (let i = 0; i < n; i++) t.edit((p) => ({ ...p, updated: p.updated + 1, layers: [...p.layers, t.newText(`വരി ${i + 1}`, i, 1)] })); };
@@ -37,9 +41,9 @@ it('keeps the work of both, as two projects', async () => {
 });
 it('goes on with what was done in the other one when nothing was changed here', async () => {
   const { a, b, film } = await two();
-  await a.catchUp(); expect(a.toast.value).toBeNull(); // nothing new
+  await a.catchUp(a.learnOf); expect(a.toast.value).toBeNull(); // nothing new
   write(b, 3); await b.saveNow();
-  await a.catchUp();
+  await a.catchUp(a.learnOf);
   expect([a.project.value!.id, a.project.value!.layers.length]).toEqual([film.id, 3]);
   mute(a); await a.saveNow();
   expect(stored()).toEqual(['Wedding: 3 texts, muted']);
@@ -47,8 +51,32 @@ it('goes on with what was done in the other one when nothing was changed here', 
 it('leaves alone what was changed here, and what is being edited inside a clip', async () => {
   const { a, b } = await two();
   write(b, 3); await b.saveNow(); mute(a);
-  await a.catchUp(); expect(a.project.value!.layers.length).toBe(0);
+  await a.catchUp(a.learnOf); expect(a.project.value!.layers.length).toBe(0);
   await a.saveNow(); expect(stored()).toEqual(['Wedding – copy: 0 texts, muted', 'Wedding: 3 texts, loud']);
+});
+it('knows the files and the fonts that were added in the other one', async () => {
+  const { a, b } = await two(), clip = { id: 'v1', kind: 'video', name: 'beach.mp4', mime: 'video/mp4', size: 9, w: 640, h: 360, dur: 5, created: 0 };
+  await a.loadAssets(); await b.db.put('assets', 'v1', clip); await b.db.put('fonts', 'f1', { id: 'f1', name: 'Mine', file: 'mine.ttf', enc: 'unicode', codes: [], weight: 400, can: ['latin'] });
+  b.edit((p) => ({ ...p, updated: p.updated + 1, main: [...p.main, b.newMedia('v1', 5)], layers: [b.newText('Hello', 0, 2, { style: { ...structuredClone(b.TEXT0), font: 'f1' } })] })); await b.saveNow();
+  const all = vi.spyOn(a.db, 'most'); // what this window knows already is not read again
+  await a.learnOf(a.project.value!); expect(all).not.toHaveBeenCalled();
+  let then: unknown; const stop = a.project.subscribe((p) => { if (p?.main.length === 2) then = [a.assets.peek().get('v1')?.name, a.myFonts.peek().map((f) => f.name)]; });
+  await a.catchUp(a.learnOf); stop();
+  expect(then).toEqual(['beach.mp4', ['Mine']]); // before the project is shown
+});
+it('leaves a project alone that was changed while the files of the other window were read', async () => {
+  const { a, b } = await two();
+  write(b, 3); await b.saveNow();
+  await a.catchUp(async () => mute(a)); expect(a.project.value!.layers.length).toBe(0);
+  await a.saveNow(); expect(stored()).toEqual(['Wedding – copy: 0 texts, muted', 'Wedding: 3 texts, loud']);
+});
+it('goes on saving after something went wrong once', async () => {
+  const a = await tab(), get = a.db.get;
+  a.openProject(a.newProject({ name: 'Shop', updated: 5, main: [a.newMedia('scene:rain', 6)] })); await a.saveNow();
+  write(a, 1); a.db.get = () => { throw new Error('no answer'); }; await a.saveNow(); expect(stored()).toEqual(['Shop: 0 texts, loud']);
+  a.db.get = get; await a.saveNow(); expect(stored()).toEqual(['Shop: 1 texts, loud']);
+  let n = 0; write(a, 1); a.db.get = ((...l: Parameters<typeof get>) => { if (!n++) throw new Error('no answer'); return get(...l); }) as typeof get; await a.closeProject();
+  expect([a.project.value, stored()]).toEqual([null, ['Shop: 2 texts, loud']]);
 });
 it('asks nothing of a single window', async () => {
   const a = await tab();
