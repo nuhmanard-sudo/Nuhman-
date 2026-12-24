@@ -6,7 +6,7 @@ const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta
 const GOOGLES = '3940256099942544', APP = /^ca-app-pub-(\d{16})~\d{10}$/, AD = /^ca-app-pub-(\d{16})\/\d{10}$/;
 const NAMES = ['ANDROID_APP', 'ANDROID_BANNER', 'ANDROID_FULL', 'IPHONE_APP', 'IPHONE_BANNER', 'IPHONE_FULL'];
 /** The lines that say something, as both builds read them. */
-const lines = read('ads.xcconfig').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//')).map((l) => l.split('=').map((x) => x.trim()));
+const lines = read('ads.xcconfig').split('\n').map((l) => l.replace(/\/\/.*/, '').trim()).filter(Boolean).map((l) => l.split('=').map((x) => x.trim()));
 const numbers = Object.fromEntries(lines) as Record<string, string>, maker = (n: string) => (APP.exec(n) ?? AD.exec(n))?.[1];
 
 describe('the numbers of the ads in ads.xcconfig', () => {
@@ -52,7 +52,7 @@ describe('what the two apps are built with', () => {
   });
   test('the numbers are written in plain letters: a space of another kind, as copying from a web page brings, would stay in a number', () => {
     // each one named with its line, because such a character cannot be seen
-    const odd = read('ads.xcconfig').split('\n').flatMap((l, i) => /^[ \t]*\/\//.test(l) ? [] : [...l].filter((c) => c < ' ' || c > '~').map((c) => `line ${i + 1}: U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`));
+    const odd = read('ads.xcconfig').split('\n').flatMap((l, i) => [...l.replace(/\/\/.*/, '')].filter((c) => (c < ' ' && c !== '\t') || c > '~').map((c) => `line ${i + 1}: U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`));
     expect(odd).toEqual([]);
   });
   test('the number of the small ad may be left out: both phones tell the page, which keeps no room for one then', () => {

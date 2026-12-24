@@ -26,10 +26,11 @@ public class Answers {
 
     /** The phone behind the app: what it opened, what it refuses to open, and the answer of the app that is open. */
     static final class Phone extends Bridge {
-        final List<Intent> opened = new ArrayList<>(); RuntimeException noBrowser, noPicker; Way<?, ?> way;
+        final List<Intent> opened = new ArrayList<>(); RuntimeException noBrowser, noPicker, noGallery; Way<?, ?> way;
         @Override public <I, O> ActivityResultLauncher<I> registerForActivityResult(ActivityResultContract<I, O> contract, ActivityResultCallback<O> callback) { Way<I, O> w = new Way<>(this, contract, callback); way = w; return w; }
         void open(Intent to) {
-            RuntimeException no = Intent.ACTION_GET_CONTENT.equals(to.getAction()) ? noPicker : noBrowser;
+            // a request that names its screen goes to the gallery that the search found
+            RuntimeException no = to.getComponent() != null ? noGallery : Intent.ACTION_GET_CONTENT.equals(to.getAction()) ? noPicker : noBrowser;
             if (no != null) throw no;
             opened.add(to);
         }
@@ -61,9 +62,13 @@ public class Answers {
     }
     /** One question of a page to a phone. There is no web view without a phone, so the picker gets none. */
     static final class Asks {
-        final Phone phone = new Phone(); final FilePicker picker = new FilePicker(phone); final Page page = new Page();
-        Asks(RuntimeException noBrowser, RuntimeException noPicker, boolean several, boolean camera, String... kinds) {
-            phone.noBrowser = noBrowser; phone.noPicker = noPicker;
+        final Phone phone = new Phone(); final Page page = new Page(); Gallery.Phone has;
+        /** With a played phone (`has`) its galleries are found; without one the search fails, as it does for want of a web view. */
+        final FilePicker picker = new FilePicker(phone) { @Override Intent gallery(android.webkit.WebView view, boolean images, boolean videos) { return has == null ? super.gallery(view, images, videos) : Gallery.request(has, images, videos); } };
+        Asks(Gallery.Phone has, RuntimeException noGallery, boolean several, String... kinds) { this(has, noGallery, null, null, several, false, kinds); }
+        Asks(RuntimeException noBrowser, RuntimeException noPicker, boolean several, boolean camera, String... kinds) { this(null, null, noBrowser, noPicker, several, camera, kinds); }
+        Asks(Gallery.Phone has, RuntimeException noGallery, RuntimeException noBrowser, RuntimeException noPicker, boolean several, boolean camera, String... kinds) {
+            this.has = has; phone.noGallery = noGallery; phone.noBrowser = noBrowser; phone.noPicker = noPicker;
             if (!picker.onShowFileChooser(null, page, new Asked(several, camera, kinds))) throw new AssertionError("the question is left to the web view, which answers it a second time");
         }
         Asks(boolean several, String... kinds) { this(null, null, several, false, kinds); }
@@ -131,14 +136,14 @@ public class Answers {
         is("a word that says where to look is no kind, also when it comes first", new Asks(false, Gallery.PICKER, "image/*").opened(), "GET_CONTENT, kind image/*, several false, kinds [image/*]");
         is("nothing went wrong so far", says(), pixel);
 
-        // a gallery that answered the search and cannot be opened after all: Android's picker, and a note for the report
+        // the file browser cannot be opened after all: Android's picker, and a note for the report
         Asks gone = new Asks(new ActivityNotFoundException("No Activity found to handle Intent"), null, true, false, FILES);
-        is("a gallery that is not there after all: Android's picker", gone.opened(), PICKER);
+        is("a file browser that is not there after all: Android's picker", gone.opened(), PICKER);
         is("the page waits for that one", gone.page.heard(), "nothing yet");
         is("and gets its file from there", gone.answered(Activity.RESULT_OK, one(A)).page.heard(), only);
         is("the report tells it", says(), pixel + "; once the file browser could not be opened (ActivityNotFoundException: No Activity found to handle Intent), so Android's picker");
         Asks shut = new Asks(new SecurityException("Permission Denial: starting Intent"), null, true, false, FILES);
-        is("a gallery that refuses: Android's picker", shut.opened(), PICKER);
+        is("a file browser that refuses: Android's picker", shut.opened(), PICKER);
         is("the report tells that too", says(), pixel + "; once the file browser could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
         Asks nothing = new Asks(new SecurityException("no"), new ActivityNotFoundException("none"), true, false, FILES);
         is("when nothing opens at all", nothing.opened(), "0 apps");
@@ -146,6 +151,12 @@ public class Answers {
         // without a word the phone's gallery is looked for, which needs the web view of a phone. Here the search fails for want of one
         is("when the search for the gallery fails: Android's picker", new Asks(true, "image/*", "video/*").opened(), PICKER);
         is("and the report tells that it was the search", String.valueOf(says().startsWith(pixel + "; once the gallery could not be looked for (NullPointerException")), "true");
+        // a gallery that the search found and that does not let itself be opened after all
+        Gallery.Phone samsung = Phones.phone(Phones.google(), Phones.files(), Phones.screen("com.sec.android.gallery3d", "app.GalleryActivity", true, Phones.to(Phones.PICK, Phones.I, Phones.V), Phones.to(Phones.GET, Phones.I, Phones.V)));
+        is("where the phone has a gallery of its own, that one opens", new Asks(samsung, null, true, "image/*", "video/*").opened(), "GET_CONTENT, kind */*, several true, kinds [image/*, video/*]");
+        Asks refused = new Asks(samsung, new SecurityException("Permission Denial: starting Intent"), true, "image/*", "video/*");
+        is("a gallery that was found and refuses: Android's picker", refused.opened(), PICKER);
+        is("and the report tells that it was the gallery", says(), pixel + "; once the gallery could not be opened (SecurityException: Permission Denial: starting Intent), so Android's picker");
 
         // everything else is Capacitor's, as before
         Asks sound = new Asks(false, "audio/*"), camera = new Asks(null, null, false, true, "image/*");

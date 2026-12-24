@@ -64,7 +64,7 @@ class FilePicker extends BridgeWebChromeClient {
         if (!more && (images || videos) && !asked.isCaptureEnabled()) {
             String what = files ? "the file browser could not be opened" : "the gallery could not be looked for";
             try {
-                Intent to = picker ? null : files ? Gallery.files(images, videos) : Gallery.request(view.getContext(), images, videos);
+                Intent to = picker ? null : files ? Gallery.files(images, videos) : gallery(view, images, videos);
                 if (!files) what = "the gallery could not be opened";
                 if (to != null) return open(answer, new From(asked, to));
             } catch (RuntimeException e) {
@@ -83,6 +83,11 @@ class FilePicker extends BridgeWebChromeClient {
             if (kind.startsWith(".") && MimeTypeMap.getSingleton().getMimeTypeFromExtension(kind.substring(1)) == null) return super.onShowFileChooser(view, answer, new From(asked, asked.createIntent().setType("*/*"), "*/*"));
         }
         return super.onShowFileChooser(view, answer, asked);
+    }
+
+    /** The request for the phone's gallery, or null when this phone has none to ask. A step of its own, so that the played phones of tests/android can answer in place of a web view's. */
+    Intent gallery(WebView view, boolean images, boolean videos) {
+        return Gallery.request(view.getContext(), images, videos);
     }
 
     /** Takes a request to its app. On it goes what Capacitor puts on it: that several files may be chosen, and each kind when the page named more than one. */
