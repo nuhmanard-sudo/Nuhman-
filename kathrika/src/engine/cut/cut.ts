@@ -268,6 +268,8 @@ class Packer {
   end(): Row[] { for (const x of this.two) x.row.z ??= packed(x.m); return this.rows; }
 }
 
+/** `share` tells whether anything was found at all. On average that would come to nothing for a thing that is seen for three seconds of ten minutes, so a long film counts as this many masks, which is about a minute. */
+const MANY = 600;
 /** Puts rows into one piece. */
 function joined(rows: Row[], w: number, h: number, what: What, from: number, to: number): Stretch {
   rows.sort((a, b) => a.t - b.t);
@@ -277,9 +279,9 @@ function joined(rows: Row[], w: number, h: number, what: What, from: number, to:
   z.forEach((r, i) => all.set(r.z!, at[i]));
   let n = -1;
   rows.forEach((r, i) => { if (r.z) n++; k[i] = clamp(r.z ? n : n + 0.5, 0, Math.max(0, z.length - 1)); });
-  return { from, to, w, h, what, share: z.reduce((s, r) => s + r.share, 0) / Math.max(1, z.length), t: Float64Array.from(rows, (r) => r.t), k, at, z: all, made: Date.now(), sure: true };
+  return { from, to, w, h, what, share: Math.min(1, z.reduce((s, r) => s + r.share, 0) / clamp(z.length, 1, MANY)), t: Float64Array.from(rows, (r) => r.t), k, at, z: all, made: Date.now(), sure: true };
 }
-const rowsOf = (s: Stretch): Row[] => [...s.t].map((t, i) => ({ t, z: s.k[i] % 1 ? null : s.z.slice(s.at[s.k[i]], s.at[s.k[i] + 1]), share: s.share }));
+const rowsOf = (s: Stretch): Row[] => { const share = s.share * Math.min(1, MANY / Math.max(1, s.at.length - 1)); return [...s.t].map((t, i) => ({ t, z: s.k[i] % 1 ? null : s.z.slice(s.at[s.k[i]], s.at[s.k[i] + 1]), share })); };
 
 /** A photo. */
 async function photo(id: Id, c: Cut, { on, stop }: Job): Promise<Stretch> {
@@ -342,6 +344,8 @@ async function subject(go: Go, from: number, [a, b]: number[], next: number, han
 }
 /** A picture on its way: its brightness, the same on a small grid, and the points that were tapped in it. */
 interface Pic { d: ImageData; t: number; lk: Uint8Array; tiny: Float32Array; here: [number, number][] }
+/** For so many masks a thing that is not seen is still looked for where it was. */
+const AWAY = 6;
 /** The mask of a picture close by. `age` counts for how long the thing has not been seen. */
 interface Near { mask: Uint8Array; w: number; h: number; age: number }
 /** Stopped, with what was there by then. */
@@ -361,7 +365,15 @@ async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob,
   // with `auto` the clip is about what most of its pictures show, and a scene that begins with a cut is judged for itself
   const auto = c.what === 'auto', [first] = await crew(1), about = auto && !old ? await subject(go, from, loop ? [0, hi] : [m.in, hi - 0.5], loop ? 6 : 0.4, first, job) : null;
   const what: What = old?.what ?? about?.what ?? (c.what as What), kind0 = about?.first ?? what, heavy = !!c.fine || what !== 'people' || kind0 !== 'people';
-  const parts: { a: number; b: number; back?: boolean; near?: Near }[] = [], edge = (i: number): Near | undefined => (old && (auto || what !== 'people') ? { mask: single(old, i), w: old.w, h: old.h, age: 0 } : undefined);
+  const parts: { a: number; b: number; back?: boolean; near?: Near }[] = [];
+  /** The mask at an end of what is known, to go on from there. When the thing was just away for a moment, that of the last time it was seen. */
+  const edge = (i: number): Near | undefined => {
+    if (!old || !(auto || what !== 'people')) return undefined;
+    // with several helpers only every third picture is one that others go on from
+    const { w, h } = old, last = old.at.length - 2, step = i ? -1 : 1, each = way === 'cpu' ? 3 : 1;
+    for (let n = 0, k = i; n <= AWAY * each && k >= 0 && k <= last; n++, k += step) { const mask = single(old, k); if (mask.some((v) => v > 127)) return { mask, w, h, age: Math.floor(n / each) }; }
+    return { mask: single(old, i), w, h, age: 0 };
+  };
   // a stretch that gets longer goes on from its first and last picture, not from the times it was asked for
   if (!old) parts.push({ a: from, b: hi }); else if (hi > old.to + 1e-3) parts.push({ a: old.t[old.t.length - 1], b: hi, near: edge(old.at.length - 2) });
   if (lo < (old?.from ?? from) - 1e-3) parts.push({ a: lo, b: old?.t[0] ?? from, back: true, near: edge(0) });
@@ -406,7 +418,7 @@ async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob,
         try { if (stop.aborted) throw new Cancelled(); return { f: await h.find(shot(d), { what: as, film: true, fine: c.fine, like: like ?? undefined, taps: here, search }), like, h }; } finally { if (!alone) give(h); }
       })();
       r.catch(() => {});
-      if (link) { near = r.then(({ f, like }) => (f.share > 5e-4 ? { mask: f.mask, w: d.width, h: d.height, age: 0 } : like && like.age < 6 ? { ...like, age: like.age + 1 } : null)); near.catch(() => {}); if (!p.back && !p.near && n === 1) start = near; }
+      if (link) { near = r.then(({ f, like }) => (f.share > 5e-4 ? { mask: f.mask, w: d.width, h: d.height, age: 0 } : like && like.age < AWAY ? { ...like, age: like.age + 1 } : null)); near.catch(() => {}); if (!p.back && !p.near && n === 1) start = near; }
       chain = chain.then(async () => { const { f } = await r; most = Math.max(most, f.share); if (f.share > 0.002) Object.assign(gone, { n: 0, last: tiny }); else gone.n++; pack.add(t, f.mask, lk, f.share); say(t); });
       chain.catch(() => {});
       open.push(chain);
@@ -554,6 +566,9 @@ const inside = ({ v, w, h }: CutMask, t: number) => deepest(resize(v, w, h, w, h
 /** The cut-out for a still picture taken from a clip at time `t`: it looks as the clip did at that moment. */
 export async function stillCut(m: MediaItem, t: number, still: Id): Promise<Cut | undefined> {
   if (!m.cut || still === m.asset) return m.cut;
+  // right after a start nobody may have asked for the masks yet
+  if (assetOf(m.asset)?.loop) await ensureBitmap(m.asset);
+  await Promise.all(cutKeys(m).map(load));
   const s = plain(m, t);
   if (!s) return cutAnew(m.cut);
   const at = m.cut.what === 'tap' ? inside(s, 0) : undefined;

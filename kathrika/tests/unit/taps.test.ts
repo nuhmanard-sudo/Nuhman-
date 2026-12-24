@@ -103,6 +103,28 @@ describe('a thing that was tapped on', () => {
       expect(line(m), `stopped at ${share}`).toBe(`${times(9, 'AB')} B B B ${times(8, 'AB')}`);
     }
   });
+  it('is found again when the stop came just while it was hidden', async () => {
+    for (const [from, to] of [[4.5, 4.9], [5, 5.5]]) for (const back of [false, true]) {
+      film.things.A.away = [from, to]; film.kept.clear(); await start();
+      // it is gone through from the tap to the end first, then from there to the beginning
+      const m = clip([['A', back ? 9.5 : 0.5]]), stop = new AbortController(), share = (back ? 10 - to : from - 0.5) / 10 + 0.018;
+      await expect(rest(m, (d) => { if (d > share) stop.abort(); }, stop.signal)).rejects.toThrow((await import('@/engine/stop')).Cancelled);
+      expect(at(m, back ? to - 0.15 : from + 0.15)).toBe('.');
+      await start(); await rest(m);
+      expect([at(m, 0.5), at(m, 9.5), at(m, from + 0.15)], `hidden from ${from} to ${to}, ${back ? 'backwards' : 'forwards'}`).toEqual(['A', 'A', '.']);
+    }
+  });
+  it('is cut out although it is small and only seen for a moment of a long film', async () => {
+    film.things.D = { a: 21, b: 23, away: [3, 1e9] }; play(600, 0.25);
+    const { m } = await tap(null, 'D', 1);
+    const info = await rest(m);
+    expect([at(m, 2), at(m, 300), info.share > C.NOTHING_THERE]).toEqual(['D', '.', true]);
+    // nothing changes when the clip gets longer afterwards
+    play(700, 0.25); await start();
+    const longer = clip([['D', 1]]);
+    await rest(longer);
+    expect([at(longer, 2), at(longer, 650)]).toEqual(['D', '.']);
+  });
   it('goes when its point is taken away again, and nothing has to be looked for anew', async () => {
     await rest(clip([['A', 1], ['B', 3], ['C', 6]]));
     film.asked = 0;

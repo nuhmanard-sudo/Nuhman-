@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shot, Wish } from '@/engine/cut/find';
 import type { Cut, MediaItem, Project } from '@/engine/model';
 
-const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), /** Pictures in which something was looked for. */ asked: 0, /** Something is being looked at, and there is no answer yet. */ wait: null as Promise<void> | null, /** In these files nothing stands out. */ dull: '', said: [] as string[] }));
+const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), /** Pictures in which something was looked for. */ asked: 0, /** What it was in each of them. */ kinds: [] as string[], /** Something is being looked at, and there is no answer yet. */ wait: null as Promise<void> | null, /** In these files nothing stands out. */ dull: '', said: [] as string[] }));
 vi.stubGlobal('document', { baseURI: 'http://x/', addEventListener() {} }); vi.stubGlobal('addEventListener', () => {});
 vi.mock('@/lib/db', async (real) => ({ ...(await real<object>()), db: { get: async (_: string, k: string) => play.kept.get(k), keys: async () => [...play.kept.keys()], del: async (_: string, k: string) => void play.kept.delete(k), spare: async (_: string, k: string, v: unknown) => void play.kept.set(k, v) } }));
 vi.mock('@/engine/media/assets', async (real) => ({ ...(await real<object>()), assetOf: (id: string) => ({ id, kind: 'video', w: 32, h: 18, dur: 30 }) }));
@@ -20,15 +20,15 @@ vi.mock('@/engine/cut/find', () => ({
     free() {}
     async about() { return 'thing'; }
     async find({ w, h }: Shot, { what, taps = [], like }: Wish) {
-      play.asked++; await play.wait;
+      play.asked++; play.kinds.push(what); await play.wait;
       const there = what !== play.dull && (what !== 'tap' || taps.length > 0 || !!like?.mask[0]);
       return { mask: new Uint8Array(w * h).fill(there ? 255 : 0), what, share: there ? 0.3 : 0 };
     }
   },
 }));
 vi.mock('@/ui/state', async () => {
-  const { signal, computed } = await import('@preact/signals'), project = signal<Project | null>(null), sel = signal<string | null>(null);
-  return { project, sel, selected: computed(() => project.value?.main.find((i) => i.id === sel.value) ?? null), levels: signal([]), whole: () => project.peek(), panel: signal(null), now: () => 0, keepSoon() {}, lit() {}, say: (s: string) => void play.said.push(s), edit: (f: (p: Project) => Project) => { project.value = f(project.peek()!); }, thePlayer: () => null };
+  const { signal, computed } = await import('@preact/signals'), project = signal<Project | null>(null), sel = signal<string | null>(null), levels = signal<{ host: Project }[]>([]);
+  return { project, sel, selected: computed(() => project.value?.main.find((i) => i.id === sel.value) ?? null), levels, whole: () => levels.peek()[0]?.host ?? project.peek(), panel: signal(null), now: () => 0, keepSoon() {}, lit() {}, say: (s: string) => void play.said.push(s), edit: (f: (p: Project) => Project) => { project.value = f(project.peek()!); }, thePlayer: () => null };
 });
 
 let S: typeof import('@/ui/state'), W: typeof import('@/ui/cutting'), P: typeof import('@/ui/panels/cutout'), C: typeof import('@/engine/cut/cut'), O: typeof import('@/engine/ops'), M: typeof import('@/engine/model');
@@ -49,7 +49,7 @@ const soon = (f: () => void) => vi.waitFor(f, { interval: 4, timeout: 3000 });
 const looking = async (n = play.asked) => { await soon(() => expect(play.asked).toBeGreaterThan(n)); };
 const still = async (ms = 60) => { await new Promise((r) => setTimeout(r, ms)); };
 beforeAll(start);
-beforeEach(() => { S.project.value = null; play.asked = 0; play.wait = null; play.dull = ''; play.said = []; W.tapping.value = true; });
+beforeEach(() => { S.levels.value = []; S.project.value = null; S.sel.value = null; play.asked = 0; play.kinds = []; play.wait = null; play.dull = ''; play.said = []; W.tapping.value = true; });
 
 describe('what somebody does while something is looked for', () => {
   const BLUR: Cut['back'] = { how: 'blur', amt: 0.4 };
@@ -115,6 +115,41 @@ describe('what is asked for', () => {
     expect(W.asked.value).toBe(null);
     go(); await still();
     expect(clip().cut).toEqual({ what: 'people' });
+  });
+  it('comes before what is being done without a hurry, and that goes on afterwards', async () => {
+    open({ dur: 12, cut: { what: 'people' } }, { in: 20, cut: { what: 'thing' } });
+    let go = hold();
+    await looking(0); W.askCut(clip(), 'thing'); go();
+    await soon(() => expect(W.asked.value).toBe(null));
+    expect([clip().cut, play.kinds.filter((k) => k === 'people').length < 8]).toEqual([{ what: 'thing' }, true]);
+    // the same with a clip that has nothing to do with it
+    await soon(() => expect(W.cutting.value).toBe(null)); await vi.waitFor(async () => expect((await Promise.all(S.project.peek()!.main.map(C.lacksCut))).includes(true)).toBe(false), { timeout: 5000 });
+    set({ what: 'people' }); play.kinds = []; go = hold(); await looking(); W.askCut(clip(1), 'auto'); go();
+    await soon(() => expect(W.asked.value).toBe(null));
+    expect([clip(1).cut, play.kinds.filter((k) => k === 'people').length < 8]).toEqual([{ what: 'auto' }, true]);
+    await vi.waitFor(async () => expect(await C.lacksCut(clip())).toBe(false), { timeout: 5000 });
+  });
+  it('for a clip outside waits while a combined clip is open, and what is asked for in there does not', async () => {
+    open({}, { in: 5 });
+    const host = S.project.peek()!, inner = M.newProject({ main: [M.newMedia(`x${file}`, 2, { id: 'in', start: 0, in: 10 })] });
+    const go = hold();
+    W.askCut(clip(), 'thing'); await looking(0);
+    // as the editor does it: the video around it is kept aside, with the clip in which this one lies
+    S.levels.value = [{ host: { ...host, main: [...host.main, { ...host.main[1], id: 'c2', sub: inner }] } } as never]; S.project.value = inner;
+    W.askCut(clip(), 'people'); go();
+    await soon(() => expect(clip().cut).toEqual({ what: 'people' })); await still();
+    expect([...W.asked.value!.keys()]).toEqual(['c0']);
+    S.levels.value = []; S.project.value = host;
+    await soon(() => expect(W.asked.value).toBe(null));
+    expect(clip().cut).toEqual({ what: 'thing' }); expect(play.said).toEqual([]);
+  });
+  it('is forgotten when the clip is deleted', async () => {
+    open({}, { in: 5 });
+    const go = hold();
+    W.askCut(clip(1), 'thing'); await looking(0); W.askCut(clip(0), 'thing');
+    S.edit((p) => ({ ...p, main: p.main.slice(1) })); go();
+    await soon(() => expect(W.asked.value).toBe(null));
+    expect(clip().cut).toEqual({ what: 'thing' });
   });
   it('can be stopped by itself, while others wait', async () => {
     open({}, { in: 5 });

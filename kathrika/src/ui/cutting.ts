@@ -32,7 +32,11 @@ const hopeless = new Set<string>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Nobody has chosen something else for the clip meanwhile. */
 const wished = (id: Id, c: Cut | null) => !!c && asked.peek()?.get(id) === c;
-const wanted = () => !!run && (wished(run.id, run.wish) || (!!whole() && cutClips(whole()!).some((m) => cutKey(m) === run!.key)));
+/** The clip, if it can be changed now: while a combined clip is open, those outside of it cannot, and what was chosen for them waits. */
+const within = (id: Id): MediaItem | undefined => { const p = project.peek(), i = p && find(p, id)?.item; return i?.kind === 'media' ? i : undefined; };
+const pressing = () => [...(asked.peek()?.keys() ?? [])].some(within);
+/** What was just asked for comes first. What is done of the other work by then is kept, and it goes on afterwards. */
+const wanted = () => !!run && (wished(run.id, run.wish) || (!pressing() && !!whole() && cutClips(whole()!).some((m) => cutKey(m) === run!.key)));
 
 /** Looks for people or things in a clip. The kind that it has already only takes back another one that was just chosen. */
 export function askCut(i: MediaItem, what: 'auto' | 'people' | 'thing') {
@@ -56,12 +60,14 @@ export function stopCutting() {
 }
 
 async function next(): Promise<MediaItem | null> {
+  const p = whole(), all = new Set<Id>();
+  if (p) every(p, (i) => all.add(i.id));
   for (const [id, cut] of asked.peek() ?? []) {
-    const here = project.peek() && find(project.peek()!, id)?.item;
-    if (here && here.kind === 'media') return { ...here, cut };
-    takeBack(id);
+    const here = within(id);
+    if (here) return { ...here, cut };
+    if (!all.has(id)) takeBack(id); // it was deleted
   }
-  const p = whole(), l = p ? cutClips(p) : [], at = l.findIndex((m) => m.id === sel.peek());
+  const l = p ? cutClips(p) : [], at = l.findIndex((m) => m.id === sel.peek());
   if (at > 0) l.unshift(...l.splice(at, 1));
   for (const m of l) { const k = cutKey(m); if (!paused.peek().has(k) && !hopeless.has(k) && (await lacksCut(m))) return m; }
   return null;
@@ -73,7 +79,7 @@ async function one(m: MediaItem) {
   let idle = 0;
   const on = (share: number) => { const s = (performance.now() - from - idle) / 1000; cutting.value = { id: m.id, share, left: s > 3 && share > 0.04 ? (s / share) * (1 - share) : undefined }; };
   // whatever else was set meanwhile stays
-  const found = () => { if (!wished(m.id, wish)) return; edit((p) => patch<MediaItem>(p, m.id, (i) => ({ ...i, cut: { ...i.cut, what: wish!.what, at: undefined } }))); takeBack(m.id); };
+  const found = () => { if (!wished(m.id, wish) || !within(m.id)) return; edit((p) => patch<MediaItem>(p, m.id, (i) => ({ ...i, cut: { ...i.cut, what: wish!.what, at: undefined } }))); takeBack(m.id); };
   const rest = async () => {
     const t0 = performance.now();
     for (let d = duty(); d || performance.now() - touched < 250; d = duty()) { if (d === 'stop' || !wanted()) return stop.abort(); await sleep(100); }
@@ -102,7 +108,7 @@ async function work() {
   try {
     for (;;) {
       // several taps in a row are waited for
-      while (duty() || (!asked.peek() && performance.now() - changed < 700)) await sleep(120);
+      while (duty() || (!pressing() && performance.now() - changed < 700)) await sleep(120);
       const m = await next();
       if (!m) break;
       await one(m);
@@ -118,11 +124,10 @@ export function cutRules(f: typeof duty) {
   const touch = (e: Event) => { if (e.type !== 'pointermove' || (e as PointerEvent).buttons) touched = performance.now(); };
   for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(e, touch, { capture: true, passive: true });
   effect(() => {
-    void project.value; void levels.value; void paused.value;
+    void project.value; void levels.value; void paused.value; void asked.value;
     changed = performance.now();
-    const now = !!asked.value;
     if (run && !wanted()) run.stop.abort();
     clearTimeout(timer);
-    timer = setTimeout(() => void work(), now ? 0 : 750);
+    timer = setTimeout(() => void work(), pressing() ? 0 : 750);
   });
 }
