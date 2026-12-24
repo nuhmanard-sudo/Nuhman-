@@ -5,6 +5,7 @@ in vec2 vUV; out vec4 oC;
 #define PI 3.14159265359
 #define TAU 6.28318530718
 float sat(float x){ return clamp(x,0.,1.); }
+float sqr(float x){ return x*x; } // pow must not get a negative number: what comes of it is up to the chip, and may be a hole in the picture
 // whole numbers that are kept in float: how often b goes into a, and what is left over. Right also on a chip that divides a little wrongly. Not every phone is right with int, its tables, "%", ">>" and "&"
 float idiv(float a, float b){ return floor((a+.5)/b); }
 float imod(float a, float b){ return a-b*floor((a+.5)/b); }
@@ -163,7 +164,7 @@ uniform float uGain, uNr; // brightness correction; noise reduction
 uniform sampler2D uSoftTex; uniform sampler3D uLut; uniform float uLutOn, uLutSize, uTime;
 uniform vec4 uDetail;     // sharpen, clarity, dehaze, glow
 uniform vec2 uVig;        // vignette, grain
-uniform vec4 uKey, uKeyB; // key colour; similarity, smoothness, spill
+uniform vec4 uKey, uKeyB; // key colour; similarity, smoothness, spill, how much brightness counts (keyOf)
 #ifdef CUT
 uniform sampler2D uCut, uBehind; uniform mat3 uCutMap; // the mask; the blurred rest; from the shown picture to the mask
 uniform vec4 uCutK, uCutC; // a thousandth of the picture across and down, turned round, what becomes of the rest; its colour and strength
@@ -212,7 +213,7 @@ vec3 calm(vec2 uv, vec3 c, vec2 px){
 #endif
 #ifdef KEY
 vec2 cbcr(vec3 c){ return vec2(-.1687*c.r-.3313*c.g+.5*c.b, .5*c.r-.4187*c.g-.0813*c.b); }
-float keyAlpha(vec3 c){ float d = distance(cbcr(c), cbcr(uKey.rgb)); return smoothstep(uKeyB.x, uKeyB.x+uKeyB.y+.002, d); }
+float keyAlpha(vec3 c){ float d = max(distance(cbcr(c), cbcr(uKey.rgb)), abs(luma(c)-luma(uKey.rgb))*uKeyB.w); return smoothstep(uKeyB.x, uKeyB.x+uKeyB.y+.002, d); }
 #endif
 void main(){
   vec4 t = best(vUV);
@@ -254,18 +255,19 @@ void main(){
   c -= dom*max(own-other,0.)*uKeyB.z;
 #endif
 #ifdef SHARP
-  vec3 n = tex(vUV+vec2(px.x,0.)).rgb+tex(vUV-vec2(px.x,0.)).rgb+tex(vUV+vec2(0.,px.y)).rgb+tex(vUV-vec2(0.,px.y)).rgb;
+  vec4 ns = tex(vUV+vec2(px.x,0.))+tex(vUV-vec2(px.x,0.))+tex(vUV+vec2(0.,px.y))+tex(vUV-vec2(0.,px.y));
+  vec3 n = ns.rgb+c*(4.-ns.a); // see-through neighbours count as this point itself, or the outline would get a bright rim
 #ifdef CUT
   n = mix(c*4., n, own_);
 #endif
   c += (c-n*.25)*uDetail.x;
 #endif
 #ifdef SOFT
-  vec3 s = texture(uSoftTex, vUV).rgb;
-  float l = luma(c), mid = 1.-pow(abs(2.*l-1.),2.);
+  vec4 st = texture(uSoftTex, vUV); vec3 s = st.rgb+c*(1.-st.a);
+  float l = luma(c), mid = 1.-sqr(2.*l-1.);
   c += (l-luma(s))*uDetail.y*mid;
   if (uDetail.z!=0.) { float dark = min(s.r,min(s.g,s.b)); float tr = 1.-clamp(dark,0.,.92)*uDetail.z; c = (c-.92*(1.-tr))/max(tr,.12); }
-  if (uDetail.w>0.) { vec3 g = max(s-.35,0.)*1.5; c = screen(clamp(c,0.,1.), g*uDetail.w); }
+  if (uDetail.w>0.) { vec3 g = max(st.rgb-.35,0.)*1.5; c = screen(clamp(c,0.,1.), g*uDetail.w); }
 #endif
   c = clamp(c,0.,1.);
 #ifdef LUT

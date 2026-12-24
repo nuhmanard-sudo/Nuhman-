@@ -97,7 +97,7 @@ vec4 fx(vec2 uv){ vec4 c = T(uv); vec3 b = B(uv).rgb; float m = max(b.r,max(b.g,
 e('light-leak', 'Light leak', 'വെളിച്ചച്ചോർച്ച', `
 vec4 fx(vec2 uv){ float t = uTime*.6; vec3 l = vec3(0.);
   for (int i=0;i<2;i++){ float f = float(i), x = i==0 ? uv.x : 1.-uv.x, y = uv.y-.05-.9*noise(vec2(t*.5+f*31.,2.+f)), w = noise(vec2(uv.y*3.-t*.8,f+t*.4));
-    float k = exp(-pow(x*(3.3-1.7*w),2.)*2.6-y*y*7.)*(.12+.98*smoothstep(.2,.75,noise(vec2(t*1.3+f*9.4,7.)))); l += mix(vec3(.85,.05,.3), vec3(1.,.36,.04), sat(k*1.3))*k*1.5+vec3(1.,.72,.3)*k*k*k*2.4; }
+    float k = exp(-sqr(x*(3.3-1.7*w))*2.6-y*y*7.)*(.12+.98*smoothstep(.2,.75,noise(vec2(t*1.3+f*9.4,7.)))); l += mix(vec3(.85,.05,.3), vec3(1.,.36,.04), sat(k*1.3))*k*1.5+vec3(1.,.72,.3)*k*k*k*2.4; }
   return lit(T(uv), mix(l, l.bgr*vec3(1.2,.7,1.), uA)*uAmt*1.1); }`, { a: { name: 'Cool', ml: 'തണുത്ത നിറം', def: 0 } });
 e('lens-flare', 'Lens flare', 'ലെൻസ് തിളക്കം', `
 vec4 fx(vec2 uv){ vec2 p = P(uv), s = (vec2(uA,uB)*2.-1.)*.92*hs()+vec2(.05*sin(uTime*.6),.03*sin(uTime*.8+1.)), d = p-s; float r = length(d), k = .85+.15*noise(vec2(uTime*3.,1.)); vec2 n = d/max(r,1e-3);
@@ -119,12 +119,12 @@ vec4 fx(vec2 uv){ vec2 p = P(uv), id; vec3 l = vec3(0.), h = rgb2hsv(uColor);
 e('twinkle', 'Twinkle', 'മിന്നിത്തിളക്കം', `
 vec4 fx(vec2 uv){ vec2 p = P(uv); vec3 l = vec3(0.);
   for (int i=0;i<4;i++){ float L = float(i), s = 3.6+L*2.6; mat2 m = rot(L*.5); vec2 q = m*p*s+L*3.7, id = floor(q), r = hash2(id+L*17.), o = .3+.4*r; vec3 h = B(U((id+o-L*3.7)*m/s)).rgb;
-    float t = pow(max(0.,sin(uTime*(1.4+2.*r.x)+r.y*40.)),2.), k = smoothstep(mix(.85,.12,uA), mix(1.,.55,uA), luma(h))*t*step(hash(id+L*5.),mix(.2,.9,uA)); vec2 f = (fract(q)-o)*m; float d = length(f);
+    float t = sqr(max(0.,sin(uTime*(1.4+2.*r.x)+r.y*40.))), k = smoothstep(mix(.85,.12,uA), mix(1.,.55,uA), luma(h))*t*step(hash(id+L*5.),mix(.2,.9,uA)); vec2 f = (fract(q)-o)*m; float d = length(f);
     l += (h+.5)*k*(.0036/(abs(f.x*f.y)+.0013)+.012/(d*d+.006))*smoothstep(.3,.02,d); }
   return lit(T(uv), l*uAmt*1.6); }`, { blur: 0.004, a: { name: 'How many', ml: 'എണ്ണം', def: 0.62 } });
 e('anamorphic', 'Blue streaks', 'നീലക്കീറുകൾ', `
 vec4 fx(vec2 uv){ float j = ign()-.5, m = 0., a = 0.;
-  for (int i=-7;i<=7;i++){ float k = (float(i)+j)/7.5; vec3 b = B(uv+vec2(k*mix(.25,.7,uA),0.)).rgb; float v = max(b.r,max(b.g,b.b)); a += v/15.; m += smoothstep(.45,.95,v)*pow(1.-abs(k),2.); }
+  for (int i=-7;i<=7;i++){ float k = (float(i)+j)/7.5; vec3 b = B(uv+vec2(k*mix(.25,.7,uA),0.)).rgb; float v = max(b.r,max(b.g,b.b)); a += v/15.; m += smoothstep(.45,.95,v)*sqr(1.-abs(k)); }
   return lit(T(uv), uColor*m*(1.-a)*(1.-a)*uAmt*1.7); }`, { blur: 0.006, color: '#3f8cff', a: { name: 'Length', ml: 'നീളം', def: 0.5 } });
 e('flash', 'Flash', 'ഫ്ലാഷ്', `
 vec4 fx(vec2 uv){ float k = exp(-fract(uTime*mix(.5,3.,uA)-.02)*5.)*uAmt; vec4 c = T(uv); c.rgb *= 1.+1.6*k; return lit(c, uColor*k*k*3.); }`, { color: '#ffffff', a: { name: 'Speed', ml: 'വേഗം', def: 0.3 } });
@@ -137,7 +137,7 @@ vec4 fx(vec2 uv){ vec2 s = vec2(1./asp(),1.)*mix(.0012,.0032,uB); vec2 g = vec2(
   c.rgb *= 1.-.8*uAmt; return lit(c, (h*k*4.5+vec3(k*k*1.2)+h*w*3.)*uAmt*(.85+.15*sin(uTime*9.))); }`, { blur: 0.012, a: { name: 'Hue', ml: 'നിറം', def: 0.8 }, b: { name: 'Width', ml: 'വീതി', def: 0.4 } });
 e('spotlight', 'Spotlight', 'സ്പോട്ട്‌ലൈറ്റ്', `
 vec4 fx(vec2 uv){ vec2 p = P(uv), h = hs(), o = vec2(sin(uTime*.8)*.26, .05+.12*sin(uTime*.55)), s = vec2(o.x*-.4,-h.y-.12), a = normalize(o-s), d = p-s; float L = length(o-s), y = dot(d,a), x = abs(dot(d,vec2(-a.y,a.x))), R = mix(.18,.42,uA);
-  float pool = smoothstep(1.1,.8,length((p-o)/vec2(R,R*1.15))), w = R*max(y,0.)/L, cone = smoothstep(w,w*.35,x)*smoothstep(L*1.25,L*.1,y);
+  float pool = smoothstep(1.1,.8,length((p-o)/vec2(R,R*1.15))), w = R*max(y,1e-3)/L, cone = step(1e-3,y)*smoothstep(w,w*.35,x)*smoothstep(L*1.25,L*.1,y); // no light behind the lamp
   vec4 c = T(uv); c.rgb *= mix(1., mix(.12,1.12,pool), uAmt); return lit(c, uColor*(cone*.5*(.8+.2*noise(p*5.+uTime*.4))+pool*.07)*uAmt); }`, { color: '#fff0cf', a: { name: 'Size', ml: 'വലിപ്പം', def: 0.55 } });
 e('disco', 'Disco lights', 'ഡിസ്കോ ലൈറ്റ്', `
 vec4 fx(vec2 uv){ vec2 p = P(uv), q = vec2(p.x*(1.-.35*p.y)*5.+uTime*.9, p.y*5.+uTime*.12); q.x += .5*mod(floor(q.y),2.); vec2 id = floor(q), r = hash2(id), f = fract(q)-.5-(r-.5)*.3; vec4 c = T(uv); c.rgb *= 1.-.45*uAmt;
@@ -151,7 +151,7 @@ vec4 fx(vec2 uv){ vec2 p = P(uv); vec3 l = vec3(0.);
   vec4 c = T(uv); c.rgb *= 1.-.12*uAmt; return lit(c, l*(.5+.6*luma(c.rgb))*uAmt*1.45); }`);
 e('shine', 'Shine sweep', 'തിളക്കരേഖ', `
 vec4 fx(vec2 uv){ vec2 p = P(uv); float f = fract(uTime*mix(.25,.9,uA)), h = length(hs()), d = dot(p,normalize(vec2(1.,.42)))-mix(-h-.3,h+.3,f*f*(3.-2.*f)); vec4 c = T(uv);
-  float k = exp(-d*d*90.)+.7*exp(-pow((d+.17)*22.,2.)); return lit(c, uColor*k*(.35+1.5*luma(c.rgb))*uAmt*1.5); }`, { color: '#fff4dc', a: { name: 'Speed', ml: 'വേഗം', def: 0.35 } });
+  float k = exp(-d*d*90.)+.7*exp(-sqr((d+.17)*22.)); return lit(c, uColor*k*(.35+1.5*luma(c.rgb))*uAmt*1.5); }`, { color: '#fff4dc', a: { name: 'Speed', ml: 'വേഗം', def: 0.35 } });
 e('window-light', 'Window light', 'ജനൽവെളിച്ചം', `
 vec4 fx(vec2 uv){ vec2 p = P(uv); vec2 q = vec2(p.x+p.y*.42+.03*sin(uTime*.35), p.y-p.x*.16+.05)/vec2(.27,.34)+vec2(1.,1.5); float s = .05+.05*q.y*.5; vec2 g = abs(fract(q)-.5), i = step(vec2(0.),q)*step(q,vec2(2.,3.));
   float w = smoothstep(.47,.47-s,g.x)*smoothstep(.47,.47-s,g.y)*i.x*i.y; w *= 1.-.75*smoothstep(.52,.68,noise(q*2.1+vec2(.25*sin(uTime*.9),.1*sin(uTime*1.3)))*.7+noise(q*5.3+.2*sin(uTime*1.1))*.3)*uA;
@@ -177,7 +177,7 @@ vec4 fx(vec2 uv){
   c.rgb += (hash(floor(uv*uRes/3.)+f)-.5)*.12*k*on;
   return c; }`, { a: { name: 'Bands', ml: 'വരികൾ', def: 0.4 } });
 e('rgb-split', 'Colour split', 'നിറം പിളരൽ', `
-vec4 fx(vec2 uv){ float a = uA*PI, k = .034*uAmt*mix(1., .15+1.5*pow(noise(vec2(uTime*4.5,1.)),2.)+.8*step(.86,hash1(floor(uTime*9.))), uB); vec2 d = vec2(cos(a),sin(a)*asp())*k;
+vec4 fx(vec2 uv){ float a = uA*PI, k = .034*uAmt*mix(1., .15+1.5*sqr(noise(vec2(uTime*4.5,1.)))+.8*step(.86,hash1(floor(uTime*9.))), uB); vec2 d = vec2(cos(a),sin(a)*asp())*k;
   vec4 r = T(uv+d), g = T(uv), b = T(uv-d); return vec4(r.r, g.g, b.b, max(g.a,max(r.a,b.a))); }`, { a: { name: 'Angle', ml: 'കോൺ', def: 0.06 }, b: { name: 'Pulse', ml: 'മിടിപ്പ്', def: 0.6 } });
 e('vhs', 'VHS tape', 'വി.എച്ച്.എസ്', `
 vec4 fx(vec2 uv){ float t = uTime, k = uAmt, f = floor(t*30.), ln = floor(uv.y*240.), y = 1.15-fract(t*.19)*1.35, tr = smoothstep(.07,.0,abs(uv.y-y)), ft = smoothstep(.955,.985,uv.y); vec2 q = uv;
@@ -195,7 +195,7 @@ vec4 fx(vec2 uv){ float t = uTime*mix(.25,.8,uA), s = floor(t), a = fract(t); a 
   vec4 m = M(b+o); return mix(c, m, .55*w*a*sat(uAmt*2.)*step(.35,hash(floor(uv*g)+s))); }`, { a: { name: 'Speed', ml: 'വേഗം', def: 0.35 } });
 e('scanlines', 'Scan lines', 'സ്കാൻ വരകൾ', `
 vec4 fx(vec2 uv){ float n = min(mix(90.,380.,uA), uRes.y/3.), s = .5-.5*cos((uv.y*n+uTime*3.)*TAU); vec4 c = T(uv); vec3 b = B(uv).rgb;
-  vec3 o = c.rgb*mix(.38,1.3,s)+b*b*.25; o *= 1.+.5*exp(-pow((fract(uv.y-uTime*.21)-.5)*9.,2.)); return vec4(mix(c.rgb,o,uAmt), c.a); }`, { blur: 0.008, a: { name: 'Fine', ml: 'സൂക്ഷ്മം', def: 0.4 } });
+  vec3 o = c.rgb*mix(.38,1.3,s)+b*b*.25; o *= 1.+.5*exp(-sqr((fract(uv.y-uTime*.21)-.5)*9.)); return vec4(mix(c.rgb,o,uAmt), c.a); }`, { blur: 0.008, a: { name: 'Fine', ml: 'സൂക്ഷ്മം', def: 0.4 } });
 e('crt', 'Old TV', 'പഴയ ടിവി', `
 vec4 fx(vec2 uv){ vec2 q = uv*2.-1.; q *= 1.+uAmt*vec2(.10,.07)*(q.yx*q.yx); vec2 u = q*.5+.5; vec4 c = T(u); vec3 b = B(u).rgb; float n = min(260.,uRes.y/3.), s = pow(abs(sin(u.y*n*PI)),1.5);
   float x = mod(floor(u.x*min(uRes.x,n*asp()*3.)),3.); vec3 m = vec3(x<.5?1.:.55, x>.5&&x<1.5?1.:.55, x>1.5?1.:.55);
@@ -220,7 +220,7 @@ e('v-roll', 'Vertical roll', 'പടം ഓടൽ', `
 vec4 fx(vec2 uv){ float t = uTime*mix(.35,1.3,uA), f = fract(t), o = easeIO(smoothstep(.25,.95,f))*uAmt*(mod(floor(t),3.)<2. ? 1. : .35*sin(f*PI)*step(f,.99)); float y = uv.y+o, v = sin(smoothstep(.25,.95,f)*PI)*uAmt;
   vec4 c = T(vec2(uv.x+.02*v*sin(uv.y*9.+uTime*20.), fract(y)))*.5+T(vec2(uv.x, fract(y+.012*v)))*.5; float d = abs(y-1.); return put(c, vec3(.015), smoothstep(.055,.035,d)*step(.002,o)); }`, { a: { name: 'Speed', ml: 'വേഗം', def: 0.35 }, amt: 1 });
 e('sync-bend', 'Sync bend', 'വളഞ്ഞ സിഗ്നൽ', `
-vec4 fx(vec2 uv){ float t = uTime, s = exp(-uv.y*4.)*.24*sin(t*3.1)+.11*sin(uv.y*6.+t*2.)*(.35+noise(vec2(t*1.3,2.)))+.14*exp(-pow((uv.y-fract(t*.27)*1.3+.15)*9.,2.)); float j = (hash(vec2(floor(uv.y*180.),floor(t*24.)))-.5)*.02*abs(s)*9.;
+vec4 fx(vec2 uv){ float t = uTime, s = exp(-uv.y*4.)*.24*sin(t*3.1)+.11*sin(uv.y*6.+t*2.)*(.35+noise(vec2(t*1.3,2.)))+.14*exp(-sqr((uv.y-fract(t*.27)*1.3+.15)*9.)); float j = (hash(vec2(floor(uv.y*180.),floor(t*24.)))-.5)*.02*abs(s)*9.;
   vec2 q = vec2(uv.x+(s+j)*uAmt, uv.y); vec4 c = M(q), d = M(q-vec2(.05*uAmt,0.)); c.rgb = mix(c.rgb, max(c.rgb,d.rgb*vec3(.9,.6,.9)), .3*uAmt); return c; }`);
 e('pixel-melt', 'Pixel streaks', 'പിക്സൽ ധാര', `
 vec4 fx(vec2 uv){ float n = 150.*max(asp(),.6), x = floor(uv.x*n), r = hash1(x*1.7), m = mix(1.6,4.,r), y = uv.y*m+hash1(x)*5.-uTime*.18*(.5+r), id = floor(y), f = fract(y); vec2 h = hash2(vec2(x,id));
@@ -231,7 +231,7 @@ vec4 fx(vec2 uv){ float n = floor(mix(4.,16.,uA)), t = uTime*1.7, b = floor(t), 
   o *= .5*uAmt; vec4 c = M(uv+vec2(o,0.)), d = M(uv+vec2(o+.07*s*uAmt,0.)); c.rgb = mix(c.rgb, vec3(d.r,c.g,c.b), step(.001,s)); float g = fract(uv.y*n); c.rgb *= 1.-.35*uAmt*smoothstep(.10,.0,min(g,1.-g)); return c; }`, { a: { name: 'Slices', ml: 'കഷണങ്ങൾ', def: 0.4 } });
 e('hologram', 'Hologram', 'ഹോളോഗ്രാം', `
 vec4 fx(vec2 uv){ float t = uTime, k = uAmt, n = min(150.,uRes.y/3.), j = step(.9,noise(vec2(t*5.,1.)))*step(.5,noise(vec2(uv.y*12.,floor(t*20.)))); vec2 q = uv+vec2(j*.05*k,0.); vec4 c = T(q); float l = luma(c.rgb), e = abs(l-luma(B(q).rgb));
-  float s = .5+.5*sin((uv.y*n-t*9.)*TAU), w = exp(-pow((fract(uv.y*.7-t*.3)-.5)*8.,2.)); vec3 o = uColor*(l*.85+.12+e*2.6)*(.55+.55*s)*(.88+.12*hash1(floor(t*22.)))+uColor*w*.22+vec3(l*l*.35);
+  float s = .5+.5*sin((uv.y*n-t*9.)*TAU), w = exp(-sqr((fract(uv.y*.7-t*.3)-.5)*8.)); vec3 o = uColor*(l*.85+.12+e*2.6)*(.55+.55*s)*(.88+.12*hash1(floor(t*22.)))+uColor*w*.22+vec3(l*l*.35);
   o += vec3(T(q+vec2(.012,0.)).r*.12,0.,0.); return vec4(mix(c.rgb, o*c.a, sat(k*1.25)), c.a); }`, { blur: 0.01, color: '#3fd8ff' });
 e('code-rain', 'Code rain', 'കോഡ് മഴ', `
 float gl(vec2 id, vec2 f, float s){ vec2 c = floor(f*vec2(5.,7.)); if (c.x>3.5||c.y>5.5||c.x<.5) return 0.; return step(.48,hash(vec2(abs(c.x-2.),c.y)+id*17.3+s*3.1)); }
@@ -528,7 +528,7 @@ vec4 fx(vec2 uv){ vec2 p = P(uv), id; vec4 c = T(uv);
   return c; }`, { a: { name: 'How many', ml: 'എണ്ണം', def: 0.45 } });
 e('fireflies', 'Fireflies', 'മിന്നാമിനുങ്ങ്', `
 vec4 fx(vec2 uv){ vec2 p = P(uv), id; vec4 c = T(uv); vec3 l = vec3(0.); c.rgb *= mix(vec3(1.), vec3(.52,.62,.72), .8*uAmt);
-  for (int i=0;i<5;i++){ float L = float(i), s = mix(6.5,2.6,L/4.); vec2 f = cell(p, s, vec2(.05*sin(L*2.),-.06)*s*.5, L, id), r = hash2(id); if (r.x>mix(.3,.95,uA)) continue; float t = uTime*(.7+.6*r.y)+r.x*40.; f -= vec2(sin(t*1.3+r.y*9.)*.20+sin(t*2.9)*.06,cos(t*1.1)*.18+sin(t*2.3+r.x*7.)*.07); float d = length(f), b = pow(.5+.5*sin(t*2.7+r.x*30.),2.);
+  for (int i=0;i<5;i++){ float L = float(i), s = mix(6.5,2.6,L/4.); vec2 f = cell(p, s, vec2(.05*sin(L*2.),-.06)*s*.5, L, id), r = hash2(id); if (r.x>mix(.3,.95,uA)) continue; float t = uTime*(.7+.6*r.y)+r.x*40.; f -= vec2(sin(t*1.3+r.y*9.)*.20+sin(t*2.9)*.06,cos(t*1.1)*.18+sin(t*2.3+r.x*7.)*.07); float d = length(f), b = sqr(.5+.5*sin(t*2.7+r.x*30.));
     l += (uColor*(.0036/(d*d+.0012)+.016/(d+.05))+vec3(1.)*smoothstep(.035,.01,d)*2.)*b*smoothstep(.27,.05,d)*mix(.55,.9,L/4.); }
   return lit(c, l*uAmt*1.2); }`, { color: '#d8ff4a', a: { name: 'How many', ml: 'എണ്ണം', def: 0.6 } });
 e('embers', 'Embers', 'തീപ്പൊരി', `
@@ -598,7 +598,7 @@ vec4 fx(vec2 uv){ vec2 p = P(uv), id; vec4 c = T(uv); float h = rgb2hsv(uColor).
 cat = 'art';
 e('oil', 'Oil paint', 'എണ്ണച്ചായം', `
 vec4 fx(vec2 uv){ vec2 p = P(uv), s = mix(.005,.014,uA)*min(uRes.x,uRes.y)/uRes; vec4 c = T(uv); vec3 o = vec3(0.); float w = 0.; // the calmest of four corners wins, which paints flat strokes with sharp edges
-  for (int k=0;k<4;k++){ vec2 q = vec2(k<2?-1.:1., mod(float(k),2.)*2.-1.)*s; vec3 a = T(uv+q*vec2(1.,.25)).rgb, b = T(uv+q*vec2(.3,1.)).rgb, d = T(uv+q*vec2(.85,.8)).rgb, m = (c.rgb+a+b+d)*.25, v = (c.rgb*c.rgb+a*a+b*b+d*d)*.25-m*m; float g = 1./(.0004+pow(max(dot(v,vec3(1.)),0.)*50.,2.)); o += m*g; w += g; }
+  for (int k=0;k<4;k++){ vec2 q = vec2(k<2?-1.:1., mod(float(k),2.)*2.-1.)*s; vec3 a = T(uv+q*vec2(1.,.25)).rgb, b = T(uv+q*vec2(.3,1.)).rgb, d = T(uv+q*vec2(.85,.8)).rgb, m = (c.rgb+a+b+d)*.25, v = (c.rgb*c.rgb+a*a+b*b+d*d)*.25-m*m; float g = 1./(.0004+sqr(max(dot(v,vec3(1.)),0.)*50.)); o += m*g; w += g; }
   o /= w; float l = luma(o), t = smoothstep(.42,.58,noise(p*5.+l*3.)), z = mix(170.,85.,uA); vec2 r = rot(.75)*p*vec2(z,z*.16), q2 = rot(-.55)*p*vec2(z,z*.16), sh = vec2(.45,.06); float n = mix(noise(r), noise(q2), t)-.5, n2 = mix(noise(r+sh), noise(q2+sh), t)-.5; vec3 u = mix(vec3(l), o, 1.3); u += ((n-n2)*.30+n*.10)*c.a*(.30+l); u += (l-luma(B(uv).rgb))*.5; return vec4(mix(c.rgb, clamp(u,0.,1.), sat(uAmt*1.25)), c.a); }`, { blur: 0.008, a: { name: 'Brush', ml: 'ബ്രഷ്', def: 0.5 } });
 e('pencil', 'Pencil sketch', 'പെൻസിൽ ചിത്രം', `
 vec4 fx(vec2 uv){ vec2 p = P(uv); float f = floor(uTime*6.); vec2 j = (vec2(noise(p*14.+f*3.7),noise(p*14.-f*2.9+7.))-.5)*.0045*min(uRes.x,uRes.y)/uRes; vec4 c = T(uv), a = T(uv+j); float l = luma(un(a)), b = luma(un(B(uv+j))); float k = smoothstep(.60,.985,(l+.02)/(b+.02)); float g = noise(p*260.)*.6+noise(p*120.)*.4;
@@ -626,7 +626,7 @@ vec4 fx(vec2 uv){ vec4 c = T(uv); float l = luma(mix(un(c),un(B(uv)),.6)); l = s
 e('night-vision', 'Night vision', 'രാക്കാഴ്ച', `
 vec4 fx(vec2 uv){ vec4 c = T(uv); vec3 b = B(uv).rgb; vec2 p = P(uv); float f = floor(uTime*24.), l = luma(c.rgb); l = pow(l,.62)*.85+max(luma(b)-.45,0.)*1.3; l += (hash(floor(p*330.)+f*1.7)-.5)*.24; l *= .86+.14*sin(uv.y*min(300.,uRes.y/3.)*TAU); float r = length(p/mix(vec2(1.),hs()*2.,.5)); vec3 u = mix(uColor*.10, uColor, sat(l))+vec3(.75,1.,.75)*max(0.,l-.82)*1.2; u *= smoothstep(mix(.62,.50,uA),mix(.60,.42,uA)*.92,r)*(1.-.45*r); float m = min(abs(p.x),abs(p.y)); u += uColor*.35*smoothstep(.0035,.0015,m)*step(.05,length(p))*step(length(p),.16); return vec4(mix(c.rgb, u*c.a, sat(uAmt*1.25)), c.a); }`, { blur: 0.012, color: '#58ff6a', a: { name: 'Scope', ml: 'വൃത്തം', def: 0.4 } });
 e('x-ray', 'X-ray', 'എക്സ്-റേ', `
-vec4 fx(vec2 uv){ vec4 c = T(uv); float l = luma(un(c)), b = luma(un(B(uv))), e = abs(l-b); float v = 1.-l; v = v*v*.62+(1.-b)*.10+e*3.0; vec3 u = mix(vec3(.01,.03,.07), mix(uColor,vec3(1.),.35), smoothstep(.02,1.05,v)); u *= .96+.05*sin(uTime*37.); u += uColor*.16*exp(-pow((fract(uv.y-uTime*.18)-.5)*16.,2.)); return vec4(mix(c.rgb, u*c.a, sat(uAmt*1.25)), c.a); }`, { blur: 0.012, color: '#8fd4ff' });
+vec4 fx(vec2 uv){ vec4 c = T(uv); float l = luma(un(c)), b = luma(un(B(uv))), e = abs(l-b); float v = 1.-l; v = v*v*.62+(1.-b)*.10+e*3.0; vec3 u = mix(vec3(.01,.03,.07), mix(uColor,vec3(1.),.35), smoothstep(.02,1.05,v)); u *= .96+.05*sin(uTime*37.); u += uColor*.16*exp(-sqr((fract(uv.y-uTime*.18)-.5)*16.)); return vec4(mix(c.rgb, u*c.a, sat(uAmt*1.25)), c.a); }`, { blur: 0.012, color: '#8fd4ff' });
 e('engraving', 'Engraving', 'കൊത്തുപണി', `
 vec4 fx(vec2 uv){ vec4 c = T(uv); vec2 p = P(uv); float l = luma(mix(un(c),un(B(uv)),.5)), n = min(mix(150.,62.,uA),.28/px()); l = smoothstep(.02,.95,l); float y = (p.y+.045*sin(p.x*5.)+l*.028)*n, t = abs(fract(y)-.5)*2., w = n*px()*1.6, k = smoothstep(1.02-l*1.06-w, 1.02-l*1.06+w, 1.-t); float x = (p.x*.8-p.y*.6+l*.02)*n, s = abs(fract(x)-.5)*2.; k *= mix(1., smoothstep(.70-w,.70+w,s*.6+.4+(l-.28)), step(l,.34)); vec3 a = vec3(.95,.93,.84)*(.95+.07*noise(p*110.)); return vec4(mix(c.rgb, mix(uColor, a, sat(k))*c.a, smoothstep(0.,.7,uAmt)), c.a); }`, { blur: 0.004, color: '#16352b', a: { name: 'Line width', ml: 'വരവീതി', def: 0.4 } });
 e('stained-glass', 'Stained glass', 'വർണ്ണച്ചില്ല്', `
@@ -649,7 +649,7 @@ e('blueprint', 'Blueprint', 'പ്ലാൻ വര', `
 vec4 fx(vec2 uv){ vec2 p = P(uv), s = vec2(.0016)*min(uRes.x,uRes.y)/uRes; vec4 c = T(uv); vec3 a = T(uv+vec2(s.x,0.)).rgb-T(uv-vec2(s.x,0.)).rgb, b = T(uv+vec2(0.,s.y)).rgb-T(uv-vec2(0.,s.y)).rgb; float e = smoothstep(.07,.30,sqrt(dot(a,a)+dot(b,b))), w = px()*.8; vec2 g = abs(fract(p*20.+.5)-.5)/20., G = abs(fract(p*4.+.5)-.5)/4.; float k = smoothstep(.0005+w,.0004,min(g.x,g.y))*.20+smoothstep(.0011+w,.0008,min(G.x,G.y))*.26; float l = luma(un(c)), y = fract(uTime*.22)*1.3-.15, sc = exp(-abs(uv.y-y)*60.);
   vec3 u = uColor*(.62+.34*(1.-l)+.10*noise(p*60.)); u = mix(u, vec3(.86,.94,1.), sat(k+e*.95*(.8+.2*noise(p*150.)))); u += vec3(.35,.6,1.)*sc*(.25+e); return vec4(mix(c.rgb, clamp(u,0.,1.)*c.a, sat(uAmt*1.25)), c.a); }`, { color: '#1b4f9e' });
 e('cross-stitch', 'Cross stitch', 'തുന്നൽ', `
-vec4 fx(vec2 uv){ float n = mix(74.,30.,uA); vec2 q = P(uv)*n, i = floor(q), f = fract(q)-.5; vec4 c = T(uv); vec3 s = un(T(U((i+.5)/n))); s = mix(vec3(luma(s)), s, 1.25); s = floor(s*9.+.5)/9.; vec2 r = vec2(f.x+f.y,f.x-f.y)*.7071; float a = max(abs(r.y)-.20,abs(r.x)-.60), b = max(abs(r.x)-.20,abs(r.y)-.60), w = n*px(); float t1 = 1.-pow(abs(r.y)/.22,2.)*.45, t2 = 1.-pow(abs(r.x)/.22,2.)*.45; float th = .90+.16*sin((r.x+r.y*.5)*60.), th2 = .90+.16*sin((r.y+r.x*.5)*60.);
+vec4 fx(vec2 uv){ float n = mix(74.,30.,uA); vec2 q = P(uv)*n, i = floor(q), f = fract(q)-.5; vec4 c = T(uv); vec3 s = un(T(U((i+.5)/n))); s = mix(vec3(luma(s)), s, 1.25); s = floor(s*9.+.5)/9.; vec2 r = vec2(f.x+f.y,f.x-f.y)*.7071; float a = max(abs(r.y)-.20,abs(r.x)-.60), b = max(abs(r.x)-.20,abs(r.y)-.60), w = n*px(); float t1 = 1.-sqr(abs(r.y)/.22)*.45, t2 = 1.-sqr(abs(r.x)/.22)*.45; float th = .90+.16*sin((r.x+r.y*.5)*60.), th2 = .90+.16*sin((r.y+r.x*.5)*60.);
   vec3 u = vec3(.93,.90,.83)*(.80+.16*step(.5,fract(q.x*3.))*step(.5,fract(q.y*3.))); u = mix(u, u*.55, smoothstep(.14,.0,min(a,b)-.02)*.7); u = mix(u, s*t2*th2*.88, smoothstep(w,-w,b)); u *= 1.-.35*smoothstep(.09,.0,a)*step(0.,a); u = mix(u, s*t1*th*1.10, smoothstep(w,-w,a)); return mix(c, pm(u, c.a), smoothstep(0.,.65,uAmt)); }`, { a: { name: 'Size', ml: 'വലിപ്പം', def: 0.35 } });
 e('dot-paint', 'Dot painting', 'പുള്ളിച്ചിത്രം', `
 vec4 fx(vec2 uv){ float s = mix(64.,24.,uA); vec4 c = T(uv); vec3 u = un(B(uv))*.55+.05; for (int L=0;L<2;L++){ float z = L==0 ? s : s*1.45; vec2 p = P(uv)*z+float(L)*11.3, i = floor(p), f = p-i; for (int k=0;k<4;k++){ vec2 g = vec2(imod(float(k),2.),idiv(float(k),2.))+floor(f-.5), h = hash2(i+g+float(L)*31.), o = g+.5+(h-.5)*.55-f; float d = length(o), r = mix(.36,.56,h.x), w = z*px()*1.2; if (d>r+w) continue; vec3 t = un(T(U((p+o-float(L)*11.3)/z))); t = mix(vec3(luma(t)), t, 1.38)+(h.y-.5)*.17; u = mix(u, t*(1.06-.32*smoothstep(.3,1.,d/r)+.12*(o.x+o.y)/r*-1.), smoothstep(r+w,r-w,d)); } } return mix(c, pm(u, c.a), smoothstep(0.,.65,uAmt)); }`, { blur: 0.01, a: { name: 'Size', ml: 'വലിപ്പം', def: 0.4 } });
@@ -720,7 +720,7 @@ vec4 fx(vec2 uv){ vec2 p = P(uv); float k = smoothstep(0.,.6,uAmt), b = pow(max(
 e('gold-frame', 'Gold frame', 'സ്വർണ്ണ ഫ്രെയിം', GOLD + `
 vec4 fx(vec2 uv){ vec2 p = P(uv), h = hs()-mix(.035,.09,uA), a = abs(p); float k = min(1.,uAmt*1.25), e = px()*1.2, R = .115; vec4 c = T(uv); c.rgb *= 1.-.40*k*smoothstep(.55,1.15,length(p/hs())); vec2 q = a-h; float d = max(max(q.x,q.y), R-length(q)); vec2 h2 = h-.020, q2 = a-h2; float d2 = max(max(q2.x,q2.y), R+.002-length(q2)); float l = max(smoothstep(.0055+e,.0055-e,abs(d)), smoothstep(.0020+e,.0020-e,abs(d2)));
   vec2 o = a-(h-.036); float r = length(o), t = atan(o.y,o.x), fl = r-.040*(.55+.45*abs(cos(t*4.))); l = max(l, smoothstep(e,-e,max(fl,.011-r))); l = max(l, smoothstep(e,-e,r-.0065)); vec2 m = vec2(a.x<h.x*.5?a.x:9., a.y-h.y); m = abs(a.y-h.y)<.05 ? vec2(a.x,a.y-h.y) : (abs(a.x-h.x)<.05 ? vec2(a.y,a.x-h.x) : vec2(9.)); l = max(l, smoothstep(e,-e,(abs(m.x)*.55+abs(m.y))-.017)); l = max(l, smoothstep(e,-e,length(vec2(abs(m.x)-.048,m.y))-.0062));
-  float s = .40+.18*sin((p.x-p.y)*26.)+.10*noise(p*60.)+.75*exp(-pow((fract((p.x*.8+p.y)*.42-uTime*.28)-.5)*13.,2.)); c = put(c, vec3(0.), .40*k*smoothstep(.020,.0,min(abs(d-.003),abs(d2)))); c = put(c, gold(s), l*k); return lit(c, vec3(1.,.82,.45)*smoothstep(.85,1.2,s)*exp(-abs(d)*38.)*.5*k); }`, { a: SIZE });
+  float s = .40+.18*sin((p.x-p.y)*26.)+.10*noise(p*60.)+.75*exp(-sqr((fract((p.x*.8+p.y)*.42-uTime*.28)-.5)*13.)); c = put(c, vec3(0.), .40*k*smoothstep(.020,.0,min(abs(d-.003),abs(d2)))); c = put(c, gold(s), l*k); return lit(c, vec3(1.,.82,.45)*smoothstep(.85,1.2,s)*exp(-abs(d)*38.)*.5*k); }`, { a: SIZE });
 e('cloud-frame', 'Cloud frame', 'മേഘ ഫ്രെയിം', `
 float puff(float x, float y, float s, float w){ float d = 9., i = floor(x/w); for (int j=-1;j<2;j++){ float g = i+float(j), r = hash(vec2(g,s)); d = min(d, length(vec2(x-(g+.5+.35*(r-.5))*w,y-(r-.7)*w*.45))-w*(.56+.24*r)); } return d; }
 vec4 fx(vec2 uv){ vec2 p = P(uv), h = hs(); float k = min(1.,uAmt*1.25), z = mix(.7,1.5,uA)*k+.001, t = uTime*.030, e = px()*1.5; vec4 c = T(uv);
@@ -736,7 +736,7 @@ vec3 flame(vec2 p, float h, float s){ float t = uTime*7.+s*17., y = -p.y/h, w = 
 cat = 'kerala';
 e('kasavu', 'Kasavu border', 'കസവ് അരിക്', GOLD + `
 vec4 fx(vec2 uv){ vec2 p = P(uv), h = hs(), b = h-abs(p); float k = min(1.,uAmt*1.25), w = mix(.055,.13,uA), v = step(b.x,b.y), d = min(b.x,b.y)/w, s = v>.5 ? p.y : p.x, e = px()/w*1.2; vec4 c = T(uv); // d = 0 at the edge of the picture, 1 where the band ends
-  float n = max(1., floor((v>.5?h.y:h.x)*2./(w*.62)+.5)), x = abs(fract((s/(v>.5?h.y:h.x)*.5+.5)*n)-.5)*2.; float th = .5+.5*sin(p.x*min(1100.,uRes.x*1.4)*(1.-v)+p.y*min(1100.,uRes.x*1.4)*v), wv = .5+.5*sin((v>.5?p.x:p.y)*520.); float sh = .34+.16*th+.12*wv+.62*exp(-pow((fract((p.x*.7+p.y)*.45-uTime*.22)-.5)*9.,2.))+.12*noise(p*24.);
+  float n = max(1., floor((v>.5?h.y:h.x)*2./(w*.62)+.5)), x = abs(fract((s/(v>.5?h.y:h.x)*.5+.5)*n)-.5)*2.; float th = .5+.5*sin(p.x*min(1100.,uRes.x*1.4)*(1.-v)+p.y*min(1100.,uRes.x*1.4)*v), wv = .5+.5*sin((v>.5?p.x:p.y)*520.); float sh = .34+.16*th+.12*wv+.62*exp(-sqr((fract((p.x*.7+p.y)*.45-uTime*.22)-.5)*9.))+.12*noise(p*24.);
   vec3 cr = vec3(.975,.945,.86)*(.93+.05*th+.04*wv); float band = smoothstep(e,-e,abs(d-.40)-.27), ln = smoothstep(e,-e,abs(d-.80)-.035); float tri = smoothstep(e*1.5,-e*1.5,(d-.86)-.30*(1.-x)); float dm = abs(x-1.)*.9+abs(d-.40)*3.; vec3 g = gold(sh); vec3 u = mix(cr, g, max(band,ln));
   u = mix(u, cr*.98, smoothstep(.55+e*4.,.55-e*4.,dm)*band); u = mix(u, g*1.05, smoothstep(.36+e*4.,.36-e*4.,dm)*band); float m = smoothstep(e,-e,d-.86); u = mix(u, g, tri*(1.-m)); c.rgb *= 1.-.38*k*smoothstep(.45,.0,d-1.)*(1.-max(m,tri)); return put(c, u, max(m,tri)*k); }`, { a: SIZE });
 e('jasmine-fall', 'Jasmine fall', 'മുല്ലപ്പൂമഴ', `
@@ -745,11 +745,11 @@ vec4 fx(vec2 uv){ vec2 p = P(uv), id; vec4 c = T(uv);
     c.rgb *= 1.-.30*uAmt*smoothstep(.95,.30,length(g))*step(L,3.5); vec3 w = mix(vec3(1.,.995,.95), vec3(.84,.90,.80), smoothstep(.55,.10,q)); w -= .10*smoothstep(.05,.0,abs(u.y))*step(.2,q)+.10*smoothstep(-.06,.0,d); w = mix(w, vec3(.95,.80,.30), smoothstep(.13,.07,q)); c = put(c, w, smoothstep(e,-e,d)*uAmt*1.25); }
   return c; }`, { a: { name: 'How many', ml: 'എണ്ണം', def: 0.2 } });
 e('oil-lamp', 'Temple lamp', 'നിലവിളക്ക്', GOLD + FLAME + `
-float hump(float y, float c, float w){ return exp(-pow((y-c)/w,2.)); }
+float hump(float y, float c, float w){ return exp(-sqr((y-c)/w)); }
 vec4 fx(vec2 uv){ vec2 p = P(uv), h = hs(), id; float S = mix(.34,.70,uA), k = uAmt, fl = .92+.08*sin(uTime*9.)*sin(uTime*5.3+1.)+.05*sin(uTime*17.); vec2 q = (p-vec2(0.,h.y+.02))/S; vec4 c = T(uv); float r = length((p-vec2(0.,h.y-S*.95))*vec2(1.,.8)); vec3 w = vec3(1.,.76,.46); c.rgb *= mix(vec3(1.), w*(.40+.95*exp(-r*1.5)*fl), k); vec3 l = vec3(1.,.50,.14)*.30*exp(-r*2.6)*fl;
   float y = -q.y, e = px()/S*1.4; // outline of the lamp: half width at every height
   float W = .030+.27*smoothstep(.17,.02,y)*(1.-.35*hump(y,.10,.035))+.035*hump(y,.24,.022)+.055*hump(y,.40,.045)+.030*hump(y,.55,.020)+.040*hump(y,.70,.030)+.33*pow(smoothstep(.72,.84,y),1.6)*step(y,.845)+step(.845,y)*(-.004+.050*hump(y,.93,.030)+.028*hump(y,1.02,.018)+.045*hump(y,1.10,.036)); W *= smoothstep(1.185,1.10,y); float d = max(abs(q.x)-W, y-1.185)*.8, x = q.x/max(W,.01), n = sqrt(sat(1.-x*x));
-  float sh = .10+.36*n+.55*exp(-pow((x+.38)*4.2,2.))*(.6+.4*fl)+.22*exp(-pow((x-.62)*6.,2.))-.16*hump(fract(y*9.),.5,.12)*step(y,.8)+.16*smoothstep(.62,.83,y)*step(y,.845); c.rgb *= 1.-.45*k*smoothstep(.05,.0,d); c = put(c, gold(sh)*vec3(1.,.94,.86), smoothstep(e,-e,d)*k*1.25); c = put(c, vec3(1.,.86,.50), smoothstep(e,-e,max(abs(q.x)-.34,abs(y-.838)-.006))*k);
+  float sh = .10+.36*n+.55*exp(-sqr((x+.38)*4.2))*(.6+.4*fl)+.22*exp(-sqr((x-.62)*6.))-.16*hump(fract(y*9.),.5,.12)*step(y,.8)+.16*smoothstep(.62,.83,y)*step(y,.845); c.rgb *= 1.-.45*k*smoothstep(.05,.0,d); c = put(c, gold(sh)*vec3(1.,.94,.86), smoothstep(e,-e,d)*k*1.25); c = put(c, vec3(1.,.86,.50), smoothstep(e,-e,max(abs(q.x)-.34,abs(y-.838)-.006))*k);
   for (int i=0;i<3;i++){ float I = float(i)-1.; l += flame(q-vec2(I*.27,-.86), i==1?.20:.17, I+3.)*S*(i==1?1.9:1.7); }
   for (int i=0;i<3;i++){ float L = float(i), s = mix(13.,6.,L/2.); vec2 f = cell(p+vec2(.03*sin(p.y*7.+uTime+L*2.),0.), s, vec2(0.,-(.16+.05*L)*s), L, id), z = hash2(id); if (z.x>.42) continue; f -= (z-.5)*.6; l += vec3(1.,.55,.15)*(smoothstep(.07,.01,length(f))*2.+.003/(dot(f,f)+.004)*smoothstep(.45,.1,length(f)))*(.5+.5*sin(uTime*7.+z.y*40.))*exp(-abs(p.x)*4.5)*smoothstep(-.9*h.y,h.y*.6,p.y+.2)*smoothstep(h.y,h.y-S*.9,p.y); }
   return lit(c, l*k*1.25); }`, { a: SIZE });
