@@ -663,6 +663,7 @@ export async function use(u) {
   const from = async (where) => { await open('.page.set', '.quick button', 'Settings'); await u.tap('.seg button', where); await sleep(500); await u.shot('setting'); await home(); };
 
   // several at once, and in the order in which they were tapped. One of them is a photo as newer phones write them, which web views cannot show: the app makes it anew (Shown.java)
+  let made = 0; // films that the app itself has put into the phone's gallery by then: those it always may see
   if (own && u.photo) await part("two from the app's own gallery", home, async () => {
     if (!check(await u.photo('leaf.heic'), 'the phone lists a new photo')) return;
     check(await inside(), 'once allowed, the gallery opens at once');
@@ -670,6 +671,7 @@ export async function use(u) {
     check(phone.length > 1 && app.join() === phone.join() && await u.until((n) => document.querySelectorAll('.gt').length === n, Math.min(phone.length, 24), 8000).catch(() => false), 'it shows what is on the phone, the newest first', `the phone: ${phone.join(' ')}, the app: ${app.join(' ')}`);
     await u.tap('.gal-t'); await u.until(there, '.gal-r + .gal-r', 10000).catch(() => {}); await sleep(600); await u.shot('gallery-folders');
     const rows = await u.run(() => [...document.querySelectorAll('.gal-r')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+    made = Number(rows.find((r) => /^Kathrika \d+$/.test(r))?.split(' ')[1] ?? 0);
     check(rows[0] === `All ${phone.length}` && rows[1] === 'Camera 2', 'and the folders of the phone, with how much is in each', rows.join(' | '));
     await u.tap('.gal-r + .gal-r'); await u.until(() => document.querySelectorAll('.gt').length === 2 && document.querySelectorAll('.gt img').length === 2, undefined, 15000).catch(() => {}); await u.shot('gallery-camera');
     await u.tap('.gt-l[aria-label*="Video"]');
@@ -711,9 +713,9 @@ export async function use(u) {
     await open('.gal', '.hero'); await u.until(there, '.gal-m .btn.pri');
     const chosen = await u.pick('.gal-m .btn.pri', 'clip.mp4', /^(allow limited access|select photos and videos)$/i), says = await u.until(there, '.gal-a', 20000).catch(() => false); await sleep(1500); await u.shot('gallery-some');
     const n = await u.run(count, '.gal .gt');
-    check(chosen && says && await u.run(SIGHT) === 'some' && n === 1, 'then the app shows these, and says that there are more', `${n} there, it may see "${await u.run(SIGHT)}": ${await u.run(() => document.querySelector('.gal')?.innerText.replace(/\s+/g, ' ').slice(0, 200) ?? 'no gallery')}`);
-    await u.tap('.gal-a .pill'); const asked = await u.allow('.gal .gt + .gt', 40000); await sleep(1000); await u.shot('gallery-more');
-    check(await u.run(SIGHT) === 'all' && await u.run(count, '.gal .gt') > 1 && !await u.run(there, '.gal-a'), 'and later all of them, when the person changes their mind', `the phone asked: ${asked || 'nothing'}; ${await u.run(count, '.gal .gt')} there`);
+    check(chosen && says && await u.run(SIGHT) === 'some' && n === made + 1, 'then the app shows these and the films it made itself, and says that there are more', `${n} there, ${made} made by the app, it may see "${await u.run(SIGHT)}": ${await u.run(() => document.querySelector('.gal')?.innerText.replace(/\s+/g, ' ').slice(0, 200) ?? 'no gallery')}`);
+    await u.tap('.gal-a .pill'); const asked = await u.allow('.gal:not(:has(.gal-a)) .gt', 40000); await sleep(1000); await u.shot('gallery-more');
+    check(await u.run(SIGHT) === 'all' && await u.run(count, '.gal .gt') > made + 1 && !await u.run(there, '.gal-a'), 'and later all of them, when the person changes their mind', `the phone asked: ${asked || 'nothing'}; ${await u.run(count, '.gal .gt')} there`);
   });
 
   // every phone has chips of its own. The app draws all it can once, makes a film and reads it back, as anybody can with "Test this phone"
