@@ -386,8 +386,8 @@ export function CanvasPanel() {
   const bg = (bgOwn.value && clip?.bg) || p.bg, kind = useSignal(bg.t === 'grad' ? 'color' : bg.t), set = setBg, src = p.main.map((m) => assetOf(m.asset)).find((a) => a && a.w > 0 && a.kind !== 'scene');
   const own = async () => {
     const v = await promptBox(t('cv_custom'), `${p.w}x${p.h}`, t('ok'), t('cv_hint')), m = v?.match(/(\d+(?:\.\d+)?)\s*[xX×:*\s]\s*(\d+(?:\.\d+)?)/);
-    if (!m) return;
-    let [w, h] = [+m[1], +m[2]];
+    let [w, h] = [+(m?.[1] ?? 0), +(m?.[2] ?? 0)];
+    if (!w || !h) return;
     if (Math.max(w, h) < 100) { const k = 1080 / Math.min(w, h); w *= k; h *= k; } // a ratio such as 5:7
     const k = Math.min(1, 4096 / Math.max(w, h)), even = (n: number) => Math.max(64, Math.round((n * k) / 2) * 2);
     edit((q) => onCanvas(q, even(w), even(h)));
