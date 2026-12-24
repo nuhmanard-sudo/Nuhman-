@@ -116,6 +116,13 @@ Under **Monitor and improve → App content**, every page has to be answered bef
 | **Photo and video permissions** | A declaration for the app's own gallery, see [below](#the-apps-own-gallery). Nothing to declare for a build without it |
 | **Content rating**, **News**, **Government**, **Financial features**, **Health** | The questionnaire for the rating; none of the others applies |
 
+**Are you a trader?** Google asks this of every account; those that exist already have to answer by 1 February 2027. Read
+[Google's page about it](https://support.google.com/googleplay/android-developer/answer/17594752) before you answer. In short: a trader is somebody who acts for
+their trade, business, craft or profession. One of the signs that Google names is earning from apps regularly, also with ads. Whoever sells something with the
+help of the app, such as a course, has to ask themselves the same. The store then shows a trader's **address and phone number** to everybody, from 1 March 2027
+on in all countries and not only in Europe. So decide which address and which number may stand there before the app gets ads. The rule was much criticised in
+November 2026 and may change: what applies is what stands on that page now.
+
 ## iPhone and iPad
 
 **Build.** On the Mac, in the folder `kathrika`:
@@ -140,7 +147,19 @@ app's ID belongs to the account that uses it first.
 1. On [App Store Connect](https://appstoreconnect.apple.com), create the app with the bundle ID `app.kathrika.editor`.
 2. In Xcode, choose **Any iOS Device** at the top, then **Product → Archive**.
 3. In the window that opens, choose **Distribute App → App Store Connect**.
-4. Try the uploaded version with **TestFlight** first, then send it to Apple for review. Pictures of the app on an iPhone and on an iPad are needed.
+4. Try the uploaded version with **TestFlight** first, then send it to Apple for review.
+
+### What App Store Connect asks
+
+| What | Answer |
+| --- | --- |
+| **Trader status** | The law of the European Union wants to know whether you sell or earn as a business. Everybody has to answer, and without an answer an app is [taken out of the stores in the EU](https://developer.apple.com/news/upcoming-requirements/). [Apple's page](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/) names what speaks for a yes, among it earning with ads. The address (or a P.O. box), the phone number and the e-mail address of a trader stand on the app's page in the store |
+| **Age rating** | The questions about violence, gambling and so on: none of it is in the app. It shows ads when `ads.xcconfig` has numbers. [An app without a rating cannot be published](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions) |
+| **App Privacy** | Without ads see [the privacy policy](#the-privacy-policy), with ads see [Ads](#ads) |
+| **Privacy policy**, **Support** | The addresses of two web pages: the policy, and a page on which people find out how to reach you. One page can do both |
+| **Category**, **Copyright** | *Photo & Video*; the year and your name |
+| **Pictures** | One to ten for the iPhone and as many for the iPad, because the app runs on both, as JPEG or PNG without see-through parts. Upright 1206 × 2622 or 1179 × 2556 for the iPhone, 2064 × 2752 or 2048 × 2732 for the iPad ([all sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)) |
+| **Encryption** | Not asked: the answer is in `ios/App/App/Info.plist` (`ITSAppUsesNonExemptEncryption`) |
 
 ## Camera and microphone
 
