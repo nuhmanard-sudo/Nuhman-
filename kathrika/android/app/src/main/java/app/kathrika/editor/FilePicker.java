@@ -15,6 +15,8 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebChromeClient;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * What opens when the page asks for files.
@@ -25,6 +27,7 @@ import java.util.List;
  * For everything else Android's file picker opens. It only knows kinds of files, not endings. For an ending it has never heard of (.cube, .lrc) it
  * would grey out the very files that are wanted, or none would be left to ask for, which closes the app. Then all files are offered, and the page
  * checks what it gets.
+ * What was chosen in the app's own gallery comes with the question, and is the answer to it: see PhotosPlugin.
  * What was chosen is also kept for the page to ask for: see chosen() in KathrikaPlugin.
  */
 class FilePicker extends BridgeWebChromeClient {
@@ -33,6 +36,8 @@ class FilePicker extends BridgeWebChromeClient {
     private final ActivityResultLauncher<Intent> opener;
     /** The page's question that this answer is for. */
     private ValueCallback<Uri[]> waiting;
+    /** Looks at what was chosen before the page gets it (Shown). One after the other, and away from the screen. */
+    private static final ExecutorService READY = Executors.newSingleThreadExecutor();
 
     FilePicker(Bridge bridge) {
         super(bridge);
@@ -47,19 +52,21 @@ class FilePicker extends BridgeWebChromeClient {
 
     @Override
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> page, FileChooserParams asked) {
-        ValueCallback<Uri[]> answer = (files) -> {
-            // a list may hold an entry without an address, whoever read the answer: the page gets only what it can open
-            Uri[] real = usable(files);
-            KathrikaPlugin.chose(real);
-            page.onReceiveValue(real);
-        };
+        // a list may hold an entry without an address, whoever read the answer: the page gets only what it can open
+        ValueCallback<Uri[]> answer = (files) -> give(view, usable(files), page);
         boolean images = false, videos = false, more = false, files = false, picker = false;
+        List<Uri> here = new ArrayList<>();
         for (String kind : asked.getAcceptTypes()) {
-            if (kind.equals(Gallery.FILES)) files = true;
+            if (kind.startsWith(Gallery.HERE)) here.add(Photos.at(kind.substring(Gallery.HERE.length())));
+            else if (kind.equals(Gallery.FILES)) files = true;
             else if (kind.equals(Gallery.PICKER)) picker = true;
             else if (kind.startsWith("image/")) images = true;
             else if (kind.startsWith("video/")) videos = true;
             else if (!kind.isEmpty()) more = true;
+        }
+        if (!here.isEmpty()) {
+            answer.onReceiveValue(here.toArray(new Uri[0]));
+            return true;
         }
         if (!more && (images || videos) && !asked.isCaptureEnabled()) {
             String what = files ? "the file browser could not be opened" : "the gallery could not be looked for";
@@ -83,6 +90,22 @@ class FilePicker extends BridgeWebChromeClient {
             if (kind.startsWith(".") && MimeTypeMap.getSingleton().getMimeTypeFromExtension(kind.substring(1)) == null) return super.onShowFileChooser(view, answer, new From(asked, asked.createIntent().setType("*/*"), "*/*"));
         }
         return super.onShowFileChooser(view, answer, asked);
+    }
+
+    /** The page gets its files, once they are what it can show. There is no web view in tests/android, and nothing to look at. */
+    private static void give(WebView view, Uri[] files, ValueCallback<Uri[]> page) {
+        if (view == null || files == null) {
+            KathrikaPlugin.chose(files);
+            page.onReceiveValue(files);
+            return;
+        }
+        READY.execute(() -> {
+            Uri[] ready = Shown.all(view.getContext().getApplicationContext(), files);
+            view.post(() -> {
+                KathrikaPlugin.chose(ready);
+                page.onReceiveValue(ready);
+            });
+        });
     }
 
     /** The request for the phone's gallery, or null when this phone has none to ask. A step of its own, so that the played phones of tests/android can answer in place of a web view's. */

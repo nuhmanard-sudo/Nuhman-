@@ -21,6 +21,8 @@ import java.util.Map;
  * videos alone are wanted and one of them lets itself be asked to pick. Otherwise, and for both together, its picker opens: both could only be
  * asked for with a made-up kind, which some galleries take for photos alone.
  * "Files" is the other door: Android's file browser, with every folder of the phone. And who likes Android's picker better says so in the settings.
+ *
+ * All of this is the way without a permission. Where the phone's owner allows the app to see the photos and videos, its own gallery shows them (Photos).
  */
 final class Gallery {
 
@@ -28,6 +30,8 @@ final class Gallery {
     static final String FILES = ".files";
     /** The same, for Android's own picker. */
     static final String PICKER = ".picker";
+    /** The same with the name of a photo or a video behind it (Photos.at): it was chosen in the app's own gallery, and nothing has to be opened. */
+    static final String HERE = ".here-";
 
     private static final String GOOGLE_PHOTOS = "com.google.android.apps.photos";
     /** Galleries whose names do not say what they are: Huawei's, Honor's, and Google's small one on phones with little memory. */

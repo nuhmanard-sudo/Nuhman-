@@ -42,9 +42,13 @@ android {
     }
 }
 
-// A store build without ad numbers never starts Google's ad part, so it must not ask the phone for the advertising ID that this part brings along:
-// src/noads/AndroidManifest.xml takes that out. The answer to "Advertising ID" in the Play Console is then a plain no.
-if (!ads.getProperty('ANDROID_BANNER', '').trim() && !ads.getProperty('ANDROID_FULL', '').trim()) android.sourceSets.release.manifest.srcFile 'src/noads/AndroidManifest.xml'
+// Two things that a build may do without. A store build without ad numbers never starts Google's ad part, so it must not ask the phone for the advertising ID that this
+// part brings along: src/noads/AndroidManifest.xml takes that out, and the answer to "Advertising ID" in the Play Console is then a plain no. And a build without the app's
+// own gallery (kathrika.gallery=false in gradle.properties, or -Pkathrika.gallery=false) must not ask for the phone's photos and videos: src/nogallery takes that out.
+def noAds = !ads.getProperty('ANDROID_BANNER', '').trim() && !ads.getProperty('ANDROID_FULL', '').trim()
+def noGallery = (project.findProperty('kathrika.gallery') ?: 'true').toString().trim() == 'false'
+if (noAds || noGallery) android.sourceSets.release.manifest.srcFile "src/${noAds ? 'noads' : ''}${noGallery ? 'nogallery' : ''}/AndroidManifest.xml"
+if (noGallery) android.sourceSets.debug.manifest.srcFile 'src/nogallery/AndroidManifest.xml'
 
 dependencies {
     implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"

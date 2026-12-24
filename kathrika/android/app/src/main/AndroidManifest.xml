@@ -17,6 +17,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 8 and 9 only: later versions take a video into the gallery without a permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- The app's own gallery (PhotosPlugin): the photos and videos of the phone, once its owner allows that, or single ones that they pick (Android 14 and later). Without
+         it the phone's own gallery opens. Google wants to be told in the Play Console what for. A build that does not ask for this: kathrika.gallery in gradle.properties,
+         and docs/PACKAGING.md, "The app's own gallery". -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- The editor also works on phones and tablets without these. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -32,7 +39,7 @@
         <intent>
             <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
-        <!-- Which app is the phone's gallery (Gallery.java): the app asks it for photos and videos, and never looks into it itself. -->
+        <!-- Which app is the phone's gallery (Gallery.java): the app asks that one for photos and videos when somebody does not want it to show them itself. -->
         <intent>
             <action android:name="android.intent.action.PICK" />
             <data android:mimeType="image/*" />

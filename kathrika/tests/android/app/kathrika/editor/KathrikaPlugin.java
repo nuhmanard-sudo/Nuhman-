@@ -12,4 +12,9 @@ final class KathrikaPlugin {
     static void chose(Uri[] files) {
         chosen = files == null ? new Uri[0] : files;
     }
+
+    /** For Shown.java. No played phone makes a photo anew. */
+    static String safe(String name) {
+        return name;
+    }
 }
