@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Starts the Android app on a phone with Android 8, the oldest that it can be installed on, and looks whether it stays open. Code that names something only newer
- * phones know closes it there at the start, and no newer phone shows that. A simulated phone of that age has a web view of 2017, in which no editor runs, and no
+ * phones know closes it there at the start, and no newer phone shows that. A simulated phone of that age has a web view of 2018, in which no editor runs, and no
  * Play Store to renew it. So the app has to say on its page what to do.
  * Run: node tests/phones/oldest.mjs <folder for pictures> <app.apk> [another.apk …]     Needs adb. The phone's screen must be on and unlocked.
  */
@@ -22,12 +22,13 @@ console.log(`     Android ${sh('getprop ro.build.version.release')}, web view: $
 for (const apk of apks) {
   const name = basename(apk, '.apk');
   try { adb('uninstall', APP); } catch { /* it was not there */ }
-  adb('install', apk); adb('logcat', '-c');
+  adb('install', apk);
   for (const time of ['the first time', 'and once more']) { // by then it has files of its own
+    const from = sh("date '+%m-%d %H:%M:%S.000'"); // such an old phone does not let its log be emptied
     sh(`am force-stop ${APP}; am start -W -n ${APP}/.MainActivity`);
     let says = '';
     for (let i = 0; i < 20 && !/WebView/.test(says); i++) { await sleep(2000); says = words(); }
-    const lives = sh(`pidof ${APP} || true`), fell = sh("logcat -d 2> /dev/null | grep -A 14 'FATAL EXCEPTION' | cut -c1-240 || true");
+    const lives = sh(`pidof ${APP} || true`), why = sh(`logcat -d -T '${from}' 2> /dev/null | grep -A 14 'FATAL EXCEPTION' | cut -c1-240 || true`), fell = why.includes(APP) ? why : '';
     writeFileSync(join(out, `${name}-${time === 'and once more' ? 2 : 1}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }));
     check(lives && !fell, `${name}, ${time}: the app stays open`, fell || says.slice(0, 200));
     check(/Android System WebView/.test(says), 'and says what the phone needs for it', says.slice(0, 300) || 'nothing is on the screen');
