@@ -37,9 +37,14 @@ export function shapeOf(p: Project): string {
   return `${p.w} x ${p.h}, ${Math.round(duration(p))} s, ${[...n].map(([k, v]) => `${v} ${k}`).join(', ') || 'empty'}${big ? `; largest: ${big}` : ''}`;
 }
 
-/** Leaves out the names of projects and files, should one stand in a message. */
+/** A name, and what the names of saved files make of it: export.tsx, KathrikaPlugin.java, share.tsx. */
+const forms = (n: string) => [n, n.replace(/[\\/:*?"<>|]+/g, ' ').trim(), n.replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g, '_'), n.replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').trim().slice(0, 60)];
+/** The last part of a path, when it is a file that a person may have named. */
+const FILE = /(\/[^/\s]*)?\/[^/\n]*?\.(mp4|m4v|mov|webm|3gp|mkv|avi|m4a|mp3|wav|aac|ogg|opus|flac|jpe?g|png|gif|webp|hei[cf]|avif|bmp|svg|zip|srt|lrc|vtt|ass|ssa|txt|[to]tf|woff2?|cube)(?!\w)/gi, OWN = /^\/(data|fonts|icons|nets|sounds|speech|assets)$/;
+/** Leaves out the names of projects and files, should one stand in a message. In a path also those that the app does not know: a phone may tell of a file whose project is gone. */
 export function without(text: string, names: Iterable<string>): string {
-  for (const n of [...new Set(names)].filter((x) => x.trim().length > 2).sort((a, b) => b.length - a.length)) text = text.replaceAll(n, '(name)');
+  text = text.replace(FILE, (all, dir: string | undefined, kind: string) => (OWN.test(dir ?? '') ? all : `${dir ?? ''}/(file).${kind}`));
+  for (const n of [...new Set([...names].flatMap(forms))].filter((x) => x.trim().length > 2).sort((a, b) => b.length - a.length)) text = text.replaceAll(n, '(name)');
   return text;
 }
 
@@ -96,7 +101,7 @@ async function facts(): Promise<string> {
 export function Report() {
   const told = useSignal(''), known = useSignal(''), text = `${told.value.trim() ? `${told.value.trim()}\n\n` : ''}${known.value}`, look = () => void facts().then((x) => { known.value = x; }, (e) => { known.value = String(e); });
   useEffect(look, []);
-  const file = () => new Blob([text], { type: 'text/plain' }), name = `Kathrika ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.txt`, share = canShare(new Blob(['.'], { type: 'text/plain' }), name);
+  const file = () => new Blob([text], { type: 'text/plain' }), name = `Kathrika ${new Date().toLocaleString('sv').slice(0, 16).replace(/[-: ]/g, '')}.txt`, share = canShare(new Blob(['.'], { type: 'text/plain' }), name);
   return (
     <div class="xp rep" role="dialog" aria-label={t('report')}>
       <header class="top"><button type="button" class="ib" aria-label={t('close')} onClick={() => { reporting.value = false; }}><Icon n="close" /></button><b>{t('report')}</b></header>
