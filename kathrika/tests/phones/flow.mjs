@@ -324,6 +324,8 @@ export async function use(u) {
     if (strips) check(false, 'the app asks for an ad over the whole screen when a film is finished', `it has asked for small ones, but no such ad waits now. The last it asked: ${await u.run(() => (window.asked ?? []).slice(-10).map((e) => `${e.what}${e.says === undefined ? '' : ` → ${JSON.stringify(e.says)}`.slice(0, 80)}`).join(' | ')).catch((e) => e.message)}; the page is ${await u.run(() => (document.hidden ? 'hidden' : 'on the screen')).catch((e) => e.message)}`);
     else if (strips === false) console.log(has?.any && !has.small ? "     this build has only the ad after a film, and the app has not asked Google for it since the test listens. Whether Google's part was awake cannot be seen from here, so this is only noted" : '     the app has asked Google for no ad since the test listens, so none was looked for after the film');
     await u.tap('.xp header .ib');
+    // when something went wrong before, the film is not saved, or is still being made. The app does not let it go without a question then
+    if (!made && await u.until(() => !document.querySelector('.xp') || !!document.querySelector('.veil .box'), undefined, 4000).catch(() => false) && await u.run(there, '.veil .box .bad')) await u.tap('.veil .box .bad');
     if (!ad?.says?.ready) { if (ad) console.log('     Google has no ad for after the film:', JSON.stringify(ad.says)); return void await u.until(gone, undefined, 6000); }
     const seen = await u.closeAd();
     check(seen.there, 'one ad over the whole screen comes when the finished video is left', seen.says);
@@ -407,16 +409,25 @@ export async function use(u) {
   });
 
   await part("words, with the phone's keyboard and the one that turns English letters into Malayalam", editor, async () => {
-    await open('.sheet textarea', '.ed .tool', 'Text'); await u.tap('.sheet .seg button', 'Phone keyboard'); await u.tap('.sheet textarea');
     // the page marks itself when it knows of a keyboard, which can take a while on a slow machine. Without one the check fails: any field is above a keyboard that is not there, so nothing would have been tried
-    await u.until(() => document.body.classList.contains('kb'), undefined, 8000).catch(() => {}); await sleep(1500);
+    const keys = (ms) => u.until(() => document.body.classList.contains('kb'), undefined, ms).catch(() => false);
+    await open('.sheet textarea', '.ed .tool', 'Text'); await u.tap('.sheet .seg button', 'Phone keyboard');
+    // it comes by itself, and moves everything up as it does: a finger on its way to the field would land beside it
+    await keys(6000); await sleep(800); await u.tap('.sheet textarea');
+    if (!await keys(8000)) { await u.tap('.sheet textarea'); await keys(8000); } // the phone itself may have asked something just then
+    await sleep(1500);
     const room = await u.run(() => { const r = document.querySelector('.sheet textarea').getBoundingClientRect(), v = visualViewport; return { bottom: Math.round(r.bottom), seen: Math.round(v.offsetTop + v.height), page: innerHeight, open: document.body.classList.contains('kb') }; });
     await u.shot('keyboard');
     check(room.open && room.bottom <= room.seen + 1, 'the words stay above the keyboard', `${room.open ? '' : 'the page knows of no keyboard: '}${JSON.stringify(room)}`);
     await u.tap('.sheet .seg button', 'Manglish'); await u.tap('.sheet textarea');
-    await u.type('ente keralam ');
     // on a slow machine the letters arrive one by one for a long while after they were sent: the field is read when the last word is there, or when nothing has come for a long time
-    await u.until(() => /കേരളം/.test(document.querySelector('.sheet textarea')?.value ?? ''), undefined, 45000).catch(() => {}); await sleep(1500);
+    const typed = async () => { await u.type('ente keralam '); return u.until(() => /കേരളം/.test(document.querySelector('.sheet textarea')?.value ?? ''), undefined, 45000).catch(() => false); }, before = u.boxes?.() ?? 0;
+    if (!await typed() && (u.boxes?.() ?? 0) > before) {
+      console.log('     the phone said that something does not respond, and took the letters: they are typed once more');
+      await u.run(() => { const e = document.querySelector('.sheet textarea'); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); });
+      await u.tap('.sheet textarea'); await typed();
+    }
+    await sleep(1500);
     const words = await u.run(() => document.querySelector('.sheet textarea').value.trim());
     await u.shot('malayalam');
     check(/എന്റെ കേരളം/.test(words), 'English letters become Malayalam', words);
@@ -728,7 +739,11 @@ export async function use(u) {
     await from('In the app'); await u.forget(); await u.until(there, '.hero');
     check(await u.run(SIGHT) === 'no', 'the phone can take the permission back');
     await open('.gal', '.hero'); await u.until(there, '.gal-m .btn.pri');
-    const chosen = await u.pick('.gal-m .btn.pri', 'clip.mp4', /^(allow limited access|select photos and videos)$/i), says = await u.until(there, '.gal-a', 20000).catch(() => false); await sleep(1500); await u.shot('gallery-some');
+    const some = () => u.pick('.gal-m .btn.pri', 'clip.mp4', /^(allow limited access|select photos and videos)$/i);
+    let chosen = await some();
+    // Google's own list of photos for that falls over at times, on some of the simulated phones
+    if (await u.run(SIGHT) === 'no' && await u.run(there, '.gal-m .btn.pri')) { console.log('     nothing was allowed by that, so it is asked once more'); chosen = await some(); }
+    const says = await u.until(there, '.gal-a', 20000).catch(() => false); await sleep(1500); await u.shot('gallery-some');
     const n = await u.run(count, '.gal .gt');
     check(chosen && says && await u.run(SIGHT) === 'some' && n === made + 1, 'then the app shows these and the films it made itself, and says that there are more', `${n} there, ${made} made by the app, it may see "${await u.run(SIGHT)}": ${await u.run(() => document.querySelector('.gal')?.innerText.replace(/\s+/g, ' ').slice(0, 200) ?? 'no gallery')}`);
     await u.tap('.gal-a .pill'); const asked = await u.allow('.gal:not(:has(.gal-a)) .gt', 40000); await sleep(1000); await u.shot('gallery-more');

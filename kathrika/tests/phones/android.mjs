@@ -69,7 +69,10 @@ async function run(f, ...a) {
   return r.result.value;
 }
 async function until(f, a, ms = 20000) {
-  for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(250)) { const v = await run(f, ...(a === undefined ? [] : [a])); if (v) return v; }
+  for (let t0 = Date.now(), i = 1; Date.now() - t0 < ms; await sleep(250)) {
+    const v = await run(f, ...(a === undefined ? [] : [a])); if (v) return v;
+    if (Date.now() - t0 > i * 5000) { i++; if (asks()) await patience(); } // what is waited for may be waiting itself
+  }
   throw new Error(`waited in vain for ${a ?? f}`);
 }
 
@@ -84,14 +87,19 @@ const touch = (x, y) => sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
 /** Android asks what to do with an app that does not answer for a while, and a simulated phone on a busy machine has such moments. It is told to wait, as somebody would,
  *  and what the app was doing is written down. */
 async function patience() {
-  const l = screen(), wait = l.find((n) => n['resource-id'] === 'android:id/aerr_wait');
+  const l = screen(), box = (id) => l.find((n) => n['resource-id'] === `android:id/aerr_${id}`), wait = box('wait');
   if (!wait) return;
+  // The phone's own first page, somewhere behind the app, complains again and again on a slow machine, and each time the keyboard goes and letters get lost. It is
+  // told to wait once and is closed then: Android opens it anew when it is wanted
+  const who = l.find((n) => /responding/i.test(n.says))?.says ?? '', shut = /launcher/i.test(who) && patience.told.has(who) && box('close');
+  patience.told.add(who); patience.n++;
   const why = sh("dumpsys activity lastanr 2> /dev/null | grep -E 'Reason|ANR in|Load:' | head -5; dumpsys activity lastanr-traces 2> /dev/null | grep -A 24 -m1 '^\"main\"' || true");
-  console.log(`     the phone says: ${l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200)}. It is told to wait.`);
+  console.log(`     the phone says: ${l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200)}. It is told to ${shut ? 'close it' : 'wait'}.`);
   if (why && why !== patience.why) console.log(why.replace(/^/gm, '       ').slice(0, 3000)); // it only ever remembers the first one
   patience.why = why;
-  touch(wait.x, wait.y); await sleep(2500);
+  touch((shut || wait).x, (shut || wait).y); await sleep(2500);
 }
+patience.told = new Set(); patience.n = 0;
 /** A phone that was only just switched on, or got a new app, has a lot to do behind the scenes. Its own screens then take so long that it complains about itself. */
 async function calm(ms = 150000) {
   const read = () => { const n = sh('head -1 /proc/stat').split(/\s+/).slice(1, 9).map(Number); return [n[3] + n[4], n.reduce((a, b) => a + b, 0)]; }, t0 = Date.now();
@@ -121,15 +129,18 @@ const u = {
   run, until,
   async shot(name) { writeFileSync(join(out, `${String(++shots).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 })); },
   async tap(sel, text) {
+    const look = () => run(FIND, sel, text ?? '', true);
     let at = null;
-    for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? '', true); if (!at) await sleep(250); }
+    for (let i = 0; i < 40 && !at; i++) { at = await look(); if (!at) await sleep(250); }
     if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
     if (asks()) await patience();
-    await sleep(150); // it may have scrolled into view
-    at = await run(FIND, sel, text ?? '', true) ?? at;
+    // It may be on its way still: scrolled into view, or pushed up by the phone's keyboard. Nobody taps what moves
+    for (let i = 0; i < 20; i++) { await sleep(150); const now = await look(), still = now && Math.hypot(now[0] - at[0], now[1] - at[1]) < 3; at = now ?? at; if (still) break; }
     touch(at[0] + corner[0], at[1] + corner[1]); await sleep(600);
   },
-  async type(words) { sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
+  async type(words) { if (asks()) await patience(); sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
+  /** How often the phone has said that something does not respond. What was typed just then went into that box and not into the app. */
+  boxes: () => patience.n + (asks() ? 1 : 0),
   async back() { sh('input keyevent 4'); },
   /** The gallery that stands in for a phone maker's (tests/phones/gallery), where the test has one. */
   ownGallery: gallery ? GALLERY : '',
@@ -245,7 +256,7 @@ const u = {
     },
   },
   /** Where Google's ads lie, as the page counts it. The app's own page is there twice at times. */
-  async ads() { const k = await run(() => devicePixelRatio), [own, ...l] = pages(); return l.filter((n) => n.w * n.h < own.w * own.h * 0.9).map((n) => ({ at: [(n.x - n.w / 2 - corner[0]) / k, (n.y - n.h / 2 - corner[1]) / k, n.w / k, n.h / k].map(Math.round), says: n.says })); },
+  async ads() { if (asks()) await patience(); const k = await run(() => devicePixelRatio), [own, ...l] = pages(); return l.filter((n) => n.w * n.h < own.w * own.h * 0.9).map((n) => ({ at: [(n.x - n.w / 2 - corner[0]) / k, (n.y - n.h / 2 - corner[1]) / k, n.w / k, n.h / k].map(Math.round), says: n.says })); },
   /** Says yes when Google asks about privacy, as it has to in some countries. */
   async agree() { const l = screen(), yes = l.find((n) => /^(consent|accept all|agree|i agree)$/i.test(n.says)); if (yes) { console.log('     Google asks:', l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 300)); await u.shot('privacy'); touch(yes.x, yes.y); await sleep(2500); } },
   /** Waits for an ad over the whole screen and closes it with the button "back", as soon as the ad allows it. */
@@ -425,9 +436,12 @@ try {
   // the pictures are not always at hand, so the page says in words what it shows
   console.log('     on the screen:', JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200))));
 }
-// the program that reads the screen for this test ends badly at times, when the app is closed under it. That is no crash of the app
-const told = sh("logcat -d -b crash | head -400 || true").split('\n').filter((l) => l && !l.startsWith('---------')), pid = (l) => l.match(/^\S+ +\S+ +(\d+)/)?.[1], reader = new Set(told.filter((l) => l.includes('FATAL EXCEPTION: UiAutomation')).map(pid));
-const crash = told.filter((l) => !reader.has(pid(l))).slice(0, 60).join('\n'), ends = sh(`dumpsys activity exit-info ${APP} 2> /dev/null | grep -E 'reason=|description=|pss=|timestamp=' | head -24 || true`);
+// Other programs of the phone fall over as well: the one that reads the screen for this test, when the app is closed under it, or Google's picker for photos. That is no crash
+// of the app. Each one says who it is; the web view's own programs work for this app alone, and whoever does not say it counts as the app
+const told = sh("logcat -d -b crash | head -600 || true").split('\n').filter((l) => l && !l.startsWith('---------')), pid = (l) => l.match(/^\S+ +\S+ +(\d+)/)?.[1], others = new Map();
+for (const l of told) { const who = l.includes('FATAL EXCEPTION: UiAutomation') ? 'the reader of the screen' : /(?:Process: |>>> )([\w.:]+)/.exec(l)?.[1]; if (who && !who.startsWith(APP) && !/webview/i.test(who)) others.set(pid(l), who); }
+if (others.size) console.log('     fell over meanwhile:', [...others].map(([p, who]) => `${who} (${told.filter((l) => pid(l) === p).map((l) => l.replace(/^.*?: /, '')).slice(0, 4).join(' | ').slice(0, 300)})`).join('; '));
+const crash = told.filter((l) => !others.has(pid(l))).slice(0, 60).join('\n'), ends = sh(`dumpsys activity exit-info ${APP} 2> /dev/null | grep -E 'reason=|description=|pss=|timestamp=' | head -24 || true`);
 if (ends) console.log('     how the app ended each time:\n' + ends);
 check(!crash, 'the app never crashed', crash.slice(0, 3000));
 // a recording that was stopped before the app had found a kind of film that this phone can write. The next one has to work, and the test asks for that
