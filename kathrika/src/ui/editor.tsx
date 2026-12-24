@@ -49,7 +49,7 @@ const TALL = new Set(['media', 'sound', 'text', 'titles', 'sticker', 'adjust', '
 const SHOWS = new Set(['text', 'sticker', 'fx', 'filter', 'adjust', 'speed', 'crop', 'mask', 'edge', 'cutout', 'chroma', 'blend', 'place', 'steady', 'mblur', 'strength', 'area', 'look']);
 
 export function Editor() {
-  const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1);
+  const p = project.value, pl = thePlayer(), pan = panel.value, inside = levels.value.at(-1), low = useRef<HTMLElement>(null);
   // before the effects of the sheet that opens: one of them begins with picking a colour
   useLayoutEffect(() => { pick.value = null; swapping.value = null; }, [pan?.id, sel.value]);
   // the line can be anywhere when a clip is chosen: its tools bring it into view, past the start or before the end of its animation
@@ -85,6 +85,8 @@ export function Editor() {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [pl]);
+  // Undo can take away the item that the open panel belongs to. A panel with nothing in it closes: it would keep an empty place, and the picture would go on showing what was cropped in it
+  useLayoutEffect(() => { if (panel.peek() && low.current && !low.current.querySelector('.sheet')) panel.value = null; });
   if (glError.value) return <div class="empty"><Icon n="warn" s={34} /><p>{t('no_gl')}</p></div>;
   if (!p || !pl) return null;
   const Panel = pan ? PANELS[pan.id] as (() => preact.JSX.Element | null) : null;
@@ -100,7 +102,7 @@ export function Editor() {
       </header>
       <Preview />
       {!p.photo && <Transport />}
-      <section class="low">
+      <section class="low" ref={low}>
         {p.photo ? <Layers /> : <Timeline />}
         {!pan && !p.photo && <MainAdd />}
         <Toolbar />

@@ -127,16 +127,27 @@ export function allTools(): Tool[] {
   return c ? [...current().filter((x) => x.label !== 'edit'), ...fits(tools(c, true)).filter((x) => x.label !== 'select_many').map((x) => ({ ...x, run: onClip(x.run) }))] : current();
 }
 
-export const ToolButton = ({ x, run }: { x: Tool; run(): void }) => <button type="button" class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={run}><Icon n={x.icon} s={23} />{x.used && <i role="img" aria-label={t('in_use')} />}<span>{t(x.label)}</span></button>;
+export const ToolButton = ({ x, run }: { x: Tool; run(e: MouseEvent): void }) => <button type="button" class={`tool ${x.on ? 'on' : ''} ${x.warn ? 'warn' : ''}`} disabled={x.off} onClick={run}><Icon n={x.icon} s={23} />{x.used && <i role="img" aria-label={t('in_use')} />}<span>{t(x.label)}</span></button>;
+
+/** Until when nobody can mean the tools that he taps on. */
+let calm = 0;
+/** For what stands in this row. When a tap makes the choice go away, as Delete does, other tools stand under the finger at once: a second quick tap was not meant for them. On a slow phone it
+ *  waits until the first one is done, so what counts is when the finger came, and when the new tools were there to be seen. */
+const row = (f: () => void) => (e: MouseEvent) => {
+  const some = () => sel.peek() || multi.peek(), had = some();
+  if (e.timeStamp < calm) return;
+  f();
+  if (had && !some()) { calm = Infinity; requestAnimationFrame(() => { calm = performance.now() + 250; }); }
+};
 
 export function Toolbar() {
   const i = selected.value, m = multi.value;
   return (
     <nav class={`bar ${i || m ? 'sub' : ''}`}>
-      {(i || m) && <button type="button" class="bar-x" aria-label={t('back')} onClick={chooseNone}><Icon n="down" s={22} /></button>}
+      {(i || m) && <button type="button" class="bar-x" aria-label={t('back')} onClick={row(chooseNone)}><Icon n="down" s={22} /></button>}
       {m && <span class="bar-n">{m.size ? <><b>{m.size}</b><i>{t('n_chosen')}</i></> : t('choose_more')}</span>}
       <Strip class="bar-s" home={m ? '*' : i?.id}>
-        {current().map((x, n) => <ToolButton key={x.label + x.icon + n} x={x} run={x.run} />)}
+        {current().map((x, n) => <ToolButton key={x.label + x.icon + n} x={x} run={row(x.run)} />)}
       </Strip>
       <button type="button" class="bar-all" aria-label={t('all_tools')} title={t('all_tools')} onClick={() => { panel.value = { id: 'tools' }; }}><Icon n="grid" s={21} /></button>
     </nav>
