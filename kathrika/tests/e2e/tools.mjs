@@ -184,6 +184,12 @@ const holes = await page.evaluate(async () => {
   // a face with some of the green ground's light on it: sharpness finds nothing to do on an even place
   const face = await paint(400, 400, (x) => { x.fillStyle = '#00b140'; x.fillRect(0, 0, 400, 400); x.fillStyle = '#a8a878'; x.fillRect(100, 100, 200, 200); }), even = async (adj) => at(await see(film(face, { adj, chroma: { color: '#00b140', sim: 0.32, smooth: 0.12, spill: 1 } })), 0.5, 0.5).slice(0, 3);
   out.even = [await even(undefined), await even({ sharp: 100 })];
+  // grain on an even grey: sharpness does not bring back what was calmed, and the picture stays where it is
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5, sand = await paint(400, 400, (x) => { const d = x.createImageData(400, 400); for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 128 + rnd() * 36; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); });
+  const grain = async (adj) => { const k = await see(film(sand, { adj })); let a = 0, b = 0, n = 0; for (let i = 0; i < k.px.length; i += 4) { a += k.px[i]; b += k.px[i] ** 2; n++; } return +Math.sqrt(b / n - (a / n) ** 2).toFixed(2); };
+  out.grain = [await grain({ nr: 80 }), await grain({ nr: 80, sharp: 60 }), await grain({ sharp: 60 })];
+  const four = await paint(400, 400, (x) => ['#c53030', '#00b140', '#2a211c', '#e0c060'].forEach((c, i) => { x.fillStyle = c; x.fillRect((i % 2) * 200, i > 1 ? 200 : 0, 200, 200); })), over = { crop: { x: 0.1, y: 0, w: 0.8, h: 0.8, turn: 1 } };
+  out.stays = diff(await see(film(four, { ...over, adj: { nr: 10, sharp: 10 } })), await see(film(four, over))); out.turns = diff(await see(film(four, over)), await see(film(four, { crop: { ...over.crop, turn: 3 } }))).mean;
   const sub = film(await disc('#ffffff', 90, 640, 360), {}, 640, 360, '#204030');
   out.round = []; for (const crop of [{ x: 0.21875, y: 0, w: 0.5625, h: 1, turn: 0 }, { x: 0, y: 0.2, w: 1, h: 0.6, turn: 1 }]) { const k = await see(ops.insertMain(m.newProject({ w: 640, h: 360 }), [m.newMedia(m.compId(sub, false), 4, { id: 'c', sub, crop })], 0)); let l = 9e3, r = 0, t = 9e3, b = 0; for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) if (k.px[(y * k.w + x) * 4] > 160) { l = Math.min(l, x); r = Math.max(r, x + 1); t = Math.min(t, y); b = Math.max(b, y + 1); } out.round.push([r - l, b - t]); }
   const lamp = film(await paint(640, 360, (x) => { x.fillStyle = '#808080'; x.fillRect(0, 0, 640, 360); }), { fit: 'fill', fx: [{ id: 'spotlight', amt: 1, speed: 1 }] }, 640, 360);
@@ -195,6 +201,7 @@ check(holes.rim.every((d) => d <= 3), 'sharpness and clarity draw no line around
 check(near(holes.shadow[0], [221, 221, 221], 6) && holes.shadow[1][0] < 150, 'and its shadow has its shape', JSON.stringify(holes.shadow));
 check(keyed(holes.keys[0], [0]) && keyed(holes.keys[1], [1]) && keyed(holes.keys[2], [4]), 'white, black and green can be taken out, and only they', JSON.stringify(holes.keys));
 check(near(holes.even[0], holes.even[1], 1), 'sharpness gives no other tint to what stands before a ground that is taken out', JSON.stringify(holes.even));
+check(holes.grain[1] < holes.grain[0] * 2.1 && holes.grain[1] < holes.grain[2] * 0.3 && holes.stays.mean < 0.5 && holes.turns > 20, 'sharpness does not bring the noise back that was taken out', `${holes.grain.join(' ')}, ${JSON.stringify(holes.stays)} against ${holes.turns}`);
 check(holes.round.every(([w, h]) => Math.abs(w / h - 1) < 0.03), 'a combined clip that is cropped and turned keeps its shape', JSON.stringify(holes.round));
 check(holes.dark.every((l) => Math.max(...l) - Math.min(...l) < 8), 'the light of the spotlight does not shine behind the lamp', JSON.stringify(holes.dark));
 

@@ -400,10 +400,16 @@ export class Compositor {
     const sum = (k: 'sharp' | 'clar' | 'dehaze' | 'vig' | 'grain' | 'glow') => (((a[k] ?? 0) + (f?.r[k] ?? 0) * amt) / 100) * str;
     const detail = [sum('sharp') * 1.6, sum('clar') * 0.9, sum('dehaze') * 0.75, sum('glow')];
     const lut = str > 0.002 ? this.lut(c) : null;
-    const base: Record<string, Uniform> = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra }, [vig, grain] = this.o.bare ? [0, 0] : [sum('vig'), sum('grain') * 0.28];
-    const own = `${base.uMix ? 'm' : ''}${base.uGain ? 'g' : ''}${base.uNr as number > 0 ? 'n' : ''}${base.uKey ? 'k' : ''}`, cut = base.uCut ? 'c' : '', wide = detail[1] || detail[2] || detail[3];
+    let base: Record<string, Uniform> = { uTex: tex, uRes: [w, h], uNr: ((a.nr ?? 0) / 100) * str, uMap: ID, ...extra }, [vig, grain] = this.o.bare ? [0, 0] : [sum('vig'), sum('grain') * 0.28];
     const prep = (parts: string) => g.program('prep:' + parts, () => prepSource(parts), parts.endsWith('@') ? QUAD_VS : undefined);
-    let soft: Target | null = null;
+    let own = `${base.uMix ? 'm' : ''}${base.uGain ? 'g' : ''}${base.uNr as number > 0 ? 'n' : ''}${base.uKey ? 'k' : ''}`, soft: Target | null = null, calm: Target | null = null;
+    const cut = base.uCut ? 'c' : '', wide = detail[1] || detail[2] || detail[3];
+    if (detail[0] && own.includes('n')) {
+      // sharpness looks at a point's neighbours, and would bring their noise back if they had not been calmed first
+      calm = g.target(w, h);
+      g.draw(prep((big ? 'b' : '') + own), calm, base);
+      base = { ...base, uTex: calm.tex, uMap: ID }; own = ''; big = false;
+    }
     if (wide) {
       const small = g.target(w / 2, h / 2);
       g.draw(prep(own), small, { ...base, uRes: [small.w, small.h] });
@@ -414,7 +420,7 @@ export class Compositor {
     g.draw(prep(`${big ? 'b' : ''}${cut}${own}${detail[0] ? 's' : ''}${wide ? 'd' : ''}${lut ? 'l' : ''}${vig ? 'v' : ''}${grain > 0 ? 'r' : ''}${at ? '@' : ''}`), out, {
       ...base, uSoftTex: soft?.tex, uDetail: detail, uVig: [vig, grain], uTime: this.t, uLut: lut?.tex, uLutOn: str, uLutSize: lut?.n ?? LUT_N, ...at?.spot, uAlpha: at?.op,
     }, at ? 'over' : 'none');
-    g.release(soft);
+    g.release(soft, calm);
     return out;
   }
 
