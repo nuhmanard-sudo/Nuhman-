@@ -270,8 +270,11 @@ type Go = (from: number, to: number, side: number, see: (d: ImageData, t: number
 function wayThrough(id: Id): Go {
   if (!assetOf(id)?.loop) return (from, to, side, see, job) => look(id, from, to, side, () => see, job);
   return async (from, to, side, see, { on, stop, rest }) => {
-    const l = loopOf(id, () => {})!, a = Math.max(0, Math.ceil(from)), b = Math.min(l.ends.length, to);
-    for (let n = a; n < b; n++) { await rest?.(); if (stop.aborted) throw new Cancelled(); await see(drawn(l.pic(n, 'cut') as CanvasImageSource, l.w, l.h, side), n); on((n - a) / (b - a)); await breathe(); if (stop.aborted) throw new Cancelled(); }
+    // asked for anew each time: while this goes on, others may need the room
+    const again = async () => { await ensureBitmap(id); return loopOf(id, () => {})!; };
+    let l = await again();
+    const a = Math.max(0, Math.ceil(from)), b = Math.min(l.ends.length, to);
+    for (let n = a; n < b; n++) { await rest?.(); if (stop.aborted) throw new Cancelled(); l = await again(); await see(drawn(l.pic(n, 'cut') as CanvasImageSource, l.w, l.h, side), n); on((n - a) / (b - a)); await breathe(); if (stop.aborted) throw new Cancelled(); }
   };
 }
 

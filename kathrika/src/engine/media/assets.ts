@@ -216,7 +216,8 @@ export async function deleteAsset(id: Id) {
   assets.value = m;
   const u = urls.get(id);
   if (u) URL.revokeObjectURL(u);
-  for (const c of [urls, blobs, pics, gone, luts, loops, strips]) c.delete(id);
+  loops.get(id)?.free?.();
+  for (const c of [urls, blobs, pics, gone, luts, loops, looked, strips]) c.delete(id);
   await Promise.all([db.del('assets', id), db.del('blobs', id), db.del('blobs', 'light:' + id), db.keys('kv').then((l) => Promise.all(l.filter((k) => k === 'watch:' + id || k === 'strip:' + id || k.startsWith(`cut:${id}:`)).map((k) => db.del('kv', k))))]).catch(() => {});
 }
 
@@ -258,7 +259,7 @@ async function probeImage(id: Id, file: Blob, name: string): Promise<Partial<Ass
   let b: ImageBitmap | HTMLImageElement;
   try { b = await decodeImage(file); } catch { throw new ImportError(/\.hei[cf]$/i.test(name) || /hei[cf]/.test(file.type) ? 'heic' : 'unreadable', name); }
   const [w, h] = sizeOf(b), l = await readLoop(file), thumb = cover(b, w, h);
-  if (l) loops.set(id, l);
+  if (l) keepLoop(id, l, performance.now() - 1500);
   keepPic(id, LIVE_SIDE, 'close' in b ? await smaller(b, LIVE_SIDE) : b, 1500);
   return { w, h, thumb, loop: l?.dur };
 }
@@ -393,11 +394,26 @@ function picOf(id: Id, side: number): Pic | undefined {
   if (best) best.used = performance.now();
   return best;
 }
+/** When each of the moving pictures was asked for last. */
+const looked = new Map<Id, number>();
+/** A moving sticker keeps all its pictures, often 50 MB of them. Those that nobody has looked at since `since` make room for a new one; they are read again when they are needed. */
+function keepLoop(id: Id, l: Loop, since: number) {
+  loops.set(id, l);
+  looked.set(id, performance.now());
+  const old = [...loops].filter(([i, x]) => x.free && i !== id && !held.has(i)).sort(([a], [b]) => (looked.get(a) ?? 0) - (looked.get(b) ?? 0));
+  let sum = [...loops.values()].reduce((s, x) => s + (x.bytes ?? 0), 0);
+  for (const [i, x] of old) {
+    if (sum < ROOM / 2 || (looked.get(i) ?? 0) >= since) break;
+    sum -= x.bytes ?? 0;
+    loops.delete(i);
+    x.free!();
+  }
+}
 /** Decodes a photo so that its longer side has about as many points as asked for. */
 export async function ensureBitmap(id: Id, side = LIVE_SIDE): Promise<void> {
   side = SIDES.find((s) => s >= side) ?? MAX_SIDE;
   const a = assetOf(id), key = `${id}|${side}`;
-  if (a?.loop && !loops.has(id)) { const l = await readLoop(await blobOf(id)); if (l) loops.set(id, l); }
+  if (a?.loop && !loops.has(id)) { const now = performance.now(), l = await readLoop(await blobOf(id)); if (l) { if (loops.has(id)) l.free?.(); else keepLoop(id, l, now); } }
   if (picOf(id, side)) return;
   let job = loading.get(key);
   if (!job) loading.set(key, (job = blobOf(id).then((b) => decodeImage(b, side)).then((x) => keepPic(id, side, x)).finally(() => loading.delete(key))));
@@ -415,6 +431,7 @@ export function bitmapOf(id: Id, ready: () => void, side = LIVE_SIDE): { src?: I
 /** A picture that moves, or null while it loads. */
 export function loopOf(id: Id, ready: () => void): Loop | null {
   const l = loops.get(id), key = 'loop:' + id;
+  if (l) looked.set(id, performance.now());
   if (!l && !loading.has(key)) loading.set(key, ensureBitmap(id).then(() => { if (loops.has(id)) { loading.delete(key); ready(); } }, () => {}));
   return l ?? null;
 }

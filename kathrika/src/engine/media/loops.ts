@@ -6,6 +6,9 @@ export interface Loop {
   dur: number; ends: number[];
   /** The n-th picture. Everyone who shows it at a different moment gives a name of their own. */
   pic(n: number, who: string): TexImageSource;
+  /** Where all its pictures are kept: how much memory they take, and how to give it back. */
+  bytes?: number;
+  free?(): void;
 }
 /** Which picture is on at time `t`, going round for ever. */
 export function picAt(l: Pick<Loop, 'dur' | 'ends'>, t: number): number {
@@ -142,7 +145,7 @@ async function others(file: Blob, type: string): Promise<Loop | null> {
       dur += Math.max(0.02, (image.duration ?? 1e5) / 1e6); ends.push(dur);
       image.close();
     }
-    return { w, h, dur, ends, pic: (n) => pics[n] };
+    return { w, h, dur, ends, pic: (n) => pics[n], bytes: w * h * 4 * pics.length, free: () => { for (const p of pics) p.close(); } };
   } finally { d.close(); }
 }
 
