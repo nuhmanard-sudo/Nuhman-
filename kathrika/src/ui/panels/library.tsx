@@ -8,12 +8,13 @@ import { STICKER_CATS } from '@/data/stickers';
 import type { AnimKind } from '@/engine/anim';
 import { assetOf } from '@/engine/media/assets';
 import { newMedia, newProject, newText, type AdjustItem, type AnimRef, type FxItem, type FxRef, type MediaItem, type Project, type StickerItem, type TextItem } from '@/engine/model';
-import { applyAll, patch } from '@/engine/ops';
+import { applyAll, find, patch } from '@/engine/ops';
 import { isJoinedScript } from '@/ml/script';
 import { addColorLayer, addFxLayer, addOver, addSticker, importAll } from '../actions';
 import { chooseFiles } from '../files';
 import { Icon } from '../icons';
 import { nameOf, t, type Str } from '../i18n';
+import { wordsIn } from '../malayalam';
 import { clipAtHead, confirmBox, edit, panel, project, say, seal, sel, selected, thePlayer } from '../state';
 import { endOf, snapOf, StickerThumb, Thumb } from '../thumbs';
 import { Item, starsFirst, useShelf } from '../shelf';
@@ -164,7 +165,7 @@ export function StickerPanel() {
   if (edits && d) {
     return (
       <Sheet title={nameOf(d)}>
-        {(d.text !== undefined || own.sticker === 'emoji') && <label class="fl"><span>{t('sticker_text')}</span><input class="in" dir="auto" value={own.text ?? d.text ?? ''} onInput={(e) => put({ text: e.currentTarget.value }, 'stext')} onBlur={seal} /></label>}
+        {(d.text !== undefined || own.sticker === 'emoji') && <label class="fl"><span>{t('sticker_text')}</span><input class="in" dir="auto" value={own.text ?? d.text ?? ''} {...wordsIn(() => { const x = find(project.peek()!, own.id)?.item; return x?.kind === 'sticker' ? x.text ?? d.text ?? '' : undefined; }, (text, piece) => put({ text }, piece ? 'spaste' : 'stext'))} onBlur={seal} /></label>}
         {HINT[own.sticker] && <p class="hint">{t(HINT[own.sticker])}</p>}
         {d.color && <ColorRow value={own.color ?? d.color} onPick={(c) => put({ color: c }, 'scol')} />}
         <Opacity i={own} />

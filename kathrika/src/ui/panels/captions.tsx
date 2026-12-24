@@ -3,20 +3,20 @@ import { useComputed, useSignal, useSignalEffect, type ReadonlySignal, type Sign
 import { useEffect, useRef } from 'preact/hooks';
 import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
 import { duration, type Id, type TextItem } from '@/engine/model';
-import { moveAll, patch, remove } from '@/engine/ops';
+import { moveAll, remove } from '@/engine/ops';
 import { parseCues, readText, toSrt, type Cue } from '@/lib/cues';
 import { fromLegacyText } from '@/ml/legacy';
 import { wayOf } from '@/engine/text/bidi';
-import { keepMarks } from '@/engine/text/layout';
 import { haptic, hosted, saveFile } from '@/platform';
 import { setCaptions } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
-import { fromPasted, takePaste } from '../malayalam';
+import { fromPasted, wordsIn } from '../malayalam';
 import { edit, now, panel, project, say, sayKept, seal, sel, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Act, chooseFiles, Sheet, Strip } from '../widgets';
 import { Hear } from './hear';
+import { fieldOf } from './text';
 
 /** Lines written here of which no captions were made yet. They outlast the panel, and the app too: a phone may close it while somebody looks for the words of a song in another one. */
 const LINES = 'kathrika.lines';
@@ -24,8 +24,8 @@ const writtenFor = (id: Id): string => { try { const w = JSON.parse(localStorage
 const write = (id: Id, text: string) => { try { if (text.trim()) localStorage.setItem(LINES, JSON.stringify({ of: id, text })); else if (writtenFor(id)) localStorage.removeItem(LINES); } catch { /* they last as long as the panel then */ } };
 
 export function CaptionsPanel() {
-  const p = project.value!, list = captionsOf(p), was = useRef<string | null>(null), wordsOf = () => list.map((c) => c.text).join('\n');
-  if (was.current === null) { const w = writtenFor(p.id); was.current = w.trim() === wordsOf().trim() ? '' : w; }
+  const p = project.value!, list = captionsOf(p), was = useRef<string | null>(null), all = () => list.map((c) => c.text).join('\n');
+  if (was.current === null) { const w = writtenFor(p.id); was.current = w.trim() === all().trim() ? '' : w; }
   const page = useSignal<'list' | 'write' | 'tap' | 'hear'>(list.length && !was.current ? 'list' : 'write'), text = useSignal(was.current), finding = useSignal(false);
   useSignalEffect(() => write(p.id, text.value));
   const made = () => { text.value = ''; page.value = 'list'; };
@@ -46,11 +46,10 @@ export function CaptionsPanel() {
   };
   const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
   return (
-    <Sheet title={t('captions')} tall extra={page.value === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = wordsOf(); page.value = 'write'; }} /> : page.value === 'hear' ? <Act n="back" label={t('back')} onClick={() => { page.value = list.length ? 'list' : 'write'; }} /> : page.value === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { page.value = 'list'; }} /> : undefined}>
+    <Sheet title={t('captions')} tall extra={page.value === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = all(); page.value = 'write'; }} /> : page.value === 'hear' ? <Act n="back" label={t('back')} onClick={() => { page.value = list.length ? 'list' : 'write'; }} /> : page.value === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { page.value = 'list'; }} /> : undefined}>
       {page.value === 'write' && (
         <>
-          <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} onInput={(e) => { text.value = e.currentTarget.value; }}
-            onPaste={(e) => { if (!/-->|\[\d+:\d+/.test(e.clipboardData?.getData('text/plain') ?? '')) void takePaste(e, () => text.peek(), (v) => { text.value = v; }); }} />
+          <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} {...wordsIn(() => text.peek(), (v) => { text.value = v; })} />
           <Strip class="row acts">
             <button type="button" class={lines.length ? 'pill' : 'pill pri'} onClick={() => { (document.activeElement as HTMLElement)?.blur(); page.value = 'hear'; }}><Icon n="mic" s={18} />{t('cap_hear')}</button>
             <button type="button" class="pill pri" disabled={!lines.length} onClick={() => { (document.activeElement as HTMLElement)?.blur(); if (parseCues(text.peek()).length) void take(text.peek()); else page.value = 'tap'; }}><Icon n="beat" s={18} />{t('cap_tap')}</button>
@@ -87,8 +86,8 @@ function Finder({ list }: { list: TextItem[] }) {
   const what = useSignal(''), to = useSignal(''), n = countWords(list, what.value);
   return (
     <form class="row cue-f" onSubmit={(e) => { e.preventDefault(); if (n) edit((p) => replaceWords(p, list.map((c) => c.id), what.peek(), to.peek())); }}>
-      <input class="in" dir="auto" value={what.value} placeholder={t('find')} aria-label={t('find')} onInput={(e) => { what.value = e.currentTarget.value; }} />
-      <input class="in" dir="auto" value={to.value} placeholder={t('replace_with')} aria-label={t('replace_with')} onInput={(e) => { to.value = e.currentTarget.value; }} />
+      <input class="in" dir="auto" value={what.value} placeholder={t('find')} aria-label={t('find')} {...wordsIn(() => what.peek(), (v) => { what.value = v; })} />
+      <input class="in" dir="auto" value={to.value} placeholder={t('replace_with')} aria-label={t('replace_with')} {...wordsIn(() => to.peek(), (v) => { to.value = v; })} />
       <button type="submit" class="pill pri" disabled={!n}>{t('replace')}{n ? ` · ${n}` : ''}</button>
     </form>
   );
@@ -118,10 +117,9 @@ function CueRow({ c, n, r }: { c: TextItem; n?: TextItem; r: Rows }) {
   return (
     <div data-c={c.id} class={on.value ? 'on' : ''}>
       <button type="button" aria-label={`${t('listen')} ${tenths(c.start)}`} onMouseDown={(e) => { if (open.peek()) e.preventDefault(); }} onClick={() => r.hear(c)}><Icon n={plays.value ? 'pause' : 'play'} s={15} />{tenths(c.start)}</button>
-      <textarea class="in" dir={wayOf(c.text)} rows={c.text.split('\n').length} value={c.text} aria-label={t('text')}
+      <textarea class="in" dir={wayOf(c.text)} rows={c.text.split('\n').length} value={c.text} aria-label={t('text')} {...fieldOf(c.id)}
         onFocus={(e) => { const row = e.currentTarget.parentElement, pl = thePlayer(); r.open.value = c.id; if (!plays.peek()) pl?.seek(c.start + 0.02); setTimeout(() => row?.scrollIntoView({ block: 'nearest' }), 350); /* once the keyboard is up */ }}
-        onBlur={(e) => { seal(); if (!e.currentTarget.value.trim()) edit((p) => remove(p, [c.id])); }}
-        onInput={(e) => { const v = e.currentTarget.value; edit((p) => patch<TextItem>(p, c.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) })), 'cue' + c.id); }} />
+        onBlur={(e) => { seal(); if (!e.currentTarget.value.trim()) edit((p) => remove(p, [c.id])); }} />
       {/* the words keep the keyboard while these are touched */}
       {open.value && (
         <div class="cue-t" onMouseDown={(e) => e.preventDefault()}>

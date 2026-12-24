@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { takePaste } from '@/ui/malayalam';
+import { isCode, loadWords, pieceOf, takePaste, takePiece, wordsIn } from '@/ui/malayalam';
 import { toast } from '@/ui/state';
 
 /** A field of the page with a text in it, `|` where the caret is. */
@@ -15,6 +15,13 @@ function field(start: string) {
     go: (n: number) => el.setSelectionRange(n, n),
     close() { el.isConnected = false; },
     paste: (s: string) => takePaste({ clipboardData: { getData: () => s }, currentTarget: el, preventDefault() {} } as unknown as ClipboardEvent, () => text, (v) => { text = v; }),
+    /** A keyboard puts `s` in the place of what is chosen, up to `end`, and the page hears of it afterwards. */
+    comes(s: string, { end = el.selectionStart, ...how }: { end?: number; data?: string | null; inputType?: string; isComposing?: boolean } = {}) {
+      const was = text, a = el.selectionStart, e = { currentTarget: el, inputType: 'insertText', isComposing: false, data: s, ...how } as unknown as InputEvent;
+      text = el.value = was.slice(0, a) + s + was.slice(end); el.setSelectionRange(a + s.length, a + s.length);
+      const p = pieceOf(e, was);
+      return { p, code: isCode(p), done: takePiece(e, p, () => text, (v) => { text = v; }) };
+    },
   };
 }
 let words: () => void;
@@ -54,6 +61,43 @@ describe('pasted text', () => {
     toast.value = null;
     await field('|').paste('Hello from Kochi');
     expect(toast.value).toBeNull();
+  });
+  it('turns into Malayalam also when the keyboard hands it over itself, as if it had been typed', async () => {
+    words();
+    const a = field('Old | new'); await a.comes(CODE).done; expect(a.shows()).toBe(`Old ${ML}| new`);
+    // one word, with the space that comes with it
+    const b = field('|'); await b.comes('tIcfw ').done; expect(b.shows()).toBe('കേരളം |');
+    // of several lines the event may know only the last
+    const c = field('Old |'); await c.comes(`${CODE}\ntIcfw`, { data: 'tIcfw' }).done; expect(c.shows()).toBe(`Old ${ML}\nകേരളം|`);
+    const d = field('Old |'); await d.comes(`${CODE}\ntIcfw`, { data: null }).done; expect(d.shows()).toBe(`Old ${ML}\nകേരളം|`);
+    // in the place of something that began alike
+    const f = field('Old |tI new'); await f.comes('tIcfw', { end: 6 }).done; expect(f.shows()).toBe('Old കേരളം| new');
+    toast.value!.action!.run(); expect(f.shows()).toBe('Old tIcfw| new');
+  });
+  it('is not looked for in what is typed letter by letter, taken away or not code', async () => {
+    words(); await loadWords();
+    const a = field('AhÄ |');
+    for (const how of [{ inputType: 'insertCompositionText', isComposing: true }, { inputType: 'insertCompositionText' }, { inputType: 'historyUndo' }]) expect(a.comes('tIcfw', how).p).toBeNull();
+    for (const s of ['t', 'tI', 'a ']) expect(field('|').comes(s).p).toBeNull();
+    const b = field('|'); for (const s of ['Hello from ', 'Kochi ', 'iPhone', ' 12:30', ' എന്റെ വീട്', ' السلام']) { const x = b.comes(s); expect(x.code, s).toBe(false); await x.done; }
+    expect(b.shows()).toBe('Hello from Kochi iPhone 12:30 എന്റെ വീട് السلام|'); expect(toast.value).toBeNull();
+    expect(field('|').comes('tIcfw').code).toBe(true);
+  });
+  it('is a step of its own in every field for words of the film, and one line where the field has only one', async () => {
+    words();
+    const kept: [string, boolean][] = [], el = { value: 'Old ', selectionStart: 4, selectionEnd: 4, isConnected: true, tagName: 'INPUT', setSelectionRange(a: number, b: number) { el.selectionStart = a; el.selectionEnd = b; } };
+    vi.stubGlobal('document', { baseURI: 'http://x/', activeElement: el });
+    const on = wordsIn(() => kept.at(-1)?.[0] ?? 'Old ', (v, piece) => { kept.push([v, piece]); }), later = () => new Promise((r) => { setTimeout(r, 20); });
+    on.onPaste({ clipboardData: { getData: () => `${CODE}\r\ntIcfw` }, currentTarget: el, preventDefault() {} } as unknown as ClipboardEvent); await later();
+    expect(kept).toEqual([[`Old ${CODE} tIcfw`, true], [`Old ${ML} കേരളം`, true]]); expect(el.value).toBe(`Old ${ML} കേരളം`);
+    // typed on, letter by letter, and then something from the keyboard's strip
+    for (const [data, more] of [['x', 'x'], ['tIcfw', 'tIcfw']]) { el.value += more; el.setSelectionRange(el.value.length, el.value.length); on.onInput({ currentTarget: el, inputType: 'insertText', isComposing: false, data } as unknown as InputEvent); }
+    await later();
+    expect(kept.slice(2)).toEqual([[`Old ${ML} കേരളംx`, false], [`Old ${ML} കേരളംxtIcfw`, true], [`Old ${ML} കേരളംxകേരളം`, true]]);
+  });
+  it('leaves lines with their times alone: they are looked at when they become captions', async () => {
+    words();
+    const f = field('|'); await f.paste('1\n00:00:01,000 --> 00:00:02,000\nFsâ tIcfw F{X kpµcw\n'); expect(f.shows()).toMatch(/Fsâ tIcfw F\{X kpµcw\n\|$/); expect(toast.value).toBeNull();
   });
   it('has the line ends of a field', async () => {
     const a = field('|'); await a.paste('one\r\ntwo\r');

@@ -1,10 +1,10 @@
 /** Word list for Manglish, completion and recognising FML code. Loaded the first time it is needed. */
 import { signal } from '@preact/signals';
-import { MalayalamModel, suggest } from '@/ml/manglish';
+import { changed, MalayalamModel, suggest } from '@/ml/manglish';
 import { fromLegacyText, looksLikeLegacyText } from '@/ml/legacy';
 import { isMalayalam } from '@/ml/script';
 import { t } from './i18n';
-import { say } from './state';
+import { say, seal } from './state';
 
 export const words = signal<MalayalamModel | null>(null);
 let job: Promise<MalayalamModel | null> | null = null;
@@ -45,31 +45,64 @@ export function complete(prefix: string, n = 6): string[] {
   return best.sort((a, b) => b[1] - a[1]).map((x) => x[0]);
 }
 
+/** Not where there are no letters at all, or some that code does not use. */
+const mayBeCode = (text: string) => /[A-Za-z\u00C0-\u00FE]/.test(text) && !/(?![\0-\u00FF])\p{L}/u.test(text);
 /** Pasted FML / ML-TT code as Malayalam, or null when the text is something else. */
-export async function fromPasted(text: string): Promise<string | null> {
-  if (!/[A-Za-z\u00C0-\u00FE]/.test(text) || /(?![\0-\u00FF])\p{L}/u.test(text)) return null; // no letters at all, or some that code does not use
-  return looksLikeLegacyText(text, await loadWords()) ? fromLegacyText(text) : null;
-}
+export const fromPasted = async (text: string): Promise<string | null> => (mayBeCode(text) && looksLikeLegacyText(text, await loadWords()) ? fromLegacyText(text) : null);
+
+type Field = HTMLTextAreaElement | HTMLInputElement;
+type Now = () => string | undefined;
+type Put = (v: string, caret: number) => void;
+/** Lines with their times. Their code is looked for when they become captions. */
+const TIMED = /-->|\[\d+:\d+/;
+const oneEnd = (s: string) => s.replace(/\r\n?/g, '\n'); // a field knows only this line end
+const writer = (el: Field, put: Put): Put => (v, c) => { if (el.isConnected) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); } put(v, c); };
 
 /**
- * Takes over what is pasted into a field. It stands there at once. If it proves to be FML code, which can take until the word list is here,
- * the piece is exchanged for Malayalam, as long as it still stands at its place. `now` tells the text as it is, also when the field is
- * closed by then; `put` keeps a new one.
+ * A piece `s` that has just come into a field, at `a`. If it proves to be FML code, which can take until the word list is here, it is exchanged
+ * for Malayalam, as long as it still stands at its place. `now` tells the text as it is, also when the field is closed by then; `put` keeps a new one.
  */
-export async function takePaste(e: ClipboardEvent, now: () => string | undefined, put: (v: string, caret: number) => void): Promise<void> {
-  const s = e.clipboardData?.getData('text/plain').replace(/\r\n?/g, '\n'); // a field knows only this line end
-  if (!s || isMalayalam(s)) return;
-  e.preventDefault();
-  const el = e.currentTarget as HTMLTextAreaElement, a = el.selectionStart;
-  const write = (v: string, c: number) => { if (el.isConnected) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); } put(v, c); };
-  write(el.value.slice(0, a) + s + el.value.slice(el.selectionEnd), a + s.length);
-  const ml = await fromPasted(s);
+async function exchange(el: Field, a: number, s: string, now: Now, put: Put): Promise<void> {
+  const ml = TIMED.test(s) ? null : await fromPasted(s);
   if (!ml) return;
   const swap = (from: string, to: string) => {
-    const v = now(), b = a + from.length, c = el.selectionEnd;
+    const v = now(), b = a + from.length, c = el.selectionEnd ?? 0;
     if (!v?.startsWith(from, a)) return false;
-    write(v.slice(0, a) + to + v.slice(b), c >= b ? c + to.length - from.length : Math.min(c, a + to.length));
+    writer(el, put)(v.slice(0, a) + to + v.slice(b), c >= b ? c + to.length - from.length : Math.min(c, a + to.length));
     return true;
   };
   if (swap(s, ml)) say('fml_found', { label: t('keep_code'), run: () => void swap(ml, s) });
 }
+
+/** Takes over what is pasted into a field. It stands there at once, and becomes Malayalam if it is FML code. */
+export async function takePaste(e: ClipboardEvent, now: Now, put: Put): Promise<void> {
+  const el = e.currentTarget as Field, one = el.tagName === 'INPUT', all = oneEnd(e.clipboardData?.getData('text/plain') ?? ''), s = one ? all.replace(/\n/g, ' ') : all;
+  if (!s || isMalayalam(s)) return;
+  e.preventDefault();
+  const a = el.selectionStart ?? 0;
+  writer(el, put)(el.value.slice(0, a) + s + el.value.slice(el.selectionEnd ?? a), a + s.length);
+  await exchange(el, a, s, now, put);
+}
+
+/** What has come into a field in one piece without being pasted. Phone keyboards offer what was copied last on a strip of their own, and what is chosen there looks to a page like something typed. */
+export interface Piece { a: number; s: string }
+export function pieceOf(e: InputEvent, was: string): Piece | null {
+  if (e.isComposing || !/^insert(Text|FromDrop)$/.test(e.inputType)) return null; // what is composed grows letter by letter
+  const el = e.currentTarget as Field, c = el.selectionStart ?? 0, before = el.value.slice(0, c), whole = oneEnd(e.data ?? '');
+  // where it took the place of something that began alike, only the event knows the whole of it. Of several lines it may know only the last
+  const a = Math.min(changed(was, el.value, c)[0], before.endsWith(whole) ? c - whole.length : c), s = before.slice(a);
+  return s.trim().length > 2 ? { a, s } : null;
+}
+/** To be called once the field's new text is kept. */
+export const takePiece = (e: InputEvent, p: Piece | null, now: Now, put: Put): Promise<void> | undefined => (p ? exchange(e.currentTarget as Field, p.a, p.s, now, put) : undefined);
+/** Whether that is FML code, as far as it can be told at once. */
+export const isCode = (p: Piece | null): boolean => !!p && !!words.peek() && mayBeCode(p.s) && looksLikeLegacyText(p.s, words.peek());
+
+/**
+ * What a plain field for words of the film does with what is typed and pasted. `now` tells its words, `keep` takes new ones and hears whether they
+ * came as a whole piece: that is one step to undo, also when the piece turns into Malayalam a moment later.
+ */
+export const wordsIn = (now: Now, keep: (v: string, piece: boolean) => void) => ({
+  onInput(e: InputEvent) { const p = pieceOf(e, now() ?? ''); if (p) seal(); keep((e.currentTarget as Field).value, !!p); void takePiece(e, p, now, (v) => keep(v, true)); },
+  onPaste(e: ClipboardEvent) { seal(); void takePaste(e, now, (v) => keep(v, true)); },
+});

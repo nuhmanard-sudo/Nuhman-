@@ -398,6 +398,41 @@ FLOWS.send = async () => {
   return v;
 };
 
+/* ---- FML code out of the strip of a phone's keyboard, in every field whose words are seen in the film */
+FLOWS.code = async () => {
+  const u = await phone('code'), { page, check } = u;
+  await u.start(['photo.jpg']);
+  // what a phone's keyboard keeps on a strip of its own comes as something typed: no paste, and all of it at once
+  const strip = async (field, s, all = true) => { await field.click(); await page.keyboard.press(all ? 'Control+A' : 'Control+End'); await page.keyboard.insertText(s); };
+  const soon = async (field, want) => { for (let k = 0; k < 60 && await field.inputValue() !== want; k++) await u.wait(100); return field.inputValue(); };
+  const text = async () => (await u.project()).layers.find((l) => l.kind === 'text')?.text;
+  await u.none(); await u.tool('Text'); await u.tab('Phone keyboard');
+  const field = page.locator('.sheet textarea').first();
+  await strip(field, 'AhÄ hoSv');
+  let shown = await soon(field, 'അവൾ വീട്'); const told = await page.locator('.toast').innerText().catch(() => '');
+  check(shown === 'അവൾ വീട്' && await text() === shown && /FML/.test(told), "FML code from the strip of a phone's keyboard becomes Malayalam like something pasted", `${shown}, ${told}`);
+  await u.press('Keep as typed'); check(await text() === 'AhÄ hoSv' && await field.inputValue() === 'AhÄ hoSv', 'or stays as it was if somebody wants it so', await text());
+  await u.tab('Manglish'); await strip(field, 'tIcfw '); await soon(field, 'കേരളം '); await page.keyboard.type('ente ', { delay: 25 }); shown = await soon(field, 'കേരളം എന്റെ ');
+  check(shown === 'കേരളം എന്റെ ', 'also where English letters become Malayalam, which goes on behind it', shown);
+  // each time one step to undo
+  const other = async (what, f, code, want) => {
+    const was = await f.inputValue(); await strip(f, code); const now = await soon(f, want); await u.press('Undo'); const back = await f.inputValue(); await u.press('Redo');
+    check(now === want && back === was && await f.inputValue() === want, what, `${was} > ${now} > ${back}`);
+  };
+  await u.none(); await u.tool('Titles'); await u.wait(600); await page.locator('.sheet .grid .cell').first().click(); await page.waitForSelector('.wf textarea');
+  await other('in the words of a title', page.locator('.wf textarea').first(), 'Fsâ tIcfw', 'എന്റെ കേരളം');
+  await u.none(); await u.tool('Captions'); const lines = page.locator('.sheet textarea').first(); await strip(lines, 'AhÄ hoSv\ntIcfw'); shown = await soon(lines, 'അവൾ വീട്\nകേരളം');
+  check(shown === 'അവൾ വീട്\nകേരളം', 'in the lines that become captions, several at once', shown);
+  await u.press('Spread evenly'); await page.waitForSelector('.cues textarea');
+  await other('in a line of the captions', page.locator('.cues textarea').nth(1), 'Fsâ tIcfw', 'എന്റെ കേരളം');
+  await u.none(); await u.tool('Stickers'); await u.tab('Speech bubbles'); await u.wait(500); await page.locator('.sheet .grid .cell').first().click(); await u.wait(300);
+  await u.S((S) => { const s = S.project.value.layers.find((l) => l.kind === 'sticker'); S.panel.value = null; S.sel.value = s.id; }); await u.wait(200); await u.tool('Edit');
+  await other('in the words on a sticker', page.locator('.sheet .fl input').first(), 'hoSv', 'വീട്');
+  await u.none(); await u.clip(0); await u.tool('Mask'); await u.tab('Text'); await page.waitForSelector('.sheet .fl input');
+  await other('and in words that a picture is cut out with', page.locator('.sheet .fl input').first(), 'hoSv', 'വീട്'); await u.shot('mask');
+  return u;
+};
+
 /* ---- languages: fonts that help out, adding one from the list and one that is not in it */
 FLOWS.langs = async () => {
   const u = await phone('langs'), { page, check } = u, font = readFileSync(execFileSync('fc-match', ['-f', '%{file}', 'sans:fontformat=TrueType']).toString());

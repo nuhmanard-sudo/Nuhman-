@@ -400,16 +400,21 @@ function histOf(out: string): number {
 /** Stretches of a text that stay in English letters: what was there before, and what was pasted. Only words typed now become Malayalam. */
 export type Kept = readonly (readonly [from: number, to: number])[];
 
+/** Where a text has changed: from `a` to `b` in what it `was` there stands now what goes from `a` to the caret `c`. */
+export function changed(was: string, now: string, c: number): [a: number, b: number] {
+  const more = now.length - was.length;
+  let a = 0;
+  while (a < c && a < c - more && was[a] === now[a]) a++;
+  return [a, Math.max(a, c - more)];
+}
+
 /**
  * The same stretches after the text `was` has become `now`, with the caret `c` behind what is new. The new part belongs to them if it was
  * pasted, and also if it is more than one word: a phone's keyboard hands over what is on its own clipboard like something typed.
  */
 export function keptIn(kept: Kept, was: string, now: string, c: number, pasted = false): Kept {
   if (was === now) return kept;
-  const more = now.length - was.length;
-  let a = 0;
-  while (a < c && a < c - more && was[a] === now[a]) a++;
-  const b = Math.max(a, c - more), out: [number, number][] = []; // from a to b in the old text something else stands now
+  const more = now.length - was.length, [a, b] = changed(was, now, c), out: [number, number][] = [];
   for (const [x, y] of kept) { if (x < a) out.push([x, Math.min(y, a)]); if (y > b) out.push([Math.max(x, b) + more, y + more]); }
   if (pasted || /\p{L}\p{M}*[^\p{L}\p{M}]+\p{L}/u.test(now.slice(a, c))) out.push([a, c]);
   return out;

@@ -21,7 +21,7 @@ import { catOf, lang, nameOf, t } from '../i18n';
 import { MalayalamKeys } from '../keyboard';
 import { addLang, fontsFor, langOf, missing, tabs, writtenIn, type Tab } from '../langs';
 import { Languages } from '../languages';
-import { loadWords, manglish, takePaste, words } from '../malayalam';
+import { isCode, loadWords, manglish, pieceOf, takePaste, takePiece, words, wordsIn } from '../malayalam';
 import { busy, edit, panel, prefs, project, say, seal, sel, selected } from '../state';
 import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, star, starred, used, useShelf } from '../shelf';
@@ -104,15 +104,18 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   /** Inserts at the caret, first removing the selection or `cut` characters before it. */
   const insert = (s: string, cut = 0) => { const el = ta.current!, a = el.selectionStart, b = el.selectionEnd, from = a === b ? Math.max(0, a - cut) : a; if (document.activeElement !== el) el.focus({ preventScroll: true }); put(el.value.slice(0, from) + s + el.value.slice(b), from + s.length); reveal(el); };
   const back = () => { const el = ta.current!; insert('', lastUnits(el.value.slice(0, el.selectionStart))); };
+  // for what comes in one piece and may be FML code
+  const here = () => ta.current?.value ?? now(), given = (v: string, c: number) => push(v, c, true);
   const input = (e: InputEvent) => {
-    const el = e.currentTarget as HTMLTextAreaElement;
+    const el = e.currentTarget as HTMLTextAreaElement, piece = pieceOf(e, raw.peek());
     let v = el.value, c = el.selectionStart;
     note(v, c, /Paste|Drop/.test(e.inputType));
-    if (m === 'manglish' && !e.isComposing && !e.inputType.startsWith('delete')) {
+    if (m === 'manglish' && !e.isComposing && !e.inputType.startsWith('delete') && !isCode(piece)) {
       const g = SEP.exec(v.slice(0, c)), at = c - (g?.[0].length ?? 0);
       if (g && typed(g[1], at)) { const w = manglish(g[1], 1)[0]; if (w) { v = v.slice(0, at) + w + g[2] + v.slice(c); c = at + w.length + g[2].length; el.value = v; el.setSelectionRange(c, c); } }
     }
     push(v, c);
+    void takePiece(e, piece, here, given);
   };
   const settle = () => { rest(sent.current); seal(); };
   const choose = (w: string, plain: boolean) => { if (plain) english.current.add(pending); const el = ta.current!, c = caret.peek(), from = c - pending.length, s = w + ' '; el.focus({ preventScroll: true }); put(raw.peek().slice(0, from) + s + raw.peek().slice(c), from + s.length); };
@@ -120,7 +123,7 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   return (
     <div class="wr">
       <textarea ref={ta} class="in ta" rows={rows} value={raw.value} placeholder={hint ?? t('type_here')} aria-label={t('text')} inputMode={m === 'ml' ? 'none' : 'text'} autocapitalize={m === 'manglish' ? 'none' : 'sentences'} autocomplete="off" spellcheck={false} lang={m === 'manglish' ? 'en' : m === 'ml' || isMalayalam(raw.value) ? 'ml' : undefined} dir={wayOf(raw.value)}
-        onInput={input} onPaste={(e) => void takePaste(e, () => ta.current?.value ?? now(), (v, c) => push(v, c, true))} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
+        onInput={input} onPaste={(e) => void takePaste(e, here, given)} onBlur={settle} onSelect={(e) => { caret.value = e.currentTarget.selectionStart; }} />
       <div class="row kbm">
         <Seg small opts={[['ml', <Two l={t('kb_ml')} s="മ" />, t('kb_ml')], ['manglish', <Two l={t('kb_manglish')} s="ma" />, t('kb_manglish')], ['phone', <Two l={t('kb_phone')} s={<Icon n="keyboard" s={22} />} />, t('kb_phone')]]} value={m} onPick={setMode} />
         <button type="button" class="ib" aria-label={t('copy_fml')} title={t('copy_fml')} disabled={!isMalayalam(text)} onClick={async () => say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed')}><b class="fml">FML</b></button>
@@ -134,13 +137,10 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
 /** The name of a keyboard, and what stands for it where the phone is held sideways and the text needs the width. */
 const Two = ({ l, s }: { l: string; s: ComponentChildren }) => <><span class="way-l">{l}</span><span class="way-s">{s}</span></>;
 
-/** One text of a title as a plain field. Pasted FML code is turned into Malayalam here too. */
-export function WordField({ i }: { i: TextItem }) {
-  const put = (v: string, tag: string) => setText(i.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), tag);
-  // one step to undo, also when the piece turns into Malayalam a moment later
-  const paste = (e: ClipboardEvent) => { seal(); void takePaste(e, () => textOf(i.id), (v) => put(v, 'paste')); };
-  return <textarea class="in" rows={Math.min(5, i.text.split('\n').length)} value={i.text} dir={wayOf(i.text)} aria-label={t('text')} autocomplete="off" spellcheck={false} onInput={(e) => put(e.currentTarget.value, 'words')} onPaste={paste} onBlur={seal} />;
-}
+/** For the plain field of a text: a line of the captions, or one of a title. FML code is turned into Malayalam here too. */
+export const fieldOf = (id: string) => wordsIn(() => textOf(id), (v, piece) => setText(id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), piece ? 'paste' : 'words'));
+/** One text of a title as a plain field. */
+export const WordField = ({ i }: { i: TextItem }) => <textarea class="in" rows={Math.min(5, i.text.split('\n').length)} value={i.text} dir={wayOf(i.text)} aria-label={t('text')} autocomplete="off" spellcheck={false} {...fieldOf(i.id)} onBlur={seal} />;
 
 /* ------------------------------------------------------------------ looks and fonts */
 

@@ -4,11 +4,12 @@ import { useEffect, useRef } from 'preact/hooks';
 import { MASK_SHAPES } from '@/data/maskShapes';
 import { brush, maskTextShape, outline, usable } from '@/engine/gl/field';
 import { clamp, maskAt, type AdjustItem, type AnyItem, type FxItem, type Mask, type MediaItem, type Stroke } from '@/engine/model';
-import { patch, setProps } from '@/engine/ops';
+import { find, patch, setProps } from '@/engine/ops';
 import { haptic } from '@/platform';
 import { maskBox, type Box } from '../geometry';
 import { Icon } from '../icons';
 import { nameOf, t } from '../i18n';
+import { wordsIn } from '../malayalam';
 import { edit, now, project, say, seal, selected, thePlayer } from '../state';
 import { Cell, NoneCell, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
@@ -46,6 +47,9 @@ export function shapeFor(i: Masked, id: string, was: Mask | null): { w: number; 
   return boxFor(i, shapeAr(id), wide);
 }
 
+/** The clip and its mask as they are now, also for words that come a moment after they were asked for. */
+const masked = (id: string) => { const i = find(project.peek()!, id)?.item as Masked | undefined, m = i?.mask && maskAt(i, clamp(now() - i.start, 0, i.dur)); return m ? { i, m } : null; };
+
 export function MaskPanel() {
   const i = selected.value as Masked | null, kind = useKind(i?.mask);
   void thePlayer()?.time.value;
@@ -73,7 +77,7 @@ export function MaskPanel() {
   return (
     <Sheet title={t('mask')} onReset={m ? () => { clear(); if (n !== 'shape') kind.value = 'shape'; } : undefined}
       tabs={<Seg opts={[['shape', t('m_shapes')], ['text', t('text')], ['pen', t('m_pen')], ['brush', t('m_brush')]]} value={n} onPick={go} />}>
-      {n === 'text' && m && <label class="fl"><input class="in" dir="auto" value={m.text ?? ''} aria-label={t('text')} placeholder={t('type_here')} onInput={(e) => { const text = e.currentTarget.value; setMask(i.id, { text, ...wordsFor(i, { ...m, text }, m.w) }, 'mask-t'); }} onBlur={seal} /></label>}
+      {n === 'text' && m && <label class="fl"><input class="in" dir="auto" value={m.text ?? ''} aria-label={t('text')} placeholder={t('type_here')} {...wordsIn(() => masked(i.id)?.m.text, (text, piece) => { const x = masked(i.id); if (x) setMask(i.id, { text, ...wordsFor(x.i, { ...x.m, text }, x.m.w) }, piece ? 'mask-p' : 'mask-t'); })} onBlur={seal} /></label>}
       {n === 'pen' && m && <><p class="hint">{t('m_pen_hint')}</p><Strip class="row acts"><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => setMask(i.id, { pts: m.pts!.slice(0, -1) }, '')}><Icon n="undo" s={17} />{t('undo_last')}</button><button type="button" class="pill" disabled={!m.pts?.length} onClick={() => { setMask(i.id, { pts: [], ...HOME }, ''); open.value = true; }}><Icon n="trash" s={17} />{t('clear')}</button>{open.value && (m.pts?.length ?? 0) > 2 && <button type="button" class="pill pri" onClick={() => closeOutline(i.id)}><Icon n="check" s={17} />{t('done')}</button>}</Strip></>}
       {n === 'brush' && m && (
         <>
