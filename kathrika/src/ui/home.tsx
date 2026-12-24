@@ -3,6 +3,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { TEMPLATES } from '@/data/templates';
 import type { Project } from '@/engine/model';
+import { within } from '@/engine/stop';
 import { db, durable } from '@/lib/db';
 import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, newSlideshow, newTextVideo, PICTURES } from './actions';
 import { Icon, Logo, type IconName } from './icons';
@@ -20,10 +21,18 @@ import { chooseFiles, Strip, TileName } from './widgets';
 
 const FEATURED = ['onam-pookkalam', 'wed-gold', 'reel-beat', 'lyr-glow', 'travel-kerala', 'bday-pop', 'biz-offer', 'eid-crescent', 'quote-paper', 'news-lower'];
 
+/**
+ * Reads a project to open it: undefined when it is no longer there, null when the storage failed or gave no answer. A tap on a project must not stay
+ * without any effect then, as it once did on a nearly full phone: the person is told, and the report of a problem keeps why.
+ */
+async function readProject(id: string): Promise<Project | null | undefined> {
+  try { return await within(8000, db.get<Project>('projects', id), 'the storage'); } catch (e) { console.warn('a project could not be read:', String(e)); return null; }
+}
+
 export function Home() {
   const every = drafts.value, menu = useSignal<string | null>(null), picked = useSignal<readonly string[] | null>(null), words = useSignal<string | null>(null), bin = useSignal(false), q = words.value?.trim().toLowerCase() ?? '', list = q ? every.filter((d) => d.name.toLowerCase().includes(q)) : every, many = picked.value;
   useEffect(() => { void loadDrafts(); }, []);
-  const open = async (d: Draft) => { const p = await db.get<Project>('projects', d.id).catch(() => undefined); if (p) openProject(p); };
+  const open = async (d: Draft) => { const p = await readProject(d.id); if (p) openProject(p); else say('no_open'); };
   const toBin = async (ids: string[]) => { menu.value = null; picked.value = null; await binProjects(ids); say('binned', { label: t('undo'), run: () => void unbin(ids) }); };
   const tap = (d: Draft) => { const l = picked.peek(); if (!l) return void open(d); picked.value = l.includes(d.id) ? l.filter((x) => x !== d.id) : [...l, d.id]; };
   const from = (f: (l: File[]) => unknown, accept = PICTURES, many = true) => async () => { const l = await chooseFiles(accept, many); if (l.length) void f(l); };
@@ -78,8 +87,8 @@ function Back() {
   const l = left.value, d = drafts.value.find((x) => x.id === l?.id);
   if (!l || (listed.value && !d)) return null;
   const go = async () => {
-    const p = await db.get<Project>('projects', l.id).catch(() => null);
-    if (!p) return p === undefined ? isOpen(null) : undefined; // null: only not now
+    const p = await readProject(l.id);
+    if (!p) return p === undefined ? isOpen(null) : void say('no_open'); // null: only not now
     openProject(p, l.at);
     if (l.film && !p.photo) { cutShort.value = l.film; exporting.value = true; }
   };
