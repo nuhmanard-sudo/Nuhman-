@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { autoAdjust, bake, curveFn, gradeColor, matchLut, parseCube, resample } from '../../src/engine/color/lut';
 import { measure } from '../../src/engine/color/measure';
+import { ensureLut, lutOf } from '../../src/engine/media/assets';
 import { newAdjust, newMedia, newProject, newText, tfAt, type MediaItem, type Project } from '../../src/engine/model';
 import { find } from '../../src/engine/ops';
+import { db } from '../../src/lib/db';
 
 const near = (a: number[], b: number[], e = 0.02) => a.every((v, i) => Math.abs(v - b[i]) < e);
 
@@ -70,6 +72,12 @@ describe('colour grading', () => {
     expect(as(s.replace(/\./g, ','))).toEqual([0.5, 0.25, 0.75]);
     expect(() => parseCube(s.replace('0.25', 'nan'))).toThrow();
   });
+  test('one that an earlier version stored although it cannot be read leaves the colours alone, in the preview and in the film', async () => {
+    for (const id of ['preview', 'film']) await db.put('blobs', id, new Blob(['LUT_3D_SIZE 2\n1 0 nan']));
+    expect(lutOf('preview')).toBeUndefined(); // it is being read
+    await ensureLut('film');
+    for (const id of ['preview', 'film']) expect(near(gradeColor({ lut: { data: await vi.waitUntil(() => lutOf(id)), amt: 1 } }, [0.8, 0.5, 0.2]), [0.8, 0.5, 0.2], 1e-5), id).toBe(true);
+  });
   test('auto correction brightens a dark blue picture and warms it', () => {
     const px = new Uint8Array(4000); for (let i = 0; i < px.length; i += 4) { const v = 20 + (i / 4) % 70; px[i] = v * 0.8; px[i + 1] = v; px[i + 2] = v * 1.3; px[i + 3] = 255; }
     const a = autoAdjust(px); expect(a.exp).toBeGreaterThan(10); expect(a.temp).toBeGreaterThan(3);
@@ -102,7 +110,7 @@ describe('colour grading', () => {
     /** What was drawn last to be measured: which clips and layers, when, and whether without the ground. With `empty` none of them can be seen. */
     const asked = (p: Project, id: string | null, t: number, empty = false) => {
       const all: { ids: string[]; at: number; clear: boolean; p: Project }[] = [];
-      const r = measure(p, id ? (find(p, id)!.item as MediaItem) : null, t, (q, at, { transparent: clear = false }) => { all.push({ ids: [...q.main, ...q.layers].map((i) => i.id), at, clear, p: q }); return { px: new Uint8Array(16).fill(clear && empty ? 0 : 255), w: 2, h: 2 }; });
+      const r = measure(p, id ? (find(p, id)!.item as MediaItem) : null, t, (q, at, { bare: clear = false }) => { all.push({ ids: [...q.main, ...q.layers].map((i) => i.id), at, clear, p: q }); return { px: new Uint8Array(16).fill(clear && empty ? 0 : 255), w: 2, h: 2 }; });
       return { ...all.at(-1)!, n: all.length, found: !!r };
     };
     test('of a clip only itself, without bars, ground and whatever lies over it', () => {

@@ -56,6 +56,8 @@ export interface RenderOpts {
   live?: boolean;
   /** Leave the background see-through. */
   transparent?: boolean;
+  /** The pictures alone, for measuring them: without ground, borders and shadows, inside combined clips too. */
+  bare?: boolean;
   /** Show the picture before any colour or effects. */
   original?: boolean;
   /** Shows what is cut away from this clip, dimmed, while somebody works on it. */
@@ -258,7 +260,7 @@ export class Compositor {
 
   private background(to: Target, bg: Background, clip: Layer | null) {
     const { g, W, H } = this;
-    if (this.o.transparent) return g.clear(to);
+    if (this.o.transparent || this.o.bare) return g.clear(to);
     if (bg.t === 'blur' && clip) {
       const small = g.target(W / 4, H / 4);
       const k = Math.max(W / clip.w, H / clip.h) * 1.08;
@@ -457,7 +459,7 @@ export class Compositor {
     const own = this.picture(l);
     let { w, h } = l, pic = own;
     if (o.fx && o.fxAmt > 0) pic = this.runFx(pic, { id: o.fx, amt: o.fxAmt, speed: 1 }, local, 1 - o.fxAmt, true);
-    if (c.edge) {
+    if (c.edge && !this.o.bare) {
       const k = l.make.extra.uCut && !c.cut?.back ? this.around(pic, w, h, c, mask) : this.card(pic, w, h, c, mask);
       if (pic !== own) this.g.release(pic);
       ({ pic, w, h } = k); mask = undefined;

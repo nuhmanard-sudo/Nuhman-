@@ -1348,7 +1348,9 @@ FLOWS.photo = async () => {
   check(!!(await u.project()).bg, 'a background', JSON.stringify((await u.project()).bg));
   await u.none(); await u.clip(0); await u.tool('Adjust');
   const auto = async (w, h) => { await u.S((S, [w, h]) => S.edit((q) => ({ ...q, w, h, bg: { t: 'color', c: '#000000' } })), [w, h]); await u.wait(500); await u.press('Auto', page.locator('.sheet')); return (await u.project()).main[0].adj ?? {}; }, full = await auto(1500, 1000), bars = await auto(1000, 2000);
-  check(Object.keys(full).length > 2 && Object.keys({ ...full, ...bars }).every((k) => near(full[k] ?? 0, bars[k] ?? 0, 3)), 'colours are set by themselves for the clip, not for the bars beside it', JSON.stringify([full, bars])); await u.shot('auto-colour');
+  await u.S(async (S) => { const { combine } = await import('/src/engine/ops.ts'), q = S.project.value, r = combine({ ...q, main: q.main.map((m) => ({ ...m, adj: undefined })) }, [q.main[0].id]); S.edit(r.p); S.sel.value = r.id; });
+  const within = await auto(1000, 2000);
+  check(Object.keys(full).length > 2 && [bars, within].every((a) => Object.keys({ ...full, ...a }).every((k) => near(full[k] ?? 0, a[k] ?? 0, 3))), 'colours are set by themselves for the clip, not for the bars beside it, also when it is combined with them', JSON.stringify([full, bars, within])); await u.shot('auto-colour');
   return u;
 };
 

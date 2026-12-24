@@ -1,6 +1,6 @@
 /** What the compositor asks the graphics chip for. The chip itself is a stand-in (chip.ts); what pictures look like is checked in a browser (tests/e2e). */
 import { describe, expect, test } from 'vitest';
-import { newMedia, newProject, type Crop, type Mask, type MediaItem, type Project } from '../../src/engine/model';
+import { newFx, newMedia, newProject, type Background, type Crop, type Mask, type MediaItem, type Project } from '../../src/engine/model';
 import { Compositor, keyOf, type FrameIn, type FrameProvider, type RenderOpts } from '../../src/engine/gl/compositor';
 import { chip } from './chip';
 
@@ -47,10 +47,13 @@ describe('a combined clip is drawn in its own shape', () => {
   });
 });
 
-test('a scene that is cropped or turned keeps its shape', () => {
-  const shape = (over: Partial<MediaItem>) => { const { uRes: [w, h] } = draw(one({ asset: 'scene:marble', ...over }), 405, 720).find((d) => 'uSeed' in d.u)!.u; return w / h; };
+test('a scene that is cropped or turned keeps its shape, and is told the size in which it is made', () => {
   const crop: Crop = { x: 0, y: 0.2, w: 1, h: 0.4, turn: 0 };
-  for (const c of [undefined, crop, { ...crop, w: 0.3, turn: 2 as const }]) expect(shape({ crop: c })).toBeCloseTo(405 / 720, 2);
+  for (const c of [undefined, crop, { ...crop, w: 0.3, turn: 2 as const }]) {
+    const { w, h, u } = draw(one({ asset: 'scene:marble', crop: c }), 405, 720).find((d) => 'uSeed' in d.u)!;
+    expect(w / h).toBeCloseTo(405 / 720, 2);
+    expect(u.uRes).toEqual([w, h]);
+  }
 });
 
 describe('the shadow of a picture', () => {
@@ -71,6 +74,16 @@ describe('the shadow of a picture', () => {
     expect(shadow({ edge: { c: '#ffffff', w: 2, shadow: 60 } }).own).toBe(false);
     expect(shadow({ edge: { c: '#ffffff', w: 0, foot: 7, shadow: 60 } }).own).toBe(false);
   });
+});
+
+test('to be measured, pictures are drawn without ground, borders and shadows, inside combined clips too', () => {
+  const bg: Background = { t: 'grad', c: ['#102030', '#ffffff'], a: 90 }, edge = { c: '#ffffff', w: 2, shadow: 60 };
+  const sub = newProject({ w: 1080, h: 1920, bg, main: [newMedia('inside', 4, { edge })] }), p = { ...one({ sub, edge }), bg };
+  /** How many grounds are drawn, and how many shadows and borders. */
+  const around = (o: RenderOpts) => { const all = draw(p, 405, 720, o); expect(all.some((d) => d.u.uTex?.src?.id === 'inside')).toBe(true); return [all.filter((d) => 'uKind' in d.u).length, all.filter((d) => d.u.uTint?.[3] === 1).length]; };
+  expect(around({})).toEqual([2, 4]);
+  expect(around({ transparent: true })).toEqual([1, 4]); // a photo saved without its ground keeps what a combined clip in it brings along
+  expect(around({ bare: true })).toEqual([0, 0]);
 });
 
 test('in smooth slow motion nothing of the old place shines through after a jump', () => {
@@ -95,6 +108,17 @@ test('in smooth slow motion nothing of the old place shines through after a jump
   for (let i = 0; i < 9; i++) comp.render(newProject({ w: 1920, h: 1080 }), 0, () => null);
   c.drawn();
   expect(show('green 1', 0.5)).toEqual(['green 1', '']);
+});
+
+test('a canvas that is new because the chip was taken away is not told to forget what it shows', () => {
+  const c = chip(), comp = new Compositor(c.canvas), p = { ...one({}), layers: [newFx('blur', 0, 4)] }; // the effect goes straight to the canvas and covers all of it
+  let told: unknown[] = [];
+  c.canvas.getContext('webgl2')!.invalidateFramebuffer = (_, what) => { told.push(...what); };
+  const forgets = () => { told = []; comp.render(p, 0.5, frames); return told.includes('COLOR'); };
+  comp.resize(405, 720);
+  expect([forgets(), forgets()]).toEqual([false, true]);
+  c.lose(); c.back();
+  expect([forgets(), forgets()]).toEqual([false, true]);
 });
 
 describe('taking a colour out', () => {

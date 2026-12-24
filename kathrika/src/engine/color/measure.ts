@@ -18,7 +18,7 @@ const below = (l: LayerItem, i: AdjustItem | null) => (l.kind !== 'fx' && l.kind
 export function measure(p: Project, i: MediaItem | AdjustItem | null, t: number, draw: (p: Project, t: number, o: RenderOpts) => Shot | null): Shot | null {
   const clip = i?.kind === 'media', at = i ? clamp(t, i.start, i.start + i.dur - 0.02) : Math.max(0, Math.min(t, duration(p) - 0.02));
   const q: Project = clip ? { ...p, main: [alone(i)], layers: [] } : { ...p, layers: p.layers.filter((l) => below(l, i)) };
-  const look = (transparent: boolean) => { const r = draw(q, at, { transparent }); return r?.px.some((v, k) => k % 4 === 3 && v >= SEEN) ? r : null; };
-  // the bars beside a clip are not part of the picture. The ground counts for a layer that has nothing else below it
+  const look = (bare: boolean) => { const r = draw(q, at, { bare }); return r?.px.some((v, k) => k % 4 === 3 && v >= SEEN) ? r : null; };
+  // the bars beside a clip are not part of the picture, nor are those inside a combined clip. The ground counts for a layer that has nothing else below it
   return look(true) ?? (clip ? null : look(false));
 }
