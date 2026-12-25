@@ -1634,6 +1634,12 @@ FLOWS.carry = async () => {
   await open(3, 4); { const h = await hold('.it.m', '.h.l', 1); await u.seek(5); const g = await box('.it.on .h.l'); void h; await touch('touchStart', [[g.cx, g.cy]]); for (let k = 1; k <= 10; k++) { await touch('touchMove', [[g.cx + k * 4, g.cy]]); await u.wait(20); } await lift(); }
   const stands = await page.locator('.tl-s').evaluate(async (e) => { const S = await import('/src/ui/state.ts'); return [e.scrollLeft / S.pps.value, S.thePlayer().time.value, S.project.value.main[1].start]; });
   check(near(stands[0], stands[1], 0.03) && near(stands[1], stands[2], 0.03), 'when the front of a clip has been cut, the line stands where the clock says', stands.map((x) => x.toFixed(2)).join(', '));
+  // The timeline slides when the front of a clip is touched near the beginning of the film. What comes under the finger by that is not pressed: Cover, or the button that takes the sound of all clips off
+  await u.start(['count.mp4']); const pressed = []; for (const [at, by] of [[0.4, 0], [0.4, 2], [0.8, 2]]) {
+    await u.none(); await u.clip(0); await u.seek(at); await u.wait(150); const h = await box('.it.on .h.l'); await touch('touchStart', [[h.cx, h.cy]]); if (by) await touch('touchMove', [[h.cx + by, h.cy]]); await u.wait(70); await lift(400);
+    const is = await u.S((S) => [S.panel.value?.id, S.project.value.main[0].muted && 'sound off', S.canUndo.value && 'something to undo', S.selected.value?.kind !== 'media' && 'let go'].filter(Boolean).join(', ')); if (is) pressed.push(`${at} s, ${by} px: ${is}`);
+  }
+  check(!pressed.length && await page.locator('.mall').count() === 1, 'a finger that only touches the front of a clip presses nothing that slides under it', pressed.join(' | '));
 
   // a locked clip stays as it is under two fingers, and another one does not
   await open(5); const spread = async () => { const q = await box('.pv-c'); await touch('touchStart', [[q.cx - 30, q.cy], [q.cx + 30, q.cy]]); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[q.cx - 30 - k * 5, q.cy - k], [q.cx + 30 + k * 5, q.cy + k]]); await u.wait(20); } await lift(); return (await u.project()).main[0].tf.scale; };

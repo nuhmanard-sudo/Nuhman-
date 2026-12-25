@@ -93,7 +93,8 @@ export function Timeline() {
   const laid = [...p.layers, ...p.audio].map((x) => { const r = list.find((q) => q.g === groupOf(x) && q.lane === x.lane); return r && <Item key={x.id} i={x} y={r.y} h={r.h} c={ctx} />; });
   return (
     <div class="tl">
-      <div class="tl-s" ref={sc} onScroll={scrolled} onPointerDown={() => { if (pl?.playing.peek()) pl.pause(); }} onClick={(e) => { if (performance.now() - dragged > 150 && !adding.peek() && !(e.target as HTMLElement).closest('.it,.tr,button')) { chooseNone(); if (panel.peek()) panel.value = null; } }}>
+      {/* what a finger dragged may have slid away from under it: the tap that the browser makes of its end is for nothing that lies there now */}
+      <div class="tl-s" ref={sc} onScroll={scrolled} onPointerDown={() => { if (pl?.playing.peek()) pl.pause(); }} onClickCapture={(e) => { if (performance.now() - dragged < 150) e.stopPropagation(); }} onClick={(e) => { if (!adding.peek() && !(e.target as HTMLElement).closest('.it,.tr,button')) { chooseNone(); if (panel.peek()) panel.value = null; } }}>
         <div class="tl-c" style={{ width: Math.max(total * k + pad * 2, least.value), height: Math.max(height + 6, 40) }}>
           <Ruler k={k} pad={pad} total={total} p={p} />
           {!p.main.length && total === 0 && <button type="button" class="tl-e" style={{ left: pad + 10, top: main, height: H.main }} onClick={() => addMediaFlow()}><Icon n="plus" s={18} />{t('start_here')}</button>}
@@ -124,7 +125,7 @@ function Ruler({ k, pad, total, p }: { k: number; pad: number; total: number; p:
 
 /** A marker: tap to go there, tap again to change it. */
 function Flag({ m, x }: { m: { t: number; c: string; name?: string }; x: number }) {
-  return <button type="button" class="mkr" aria-label={`${t('marker')} ${clock(m.t)}`} style={{ left: x, color: m.c }} onClick={(e) => { e.stopPropagation(); if (performance.now() - dragged < 150) return; const pl = thePlayer(); if (pl && Math.abs(now() - m.t) > 0.03) pl.seek(m.t + 1e-4); else { chooseNone(); panel.value = { id: 'markers' }; } }}><i />{m.name && <span dir="auto">{m.name}</span>}</button>;
+  return <button type="button" class="mkr" aria-label={`${t('marker')} ${clock(m.t)}`} style={{ left: x, color: m.c }} onClick={(e) => { e.stopPropagation(); const pl = thePlayer(); if (pl && Math.abs(now() - m.t) > 0.03) pl.seek(m.t + 1e-4); else { chooseNone(); panel.value = { id: 'markers' }; } }}><i />{m.name && <span dir="auto">{m.name}</span>}</button>;
 }
 
 /** Beat marks of the music, drawn across the clips so cuts can be lined up. */
@@ -187,7 +188,7 @@ function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => 
   const up = (m?: PointerEvent) => {
     if (m && m.pointerId !== id) return;
     // the phone took the finger for a gesture of its own, such as the one from the edge of the screen that goes back: what it did here until then was not meant
-    if (m?.type === 'pointercancel' && m.timeStamp - e.timeStamp < 250) back();
+    if (m?.type === 'pointercancel' && m.timeStamp - e.timeStamp < 300) back();
     callOff = null; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up);
     dragged = performance.now(); done(off); least.value = 0;
   };
@@ -205,7 +206,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
 
   const pick = (e: MouseEvent) => {
     e.stopPropagation();
-    if (held.current || performance.now() - dragged < 150) { held.current = false; return; }
+    if (held.current) { held.current = false; return; }
     if (adding.peek()) return toggleChosen(i.id);
     if (on) { if (i.kind === 'text' && !i.lock) panel.value = { id: 'text' }; else if (!panel.peek()) sel.value = null; return; }
     // the first tap takes the whole group, the next one the item itself

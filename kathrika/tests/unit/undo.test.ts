@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { collageOf, STILL, tidy } from '@/engine/collage';
 import { newMedia, newProject, newText, type Id, type Project, type TextItem } from '@/engine/model';
 import { addLayer, combine, copyOut, duplicateAll, insertMain, pasteIn, patch, remove, splitAll, uncombine } from '@/engine/ops';
 import { addTitle } from '@/ui/actions';
@@ -13,6 +14,15 @@ describe('going back and forward', () => {
     edit((p) => addLayer(p, newText('', 1, 2)));
     undo();
     expect([texts(), canRedo.value]).toEqual([[], false]);
+  });
+  it('does not do so in a photo or a collage either, where every change makes all layers anew', () => {
+    const pics = ['a', 'b'].map((id) => newMedia('color:#2fa36b', STILL, { id }));
+    for (const p of [{ ...insertMain(newProject(), pics.slice(0, 1), 0), photo: true }, { ...newProject(), photo: true, ...collageOf(pics) }]) {
+      project.value = tidy(p); edit((q) => addLayer(q, newText('one', 1.5, 1.5)));
+      edit((q) => addLayer(q, newText('', 1.5, 1.5)));
+      undo();
+      expect([texts().filter((x) => x !== undefined), canRedo.value]).toEqual([['one'], false]); // the pictures of a collage are layers as well
+    }
   });
   it('brings a new text back with its words, also when its look was chosen before them', () => {
     const i = newText('', 1, 2);

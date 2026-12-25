@@ -130,11 +130,11 @@ export function revert(p?: Project | null): boolean {
   return true;
 }
 
-/** Whether nothing but texts without words is new in `p`, compared with `n`. `all`: and nothing else is different either. */
+/** Whether nothing but texts without words is new in `p`, compared with `n`. `all`: and nothing else is different either, going by what is in it, as every change of a photo makes its layers anew. */
 const bare = (p: Project, n: Project, all: boolean) => {
-  const old = p.layers.filter((l) => find(n, l.id));
-  if (old.length === p.layers.length || p.layers.some((l) => !old.includes(l) && (l.kind !== 'text' || l.text.trim()))) return false;
-  return (all ? (Object.keys({ ...n, ...p }) as (keyof Project)[]) : (['main', 'audio'] as const)).every((k) => k === 'layers' ? old.length === n.layers.length && old.every((l, x) => l === n.layers[x]) : k === 'updated' || p[k] === n[k]);
+  const rest = p.layers.filter((l) => l.kind !== 'text' || l.text.trim() || find(n, l.id));
+  if (rest.length === p.layers.length) return false;
+  return all ? JSON.stringify({ ...p, layers: rest, updated: 0 }) === JSON.stringify({ ...n, updated: 0 }) : p.main === n.main && p.audio === n.audio && rest.every((l) => find(n, l.id));
 };
 
 const step = (from: Project[], to: Project[]) => {
