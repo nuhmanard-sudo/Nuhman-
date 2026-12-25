@@ -45,6 +45,11 @@ describe('Manglish typing', () => {
     expect(['നൃത്തമാണോ', 'കുഴിക്കട്ടെ', 'മുങ്ങല്ലേ'].filter((w) => model.words.has(w))).toEqual([]);
     reads('nrithamano നൃത്തമാണോ|kuzhikkatte കുഴിക്കട്ടെ|mungalle മുങ്ങല്ലേ');
   });
+  test('a form that was made for the list by a rule stands behind a more usual word', () => {
+    reads('ariyamo അറിയാമോ|arinjilla അറിഞ്ഞില്ല|arinjo അറിഞ്ഞോ|arinjal അറിഞ്ഞാൽ|ariyatte അറിയട്ടെ|ariyum അറിയും|kettilla കേട്ടില്ല|enthano എന്താണോ|athano അതാണോ|njanano ഞാനാണോ|vere വേറെ|mati മതി|agadham അഗാധം|vaishagam വൈശാഖം|snehasammanam സ്നേഹസമ്മാനം');
+    // and teaches little of how other words are spelt
+    reads('vaidikante വൈദികന്റെ|anila അനില|madhulika മധുലിക|aduthariyaam അടുത്തറിയാം|mattarudeyum മറ്റാരുടെയും');
+  });
   test('an English word takes a Malayalam ending, and is found in the plural', () => {
     reads('schoolil സ്കൂളിൽ|busil ബസിൽ|phoneil ഫോണിൽ|caril കാറിൽ|filmil ഫിലിമിൽ|videoyil വീഡിയോയിൽ|videoil വീഡിയോയിൽ|likeum ലൈക്കും|shareum ഷെയറും|collegil കോളേജിൽ|collegeil കോളേജിൽ|officeil ഓഫീസിൽ|indiayude ഇന്ത്യയുടെ|editorude എഡിറ്ററുടെ|messageukal മെസേജുകൾ|googleil ഗൂഗിളിൽ');
     reads('videos വീഡിയോസ്|books ബുക്സ്|classes ക്ലാസസ്|services സർവീസസ്|editors എഡിറ്റേഴ്സ്|pictures പിക്ചേഴ്സ്|stories സ്റ്റോറീസ്|holidays ഹോളിഡേയ്സ്|bikes ബൈക്ക്സ്|storiesil സ്റ്റോറീസിൽ|friendsinte ഫ്രണ്ട്സിന്റെ|videosinu വീഡിയോസിന്');

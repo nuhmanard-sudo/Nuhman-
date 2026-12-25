@@ -143,7 +143,8 @@ sandals സാൻഡൽസ്|cosmetics കോസ്മെറ്റിക്സ�
 `;
 /** Malayalam words that would be read as others in the way they are mostly typed: "kasu" as കേസ്. */
 const own = `nanni നന്ദി|sheri ശരി|seri ശരി|evde എവിടെ|ivde ഇവിടെ|avde അവിടെ|njn ഞാൻ|kunje കുഞ്ഞേ|kasu കാശ്|kurachu കുറച്ച്|pettu പെട്ടു|edi എടീ|podi പോടീ|vadi വാടീ|evdey എവിടെ
-janal ജനൽ|swamiye സ്വാമിയേ|sangadana സംഘടന|yesu യേശു|galata ഗലാട്ട|galatta ഗലാട്ട|radhadevi രാധാദേവി|aa ആ|ee ഈ|bhariya ഭാര്യ|albudham അത്ഭുതം|prethekam പ്രത്യേകം|kayicho കഴിച്ചോ|vidyarthikal വിദ്യാർത്ഥികൾ`;
+janal ജനൽ|swamiye സ്വാമിയേ|sangadana സംഘടന|yesu യേശു|galata ഗലാട്ട|galatta ഗലാട്ട|radhadevi രാധാദേവി|aa ആ|ee ഈ|bhariya ഭാര്യ|albudham അത്ഭുതം|prethekam പ്രത്യേകം|kayicho കഴിച്ചോ|vidyarthikal വിദ്യാർത്ഥികൾ
+vere വേറെ|mati മതി|agadham അഗാധം|vaishagam വൈശാഖം`;
 /** Short forms that are read letter by letter and have a place of their own in Malayalam texts: mla എംഎൽഎ. */
 const forms = `ac atm bbc bjp bsc bsnl cbi cbse cctv cd ceo cpi cpm dj dvd dyfi ecg emi fb fm gps gst hss ias icse icu id ipl ips isl isro jcb kfc kseb ksrtc ksu ldf led lic
 mba mbbs mla mri msc nda ngo nri ott pdf phd psc pvc pwd rbi sbi sfi sms sslc tv uae udf uk upi usa usb vip`;
