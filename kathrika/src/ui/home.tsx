@@ -9,7 +9,7 @@ import { newBeat, newCollage, newFromAssets, newFromFiles, newLyrics, newPhoto, 
 import { Icon, Logo, type IconName } from './icons';
 import { MAX_CELLS } from '@/engine/collage';
 import { appName, lang, setLang, t } from './i18n';
-import { BIN_DAYS, binProjects, copyProject, deleteForever, learnOf, renameProject, unbin } from './projects';
+import { BIN_DAYS, binProjects, copyProject, deleteForever, dropUnread, learnOf, renameProject, unbin } from './projects';
 import { OnlyWeek, UnkeptCard } from './room';
 import { exporting } from './export';
 import { cutShort, isOpen, left } from './left';
@@ -61,7 +61,7 @@ export function Home() {
         <OnlyWeek />
         {lost?.length !== 0 && <div class="hint bad" role="alert">
           {t(lost ? 'unread_some' : 'unread_all').replace('{n}', `${lost?.length}`)}
-          <div><button type="button" class="tx" onClick={() => void loadDrafts()}>{t('try_again')}</button>{lost && <button type="button" class="tx" onClick={async () => { if (await confirmBox(t('unread_drop'), t('delete'), true)) void deleteForever(lost); }}>{t('delete')}</button>}</div>
+          <div><button type="button" class="tx" onClick={() => void loadDrafts()}>{t('try_again')}</button>{lost && <button type="button" class="tx" onClick={async () => { if (await confirmBox(t('unread_drop'), t('delete'), true)) void dropUnread(lost); }}>{t('delete')}</button>}</div>
         </div>}
         {!every.length && lost?.length === 0 && <p class="hint">{t('no_drafts')}</p>}
         {!!q && !list.length && <p class="hint">{t('none_found')}</p>}
@@ -92,7 +92,7 @@ export function Home() {
 /** The way back to what was open when the app was closed without a word: by the phone, by a fault, or by hand. */
 function Back() {
   const l = left.value, d = drafts.value.find((x) => x.id === l?.id);
-  if (!l || (listed.value && unread.value?.length === 0 && !d)) return null;
+  if (!l || (listed.value && !d && unread.value && !unread.value.includes(l.id))) return null; // it stays while that project cannot be read: then nobody knows whether it lies in the bin
   const go = async () => {
     const p = await readProject(l.id);
     if (!p) return p === undefined ? isOpen(null) : void say('no_open'); // null: only not now

@@ -1009,6 +1009,9 @@ FLOWS.closed = async () => {
   check(/854 × 480.*Made in \d+:\d\d/.test(await page.locator('.xp-b .hint').first().textContent()), 'the finished film says how long it took', await page.locator('.xp-b .hint').first().textContent());
   await page.locator('.xp header .ib').click(); await page.waitForTimeout(300);
   await die(); await page.locator('.back > .ib').click(); check(await count('.back') === 0, 'it can be put away'); await page.reload(); await page.waitForSelector('.draft'); check(await count('.back') === 0, 'and does not come back');
+  // what lies in the bin is not offered. Only while that very project cannot be read nobody knows whether it does
+  const cards = await page.evaluate(async () => { const S = await import('/src/ui/state.ts'), L = await import('/src/ui/left.ts'), out = [], was = S.unread.value, rest = () => new Promise((r) => setTimeout(r, 60)); L.isOpen({ id: 'px', name: 'Thrown away', at: 0 }); for (const l of [[], ['py'], ['py', 'px'], null]) { S.unread.value = l; await rest(); out.push(document.querySelectorAll('.back').length); } S.unread.value = was; L.isOpen(null); await rest(); return out; });
+  check(cards.join() === '0,0,1,1', 'a project in the bin is not offered, also when another one is damaged', cards.join());
   // what the app knows about it
   await page.evaluate(() => { console.error(new Error('Nothing to be read in Our secret trip (count.mp4)')); });
   await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('.li', { hasText: 'Report a problem' }).click(); await page.waitForSelector('.rep .btn.pri:enabled', { timeout: REPORT }); await page.locator('.rep textarea').fill('It closed\nwhen I tapped Export'); await shot('report');

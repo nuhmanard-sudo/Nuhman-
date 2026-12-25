@@ -14,6 +14,14 @@ async function app(kept: Rows = new Map(), refuse = '') {
   return { ...P, ...M, ...S, ...E, ...A, db, phone: p, put, unused: async () => (await P.unusedFiles()).map((a) => a.id).sort() };
 }
 
+describe('projects that could not be read', () => {
+  it('are thrown away only when that is still so at the last moment', async () => {
+    const a = await app(); for (const n of [1, 2, 3]) { await a.put(file(`x${n}`)); await a.db.put('projects', `p${n}`, a.newProject({ id: `p${n}`, name: `Film ${n}`, main: [a.newMedia(`x${n}`, 5)] })); }
+    a.phone.damaged.add('projects/p2').add('projects/p3'); await a.loadDrafts(); expect([a.drafts.value.length, a.unread.value]).toEqual([1, ['p2', 'p3']]);
+    a.phone.damaged.delete('projects/p2'); await a.dropUnread(a.unread.value!); // one was only out of reach for a moment
+    expect([a.drafts.value.map((d) => d.name).sort(), a.unread.value, [...a.assets.peek().keys()].sort()]).toEqual([['Film 1', 'Film 2'], [], ['x1', 'x2', 'x3']]);
+  });
+});
 describe('files that something still needs', () => {
   it('are those of own templates, looks and stickers too', async () => {
     const a = await app();

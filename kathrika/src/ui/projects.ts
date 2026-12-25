@@ -89,6 +89,8 @@ export async function deleteForever(ids: Id[]) {
   await sweep(gone);
   await loadDrafts();
 }
+/** Throws away projects that could not be read. Each is asked once more at the last moment: what was only out of reach for a while stays, and stands in the list again. */
+export async function dropUnread(ids: Id[]) { const gone: Id[] = []; for (const id of ids) await db.get('projects', id).catch(() => gone.push(id)); await deleteForever(gone); }
 /** Runs when the app starts. */
 export async function emptyOldBin() { const old = (await db.most<Project>('projects').then((r) => r.list, () => [])).filter((p) => p.trash && Date.now() - p.trash > BIN_DAYS * 864e5).map((p) => p.id); if (old.length) await deleteForever(old); }
 
