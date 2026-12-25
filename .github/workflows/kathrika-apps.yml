@@ -219,7 +219,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
-      - run: npx cap update android
+      # The page itself is not read, but Capacitor wants to see one
+      - run: mkdir dist && touch dist/index.html && npx cap sync android
       - run: ./gradlew :app:lintDebug --no-daemon || { cat app/build/reports/lint-results-debug.txt; exit 1; }
         working-directory: kathrika/android
 
