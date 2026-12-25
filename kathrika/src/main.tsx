@@ -12,9 +12,10 @@ import { dutyIs, needsScreen } from '@/engine/stop';
 import { isIOS, native, onGiven, reserve, room } from '@/platform';
 import { loadMyFonts } from './ui/fontstore';
 import { cutRules, cutting } from './ui/cutting';
-import { exporting, leaveExport } from './ui/export';
+import { exporting, leaveExport, unsaved } from './ui/export';
 import { bringBack, filming, leaveCamera } from './ui/camera';
 import { seeRight, wanted } from './ui/files';
+import { speaking } from './ui/panels/audio';
 import { leaveGallery } from './ui/gallery';
 import { emptyOldBin, learnOf } from './ui/projects';
 import { receive } from './ui/receive';
@@ -102,7 +103,9 @@ if (!native()) {
   const back = () => { if (!document.hidden && !exporting.peek() && !filming.peek() && !busy.peek() && !ask.peek() && !hearing.peek()) void catchUp(learnOf); };
   document.addEventListener('visibilitychange', back); window.addEventListener('blur', () => void saveNow());
   window.addEventListener('focus', () => { back(); setTimeout(back, 150); }); // beside each other, the other window begins to store only now
-  window.addEventListener('beforeunload', (e) => { if (copying.peek() || waiting.peek()) { e.preventDefault(); e.returnValue = true; } });
+  /** Something would be gone with the page: then the browser asks. */
+  const loses = () => copying.peek() || waiting.peek() || filming.peek() || speaking.peek() || hearing.peek() || busy.peek() || (exporting.peek() && unsaved.peek()?.());
+  window.addEventListener('beforeunload', (e) => { if (loses()) { e.preventDefault(); e.returnValue = true; } });
 }
 render(<App />, document.getElementById('app')!);
 

@@ -205,8 +205,10 @@ async function keepVoice(b: Blob, film: string, from: number, ahead: number) {
     return true;
   } catch { say('err_unreadable'); }
 }
+/** Whether somebody is speaking into the microphone. */
+export const speaking = signal(false);
 function Recorder() {
-  const rec = useRef<{ r: Recording; film: string; from: number; ahead: number } | null>(null), busy = useRef(false), here = useRef(true), on = useSignal(false), level = useSignal(0), sec = useSignal(0);
+  const rec = useRef<{ r: Recording; film: string; from: number; ahead: number } | null>(null), busy = useRef(false), here = useRef(true), on = speaking, level = useSignal(0), sec = useSignal(0);
   /** The recording ends and is kept: at the button, when the microphone is gone, and when the person closes the screen because they have said everything. */
   const finish = async () => {
     const x = rec.current, pl = thePlayer();

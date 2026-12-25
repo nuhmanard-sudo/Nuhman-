@@ -18,7 +18,7 @@ import { Icon, type IconName } from './icons';
 import { ofRoom, t } from './i18n';
 import { cutShort, making } from './left';
 import { reporting } from './report';
-import { confirmBox, coverOf, hush, mayStop, now, project, sayKept, saveNow, thePlayer } from './state';
+import { confirmBox, coverOf, hush, mayStop, now, project, sayKept, saveNow, thePlayer, unless } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider, Toggle } from './widgets';
@@ -26,6 +26,8 @@ import { Seg, Slider, Toggle } from './widgets';
 export const exporting = signal(false);
 /** Closes this page the way its own button does. For the phone's back button. */
 export const leaveExport = signal<(() => void) | null>(null);
+/** Whether it has a film that is not ready yet, or that nobody has yet. */
+export const unsaved = signal<(() => boolean) | null>(null);
 type Kind = 'video' | 'gif' | 'audio' | 'photo' | 'text';
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(b > 2e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.x.' + k, v); return localStorage.getItem('kathrika.x.' + k); } catch { return null; } };
@@ -193,14 +195,17 @@ export function ExportScreen() {
     let r: SaveResult | undefined;
     try { return (r = await way); } finally { moving.value = null; sleep(); behind?.end(r === 'saved' ? { title: t(k === 'video' ? 'film_ready' : 'export_done'), text: `${p.name || t('untitled')} · ${t('in_gallery')}` } : undefined); }
   };
-  const save = async (safe = false) => { const r = await move('save', safe); if (r && sayKept(r)) saved.value = r; };
-  const share = async () => { const r = await move('share'); if (r === 'shared') passed.current = true; else if (r) sayKept(r); };
+  /** Whether that film is still the one on this page. Somebody may have gone on to the next one while it was on its way. */
+  const shown = (b?: Blob) => res.peek()?.blob === b;
+  const save = async (safe = false) => { const b = res.peek()?.blob, r = await move('save', safe); if (r && sayKept(r) && shown(b)) saved.value = r; };
+  // in the phone apps nobody hears whether something was chosen in the sheet, or it was closed again
+  const share = async () => { const b = res.peek()?.blob, r = await move('share'); if (r === 'shared') { if (!native() && shown(b)) passed.current = true; } else if (r) sayKept(r); };
   const saveCover = async () => { const s = coverShot(p); if (!s) return; const b = await exportFrame(s.p, s.at, Math.min(2160, Math.max(short.value, 1080)), false, 'image/jpeg'), o = await saveFile(b, name().replace(/\.\w+$/, ' cover.jpg')); sayKept(o); };
+  const loses = () => k !== 'photo' && k !== 'text' && !!(run.peek() || (res.peek() && !saved.peek() && !passed.current));
   /** Minutes of work: neither the phone's back button nor a slip of the finger throws them away. True when there is nothing to lose, or the person says so. */
   const mayGo = async () => {
-    const runs = !!run.peek();
-    if (leaving.current || k === 'photo' || k === 'text' || !(runs || (res.peek() && !saved.peek() && !passed.current))) return true;
-    return runs ? mayStop(run) : confirmBox(t('leave_film'), t('leave_it'), true);
+    if (leaving.current || !loses()) return true;
+    return run.peek() ? mayStop(run) : unless(confirmBox(t('leave_film'), t('leave_it'), true), () => (saved.value ? true : undefined)); // it may be on its way to the gallery
   };
   const close = async () => {
     if (!(await mayGo())) return;
@@ -213,7 +218,7 @@ export function ExportScreen() {
     }
     exporting.value = false; thePlayer()?.redraw();
   };
-  useLayoutEffect(() => { leaveExport.value = () => void close(); });
+  useLayoutEffect(() => { leaveExport.value = () => void close(); unsaved.value = loses; });
   const r = res.value, ratio = p.w / p.h, names = k === 'video' || k === 'audio';
   // after a failure: once more, or in one tap the next easier size, unless another one was chosen meanwhile
   const b = bad.value, noRoom = b?.why === new NoRoom().message, again = b && (k !== 'video' || (b.short === short.value && b.fps === fps.value)), less = again && k === 'video' ? easier(b.short, b.fps) : null;
