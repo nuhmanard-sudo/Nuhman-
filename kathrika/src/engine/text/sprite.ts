@@ -186,7 +186,8 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     };
     const p = row[k++];
     begin(p);
-    const style = paint(c, st.fill, 0, 0, L.w, L.h);
+    // four fonts have colours of their own (Nupuram Color, and three with ink), over which none may be laid: only the parts of them that have none take the first one
+    const style = st.fill.t === 'grad' && beside() && /-(color|ink)$/.test(st.font) ? st.fill.c[0] : paint(c, st.fill, 0, 0, L.w, L.h);
     if (!st.hollow) letters(style);
     else if (!strokes.length) {
       const laid = typeof style !== 'string' && beside();
