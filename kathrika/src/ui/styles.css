@@ -528,7 +528,7 @@ select.in{width:auto;padding-right:6px}
 .kb-s{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-height:40px;align-items:center}
 .kb-s button{flex:none;min-height:38px;padding:0 12px;border-radius:9px;background:var(--s2);font-size:17px}
 .kb-s .best{background:var(--pri);color:var(--pri-t);font-weight:650}
-.kb-s .en{color:var(--tx2);font-size:15px}
+.kb-s .en{font-size:15px}.kb-s .en:not(.best){color:var(--tx2)}
 .kb-s .j{background:var(--k-text)}
 .kbd{margin:0 -10px;display:flex;flex-direction:column;gap:6px;touch-action:none}
 .kbd .kb-s{touch-action:pan-x;padding:0 2px}

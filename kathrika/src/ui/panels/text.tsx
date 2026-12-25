@@ -11,7 +11,7 @@ import { fonts, fontVersion, weightsOf, type FontDef } from '@/engine/text/fonts
 import { needsOf, SCRIPTS } from '@/engine/text/scripts';
 import { keepMarks, markWords, wordsOf } from '@/engine/text/layout';
 import { toLegacyText } from '@/ml/legacy';
-import { keptIn, type Kept } from '@/ml/manglish';
+import { keptIn, staysEnglish, type Kept } from '@/ml/manglish';
 import { isMalayalam, lastUnits } from '@/ml/script';
 import { copyText } from '@/platform';
 import { captionsOf } from '@/engine/captions';
@@ -55,9 +55,7 @@ const nearest = (f: FontDef, w: number) => weightsOf(f).reduce((a, b) => (Math.a
 
 /* ------------------------------------------------------------------ typing */
 
-/** What may stand behind a word in English letters when it is finished: all but a letter, a sign on a letter, a digit, and what is in names and addresses. */
-const SEP = /^[^\p{L}\p{M}\p{N}@_]/u;
-/** Such words. One with an apostrophe in it, like "don't", is English. */
+/** Words in English letters. One with an apostrophe in it, like "don't", is English. */
 const WORDS = /[A-Za-z]+(?:['’][A-Za-z]+)*/g;
 /** The one in front of the caret, which is still being typed. An apostrophe behind it may yet turn out to be in it. */
 const LAST = /([A-Za-z]+(?:['’][A-Za-z]+)*)(['’]?)$/;
@@ -84,8 +82,9 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   const chosen = (el: HTMLTextAreaElement) => { caret.value = el.selectionStart; some.value = el.value.slice(el.selectionStart, el.selectionEnd); };
   // changed from outside, by undo for example. Not in an effect that runs later: a letter typed in between would be lost.
   useLayoutEffect(() => { if (text !== sent.current) rest(text); }, [text]);
-  // A phone that corrects English makes "our" of "oru". Told as an attribute: Preact sets the property, for which the word 'off' is true
-  useEffect(() => { ta.current!.setAttribute('autocorrect', m === 'manglish' ? 'off' : 'on'); if (m === 'manglish') void loadWords(); }, [m]);
+  // A phone that corrects English makes "our" of "oru". Told as an attribute: Preact sets the property, for which the word 'off' is true. And at once: a phone looks at it when the field is entered
+  useLayoutEffect(() => { ta.current!.setAttribute('autocorrect', m === 'manglish' ? 'off' : 'on'); }, [m]);
+  useEffect(() => { if (m === 'manglish') void loadWords(); }, [m]);
   useEffect(() => {
     const el = ta.current!, follow = () => { if (document.activeElement === el) chosen(el); };
     el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length);
@@ -96,17 +95,24 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   // the word being typed is shown in Malayalam on the picture straight away
   const last = m === 'manglish' ? LAST.exec(raw.value.slice(0, caret.value)) : null, pending = last && !last[2] ? last[1] : '';
   void words.value;
-  /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. What stands behind an @ is a name or an address, and there are web pages. */
-  const typed = (w: string, a: number) => /^(?!(?:www|https?)$)[a-z]+$/i.test(w) && !/(?:@|www\.|https?:)\S*$/i.test(raw.peek().slice(Math.max(0, a - 80), a)) && !english.current.has(w) && !kept.current.some(([x, y]) => x < a + w.length && y > a);
-  const picks = /^[A-Za-z]+$/.test(pending) ? manglish(pending, 5) : [];
+  /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. */
+  const typed = (w: string, a: number) => {
+    const v = raw.peek(), b = a + w.length;
+    return !english.current.has(w) && !kept.current.some(([x, y]) => x < b && y > a) && !staysEnglish(w, v.slice(Math.max(0, a - 80), a), v.slice(b, b + 3), (x) => manglish(x, 1)[0]);
+  };
+  /** `comes`: whether it will become the first of those that are offered. */
+  const picks = /^[A-Za-z]+$/.test(pending) ? manglish(pending, 5) : [], comes = !picks.length || typed(pending, caret.value - pending.length);
 
   /** `end`: where what is new ends, which is not at the caret when a pasted piece is exchanged later. */
   const note = (v: string, c: number, pasted = false, end = c) => { kept.current = keptIn(kept.current, raw.peek(), v, end, pasted); raw.value = v; caret.value = c; some.value = ''; };
   const push = (v: string, c: number, pasted = false, end = c) => {
     note(v, c, pasted, end);
     let shown = v;
-    // with the caret in the middle of a word, only where the whole of it would become Malayalam: half of "don't" would stay so when the field is left
-    if (mode.peek() === 'manglish') { const g = LAST.exec(v.slice(0, c)), a = c - (g?.[0].length ?? 0), more = /^(?:['’]?[A-Za-z]+)*@?/.exec(v.slice(c))![0], best = g && typed(g[1], a) && (!more || typed(g[0] + more, a)) && manglish(g[1], 1)[0]; if (best) shown = v.slice(0, a) + best + g[2] + v.slice(c); }
+    if (mode.peek() === 'manglish') {
+      // the word with the caret in it or behind it, as it will be when it is finished
+      const g = LAST.exec(v.slice(0, c)), a = c - (g?.[0].length ?? 0), more = /^(?:['’]?[A-Za-z])*/.exec(v.slice(c))![0], w = g ? (more ? g[0] + more : g[1]) : '', best = w && typed(w, a) && manglish(w, 1)[0];
+      if (best) shown = v.slice(0, a) + best + v.slice(a + w.length);
+    }
     sent.current = shown;
     set(shown);
   };
@@ -115,7 +121,7 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
     const at = caret.peek(), from = all ? at : at - (LAST.exec(raw.peek().slice(0, at))?.[0].length ?? 0);
     for (const g of [...raw.peek().matchAll(WORDS)].reverse()) {
       const v = raw.peek(), c = caret.peek(), a = g.index, b = a + g[0].length;
-      if ((a >= from && a < at) || (v[b] && !SEP.test(v.slice(b, b + 2))) || !typed(g[0], a)) continue;
+      if ((a >= from && a < at) || !typed(g[0], a)) continue;
       const w = manglish(g[0], 1)[0], end = a + (w?.length ?? 0);
       if (w) note(v.slice(0, a) + w + v.slice(b), c >= b ? c + end - b : Math.min(c, end), false, end);
     }
@@ -137,13 +143,15 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
     push(raw.peek(), caret.peek());
     void takePiece(e, piece, here, given);
   };
-  // the words before what is pasted are done, but not one that the caret stands in
-  const paste = (e: ClipboardEvent) => { const el = ta.current!, c = el.selectionStart; if (m === 'manglish' && c === el.selectionEnd && !/[A-Za-z]/.test(el.value[c] ?? '')) finish(true); void takePaste(e, here, given); };
+  // the words around what is pasted are done, but not one that the caret stands in
+  const paste = (e: ClipboardEvent) => { const el = ta.current!, c = el.selectionStart; if (m === 'manglish' && c === el.selectionEnd) finish(!/[A-Za-z]{2}/.test(el.value.slice(Math.max(0, c - 1), c + 1))); void takePaste(e, here, given); };
   const settle = () => {
-    const done = (typing: boolean) => { if (typing) { finish(true); if (raw.peek() !== sent.current) push(raw.peek(), caret.peek()); } rest(sent.current); seal(); }, typing = mode.peek() === 'manglish';
-    // left before the word list is here: the words become Malayalam when it is, as pasted code does
-    if (typing && !words.peek()) { const v = sent.current, k = kept.current; void loadWords().then((l) => { if (l && here() === v) { kept.current = k; done(true); } }); }
-    done(typing);
+    const typing = mode.peek() === 'manglish', done = () => { if (typing) { finish(true); if (raw.peek() !== sent.current) push(raw.peek(), caret.peek()); } rest(sent.current); seal(); };
+    if (!typing || words.peek()) return done();
+    // Left before the word list is here. The words become Malayalam when it is, as pasted code does, or with the next letter where somebody has typed on by then
+    const v = raw.peek(), k = kept.current;
+    seal();
+    void loadWords().then((l) => { if (l && here() === v) { kept.current = k; done(); } });
   };
   /** Takes a word that was offered. One that is to stay English does so also when it is mended later, so its place is kept too. */
   const choose = (w: string, plain: boolean) => { if (plain) english.current.add(pending); offered(w, pending.length); if (plain) { const c = caret.peek(); kept.current = [...kept.current, [c - w.length - 1, c]]; } };
@@ -157,7 +165,7 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
         <Seg small opts={[['ml', <Two l={t('kb_ml')} s="മ" />, t('kb_ml')], ['manglish', <Two l={t('kb_manglish')} s="ma" />, t('kb_manglish')], ['phone', <Two l={t('kb_phone')} s={<Icon n="keyboard" s={22} />} />, t('kb_phone')]]} value={m} onPick={setMode} />
         <button type="button" class="ib" aria-label={fml} title={fml} disabled={!code && !isMalayalam(text)} onClick={async () => { if (code) readCode(ta.current!, here, given, part); else say((await copyText(toLegacyText(text))) ? 'copied' : 'copy_failed'); }}><b class="fml">FML</b></button>
       </div>
-      {m === 'manglish' && <Strip class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 && typed(pending, caret.value - pending.length) ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class="en" onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</Strip>}
+      {m === 'manglish' && <Strip class="kb-s">{picks.map((w, k) => <button type="button" key={w} class={k === 0 && comes ? 'best' : ''} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(w, false)}>{w}</button>)}{pending ? <button type="button" class={comes ? 'en' : 'en best'} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(pending, true)}>{pending}</button> : <span class="hint">{t('manglish_hint')}</span>}</Strip>}
       {m === 'ml' && <MalayalamKeys before={raw.value.slice(0, caret.value)} type={insert} word={offered} back={back} enter={() => insert('\n')} />}
     </div>
   );

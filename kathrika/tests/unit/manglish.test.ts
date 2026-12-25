@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { LOANS } from '../../src/ml/loans';
-import { keptIn, MalayalamModel, manglishToMalayalam, suggest, type Kept } from '../../src/ml/manglish';
+import { keptIn, MalayalamModel, manglishToMalayalam, staysEnglish, suggest, type Kept } from '../../src/ml/manglish';
 
 let model: MalayalamModel;
 beforeAll(() => { model = MalayalamModel.parse(readFileSync(new URL('../../public/data/ml-words.txt', import.meta.url), 'utf8')); });
@@ -29,6 +29,20 @@ describe('Manglish typing', () => {
   test('English words and names are written as they sound', () => {
     const wrong = [...LOANS].filter(([en, ml]) => suggest(en[0].toUpperCase() + en.slice(1), model, 1)[0] !== ml);
     expect([wrong, [...LOANS].filter(([en, ml]) => !/^[a-z]+$/.test(en) || !/^[\u0D00-\u0D7F]+$/.test(ml))]).toEqual([[], []]);
+  });
+  test('short forms, names and addresses stay as they are typed, and a title in capitals is read all the same', () => {
+    const read = (w: string) => suggest(w, model, 1)[0];
+    const write = (t: string) => t.replace(/[A-Za-z]+(?:['’][A-Za-z]+)*/g, (w, at: number) => (staysEnglish(w, t.slice(0, at), t.slice(at + w.length, at + w.length + 3), read) ? w : read(w)));
+    for (const s of ['5 kg 200 ml 12 km', 'Rs. 500', 'Dr. MBBS, MD', 'LED USB 10 AM - 5 pm', '10 am', 'A+ O- AB+ve o+ve C++ 4K 10A', 'K. J. M.A B.Tech Ph.D No. 1', 'A/C Q&A', 'Mob: 98 Tel: 04', 'SSLC CBSE KSRTC', '1st 2nd 3rd',
+      '#kerala_vibes @kerala.vibes me@onam.in www.onam.in https://onam.in/a?b=c', 'onam2025 @onam kerala_', "don't it’s", 'café']) expect(write(s)).toBe(s);
+    expect(write('ente 2 kg ari, Rs 100')).toBe('എന്റെ 2 kg അരി, Rs 100');
+    expect(write('Dr. Anil, A. R. Rahman')).toBe('Dr. അനിൽ, A. R. റഹ്മാൻ');
+    expect(write('sslc, mla Mla MLA, tv TV')).toBe('എസ്എസ്എൽസി, എംഎൽഎ എംഎൽഎ MLA, ടിവി TV');
+    expect(write('ONAM ASHAMSAKAL, GRAND OPENING')).toBe('ഓണം ആശംസകൾ, ഗ്രാൻഡ് ഓപ്പണിംഗ്');
+    expect(write('nalla+veedu ente/keralam “nalla” njn')).toBe('നല്ല+വീട് എന്റെ/കേരളം “നല്ല” ഞാൻ');
+    // what is offered for them first is how they are said
+    expect(['kg', 'KSRTC', 'LED', 'upi', 'OMG', 'NEW'].map(read)).toEqual(['കെജി', 'കെഎസ്ആർടിസി', 'എൽഇഡി', 'യുപിഐ', 'ഒഎംജി', 'ന്യൂ']);
+    expect([...EVERYDAY, ...UNKNOWN].map((w) => w.typed).filter((w) => staysEnglish(w, '', ' ', read))).toEqual([]);
   });
   test('learns how words are spelt in small steps, or at once when it is asked before that', () => {
     const steps = MalayalamModel.parse('*8\nകേരളം മലയാളം\n*5\nകേരളത്തിൽ\n' + '*4\n' + [...model.words.keys()].slice(0, 3000).join(' ')), whole = MalayalamModel.parse('*8\nകേരളം മലയാളം');

@@ -7,7 +7,7 @@
  * that list counts by how common it is. English words that are written as they sound have a table (loans.ts).
  */
 
-import { LOANS } from './loans';
+import { LOANS, spelt } from './loans';
 
 const V = '\u0D4D';
 
@@ -320,6 +320,8 @@ function tidy(word: string): string {
   return word.replace(/[A-Z]/g, (c) => ('TDNLRSAEIOU'.includes(c) ? c : c.toLowerCase()));
 }
 
+const NO_VOWEL = /^[^aeiouy]+$/;
+
 export function suggest(word: string, model: MalayalamModel, limit = 5): string[] {
   const src = tidy(word).replace(/[^A-Za-z]/g, '');
   if (!src || src.length > 28) return [];
@@ -409,8 +411,30 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
   }
 
   const ranked = [...done].sort((a, b) => a[1] - b[1]).map(([w]) => w);
-  const loan = LOANS.get(src.toLowerCase());
-  return (loan ? [loan, ...ranked.filter((w) => w !== loan)] : ranked).slice(0, limit);
+  // letter by letter: what has no vowel, and what is in capitals and is no common word
+  const low = src.toLowerCase(), first = LOANS.get(low) ?? (NO_VOWEL.test(low) || (n > 1 && n < 7 && word === word.toUpperCase() && !model.words.has(ranked[0])) ? spelt(low) : undefined);
+  return (first ? [first, ...ranked.filter((w) => w !== first)] : ranked).slice(0, limit);
+}
+
+/** What shows that a word in English letters goes on, or is part of a name or an address: more of it, a digit, one of these signs. A plus with nothing behind it belongs to it, as in "C++". */
+const GOES_ON = /^(?:[\p{Script=Latin}\p{M}\p{N}@_]|\+(?![a-z])|['’][a-z])/iu;
+/** What is in front of the rest of a name or an address. */
+const IN_NAME = /(?:(?:@|www\.|https?:)\S*|[_\p{Script=Latin}])$/iu;
+/** Short forms that have a vowel. */
+const SHORT = /^(?:mob|tel|nos|etc|govt|dept|approx)$/;
+
+/**
+ * Whether a word stays in English letters while Malayalam is being typed, by itself and by what is in front of it and behind it. Names and addresses do, and short forms:
+ * they have no vowel, which every Malayalam word has (kg, Rs, Dr), or they are written in capitals (LED, MBA, SSLC, 10 AM). Longer words in capitals are short forms only when
+ * they are `read` letter by letter: so somebody can type a whole title in capitals.
+ */
+export function staysEnglish(w: string, before: string, after: string, read: (w: string) => string | undefined): boolean {
+  const low = w.toLowerCase(), n = w.length;
+  return !/^[a-z]+$/.test(low) || GOES_ON.test(after) || IN_NAME.test(before) || SHORT.test(low)
+    || (NO_VOWEL.test(low) && !LOANS.has(low)) || (n > 1 && w === w.toUpperCase() && (n < 4 || read(w) === spelt(w)))
+    // marks, initials and numbers (A+, A. R. Rahman, M.A, A/C, No. 1, 10A), blood groups (O+ve), the hour (10 am), what somebody has studied (B.Tech)
+    || ((n < 2 || w === 'No') && /^[+.:/&-]/.test(after)) || (n < 2 && /(?:\d|[a-z][./&])$/i.test(before)) || (low === 've' && /(?:^|[^a-z])(?:ab?|b|o)[+-]$/i.test(before))
+    || (low === 'am' && /\d\s?$/.test(before)) || (/^(?:tech|com|ed|phil|pharm)$/.test(low) && /(?:^|[^a-z])[bdm]\.$/i.test(before));
 }
 
 /** Stretches of a text that stay in English letters: what was there before, and what was pasted. Only words typed now become Malayalam. */

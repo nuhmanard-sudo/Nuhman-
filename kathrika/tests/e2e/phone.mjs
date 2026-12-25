@@ -165,11 +165,15 @@ FLOWS.edit = async () => {
   await wipe(); await page.keyboard.type('ente', { delay: 25 }); await paste('!! 2025'); check(await words() === 'എന്റെ!! 2025', 'also one behind which something is pasted', await words());
   // each is typed, a function in between does something else, and then the field is left
   const types = async (...l) => { await wipe(); for (const x of l) if (typeof x === 'string') await page.keyboard.type(x, { delay: 20 }); else await x(); await u.wait(150); await field.evaluate((e) => e.blur()); await u.wait(150); return words(); }, keys = (...l) => async () => { for (const k of l) await page.keyboard.press(k); };
-  const wrote = [], should = ['എന്റെ കേരളം💛 ഒരു (നല്ല) ഓണം', 'me@gmail.com @kerala_vibes www.onam.in ', 'hello എന്റെ നല്ല ', 'എന്റെ Happy കേരളം', "don't"];
-  wrote.push(await types('ente keralam', () => page.keyboard.insertText('💛'), ' oru (nalla) onam'), await types('me@gmail.com @kerala_vibes www.onam.in '));
+  const wrote = [], should = ['എന്റെ കേരളം💛 ഒരു (നല്ല) ഓണം', 'me@gmail.com #kerala_vibes www.onam.in ', 'A+ LED Rs 500 എന്റെ ', 'hello എന്റെ നല്ല ', 'എന്റെ Happy കേരളം', "don't"];
+  wrote.push(await types('ente keralam', () => page.keyboard.insertText('💛'), ' oru (nalla) onam'), await types('me@gmail.com #kerala_vibes www.onam.in '), await types('A+ LED Rs 500 ente '));
   wrote.push(await types('helo', () => page.locator('.kb-s .en').click(), 'ente ', keys('Control+Home', 'ArrowRight', 'ArrowRight', 'ArrowRight'), 'l', keys('Control+End'), 'nalla '));
   wrote.push(await types('entekeralam', keys(...Array(7).fill('ArrowLeft')), () => paste(' Happy ')), await types("dn't", keys('Home', 'ArrowRight'), 'o'));
-  check(wrote.join('|') === should.join('|'), 'words in front of an emoji are finished; addresses, words that were chosen in English and mended ones stay whole', wrote.join(' | '));
+  check(wrote.join('|') === should.join('|'), 'words in front of an emoji are finished; addresses, short forms, words that were chosen in English and mended ones stay whole', wrote.join(' | '));
+  await wipe(); await page.keyboard.type('5 kg', { delay: 25 }); await u.wait(150); const kg = [await page.locator('.kb-s .best').textContent(), await page.locator('.kb-s button').first().textContent()];
+  await wipe(); await page.keyboard.type('onm', { delay: 25 }); await page.keyboard.press('ArrowLeft'); await page.keyboard.type('a'); await u.wait(150); const inside = await words();
+  await wipe(); await page.keyboard.type('keralam', { delay: 25 }); await page.keyboard.press('Home'); await paste('Happy');
+  check(kg.join() === 'kg,കെജി' && inside === 'ഓണം' && await words() === 'Happyകേരളം', 'a short form can still be had in Malayalam, and a word is whole on the film while its middle is mended or something is pasted in front of it', [...kg, inside, await words()].join(' | '));
   const helps = async () => field.getAttribute('autocorrect'), sure = [await helps()]; await u.tab('Phone keyboard'); sure.push(await helps()); await u.tab('Manglish'); check(sure.join() === 'off,on', 'the phone is told not to make English words of them', sure.join());
   await wipe(); await paste('tIcfw FsâtIcfw', ' ente');
   check(await words() === 'കേരളം എന്റെകേരളം എന്റെ', 'and what is typed behind pasted FML code before that is Malayalam does not count as pasted', await words());
