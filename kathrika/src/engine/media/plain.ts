@@ -2,6 +2,7 @@
 import { Conversion, MATROSKA, MkvOutputFormat, Mp4OutputFormat, Output, WEBM, WebMOutputFormat } from 'mediabunny';
 import { extractAudio } from '../audio/pcm';
 import { blobTarget } from '../export/blobTarget';
+import { lit } from '../stop';
 import { openInput, repaint, type Asset } from './assets';
 
 type Copy = Pick<Asset, 'w' | 'h'> & { file: Blob };
@@ -27,5 +28,5 @@ export async function plainCopy(a: Asset, b: Blob): Promise<Copy> {
   if (a.kind === 'audio' && /mp4|m4a|3gp|quicktime/.test(b.type || a.mime)) return { file: (await soundOf(b).catch(() => null)) ?? b, w: 0, h: 0 };
   // what moves or is drawn with lines would lose that; neither comes out of a camera
   if (a.kind !== 'image' || a.loop || /gif|svg/.test(b.type)) return { file: b, w: a.w, h: a.h };
-  return repaint(b, !!a.thumb?.startsWith('data:image/webp')); // covers of see-through pictures are kept as WebP
+  return lit(() => repaint(b, !!a.thumb?.startsWith('data:image/webp')), undefined, 0); // covers of see-through pictures are kept as WebP
 }

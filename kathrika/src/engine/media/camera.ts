@@ -3,7 +3,7 @@ import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, We
 import { blobTarget } from '../export/blobTarget';
 import { filmFile, filmName, letGo, liesIn, noteTake, rules, sinkFor, twice, type FilmFile } from '../export/filmFile';
 import { levelOf } from '../export/ways';
-import { NoRoom, within } from '../stop';
+import { lit, NoRoom, within } from '../stop';
 
 export interface Camera {
   stream: MediaStream;
@@ -191,8 +191,10 @@ async function repack(b: Blob): Promise<Blob> {
 export async function snap(c: Camera, video: HTMLVideoElement): Promise<Blob> {
   const IC = (window as { ImageCapture?: new (t: MediaStreamTrack) => { takePhoto(): Promise<Blob> } }).ImageCapture;
   if (IC) { try { const b = await Promise.race([new IC(c.stream.getVideoTracks()[0]).takePhoto(), new Promise<null>((ok) => setTimeout(() => ok(null), 4000))]); if (b?.size) return b; } catch { /* the picture on the screen will do */ } }
-  const cv = document.createElement('canvas');
-  cv.width = video.videoWidth; cv.height = video.videoHeight;
-  cv.getContext('2d')!.drawImage(video, 0, 0);
-  return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('photo'))), 'image/jpeg', 0.95));
+  return lit(() => {
+    const cv = document.createElement('canvas');
+    cv.width = video.videoWidth; cv.height = video.videoHeight;
+    cv.getContext('2d')!.drawImage(video, 0, 0);
+    return new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('photo'))), 'image/jpeg', 0.95));
+  }, undefined, 0);
 }

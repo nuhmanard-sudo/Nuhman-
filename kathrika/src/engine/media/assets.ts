@@ -4,7 +4,7 @@ import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { db, renewed } from '@/lib/db';
 import { copiesAtOnce, filmName, forgetTake, inFile, letGo, openFilm, stored, takeName, unstored } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
-import { onDuty, onScreen, within } from '../stop';
+import { lit, onDuty, onScreen, timesDark, within } from '../stop';
 import { parseCube, resample, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
@@ -201,8 +201,8 @@ export async function importFile(file: Blob, name = (file as File).name ?? 'file
   blobs.set(id, file);
   let a: Asset;
   try {
-    if (kind === 'image') a = { ...base, ...(await probeImage(id, file, name)) };
-    else if (kind === 'video') a = { ...base, ...(await probeVideo(id, file)) };
+    if (kind === 'image') a = { ...base, ...(await lit(() => probeImage(id, file, name), undefined, 0)) };
+    else if (kind === 'video') a = { ...base, ...(await lit(() => probeVideo(id, file), undefined, 0)) };
     else if (kind === 'audio') a = { ...base, ...(await probeAudio(id, file)) };
     else { luts.set(id, parseCube(await file.text())); a = base; }
   } catch (e) {
@@ -588,7 +588,8 @@ async function recall(id: Id, s: Strip): Promise<boolean> {
     return true;
   } catch { return false; }
 }
-async function keepStrip(id: Id, s: Strip) {
+/** `was`: how often the graphics chip had been taken away before the first one was made. When it was meanwhile, some of them are empty, and they would stay so for good. */
+async function keepStrip(id: Id, s: Strip, was: number) {
   const n = s.frames.length, W = wide(s.aspect), sheets: Blob[] = [];
   for (let i = 0; i < n; i += SHEET) {
     const m = Math.min(n - i, SHEET), [c, g] = small(W * COLS, TALL * Math.ceil(m / COLS));
@@ -598,13 +599,15 @@ async function keepStrip(id: Id, s: Strip) {
     if (!b) return;
     sheets.push(b);
   }
+  await sleep(150); // the app hears of it a moment after it has happened
+  if (was !== timesDark()) return;
   if (assets.peek().has(id) && !assets.peek().get(id)!.temp) await db.spare('kv', 'strip:' + id, { n, w: W, sheets } satisfies Kept);
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const small = (w: number, h = TALL): [HTMLCanvasElement, CanvasRenderingContext2D] => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!]; };
 
 async function fillStrip(a: Asset, s: Strip) {
-  const W = wide(s.aspect), n = s.frames.length;
+  const W = wide(s.aspect), n = s.frames.length, was = timesDark();
   let tick = 0;
   const put = (i: number, src: CanvasImageSource) => {
     const [c, g] = small(W);
@@ -631,7 +634,7 @@ async function fillStrip(a: Asset, s: Strip) {
         }
       }
       stripVersion.value++;
-      if (tick > n * 0.8) await keepStrip(a.id, s);
+      if (tick > n * 0.8) await keepStrip(a.id, s, was);
       return;
     }
   } catch { /* use the element below */ }
@@ -639,5 +642,5 @@ async function fillStrip(a: Asset, s: Strip) {
   for (const i of order) { await free(); await seekTo(el, (i + 0.3) * s.step, true); if (hdr) await ordinary(el, hdr, W, TALL, (c) => put(i, c)); else put(i, el); }
   el.removeAttribute('src'); el.load();
   stripVersion.value++;
-  await keepStrip(a.id, s);
+  await keepStrip(a.id, s, was);
 }

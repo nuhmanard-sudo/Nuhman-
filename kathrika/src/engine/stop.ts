@@ -24,6 +24,21 @@ export const timesAway = () => away;
 let dark = 0;
 /** The graphics chip was taken away: whatever lay on a canvas or was kept decoded is empty now, and no error says so. */
 export const wentDark = () => { dark++; };
+/** How often that has happened until now. */
+export const timesDark = () => dark;
+/**
+ * For what is kept for good and is made of such pictures: when the chip was taken away on the way it is made once more. `drop` gets what is of no use then.
+ * The app hears of it a moment after it has happened, and waits so long for that (`after`, in ms).
+ */
+export async function lit<T>(make: () => Promise<T>, drop: (x: T) => void = () => {}, after = 150): Promise<T> {
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  for (let n = 0; ; n++) {
+    const was = dark, [got] = await Promise.allSettled([make()]);
+    await pause(after);
+    if (got.status === 'rejected') { if (was === dark || n || got.reason instanceof Cancelled) throw got.reason; } else if (was === dark) return got.value; else { drop(got.value); if (n) throw new Error('gpu'); }
+    await pause(1500); // until the chip is back, what is painted comes to nothing
+  }
+}
 /** The phone is too full for it. */
 export class NoRoom extends Error { constructor() { super('no room'); } }
 /** Something in the phone never answered: a chip that hangs, or a program of the phone that is gone. */

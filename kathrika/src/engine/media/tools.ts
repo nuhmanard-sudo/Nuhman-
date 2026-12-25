@@ -10,13 +10,16 @@ import { soundIn, writeSound } from '../export/sound';
 import { asked, bestWay, inMp4 } from '../export/ways';
 import { canvasesIn } from './pictures';
 import { remake } from './remake';
-import { breathe, Cancelled, within } from '../stop';
+import { breathe, Cancelled, lit, within } from '../stop';
 
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 const jpeg = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('image'))), 'image/jpeg', 0.95));
 
 /** One frame of a video as a picture in the library, upright and uncropped. */
 export async function grabStill(id: Id, t: number): Promise<Asset> {
+  return importFile(await lit(() => still(id, t)), `${assetOf(id)!.name} ${t.toFixed(1)}s.jpg`);
+}
+async function still(id: Id, t: number): Promise<Blob> {
   const a = assetOf(id)!, k = Math.min(1, 2160 / Math.min(a.w, a.h)), w = Math.round(a.w * k), h = Math.round(a.h * k);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -32,7 +35,7 @@ export async function grabStill(id: Id, t: number): Promise<Asset> {
     if (hdr) await ordinary(el, hdr, w, h, (from) => x.drawImage(from, 0, 0)); else x.drawImage(el, 0, 0, w, h);
     el.removeAttribute('src'); el.load();
   }
-  return importFile(await jpeg(c), `${a.name} ${t.toFixed(1)}s.jpg`);
+  return jpeg(c);
 }
 
 /** Plays `from`..`to` of a video backwards, sound included, as a new library file. */
@@ -41,10 +44,13 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
   const old = like.find((x) => !gone.includes(x.id)); // one whose file was lost is no use
   if (old) return old;
   const between: Blob[] = [];
-  try { return await twice(() => backwards(id, from, to, on, stop, between)); } finally { for (const b of between) void letGo(b); }
+  try {
+    const film = await twice(() => lit(() => backwards(id, from, to, on, stop, between), letGo));
+    return await importFile(film, `${assetOf(id)!.name} ⟲.${film.type.endsWith('mp4') ? 'mp4' : 'webm'}`, { rev: { of: id, from, to } });
+  } finally { for (const b of between) void letGo(b); }
 }
 /** `between` gets the files that are only needed on the way. */
-async function backwards(id: Id, from: number, to: number, on: (done: number) => void, stop: AbortSignal, between: Blob[]): Promise<Asset> {
+async function backwards(id: Id, from: number, to: number, on: (done: number) => void, stop: AbortSignal, between: Blob[]): Promise<Blob> {
   const check = () => { if (stop.aborted) throw new Cancelled(); };
   const a = assetOf(id)!, k = Math.min(1, 1080 / Math.min(a.w, a.h)), w = even(a.w * k), h = even(a.h * k), fps = clamp(a.fps ?? 30, 12, 60);
   const bitrate = bitrateFor(w, h, fps, 'high'), way = await bestWay(w, h, fps, bitrate);
@@ -101,7 +107,7 @@ async function backwards(id: Id, from: number, to: number, on: (done: number) =>
     }
     await within(60000, out.finalize(), 'the video encoder');
   } catch (e) { void within(3000, out.cancel()).catch(() => {}).then(() => sink?.drop()); throw e; }
-  return importFile(sink ? await sink.blob(type) : new Blob([buffer!.buffer!], { type }), `${a.name} ⟲.${mp4 ? 'mp4' : 'webm'}`, { rev: { of: id, from, to } });
+  return sink ? sink.blob(type) : new Blob([buffer!.buffer!], { type });
 }
 
 export interface Recording {
