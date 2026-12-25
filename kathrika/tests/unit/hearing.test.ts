@@ -140,6 +140,10 @@ describe('what is left out under the clips, or heard twice', () => {
     const p = O.addAudio(O.insertMain(newProject(), [newMedia('talk', 10)], 0), newAudio('mine', 'AUD-20261224-WA0003', 0, 10, { vol: 0.6 })), run = (only?: string[]) => hearProject(p, writer() as unknown as Listener, false, () => {}, new AbortController().signal, only), who = (f: { cues: { text: string }[] }) => [...new Set(f.cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))];
     const one = await run(), more = await run(one.left.map((i) => i.id));
     expect([who(one), one.left.map((i) => i.name), who(more), more.left]).toEqual([['said'], ['AUD-20261224-WA0003'], ['sung'], []]); // the rest is not listened to again
+    // for minutes nobody sings in a song. The odd word that a model hears in the music then does not stand between the captions that are there, or cut them short
+    const sung = sounding(10, SUNG, [0, 2.2], [8, 10]).ch[0], music = sounding(10, NOISE, [4.4, 4.7], [6, 6.4]).ch[0]; sound.set('mine', finish([sung.map((v, k) => v + music[k])], SR));
+    const q = one.cues.filter((c) => c.start > 4.8 || c.start < 2).reduce((q, c) => O.addLayer(q, newText(c.text, c.start, c.start < 2 ? 3.5 : c.end - c.start, { cap: true })), p), again = await hearProject(q, writer() as unknown as Listener, false, () => {}, new AbortController().signal, one.left.map((i) => i.id));
+    expect(again.cues.filter((c) => c.text === 'noise').map((c) => +c.start.toFixed(1))).toEqual([4.3]); expect(who(again)).toEqual(['sung', 'noise']);
   });
   it('is the softer one of two in a film of photos: the voice that tells something, and the song under it', async () => {
     sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('under', sounding(10, SAID, ...ALL));

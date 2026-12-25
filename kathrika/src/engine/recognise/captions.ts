@@ -3,7 +3,7 @@ import { loudest } from '../audio/match';
 import { ensurePcm } from '../audio/pcm';
 import { assetOf } from '../media/assets';
 import { kfValue, QUIET, srcTime, type AudioItem, type Id, type MediaItem, type Project } from '../model';
-import { filmEnd, toTheEnd } from '../captions';
+import { captionsOf, filmEnd, toTheEnd } from '../captions';
 import { Cancelled } from '../stop';
 import type { Cue } from '@/lib/cues';
 import { linesOf, pieces, to16k, type Word } from './hear';
@@ -109,8 +109,10 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     }
     said.push(words); lines += linesOf(words).length;
   }
-  // the odd word that was made of a noise does not cut into what somebody else says at that moment. In a dissolve, though, it may well be the first one of the next clip
-  const main = new Set<Speaker>(p.main), gone = new Set(odd.flatMap((o) => o.l.filter((w) => talk.some((x) => x.j.i !== o.i && !(main.has(x.j.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
+  // the odd word that was made of a noise does not cut into what somebody else says at that moment. In a dissolve, though, it may well be the first one of the next clip.
+  // Where only some are listened to, the captions that are there tell when somebody talks: a song has minutes in which nobody sings
+  const main = new Set<Speaker>(p.main), there = only ? captionsOf(p) : [], gone = new Set(odd.flatMap((o) => o.l.filter((w) => there.some((c) => w.from >= c.start && w.from < c.start + c.dur)
+    || talk.some((x) => x.j.i !== o.i && !(main.has(x.j.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
   const cues = toTheEnd(said.flatMap((l) => linesOf(l.filter((w) => !gone.has(w)))), p).sort((x, y) => x.start - y.start);
   // where two speak at once, each line makes way for the next
   return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: sum, left };
