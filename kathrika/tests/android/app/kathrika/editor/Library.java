@@ -129,6 +129,8 @@ public class Library {
         is("and when nothing opens at all, the page hears so at once", shut.page.heard(), "no files");
         for (String kind : new String[] { "image/heic", "image/HEIF", "image/x-adobe-dng", "image/tiff" }) is("a photo that the page cannot show: " + kind, Shown.strange(kind), true);
         for (String kind : new String[] { "image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "video/mp4", "video/quicktime", "application/octet-stream", "", null }) is("left as it is: " + kind, Shown.strange(kind), false);
+        for (String kind : new String[] { null, "", "image/*", "*/*", "application/octet-stream" }) is("nobody has said what it is, so it is tried: " + kind, Shown.unsaid(kind), true);
+        for (String kind : new String[] { "image/jpeg", "image/heic", "video/mp4", "audio/mpeg" }) is("that says what it is: " + kind, Shown.unsaid(kind), false);
     }
 
     public static void main(String[] a) {

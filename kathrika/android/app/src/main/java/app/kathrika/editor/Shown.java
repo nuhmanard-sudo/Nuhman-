@@ -39,6 +39,14 @@ final class Shown {
         return kind.startsWith("image/") && !BY_THE_PAGE.contains(kind);
     }
 
+    /**
+     * Whether nobody has said what it is. Some apps do not tell, and Android itself waits only three seconds for whoever has the file: on a phone that is busy it then says
+     * nothing, whatever the photo is.
+     */
+    static boolean unsaid(String type) {
+        return type == null || type.isEmpty() || type.equals("image/*") || type.equals("*/*") || type.equals("application/octet-stream");
+    }
+
     /** A photo with at most so many points on its longer side, the right way up. From Android 9 on. It is not in PhotosPlugin: Capacitor looks at every method of a plugin at the start, and Android 8 does not know this decoder. */
     @RequiresApi(Build.VERSION_CODES.P)
     static Bitmap picture(ContentResolver phone, Uri photo, int most) throws IOException {
@@ -50,11 +58,18 @@ final class Shown {
         });
     }
 
-    /** Such a photo as a JPEG file, or null for everything that the page can show by itself. Android 8 cannot read them either. */
+    /** Such a photo as a JPEG file, or null for everything that the page can show by itself, and for what is no photo. Android 8 cannot read them either. */
     static Uri jpeg(Context context, Uri photo) throws IOException {
         ContentResolver phone = context.getContentResolver();
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !strange(phone.getType(photo))) return null;
-        Bitmap picture = picture(phone, photo, MOST);
+        String type = phone.getType(photo);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !strange(type) && !unsaid(type)) return null;
+        Bitmap picture;
+        try {
+            picture = picture(phone, photo, MOST);
+        } catch (IOException e) {
+            if (strange(type)) throw e;
+            return null; // it was none, then
+        }
         // where shared files lie: KathrikaPlugin clears that folder after an hour, and the page has its own copy long before
         File folder = new File(context.getCacheDir(), "kathrika/shared/" + UUID.randomUUID());
         if (last != null) { // the page takes one after the other, and has read this one before it asks for the next
