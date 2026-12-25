@@ -34,7 +34,7 @@ export function mended(w: Written, list: Captions): Written {
   if (!list.length && w.aside) return { ...w, text: both(w), aside: undefined, timed: w.timed && `${w.timed}\n${w.aside}` };
   if (w.timed) { const now = bare(w, list); return now.text === w.timed ? w : now; }
   const by = w.by ?? [], l = linesOf(w.text), rows = rowsOf(list), says = new Set(idsOf(rows)), joined = new Set(list.flatMap((c) => (says.has(c.id) ? c.has ?? [] : [])).filter((id) => !says.has(id))), there = new Set([...says, ...joined]), mine = new Set(by), words = (s = '') => s.trim().split(/\s+/);
-  if (!by.some((id) => there.has(id))) return w;
+  if (!by.some((id) => says.has(id))) return w;
   // this is kept: asked once more, by the pencil or by Clear, a line that has come back would count as one that is there, and so would both parts of a caption that was cut in two
   const off = (of: Id[]) => of.filter((id) => !there.has(id)), most = (of: Id[]) => off(of).length * 2 > of.filter((id) => !joined.has(id)).length;
   const still = (w.gone ?? []).filter(most), known = new Set(still.flat()), rest = by.filter((id) => !known.has(id)), gone = still.length || most(rest) ? [...still, off(rest)] : [], back = new Set<Id>();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { captionsOf, countWords, joinLines, lineAfter, lookAlike, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
 import { duration, newAudio, newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
-import { addAudio, addLayer, insertMain } from '@/engine/ops';
+import { addAudio, addLayer, copyOut, duplicate, insertMain, pasteIn, split } from '@/engine/ops';
 
 const with3 = (): Project => [['one two three four', 1, 4], ['അഞ്ച് ആറ്', 5, 2], ['um', 8, 1]].reduce((p, [text, start, dur], n) => addLayer(p, newText(text as string, start as number, dur as number, { id: `t${n}`, cap: true })), newProject());
 const lines = (p: Project) => captionsOf(p).map((l) => [l.text, +l.start.toFixed(2), +l.dur.toFixed(2)]);
@@ -31,6 +31,12 @@ describe('caption lines', () => {
     expect(captionsOf(q)[0].marks).toEqual([{ a: 5, b: 6, c: '#00ff00' }]);
     // it knows which ones are in it. A new line after it does not, nor do the two that it is cut into: each has only a part
     expect([captionsOf(q)[0].has, captionsOf(joinLines(q, 't0', 't2'))[0].has, captionsOf(joinLines(joinLines(p, 't1', 't2'), 't0', 't1'))[0].has, captionsOf(lineAfter(q, 't0')!.p)[1].has, ...captionsOf(splitLine(q, 't0', 7)!.p).map((l) => l.has)]).toEqual([['t1'], ['t1', 't2'], ['t1', 't2'], undefined, undefined, undefined, undefined]);
+  });
+  it('that were joined are in one of them only, whatever is copied: a copy says their words, but they did not go there', () => {
+    const q = joinLines(with3(), 't0', 't1'), has = (p: Project) => captionsOf(p).map((l) => [l.text, l.has]).sort(), joined = 'one two three four അഞ്ച് ആറ്';
+    const twice = [['um', undefined], [joined, ['t1']], [joined, undefined]].sort();
+    for (const p of [duplicate(q, 't0')!.p, pasteIn(q, copyOut(q, ['t0']), 9).p, split(q, 't0', 3)!.p]) expect(captionsOf(p).map((l) => [l.text, l.id === 't0' ? l.has : l.has ?? 'none'])).toEqual(expect.arrayContaining([[joined, ['t1']], [joined, 'none']]));
+    expect(has(duplicate(q, 't0')!.p)).toEqual(twice); expect(has(split(q, 't0', 3)!.p)).toEqual(twice);
   });
   it('make room for a text that stands between them', () => {
     const p = addLayer(with3(), newText('between', 7.1, 0.5, { id: 'b' })), q = joinLines(p, 't1', 't2'), at = (id: string) => q.layers.find((l) => l.id === id)!;

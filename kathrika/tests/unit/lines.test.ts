@@ -35,6 +35,8 @@ class Panel {
   /** Cut in two after so many words. */
   split(k: number, n = 1) { const w = this.list[k].text.split(/\s+/); return this.edit(this.list.toSpliced(k, 1, { ...this.list[k], has: undefined, text: w.slice(0, n).join(' ') }, cap(w.slice(n).join(' ')))); }
   join(k: number) { const [a, b] = this.list.slice(k); return this.edit(this.list.toSpliced(k, 2, { ...a, has: [...(a.has ?? []), b.id, ...(b.has ?? [])], text: `${a.text} ${b.text}` })); }
+  /** Another one after it that says the same. */
+  copy(k: number) { return this.edit(this.list.toSpliced(k + 1, 0, { ...this.list[k], id: `t${++ids}`, has: undefined })); }
   /** A line break after so many words. */
   enter(k: number, n: number) { const w = this.list[k].text.split(/\s+/); return this.mend(k, `${w.slice(0, n).join(' ')}\n${w.slice(n).join(' ')}`); }
 }
@@ -94,6 +96,13 @@ describe('what was written comes back', () => {
     const other = () => p.type('ente veedu', 'ninte la la', 'la la', ...song.slice(4)).tap().mend(1, 'ninte oru la la');
     expect(lines(other().join(0).drop(1, 2, 3, 4).pencil())).toEqual(['ente veedu ninte oru la la', 'la la', ...song.slice(4)]);
     expect(lines(other().mend(0, 'ente veedu ninte oru la la').drop(1, 2, 3, 4, 5).pencil())).toEqual(['ente veedu ninte oru la la', 'ninte la la', 'la la', ...song.slice(4)]);
+  });
+  it('when all that is left was put in between or copied, also where one of the lines was joined to it', () => {
+    let p = new Panel().type(...SONG).tap().add(1, 'la la').join(1).drop(0, 2, 3, 4, 5, 6, 7); expect(said(p.list)).toEqual([`la la ${SONG[1]}`]);
+    expect(lines(p.pencil())).toEqual(said(p.list)); expect(lines(p.back().open().clear())).toEqual(SONG);
+    p = new Panel().type(...SONG).tap().join(0).copy(0).mend(1, 'la la').drop(0, 2, 3, 4, 5, 6, 7); expect(said(p.list)).toEqual(['la la']); expect(lines(p.clear())).toEqual(SONG);
+    // the joined one was taken away, and what is there is a copy of it
+    p = new Panel().type(...SONG).tap().join(0).copy(0).drop(0, 2, 3, 4, 5, 6, 7); expect(lines(p.clear())).toEqual(SONG);
   });
   it('once, with a line break between two that were joined, by the button or by hand', () => {
     const p = new Panel().type(...SONG).tap(), q = new Panel(); for (const k of [0, 1, 2, 3]) p.join(k).enter(k, 3);

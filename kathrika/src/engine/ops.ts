@@ -206,14 +206,15 @@ function longest(i: AnyItem): number {
   return c ? i.dur + (all - i.in - srcSpan(i)) / rampAt(c, 1) : (all - i.in) / i.speed;
 }
 
+/** A copy of an item, or another part of it, under a name of its own. The captions that were joined to the first one are in that one: a copy says their words, but it is not where they went. */
+const anew = <T extends AnyItem>(i: T): T => ({ ...i, id: idFrom(i.id), ...('has' in i && { has: undefined }) });
 /** Cuts an item in two at time `t`. Null when the cut would leave a sliver. */
 export function split(p: Project, id: Id, t: number): { p: Project; right: Id } | null {
   const f = find(p, id);
   if (!f) return null;
   const { item } = f, at = t - item.start;
   if (at < MIN_DUR || at > item.dur - MIN_DUR) return null;
-  const right = idFrom(item.id);
-  const a = { ...item, dur: at } as AnyItem, b = { ...item, id: right, start: item.start + at, dur: item.dur - at } as AnyItem;
+  const a = { ...item, dur: at } as AnyItem, b = { ...anew(item), start: item.start + at, dur: item.dur - at } as AnyItem, right = b.id;
   if ('kf' in item && item.kf) { const [x, y] = splitKeys(item.kf, at, (k) => restValue(item, k)); (a as MediaItem).kf = x; (b as MediaItem).kf = y; }
   if ('anim' in item && item.anim) { (a as MediaItem).anim = { ...item.anim, out: undefined }; (b as MediaItem).anim = { ...item.anim, in: undefined }; }
   if (item.kind === 'media' || item.kind === 'audio') {
@@ -416,7 +417,7 @@ export function copyOut(p: Project, ids: Id[]): Copied {
 export function pasteIn(p: Project, c: Copied, t: number, index = insertIndex(p, t)): { p: Project; ids: Id[] } {
   const ids: Id[] = [], groups = new Map<Id, Id>();
   const re = <T extends AnyItem>(i: T): T => {
-    const n = { ...structuredClone(i), id: idFrom(i.id) };
+    const n = anew(structuredClone(i));
     if (i.group) { if (!groups.has(i.group)) groups.set(i.group, uid('g')); n.group = groups.get(i.group); }
     ids.push(n.id);
     return n;
@@ -580,7 +581,7 @@ export function toggleMarker(p: Project, t: number, c = MARKER_COLORS[0]): Proje
 export function duplicate(p: Project, id: Id, over = false): { p: Project; id: Id } | null {
   const f = find(p, id);
   if (!f) return null;
-  const c = { ...structuredClone(f.item), id: idFrom(id), group: undefined } as AnyItem;
+  const c = { ...anew(structuredClone(f.item)), group: undefined } as AnyItem;
   if (f.where === 'main') { delete (c as MediaItem).trans; return { p: settle(p, put(p, f, f.item, c)), id: c.id }; }
   c.start = over ? f.item.start : behind(p, f.item.start + f.item.dur, f.item.dur);
   return { p: f.where === 'audio' ? addAudio(p, c as AudioItem) : addLayer(p, c.start < f.item.start + f.item.dur - EPS ? aside(c as LayerItem) : (c as LayerItem)), id: c.id };
