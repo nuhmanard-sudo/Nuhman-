@@ -139,7 +139,7 @@ nambiar നമ്പ്യാർ|operating ഓപ്പറേറ്റിംഗ�
 excise എക്സൈസ്|folklore ഫോക്ലോർ|banner ബാനർ|persian പേർഷ്യൻ|novels നോവൽസ്|scanner സ്കാനർ|router റൂട്ടർ|cable കേബിൾ|trolley ട്രോളി|cashier കാഷ്യർ|bill ബിൽ
 installation ഇൻസ്റ്റലേഷൻ|repair റിപ്പയർ|spare സ്പെയർ|textile ടെക്സ്റ്റൈൽ|boutique ബുട്ടീക്ക്|homeo ഹോമിയോ|nursery നഴ്സറി|playschool പ്ലേസ്കൂൾ|canteen കാന്റീൻ
 auditorium ഓഡിറ്റോറിയം|convention കൺവെൻഷൻ|orchestra ഓർക്കസ്ട്ര|anchor ആങ്കർ|costume കോസ്റ്റ്യൂം|platinum പ്ലാറ്റിനം|bracelet ബ്രേസ്ലെറ്റ്|earring ഇയർറിംഗ്|chappal ചപ്പൽ
-sandals സാൻഡൽസ്|cosmetics കോസ്മെറ്റിക്സ്|image ഇമേജ്|am ആം|turn ടേൺ|rule റൂൾ|goa ഗോവ
+sandals സാൻഡൽസ്|cosmetics കോസ്മെറ്റിക്സ്|image ഇമേജ്|am ആം|turn ടേൺ|rule റൂൾ|goa ഗോവ|audi ഓഡി|gail ഗെയിൽ
 `;
 /** Malayalam words that would be read as others in the way they are mostly typed: "kasu" as കേസ്. */
 const own = `nanni നന്ദി|sheri ശരി|seri ശരി|evde എവിടെ|ivde ഇവിടെ|avde അവിടെ|njn ഞാൻ|kunje കുഞ്ഞേ|kasu കാശ്|kurachu കുറച്ച്|pettu പെട്ടു|edi എടീ|podi പോടീ|vadi വാടീ|evdey എവിടെ

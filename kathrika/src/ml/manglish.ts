@@ -455,10 +455,10 @@ const GOES_ON = /^(?:[\p{Script=Latin}\p{M}\p{N}@_]|\+(?![a-z])|['’][a-z])/iu;
 const IN_NAME = /(?:(?:@|www\.|https?:)\S*|[_\p{Script=Latin}])$/iu;
 /** Short forms that have a vowel. */
 const SHORT = /^(?:mob|tel|nos|etc|govt|dept|approx)$/;
-/** Short forms in capitals that spell a word as well (IT: ഇത്). In a title in capitals only this list tells them from one. */
-const FORMS = /^(?:A[DIRV]|AAP|AIR|AMC|ANC|ASI|CA[AT]?|CI[AD]|COD|DA|DIY|ED|ENT|ESI|EV|FIR|GAIL|GATE|GRE|ICC|ICT|IIT|INC|IPO|IS[IOT]|IT[CI]?|IV|KAS|MES|NIT|NOC|ODI|O[PT]|PAC|PUC|SIP|TA|TET|UHD|UP|UPA|VAT|VIT|WHO)$/;
+/** Short forms in capitals that spell a word as well (CAA: ചായ, SIT: സീറ്റ്). In a title in capitals only this list tells them from one. AIR and CAT are words where one follows (AIR INDIA, but NEET AIR 45). */
+const FORMS = /^(?:AAP|ACCA|ADM|AED|AM[CU]|ANC|ASI|BEO|CA[AG]|CCU|CET|CGI|CI[AD]|CITU|COD|COO|CUET|DDE|DIY|DOP|EAM|ECI|ENT|ESI|FIR|GRE|IC[CT]|ICICI|IGI|IIT|INC|IPO|IS[IOST]|IT[CIR]|KA[ST]|MES|MGNREGA|MIT|NAAC|NICU|NIT|NOC|ODI|OEC|PAC|POV|PUC|SAARC|SAT|SI[PT]|SO[PS]|TET|TTE|UHD|UPA?|UTI|VAT|VIT|WHO|(?:AIR|CAT)(?!\s[A-Za-z]{2}))\b/;
 /** Words of two letters that are read in a title in capitals. Any other two are somebody's initials there (EP JAYARAJAN), and so are A and M without "I" (AM ARIFF). */
-const LITTLE = /^(?:D[AI]|GO|H[AO]|IF|N[IO]|OR|PO|SO|VA|Y[AO])$/, I_AM = /(?:^|[^A-Za-z])[Iഐ]\s+$/;
+const LITTLE = /^(?:GO|H[AO]|IF|N[IO]|OR|PO|SO|VA|Y[AO])$/, I_AM = /(?:^|[^A-Za-z])[Iഐ]\s+$/;
 /**
  * Whether a word in capitals is `read` letter by letter. One of two or three letters mostly is (LED, 10 AM). But where the next word is in capitals too, it is part of a whole title in them,
  * and an ordinary word (ORU NALLA DIVASAM) like the longer ones; and some are said as a word wherever they stand (NEW).
@@ -466,7 +466,7 @@ const LITTLE = /^(?:D[AI]|GO|H[AO]|IF|N[IO]|OR|PO|SO|VA|Y[AO])$/, I_AM = /(?:^|[
 function inLetters(w: string, before: string, after: string, read: (w: string) => string | undefined): boolean {
   const letters = spelt(w);
   const loan = LOANS.get(w.toLowerCase());
-  return FORMS.test(w) || read(w) === letters || (w.length < 3 && (w === 'AM' ? !I_AM.test(before) : !loan && !LITTLE.test(w))) || (w.length < 4 && !/^\s[A-Z]{2}/.test(after) && (loan ?? letters) === letters);
+  return FORMS.test(w + after) || read(w) === letters || (w.length < 3 && (w === 'AM' ? !I_AM.test(before) : !loan && !LITTLE.test(w))) || (w.length < 4 && !/^\s[A-Z]{2}/.test(after) && (loan ?? letters) === letters);
 }
 
 /**
