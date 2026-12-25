@@ -1,11 +1,12 @@
 // What Safari's engine makes of the words of the editor. BROWSER=webkit: Playwright's engine on this Mac, BROWSER=iphone: Safari on a simulated iPhone, BROWSER=chromium: for comparison.
 // The pictures are written into the log, because the log can be read everywhere.
 import { chromium, root, serve } from '../../kathrika/tests/e2e/lib.mjs';
-import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 const which = process.env.BROWSER ?? 'webkit', page = root + 'tests/e2e/zz-safari', t0 = Date.now(), log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)} s]`, ...a);
+cpSync(new URL('over', import.meta.url), root, { recursive: true }); // what is to be tried, over the editor's own files
 copyFileSync(new URL('page.js', import.meta.url), page + '.js'); writeFileSync(page + '.html', '<!DOCTYPE html><meta charset="utf-8"><base href="/"><title>words</title><script type="module" src="/tests/e2e/zz-safari.js"></script>');
 let over; const done = new Promise((ok) => { over = ok; });
 const home = createServer((q, r) => { const l = []; q.on('data', (d) => l.push(d)).on('end', () => {
