@@ -325,7 +325,7 @@ export function looksLikeLegacyText(text: string, list?: Weights | null): boolea
   text = text.replace(ASIDE, (w) => w.slice(1, -1)).replace(LINK, '');
   let sum = 0, marks = 0, words = 0;
   for (const word of text.split(/\s+/)) {
-    if (!LETTER.test(word) || /^\W*(?:then?|hey)\W*$/.test(word)) continue; // വേല, വേലി and വല്യ, but far more often English
+    if (!LETTER.test(word) || SHORT.test(word)) continue; // വേല, വേലി and വല്യ, but far more often English
     words++;
     marks += marksIn(word);
     if (list) sum += speaks(word, list);
@@ -335,7 +335,7 @@ export function looksLikeLegacyText(text: string, list?: Weights | null): boolea
 type Weights = Pick<MalayalamModel, 'words' | 'odd'>;
 const LETTER = /[A-Za-z\u00C0-\u00FE]/;
 /** Links, addresses, names with an @, tags and "10th" are never code, and neither is an [English aside]. Each part begins where a word does: looked for at every letter of a long text without blanks, they would keep the phone busy for minutes. Before a slash only what web addresses really end in counts: "B.Sc/M.Sc" has a dot and a slash in the code as well. */
-const LINK = /(?:https?:\/\/|www\.)\S+|(?<![^\s@])[^\s@]+@[^\s@.]+\.\S+|(?<!\S)[@#]\w[\w.]*|(?<![\w-]|[\w-]\.)[\w-]+(?:\.[\w-]+)*(?:\.(?:com|org|net|in)(?![\w\u00A1-\u00FE[\]\\^_`{|}])|\.(?:be|ly|me|gl|gle|co|io|app|page|link|info|gov|edu|tv|ee|watch|it|to|at|us|gg|gy|gd|ai|xyz|shop|store|online|site|live|bio|dev)\/)\S*|\b\d+th\b/gi;
+const LINK = /(?:https?:\/\/|www\.)\S+|(?<![^\s@])[^\s@]+@[^\s@.]+\.\S+|(?<!\S)[@#]\w[\w.]*|(?<![\w-]|[\w-]\.)[\w-]+(?:\.[\w-]+)*(?:\.(?:com|org|net|in)(?![\w\u00A1-\u00FE[\]\\^_`{|}])|\.(?:be|ly|me|gl|gle|co|io|app|page|link|info|gov|edu|tv|ee|watch|it|to|at|us|gg|gy|gd|ai|xyz|shop|store|online|site|live|bio|dev)\/)\S*|\b\d+th(?![\w\u00A1-\u00FE[\]\\^`{|}])/gi;
 const ASIDE = /(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])/g;
 const marksIn = (word: string) => (word.match(/[\u00A1-\u00AC\u00AE-\u00BF[\]\\^_`{]/g) ?? []).length + (/^[^a-z\u00C0-\u00FE]*[a-z\u00C0-\u00FE][^A-Z]*[A-Z]/.test(word) ? 1 : 0);
 /** What no word of code is like: a sign that is typed before its letter has none after it ("this", "at"), one that is typed after it has none before it ("new"), or a vowel has a second one ("An"). Of three English words two are. */
@@ -356,13 +356,18 @@ const plain = (word: string) => !/[\u00A1-\u00FE[\]\\^_`{|}]|[a-z][A-Z]/.test(wo
 /** English words of which the weight knows too little, because they are so short. The first ones spell nothing in Malayalam, the others do: those are English beside another English word. */
 const LITTLE = /^\W*(?:adv|and|bank|by|can|case|date|day|end|even|have|how|join|key|love|low|name|no|now|on|only|sale|same|say|than|them|these|they|time|use)\W*$/i;
 const BESIDE = /^\W*(?:a|am|an|be|do|he|i|if|in|new|so|the|then|up|[a-z]\.)\W*$/i;
+/** `what` with nothing but marks around it. A sign that is a letter in the code is no mark: Km\§Ä is ഗാനങ്ങൾ, not Km. */
+const MARKS = '[^\\w\\u00A1-\\u00FE[\\]\\\\^`{|}]*', only = (what: string, how = '') => new RegExp(`^${MARKS}(?:${what})${MARKS}$`, how);
+const SHORT = only('then?|hey');
 /** An amount with its unit: 4K, 3D, 5G, 1080p, 10km. The unit may stand by itself behind its number. F is not one of them: behind a number it is എ. */
-const AMOUNT = /^\W*\d[\d.,]*(?:[dgkp]|km|cm|hr|am|hp)\W*$/i, UNIT = /^(?:km|cm|hr|am|hp)\W*$/i;
+const AMOUNT = only('\\d[\\d.,]*(?:[dgkp]|km|cm|hr|am|hp|kwh?)', 'i'), UNIT = only('km|cm|hr|am|hp|kwh?', 'i');
+/** A grade or a blood group (A+, B+ve), a size, a team or a model (A4, U19, T20, S24), degrees (40°C), a size or a time with a cross (24×7), and No.5. C, F and H before a number are ഇ, എ and ഒ. */
+const GRADE = only('(?:AB?|[BCDO])[+-](?:ve)?|[ABDEGI-Z]-?\\d{1,4}\\+?|(?:\\d[\\d.]*)?°[CF]?|\\d[\\d.]*(?:×\\d[\\d.]*)+|No[.:]\\d+');
 /** ഇ, എ, ഏ and ഒ are one letter in the code as well. Before a word of the code such an initial belongs to a Malayalam name, also behind an English word: "Music: A. R. Rahman". */
-const INITIAL = /^\W*[cfgh]\.\W*$/i;
+const INITIAL = only('[cfgh]\\.', 'i');
 /** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are. */
 export function readLegacyText(text: string, list: Weights): string {
-  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w, i) => (w.search(ASIDE) === 0 && w.split(/\s+/).reduce((n, x) => n + speaks(x, list), 0) < ENOUGH) || w.search(LINK) >= 0 || (plain(w) && LITTLE.test(w)) || AMOUNT.test(w) || (UNIT.test(w) && /\d$/.test(parts[i - 2] ?? '')) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
+  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w, i) => (w.search(ASIDE) === 0 && w.split(/\s+/).reduce((n, x) => n + speaks(x, list), 0) < ENOUGH) || w.search(LINK) >= 0 || (plain(w) && LITTLE.test(w)) || AMOUNT.test(w) || GRADE.test(w) || (UNIT.test(w) && /\d$/.test(parts[i - 2] ?? '')) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
   const words = parts.map((w, i) => i).filter((i) => LETTER.test(parts[i]));
   for (const l of [words, [...words].reverse()]) l.forEach((i, k) => {
     const named = INITIAL.test(parts[i]) && LETTER.test(parts[i + 2] ?? '') && !stays[i + 2];

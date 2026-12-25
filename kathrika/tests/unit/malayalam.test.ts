@@ -146,13 +146,18 @@ describe('detecting pasted FML code', () => {
       // short forms with dots and a slash, and links that have no other sign than their ending
       ['tbmKyX: _n.Fkv.kn/Fw.Fkv.kn', 'യോഗ്യത: ബി.എസ്.സി/എം.എസ്.സി'], ['thKX 100 In.ao/aWn¡qÀ', 'വേഗത 100 കി.മീ/മണിക്കൂർ'], ['sI.inÂ] ]mSp¶p', 'കെ.ശിൽപ പാടുന്നു'], ['Fsâ t]Pv linktr.ee/anu_vlogs', 'എന്റെ പേജ് linktr.ee/anu_vlogs'],
       // an amount keeps its unit
-      ['kvIqfnÂ \\n¶v 5 km Zqcw, 3km AIse', 'സ്കൂളിൽ നിന്ന് 5 km ദൂരം, 3km അകലെ'], ['AXnthK 5G tkh\\w', 'അതിവേഗ 5G സേവനം'], [']pXnb 4K Snhn (3D)', 'പുതിയ 4K ടിവി (3D)'], ['\\ofw 10 cm am{Xw', 'നീളം 10 cm മാത്രം'], ['cmhnse 10 am apXÂ', 'രാവിലെ 10 am മുതൽ'], ['Fsâ hoUntbm 1080p, 10k BfpIÄ, 5 Km', 'എന്റെ വീഡിയോ 1080p, 10k ആളുകൾ, 5 Km'],
+      ['kvIqfnÂ \\n¶v 5 km Zqcw, 3km AIse', 'സ്കൂളിൽ നിന്ന് 5 km ദൂരം, 3km അകലെ'], ['AXnthK 5G tkh\\w', 'അതിവേഗ 5G സേവനം'], [']pXnb 4K Snhn (3D)', 'പുതിയ 4K ടിവി (3D)'], ['\\ofw 10 cm am{Xw', 'നീളം 10 cm മാത്രം'], ['cmhnse 10 am apXÂ', 'രാവിലെ 10 am മുതൽ'], ['Fsâ hoUntbm 1080p, 10k BfpIÄ, 5 Km', 'എന്റെ വീഡിയോ 1080p, 10k ആളുകൾ, 5 Km'], ['tkmfmÀ 5 kW', 'സോളാർ 5 kW'], ['Fsâ hoSv “4K” 5 km… 10k😀 (3D)', 'എന്റെ വീട് “4K” 5 km… 10k😀 (3D)'],
+      // but only what is one: the code's own signs are no marks
+      ['XSn Ipdbv¡m³ 5 amÀ¤§Ä', 'തടി കുറയ്ക്കാൻ 5 മാർഗ്ഗങ്ങൾ'], ['at\\mlcamb 10 Km\\§Ä', 'മനോഹരമായ 10 ഗാനങ്ങൾ'], ['B¸nÄ 120\nam§ 80\nap´ncn 100', 'ആപ്പിൾ 120\nമാങ്ങ 80\nമുന്തിരി 100'],
+      // grades, blood groups, sizes, teams, degrees
+      ['SSLC ^pÄ A+ t\\Snb Ip«nIÄ', 'SSLC ഫുൾ A+ നേടിയ കുട്ടികൾ'], ['B+ càw Bhiyapïv, O-ve, “AB+”', 'B+ രക്തം ആവശ്യമുണ്ട്, O-ve, “AB+”'], ['NqSv 40°C IS¶p', 'ചൂട് 40°C കടന്നു'], ['A4 t]¸À, hnäman³ B12, U-19 T20', 'A4 പേപ്പർ, വിറ്റാമിൻ B12, U-19 T20'], ['24×7 tkh\\w, No.5', '24×7 സേവനം, No.5'],
       // [ and ] are letters of the code
       ['CXn\\mbn [mcmfw cq] sNehmbn', 'ഇതിനായി ധാരാളം രൂപ ചെലവായി'],
     ]) { expect(looksLikeLegacyText(code, list), code).toBe(true); expect(readLegacyText(code, list)).toBe(ml); }
     // but no word of the code itself is taken for one of them
     const words = [...list.words.keys()].map((w) => toLegacyText(w)).filter((s) => !/[\u0D00-\u0D7F]/.test(s) && fromLegacyText(s) !== s);
     expect(words.length).toBeGreaterThan(40000); expect(words.filter((s) => readLegacyText(s, list) !== fromLegacyText(s))).toEqual([]);
+    for (const before of ['5 ', '5', '2026\n']) expect(words.filter((s) => readLegacyText(before + s, list) !== before + fromLegacyText(s)), before).toEqual([]); // no unit behind a number
     expect(words.filter((s) => readLegacyText(`Happy ${s}`, list) !== `Happy ${fromLegacyText(s)}`)).toEqual(['he', 'the', 'then']); // these are English there
   });
   test('leaves English, Manglish and other languages alone', () => {
