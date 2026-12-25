@@ -65,7 +65,7 @@ const sizeOf = (a: Asset) => { const k = Math.min(1, SHORT / Math.min(a.w, a.h))
 async function make(a: Asset): Promise<Blob> {
   const stop = new AbortController(), size = sizeOf(a);
   await settled(a.id); // until then its file can go away
-  let since = performance.now(), share = 0;
+  let since = performance.now(), share = 0; // where it has to begin once more, that has a time of its own
   const rest = async () => {
     for (let d = onDuty(); d || performance.now() - touched < 500; d = onDuty()) {
       if (d === 'stop' || !on || !assets.peek().has(a.id)) { stop.abort(); return; }
@@ -77,7 +77,7 @@ async function make(a: Asset): Promise<Blob> {
     if (spent > 10 && spent > 4 * share * a.dur) throw new Error('too slow'); // it would only make the phone hot
   };
   lightening.value = { id: a.id, share: 0 };
-  try { return await remake(await blobOf(a.id), { ...size, every: EVERY, asIs: true, rest }, (d) => { share = d; lightening.value = { id: a.id, share: d }; }, stop.signal); } finally { lightening.value = null; }
+  try { return await remake(await blobOf(a.id), { ...size, every: EVERY, asIs: true, rest }, (d) => { if (d < share) since = performance.now(); share = d; lightening.value = { id: a.id, share: d }; }, stop.signal); } finally { lightening.value = null; }
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined, todo: Id[] = [], busy = false;
