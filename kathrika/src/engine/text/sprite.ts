@@ -1,6 +1,7 @@
 /** Draws laid-out text into an atlas the compositor can move piece by piece. */
 import type { Mark, Paint, TextStyle } from '../model';
 import type { Layout, Unit } from './layout';
+import { beside, GREY, lay, putAway, sheet } from './sheet';
 
 /** Rectangle on the text block (project px, origin at the block's centre) and where its picture sits in the atlas. */
 export interface Cell {
@@ -126,12 +127,13 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     // A piece turns and grows around the middle of its letters, whatever whole pixels its picture fills. And browsers put letters on whole pixels, not all of them on the same ones:
     // here the first line stands on one from the start, so a title that grows does not jump whenever its picture is made anew
     const mx = g.x + g.w / 2, my = (g.y0 + g.y1) / 2, foot = h / 2 + (g.draws[0].y - my) * scale, off = Math.round(foot) - foot;
+    const set = (to: CanvasRenderingContext2D, x: number, y: number) => { to.translate(x + w / 2, y + h / 2 + off); to.scale(scale, scale); to.translate(-mx, -my); };
     const begin = (p: { x: number; y: number; w: number; h: number }) => {
       c.save();
       c.beginPath(); c.rect(p.x, p.y, p.w, p.h); c.clip();
-      c.translate(p.x + w / 2, p.y + h / 2 + off); c.scale(scale, scale); c.translate(-mx, -my);
+      set(c, p.x, p.y);
     };
-    const each = (f: (s: string, x: number, y: number, own?: string) => void, dx = 0, dy = 0) => { for (const d of g.draws) { c.font = d.font; c.direction = d.rtl ? 'rtl' : 'ltr'; f(d.s, d.x + dx, d.y + dy, d.c); } };
+    const each = (f: (s: string, x: number, y: number, own?: string) => void, dx = 0, dy = 0, to = c) => { for (const d of g.draws) { to.font = d.font; to.direction = d.rtl ? 'rtl' : 'ltr'; f(d.s, d.x + dx, d.y + dy, d.c); } };
     let k = 0;
     const cell: Cell = {
       cx: mx - L.w / 2, cy: my - L.h / 2, w: w / scale, h: h / scale,
@@ -141,24 +143,18 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       const p = row[k++];
       begin(p);
       const outer = strokes[0];
-      const silhouette = () => {
-        if (outer) { c.lineWidth = outer.w * 2 * L.px; each((s, x, y) => c.strokeText(s, x, y)); }
-        if (!st.hollow) each((s, x, y) => c.fillText(s, x, y));
+      /** The letters in one colour, and the light or shadow that they throw, as wide as each of `blurs`. */
+      const thrown = (colour: string, light: string, blurs: number[], dx = 0, dy = 0) => {
+        for (const how of [...(outer ? ['strokeText' as const] : []), ...(st.hollow ? [] : ['fillText' as const])]) {
+          const write = (to: CanvasRenderingContext2D) => { to.fillStyle = to.strokeStyle = colour; if (outer) to.lineWidth = outer.w * 2 * L.px; each((s, x, y) => to[how](s, x, y), 0, 0, to); };
+          const whole = beside() ? sheet(w, h, (to) => { to.textAlign = 'left'; to.lineJoin = to.lineCap = 'round'; set(to, 0, 0); write(to); }) : null;
+          c.shadowColor = light; c.shadowOffsetX = dx; c.shadowOffsetY = dy;
+          for (const b of blurs) { c.shadowBlur = b; if (!whole) write(c); else { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(whole, 0, 0, w, h, p.x, p.y, w, h); c.restore(); } }
+        }
+        c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetX = c.shadowOffsetY = 0;
       };
-      if (st.glow) {
-        c.fillStyle = c.strokeStyle = st.glow.c;
-        c.shadowColor = st.glow.c;
-        for (const m of [2, 1, 0.45]) { c.shadowBlur = st.glow.size * L.px * scale * m; silhouette(); }
-        c.shadowColor = 'transparent'; c.shadowBlur = 0;
-      }
-      if (st.shadow) {
-        c.shadowColor = st.shadow.c;
-        c.shadowBlur = st.shadow.blur * L.px * scale;
-        c.shadowOffsetX = st.shadow.x * L.px * scale; c.shadowOffsetY = st.shadow.y * L.px * scale;
-        c.fillStyle = c.strokeStyle = outer?.c ?? (st.fill.t === 'solid' ? st.fill.c : st.fill.c[0]);
-        silhouette();
-        c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetX = c.shadowOffsetY = 0;
-      }
+      if (st.glow) thrown(st.glow.c, st.glow.c, [2, 1, 0.45].map((m) => st.glow!.size * L.px * scale * m));
+      if (st.shadow) thrown(outer?.c ?? (st.fill.t === 'solid' ? st.fill.c : st.fill.c[0]), st.shadow.c, [st.shadow.blur * L.px * scale], st.shadow.x * L.px * scale, st.shadow.y * L.px * scale);
       if (st.extrude) {
         const a = (st.extrude.a * Math.PI) / 180, d = st.extrude.depth * L.px, n = Math.max(1, Math.min(40, Math.ceil(d * scale)));
         c.fillStyle = c.strokeStyle = st.extrude.c;
@@ -174,8 +170,14 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       c.restore();
       cell.under = uv(p, off);
     }
+    // several colours are laid over the letters: Safari gives them only to the first one when words are written in them
+    const over = (style: CanvasGradient) => lay(c, style, mx - w / scale, my - h / scale, (w * 2) / scale, (h * 2) / scale);
     const letters = (style: string | CanvasGradient, one = false) => {
-      each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
+      if (typeof style === 'string') each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
+      else {
+        c.fillStyle = GREY; each((s, x, y, own) => { if (!own) c.fillText(s, x, y); }); over(style);
+        each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });
+      }
       c.fillStyle = style;
       if (st.under) for (const line of new Set(g.draws.map((d) => d.line))) { // two columns can begin at the same height
         const l = L.lines[line], { x, w } = unit === 'all' ? l : g;
@@ -184,8 +186,9 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     };
     const p = row[k++];
     begin(p);
-    if (!st.hollow) letters(paint(c, st.fill, 0, 0, L.w, L.h));
-    else if (!strokes.length) { c.strokeStyle = paint(c, st.fill, 0, 0, L.w, L.h); c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y)); }
+    const style = paint(c, st.fill, 0, 0, L.w, L.h);
+    if (!st.hollow) letters(style);
+    else if (!strokes.length) { c.strokeStyle = typeof style === 'string' ? style : GREY; c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y)); if (typeof style !== 'string') over(style); }
     // words with a colour of their own are filled in, also between hollow ones
     if (st.hollow) each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });
     c.restore();
@@ -194,6 +197,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     return cell;
   });
 
+  putAway();
   if (curve) bend(cells, L.w, curve);
 
   const plates: Cell[] = plateRects.map((p, i) => {

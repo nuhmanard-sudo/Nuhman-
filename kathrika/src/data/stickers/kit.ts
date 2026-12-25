@@ -2,6 +2,7 @@
 import { hasRtl, leftward } from '@/engine/text/bidi';
 import { helpersOf, requestFont } from '@/engine/text/fonts';
 import { needsOf } from '@/engine/text/scripts';
+import { dyed } from '@/engine/text/sheet';
 import { pieces } from '@/ml/script';
 import type { StickerDef } from '../types';
 
@@ -189,12 +190,12 @@ export class Pen {
     let lw = o.line ? o.lw ?? 5 : 0, deep = o.deep ?? 0; const font = family(s, o.font ?? 'tnjoy'), L = lay(c, o.as?.trim() || s, { ...o, w: o.w - lw, h: o.h - lw - deep }, font), k = L.size; lw = min(lw, k * 27); deep = min(deep, k * 22);
     const H = (L.up + L.down + L.lead * (L.lines.length - 1)) * k, top = -(H + deep) / 2; if (o.as?.trim()) L.lines = [s];
     c.save(); c.translate((o.x ?? 0) - ((o.side ?? 0) * (L.w * k + lw)) / 2, o.y ?? 0); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.font = css(font, 100, s); c.direction = leftward(s) ? 'rtl' : 'ltr'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    let real = 0; const each = (how: 'fillText' | 'strokeText', dy: number) => L.lines.forEach((r, i) => { const m = c.measureText(r), a = m.actualBoundingBoxLeft, b = m.actualBoundingBoxRight; real = max(real, a + b); c[how](r, (a - b) / 2 + ((o.side ?? 0) * (L.w - a - b)) / 2, top / k + dy / k + L.up + i * L.lead); });
+    let real = 0; const each = (how: 'fillText' | 'strokeText', dy: number, to = c) => L.lines.forEach((r, i) => { const m = c.measureText(r), a = m.actualBoundingBoxLeft, b = m.actualBoundingBoxRight; real = max(real, a + b); to[how](r, (a - b) / 2 + ((o.side ?? 0) * (L.w - a - b)) / 2, top / k + dy / k + L.up + i * L.lead); });
     if (this.edge) { c.strokeStyle = c.fillStyle = this.tone; c.lineWidth = (lw + (this.edge * 2) / this.k) / k; for (let d = 0; d <= deep; d += 2) each('strokeText', d); each('fillText', 0); }
     else {
       const side = o.deepCol ?? o.line ?? INK; if (deep) { c.strokeStyle = c.fillStyle = side; c.lineWidth = lw / k; for (let d = deep; d > 0; d -= lw ? 1.2 : 0.8) each(lw ? 'strokeText' : 'fillText', d); }
       if (lw) { c.strokeStyle = o.line!; c.lineWidth = lw / k; each('strokeText', 0); }
-      const f = o.fill ?? '#fff'; c.fillStyle = typeof f === 'function' ? f(top / k, (top + H) / k, -L.w / 2, L.w / 2) : f; each('fillText', 0);
+      const f = o.fill ?? '#fff'; dyed(c, typeof f === 'function' ? f(top / k, (top + H) / k, -L.w / 2, L.w / 2) : f, [-L.w / 2 - 40, top / k - 40, L.w + 80, H / k + 80], (to) => each('fillText', 0, to));
     }
     c.restore(); return [(real * k + lw) / 2, (H + lw + deep) / 2];
   }
@@ -208,7 +209,7 @@ export class Pen {
       for (const l of list) l.x = x0 + n - l.x;
     } else for (const g of glyphs(s, true)) { const a = c.measureText(s.slice(0, n)).width, b = c.measureText(s.slice(0, (n += g.length))).width; if (g.trim()) list.push({ g, x: x0 + (a + b) / 2, w: b - a }); }
     c.translate(o.x ?? 0, (o.y ?? 0) - deep / 2); if (o.skew) c.transform(1, 0, o.skew, 1, 0, 0); c.scale(k, k); c.textBaseline = 'alphabetic'; const way = list.map((_, i) => move(i, list.length));
-    const each = (how: 'fillText' | 'strokeText', dy: number, paint?: (i: number) => Paint) => list.forEach((l, i) => { const [x, y, a = 0, z = 1] = way[i]; if (z <= 0) return; c.save(); c.translate(l.x + x / k, (y + dy) / k); if (a) c.rotate(a); c.scale(z, z); if (paint) c.fillStyle = paint(i); c[how](l.g, -l.w / 2, base); c.restore(); });
+    const each = (how: 'fillText' | 'strokeText', dy: number, paint?: (i: number) => Paint) => list.forEach((l, i) => { const [x, y, a = 0, z = 1] = way[i]; if (z <= 0) return; c.save(); c.translate(l.x + x / k, (y + dy) / k); if (a) c.rotate(a); c.scale(z, z); if (paint) dyed(c, paint(i), [-l.w / 2 - 40, -half - 40, l.w + 80, half * 2 + 80], (to) => to.fillText(l.g, -l.w / 2, base)); else c[how](l.g, -l.w / 2, base); c.restore(); });
     if (this.edge) { c.strokeStyle = this.tone; c.lineWidth = (lw + (this.edge * 2) / this.k) / k; for (let d = 0; d <= deep; d += 2) each('strokeText', d); }
     else {
       c.strokeStyle = c.fillStyle = o.deepCol ?? o.line ?? INK; c.lineWidth = lw / k; for (let d = deep; d > 0; d -= lw ? 1.2 : 0.8) each(lw ? 'strokeText' : 'fillText', d); if (lw) { c.strokeStyle = o.line!; each('strokeText', 0); }

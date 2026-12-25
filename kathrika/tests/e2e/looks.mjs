@@ -4,7 +4,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { check, chromium, finish, serve } from './lib.mjs';
+import { check, chromium, devices, finish, serve } from './lib.mjs';
 
 const FILE = fileURLToPath(new URL('../../src/trial/looks.json', import.meta.url));
 const s = await serve(['tests/e2e/looks.html']), browser = await chromium.launch(), page = await browser.newPage();
@@ -22,6 +22,19 @@ else {
   const { bad, gone } = await page.evaluate(([got, far, most]) => ({ bad: looks.measure(looks.want, got).filter(looks.tooFar(far, most)).map((x) => `${x.id}: ${x.why}`), gone: Object.keys(looks.want).filter((id) => id !== 'default' && !(id in got)) }), [got, 2, 8]);
   check(!bad.length, 'and looks as before', bad.slice(0, 30).join(' | '));
   check(!gone.length, 'none has gone', gone.slice(0, 30).join(' | '));
+}
+/** Safari on an iPhone is played here. It colours only the first letter of words that are written in several colours, and every letter throws a light of its own there: neither may be asked of it, and what it draws instead looks the same. */
+{
+  const phone = await browser.newPage({ userAgent: devices['iPhone 15'].userAgent }); phone.on('pageerror', (e) => check(false, 'the page of the iPhone runs without errors', e.message));
+  await phone.goto(`${s.url}/tests/e2e/looks.html`); await phone.waitForFunction(() => window.looks, null, { timeout: 60000 });
+  await phone.evaluate(() => {
+    const P = CanvasRenderingContext2D.prototype; window.asked = new Set();
+    for (const [how, style] of [['fillText', 'fillStyle'], ['strokeText', 'strokeStyle']]) { const real = P[how]; P[how] = function (...a) { if (typeof this[style] !== 'string') asked.add('several colours at once'); if (this.shadowBlur || this.shadowOffsetX || this.shadowOffsetY) asked.add('letters with a light'); real.apply(this, a); }; }
+  });
+  const own = {}, wordy = (id) => /^(words|title|sticker) /.test(id);
+  for (let i = 0; i < names.length; i += 20) if (names.slice(i, i + 20).some(wordy)) Object.assign(own, await phone.evaluate(([from, n]) => looks.draw(from, n), [i, 20]));
+  const { bad, asked } = await phone.evaluate((got) => ({ bad: looks.measure(looks.want, got).filter(looks.tooFar(2, 8)).map((x) => `${x.id}: ${x.why}`), asked: [...window.asked] }), own); await phone.close();
+  check(Object.keys(own).filter(wordy).length > 400 && !bad.length && !asked.length, 'words, titles and stickers look the same on an iPhone, which has to write them in another way', [...asked, ...bad].slice(0, 30).join(' | '));
 }
 /** What two stickers write that take their words apart: the pieces from left to right. */
 const said = await page.evaluate(async () => {
