@@ -117,7 +117,8 @@ export function cutInfo(m: MediaItem): { what: What; share: number } | undefined
 
 /* ------------------------------------------------------------------ helpers that do the work */
 
-const WAY = 'kathrika.cut.way', TOOK = 'kathrika.cut.took', WHO = 'the background removal';
+/** What was noted as `kathrika.cut.way` is not believed any more: versions before gave the chip up for good as soon as the phone had taken it away once. It is tried again. */
+const WAY = 'kathrika.cut.by', TOOK = 'kathrika.cut.took', WHO = 'the background removal';
 /** `usual`: the faster way on this phone, as far as that is known. `way`: the one that is taken now. `losses`: how often the phone took the chip away. */
 let usual: Way | null = null, way: Way | null = null, took: Record<string, number> = {}, losses = 0;
 try { usual = way = localStorage.getItem(WAY) as Way | null; took = JSON.parse(localStorage.getItem(TOOK) ?? '{}'); } catch { /* no storage here */ }

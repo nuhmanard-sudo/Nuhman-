@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const phone = vi.hoisted(() => ({ /** So many pictures get an answer from the chip, then it is silent. */ until: Infinity, /** The phone takes it away after so many milliseconds of silence. */ gone: Infinity, silent: Infinity, /** Which engine each picture went to. */ asked: [] as string[] }));
-const store = new Map<string, string>(), page = Object.assign(new EventTarget(), { baseURI: 'http://x/', hidden: false }), WAY = 'kathrika.cut.way';
+const store = new Map<string, string>(), page = Object.assign(new EventTarget(), { baseURI: 'http://x/', hidden: false }), WAY = 'kathrika.cut.by';
 vi.stubGlobal('document', page);
 vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
 vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
@@ -72,6 +72,10 @@ describe('the graphics chip', () => {
     expect(await film()).toBe('cpu, gpu'); expect(store.get(WAY)).toBe('gpu');
     expect(await film()).toBe('gpu');
     await start(); expect(await film()).toBe('gpu');
+  });
+  it('is tried once more where an earlier version had given it up', async () => {
+    store.set('kathrika.cut.way', 'cpu'); await start();
+    expect(await film()).toBe('cpu, gpu'); expect(store.get(WAY)).toBe('gpu');
   });
   it('gets the next film again when the phone took it away once', async () => {
     store.set(WAY, 'gpu'); await start();

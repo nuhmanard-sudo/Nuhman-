@@ -95,7 +95,7 @@ await page.close();
 /* ---- a graphics chip that hangs takes its helper with it: at the first trial, or on a phone where it used to work. The processor goes on */
 const hangs = async (knows, dead = false) => {
   const page = await open(([knows, dead]) => {
-    if (knows) localStorage.setItem('kathrika.cut.way', 'gpu');
+    if (knows) localStorage.setItem('kathrika.cut.by', 'gpu');
     const W = Worker, later = setTimeout.bind(window);
     window.asked = [];
     let made = 0;
@@ -107,7 +107,7 @@ const hangs = async (knows, dead = false) => {
   }, [knows, dead]);
   const r = await page.evaluate(async () => {
     const i = film({ what: 'thing' }, { dur: 0.5 }).main[0], c = await C.cutClip(i, quiet);
-    return { what: c.what, masks: [0.05, 0.25, 0.45].map((t) => right(C.cutAt(i, i.in + t), i.in + t)), way: localStorage.getItem('kathrika.cut.way'), facts: C.cutFacts(), asked: [...new Set(asked)], starts: asked.filter((x) => x.startsWith('start')).length };
+    return { what: c.what, masks: [0.05, 0.25, 0.45].map((t) => right(C.cutAt(i, i.in + t), i.in + t)), way: localStorage.getItem('kathrika.cut.by'), facts: C.cutFacts(), asked: [...new Set(asked)], starts: asked.filter((x) => x.startsWith('start')).length };
   }).catch((e) => ({ err: String(e) }));
   await page.close();
   return r;
