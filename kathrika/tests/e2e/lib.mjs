@@ -90,11 +90,11 @@ export function untold(dir) {
  * upright bars: white paper, the red of ordinary screens, middle grey, and the brightest light there is (tools/hdr-clip.mjs).
  */
 export function bright(dir) {
-  const at = (n) => join(dir, n), says = ['-color_range', 'tv', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc'];
+  const at = (n) => join(dir, n), says = 'setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc'; // as options for the file newer versions of FFmpeg forget them
   const bars = (l, w) => l.reduceRight((rest, v, i) => (i === l.length - 1 ? `${v}` : `if(lt(X,${(i + 1) * w}),${v},${rest})`), '');
   if (!existsSync(at('bright.mp4'))) {
-    ff('-f', 'lavfi', '-i', `color=black:s=640x360:r=30:d=1.2,format=yuv420p10le,geq=lum='if(lt(Y,90),64,${bars([722, 393, 476, 940], 160)})':cb='if(lt(Y,45),512,${bars([512, 400, 512, 512], 80)})':cr='if(lt(Y,45),512,${bars([512, 709, 512, 512], 80)})',transpose=1,hflip`,
-      '-c:v', 'libvpx-vp9', '-profile:v', '2', '-crf', '8', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p10le', ...says, at('bright-flat.mp4'));
+    ff('-f', 'lavfi', '-i', `color=black:s=640x360:r=30:d=1.2,format=yuv420p10le,geq=lum='if(lt(Y,90),64,${bars([722, 393, 476, 940], 160)})':cb='if(lt(Y,45),512,${bars([512, 400, 512, 512], 80)})':cr='if(lt(Y,45),512,${bars([512, 709, 512, 512], 80)})',transpose=1,hflip,${says}`,
+      '-c:v', 'libvpx-vp9', '-profile:v', '2', '-crf', '8', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p10le', at('bright-flat.mp4'));
     ff('-display_rotation', '-90', '-display_hflip', '-i', at('bright-flat.mp4'), '-c', 'copy', at('bright.mp4'));
   }
 }

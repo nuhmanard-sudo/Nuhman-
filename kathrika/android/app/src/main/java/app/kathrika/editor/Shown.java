@@ -8,6 +8,7 @@ import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
+import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -39,6 +40,7 @@ final class Shown {
     }
 
     /** A photo with at most so many points on its longer side, the right way up. From Android 9 on. It is not in PhotosPlugin: Capacitor looks at every method of a plugin at the start, and Android 8 does not know this decoder. */
+    @RequiresApi(Build.VERSION_CODES.P)
     static Bitmap picture(ContentResolver phone, Uri photo, int most) throws IOException {
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(phone, photo), (decoder, info, source) -> {
             int w = info.getSize().getWidth(), h = info.getSize().getHeight();
