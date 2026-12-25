@@ -145,6 +145,8 @@ describe('detecting pasted FML code', () => {
       ['Fsâ \\mSv How do you do', 'എന്റെ നാട് How do you do'], ['Fsâ Nm\\Â Happy 10k family', 'എന്റെ ചാനൽ Happy 10k family'],
       // short forms with dots and a slash, and links that have no other sign than their ending
       ['tbmKyX: _n.Fkv.kn/Fw.Fkv.kn', 'യോഗ്യത: ബി.എസ്.സി/എം.എസ്.സി'], ['thKX 100 In.ao/aWn¡qÀ', 'വേഗത 100 കി.മീ/മണിക്കൂർ'], ['sI.inÂ] ]mSp¶p', 'കെ.ശിൽപ പാടുന്നു'], ['Fsâ t]Pv linktr.ee/anu_vlogs', 'എന്റെ പേജ് linktr.ee/anu_vlogs'],
+      // an amount keeps its unit
+      ['kvIqfnÂ \\n¶v 5 km Zqcw, 3km AIse', 'സ്കൂളിൽ നിന്ന് 5 km ദൂരം, 3km അകലെ'], ['AXnthK 5G tkh\\w', 'അതിവേഗ 5G സേവനം'], [']pXnb 4K Snhn (3D)', 'പുതിയ 4K ടിവി (3D)'], ['\\ofw 10 cm am{Xw', 'നീളം 10 cm മാത്രം'], ['cmhnse 10 am apXÂ', 'രാവിലെ 10 am മുതൽ'],
       // [ and ] are letters of the code
       ['CXn\\mbn [mcmfw cq] sNehmbn', 'ഇതിനായി ധാരാളം രൂപ ചെലവായി'],
     ]) { expect(looksLikeLegacyText(code, list), code).toBe(true); expect(readLegacyText(code, list)).toBe(ml); }

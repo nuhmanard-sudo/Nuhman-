@@ -356,11 +356,13 @@ const plain = (word: string) => !/[\u00A1-\u00FE[\]\\^_`{|}]|[a-z][A-Z]/.test(wo
 /** English words of which the weight knows too little, because they are so short. The first ones spell nothing in Malayalam, the others do: those are English beside another English word. */
 const LITTLE = /^\W*(?:adv|and|bank|by|can|case|date|day|end|even|have|how|join|key|love|low|name|no|now|on|only|sale|same|say|than|them|these|they|time|use)\W*$/i;
 const BESIDE = /^\W*(?:a|am|an|be|do|he|i|if|in|new|so|the|then|up|[a-z]\.|\d+k)\W*$/i;
+/** An amount with its unit: 4K, 3D, 5G, 10km. The unit may stand by itself behind its number. */
+const AMOUNT = /^\W*\d+(?:[.,]\d+)?(?:[KDG]|km|cm|hr|am|hp)\W*$/, UNIT = /^(?:km|cm|hr|am|hp)\W*$/i;
 /** ഇ, എ, ഏ and ഒ are one letter in the code as well. Before a word of the code such an initial belongs to a Malayalam name, also behind an English word: "Music: A. R. Rahman". */
 const INITIAL = /^\W*[cfgh]\.\W*$/i;
 /** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are. */
 export function readLegacyText(text: string, list: Weights): string {
-  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w, i) => (w.search(ASIDE) === 0 && w.split(/\s+/).reduce((n, x) => n + speaks(x, list), 0) < ENOUGH) || w.search(LINK) >= 0 || (plain(w) && LITTLE.test(w)) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
+  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w, i) => (w.search(ASIDE) === 0 && w.split(/\s+/).reduce((n, x) => n + speaks(x, list), 0) < ENOUGH) || w.search(LINK) >= 0 || (plain(w) && LITTLE.test(w)) || AMOUNT.test(w) || (UNIT.test(w) && /\d$/.test(parts[i - 2] ?? '')) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
   const words = parts.map((w, i) => i).filter((i) => LETTER.test(parts[i]));
   for (const l of [words, [...words].reverse()]) l.forEach((i, k) => {
     const named = INITIAL.test(parts[i]) && LETTER.test(parts[i + 2] ?? '') && !stays[i + 2];
