@@ -8,7 +8,7 @@ import { BlobSource, Input, MP4, VideoSampleSink, type InputVideoTrack, type Vid
 import { Gl, type Tex } from '../gl/gl';
 import { pictureMap } from '../gl/map';
 import { hdrSource, type Hdr } from '../gl/shaders';
-import { lent, onScreen, within } from '../stop';
+import { lent, onDuty, onScreen, within } from '../stop';
 import { BARS, CLIPS } from './hdr.gen';
 
 export type { Hdr };
@@ -63,7 +63,8 @@ export async function ordinary<T>(s: VideoSample | HTMLVideoElement, kind: Hdr, 
 type By = 'player' | 'decoder';
 interface Seen { clip: string; px: number[]; same: boolean }
 const W = 256, H = 144;
-const read = (src: TexImageSource): number[] => { const { gl } = paint(src, [W, H], BARS.length, 1, true), px = new Uint8Array(BARS.length * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, BARS.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return BARS.flatMap((_, i) => [...px.subarray(i * 4, i * 4 + 3)]); };
+/** On a new texture: a player that has no picture yet leaves what is there, and that would be the bars of the decoder. */
+const read = (src: TexImageSource): number[] => { if (pic) easel?.gl.deleteTexture(pic.tex); pic = undefined; const { gl } = paint(src, [W, H], BARS.length, 1, true), px = new Uint8Array(BARS.length * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, BARS.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return BARS.flatMap((_, i) => [...px.subarray(i * 4, i * 4 + 3)]); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const by: Record<By, (file: Blob) => Promise<number[] | null>> = {
@@ -88,18 +89,25 @@ const by: Record<By, (file: Blob) => Promise<number[] | null>> = {
   },
 };
 const seen = new Map<By, Promise<Seen | null>>();
+/** What the player answered the last time, in this version of the browser. */
+const TOLD = 'kathrika.hdr';
+const told = (): Seen | null => { try { const r = JSON.parse(localStorage.getItem(TOLD) ?? 'null'); return r?.by === navigator.userAgent ? r : null; } catch { return null; } };
 /** Shows it the bars. One that cannot play them now, because the phone's decoders are all taken, may be asked again after a while. */
-function look(who: By): Promise<Seen | null> {
+async function look(who: By): Promise<Seen | null> {
+  // Behind another app a player shows nothing: there counts what it answered the last time. If it never did, a film that is being saved goes on without it. Everybody else waits: what they make of the clip stays with it
+  if (who === 'player' && document.hidden && !seen.has(who)) { const was = told(); if (was || onDuty() === 'stop') return was; await onScreen(true); }
   let job = seen.get(who);
   if (!job) {
     seen.set(who, (job = (async () => {
       await onScreen();
-      if (who === 'player' && document.hidden) return null; // behind another app it shows nothing. A film that is being saved there must not wait for it
       for (const [clip, data] of Object.entries(CLIPS)) {
         const px = await by[who](new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'video/mp4' })).catch(() => null);
-        if (px) return { clip, px, same: px.every((v, i) => Math.abs(v / 255 - BARS[Math.floor(i / 3)][i % 3]) < 0.045) };
+        if (!px) continue;
+        const r = { clip, px, same: px.every((v, i) => Math.abs(v / 255 - BARS[Math.floor(i / 3)][i % 3]) < 0.045) };
+        if (who === 'player') try { localStorage.setItem(TOLD, JSON.stringify({ ...r, by: navigator.userAgent })); } catch { /* it is asked anew the next time */ }
+        return r;
       }
-      return null;
+      return who === 'player' ? told() : null;
     })()));
     void job.then((r) => { if (!r) setTimeout(() => seen.delete(who), 60000); });
   }

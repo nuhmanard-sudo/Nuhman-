@@ -4,7 +4,7 @@ import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { db, renewed } from '@/lib/db';
 import { copiesAtOnce, filmName, forgetTake, inFile, letGo, openFilm, stored, takeName, unstored } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
-import { onDuty, within } from '../stop';
+import { onDuty, onScreen, within } from '../stop';
 import { parseCube, resample, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
@@ -388,6 +388,7 @@ async function probeVideo(id: Id, file: Blob): Promise<Partial<Asset>> {
 
 /** For files only the browser's own player understands. */
 async function probeElement(id: Id, hdr?: Hdr): Promise<{ w: number; h: number; dur: number; thumb: string }> {
+  await onScreen(true); // behind another app it shows nothing
   const el = await videoElement(id);
   await seekTo(el, Math.min(0.5, (el.duration || 1) * 0.2));
   const w = el.videoWidth, h = el.videoHeight;

@@ -213,6 +213,7 @@ export class ExportFrames {
       for (const [who, way] of ways) {
         if ((who === 'chip' || who === 'own') && this.mute[who] > 1) continue;
         try {
+          if (who === 'player' && (await blobOf(m.asset).catch(() => null))) await onScreen(true); // behind another app it shows nothing. For a file that is gone nobody has to come back
           const r = await lent(25000, way(), (x) => x?.close(), 'the video decoder');
           if (!r) continue;
           await show(r);
