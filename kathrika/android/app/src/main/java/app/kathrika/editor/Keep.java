@@ -52,7 +52,7 @@ public final class Keep {
     /** What somebody waits for at the very first start at most. */
     private static final int PATIENCE = 4000;
     private static final int ONE_BY_ONE = 0x0101;
-    /** What the page stores under. Its name changed: "default" up to the tenth form of the list (web view 113 has the ninth), "_default" since then. */
+    /** What the page stores under. Its name changed: "default" up to the ninth form of the list (web view 113 has that one), "_default" from the tenth on. */
     private static final String OURS = "storage_key = ? AND name IN ('_default', 'default')", NOTHING = "nothing listed", KEPT = "kept";
 
     private static boolean looked;
