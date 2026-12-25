@@ -90,7 +90,9 @@ async function run(f, ...a) {
   return r.v;
 }
 async function until(f, a, ms = 20000) {
-  for (const t0 = Date.now(); Date.now() - t0 < ms * 3; await sleep(300)) { const v = await run(f, ...(a === undefined ? [] : [a])); if (v) return v; } // simulated phones are slow
+  // On a busy Mac the phone's own question comes long after the tap that led to it, and nobody waits for it any more. The page cannot be asked before it has an answer
+  const late = async (e) => { if (!/alert open/.test(e.message)) throw e; log('the phone asks late'); await u.allow(); };
+  for (const t0 = Date.now(); Date.now() - t0 < ms * 3; await sleep(300)) { const v = await run(f, ...(a === undefined ? [] : [a])).catch(late); if (v) return v; } // simulated phones are slow
   throw new Error(`waited in vain for ${a ?? f}`);
 }
 /** Does something with the phone itself instead of the page. */
