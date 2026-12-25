@@ -35,11 +35,15 @@ Dialogue: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 0{\\p0}\n`;
     expect(await readText(new Blob([old]))).toBe(`[00:01.00]${line}`);
     expect(await readText(new Blob([new TextEncoder().encode('കേരളം').slice(0, -1)]))).toBe('കേരള\uFFFD');
     expect(await readText(new Blob([]))).toBe('');
+    // a mark at the beginning is enough: letters alone have no empty bytes
+    expect(await readText(new Blob([Uint8Array.from([0xff, 0xfe, ...[...'കേരളം'].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])])]))).toBe('കേരളം');
   });
   it('FML code keeps its brackets, which are letters', () => {
     const words = 'പ്രധാനപ്പെട്ട ധനം', code = toLegacyText(words);
     expect(code).toMatch(/[[\]{}]/);
-    for (const s of [`1\n00:00:01,000 --> 00:00:02,000\n<i>${code}</i>\n`, `[00:01.00]${code}`]) expect(parseCues(s, true).map((c) => fromLegacyText(c.text))).toEqual([words]);
+    // marks of today's programs beside it are none: where a line stands, who says it, its colour, when each word is sung
+    const srt = (s: string) => `1\n00:00:01,000 --> 00:00:02,000\n${s}\n`, [first, ...rest] = code.split(' ');
+    for (const s of [srt(`<i>${code}</i>`), srt(`{\\an8}<v Ravi>${code}`), srt(`<c.yellow>${code}</c>`), `[00:01.00]${code}`, `[00:01.00]<00:01.00>${first} <00:01.50>${rest.join(' ')}`]) expect(parseCues(s, true).map((c) => fromLegacyText(c.text)), s).toEqual([words]);
   });
   it('plain words are no captions', () => { expect(got('hello\nthere')).toEqual([]); });
 });

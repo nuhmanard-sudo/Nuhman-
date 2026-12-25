@@ -31,11 +31,11 @@ export function parseCues(s: string, code = false): Cue[] {
   }
   if (/-->/.test(s)) {
     const re = /(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2}[.,]\d{1,3})[^\n]*\n([\s\S]*?)(?=\n\s*\n|\n\d+\s*\n\s*(?:\d+:)?\d{1,2}:\d{1,2}[.,]|$)/g;
-    for (const m of s.matchAll(re)) { const text = m[7].replace(code ? /<\/?(?:[ibu]|font)\b[^>]*>/gi : /<[^>]+>|\{[^}]*\}/g, '').trim(); if (text) out.push({ start: sec(m[1], m[2], m[3]), end: sec(m[4], m[5], m[6]), text }); }
+    for (const m of s.matchAll(re)) { const text = m[7].replace(code ? /<[^>]+>|\{\\[^}]*\}/g : /<[^>]+>|\{[^}]*\}/g, '').trim(); if (text) out.push({ start: sec(m[1], m[2], m[3]), end: sec(m[4], m[5], m[6]), text }); }
     return out;
   }
   for (const line of s.split('\n')) {
-    const time = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g, tags = [...line.matchAll(time)], text = line.replace(code ? time : /\[[^\]]*\]|<[^>]*>/g, '').trim();
+    const time = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g, tags = [...line.matchAll(time)], text = line.replace(code ? time : /\[[^\]]*\]/g, '').replace(/<[^>]*>/g, '').trim();
     for (const g of tags) out.push({ start: +g[1] * 60 + +g[2].replace(':', '.'), end: 0, text });
   }
   out.sort((a, b) => a.start - b.start);
