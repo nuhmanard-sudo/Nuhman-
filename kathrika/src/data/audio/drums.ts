@@ -251,6 +251,3 @@ export function bang(sr: number, size = 1, seed = 1): Buf {
   put(y, skin(sr, d * 4, 95 / Math.sqrt(size), [[1, 1, d * 3]], 1.4, 0.01 * size), 0, 0.9);
   return drive(y, 2.2);
 }
-
-/** Reed or horn cycle: harmonics rise to a formant near `peak`, then fall. */
-export const reedCycle = (sr: number, f: number, peak: number, slope = 1.6): Buf => cycle(sr, f, (k) => 0.5 / (1 + Math.abs((k * f) / peak - 1) ** slope * 2.2) / (1 + (k * f) / 9000));

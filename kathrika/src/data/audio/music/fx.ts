@@ -34,5 +34,3 @@ export const rainBed = (sr: number, sec: number, seed = 7): Stereo => {
   const w = wander(seed, 0.6, sec), y = bed(sr, sec, seed + 1, 'pink', (c) => amp(lp(hp(c, sr, 700, 0.5), sr, 6500, 0.5), sr, (t) => 0.5 * (1 + 0.2 * w(t))));
   return scatter(y, sr, Math.round(sec * 45), seed + 2, pool(20, (i) => burst(sr, seed + 30 + i, 1500 + 190 * i, 0.8, 0.003 + 0.0004 * (i % 6))), (r) => 0.08 + 0.7 * r() ** 4);
 };
-/** Notes that fall away quickly at the end of a phrase, like a record being stopped. */
-export const stopDown = (sr: number, f: number, sec = 0.6): Stereo => { const y = drive(lp(tone(sr, sec, glide(f, f / 6, sec, 1.5), 'saw'), sr, glide(3000, 200, sec)), 1.2); env(y, sr, 0, [0.004, 0.7], [sec - 0.01, 0]); return [y, y.slice()]; };

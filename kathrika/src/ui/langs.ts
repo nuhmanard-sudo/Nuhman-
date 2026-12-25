@@ -15,7 +15,6 @@ export const tabs = computed<Tab[]>(() => [
   ...BASE.map(tabOf), ...prefs.value.langs.flatMap((id) => { const l = EVERY_LANG.find((x) => x.id === id); return l ? tabOf(l) : []; }),
   ...prefs.value.ownLangs.map((o) => ({ id: o.id, name: o.name, say: o.say, own: o })),
 ]);
-export const hasLang = (id: string) => tabs.value.some((x) => x.id === id);
 
 export function addLang(id: string) { if (!prefs.peek().langs.includes(id)) setPref({ langs: [...prefs.peek().langs, id] }); keepNear(id); }
 export function dropLang(id: string) { const p = prefs.peek(); setPref({ langs: p.langs.filter((x) => x !== id), ownLangs: p.ownLangs.filter((o) => o.id !== id) }); }

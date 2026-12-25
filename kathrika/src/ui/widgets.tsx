@@ -1,5 +1,5 @@
 /** Shared controls, sized for thumbs. */
-import { useSignal, type Signal } from '@preact/signals';
+import { useSignal } from '@preact/signals';
 import type { ComponentChildren, HTMLAttributes } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { clamp } from '@/engine/model';
@@ -266,4 +266,3 @@ export function Overlays() {
 }
 
 export { chooseFiles } from './files';
-export const useTick = (s: Signal<number>) => s.value;

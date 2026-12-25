@@ -136,7 +136,6 @@ export async function urlOf(id: Id): Promise<string> {
   if (!u) { u = URL.createObjectURL(await blobOf(id)); urls.set(id, u); }
   return u;
 }
-export const urlNow = (id: Id) => urls.get(id);
 
 const EXT: [RegExp, AssetKind][] = [
   [/\.(mp4|m4v|mov|webm|mkv|3gp|3g2|avi|ts|mts|ogv)$/i, 'video'], [/\.(jpe?g|png|webp|avif|heic|heif|bmp|gif|svg)$/i, 'image'],
