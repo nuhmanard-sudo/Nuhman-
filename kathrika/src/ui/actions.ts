@@ -39,7 +39,10 @@ export function importAll(files: File[]): Promise<Asset[]> {
       for (let i = 0; i < files.length && !over; i++) {
         if (files.length > 1 || files[i].size > 30e6) busy.value = sign({ text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length });
         try { out.push(await importFile(files[i])); }
-        catch (e) { bad = e instanceof NoRoom ? t(ofRoom('no_space')) : `${files[i].name}: ${t(`err_${e instanceof ImportError ? e.code : 'unreadable'}`)}`; }
+        catch (e) {
+          bad = e instanceof NoRoom ? t(ofRoom('no_space')) : `${files[i].name}: ${t(`err_${e instanceof ImportError ? e.code : 'unreadable'}`)}`;
+          console.warn('a file was not taken in:', files[i].type || 'of no kind', files[i].size, e); // for "Report a problem". Its name is nobody's business
+        }
       }
       if (over) return out.forEach((a) => void deleteAsset(a.id));
       end(out);

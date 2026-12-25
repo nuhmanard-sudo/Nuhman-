@@ -2099,13 +2099,13 @@ FLOWS.gallery = async () => {
     const none = async () => ({}), was = JSON.parse(localStorage.getItem('t') ?? '{}'), n = was.n ?? 20000, wait = (ms) => new Promise((r) => setTimeout(r, ms)), FOLD = ['Camera', 'WhatsApp Video', 'ഓണം', 'Download'];
     // every third is a video of 10 to 39 seconds; most lie in the camera's folder
     const all = Array.from({ length: n }, (_, i) => ({ id: `${i % 3 ? 'i' : 'v'}${50000 - i}`, secs: i % 3 ? -1 : 10 + (i % 30), at: 1798140000 - i * 3000, folder: i % 4 === 3 ? 1 + ((i >> 2) % 3) : 0 }));
-    const t = (window.T = { right: was.right ?? { access: 'no' }, answers: was.answers ?? [], calls: [], small: [], broken: false, all, fails: new Set(), given: [], slow: 0, full: false }), c = document.createElement('canvas'), x = c.getContext('2d');
+    const t = (window.T = { right: was.right ?? { access: 'no' }, answers: was.answers ?? [], calls: [], small: [], broken: false, all, fails: new Set(), given: [], late: 0, slow: 0, full: false }), c = document.createElement('canvas'), x = c.getContext('2d');
     c.width = c.height = 8;
     const seen = (kinds, folder) => (t.right.access === 'some' ? all.slice(0, 4) : all).filter((q) => (kinds === 'all' || (kinds === 'video') === (q.secs >= 0)) && (!folder || `f${q.folder}` === folder));
     const paint = (id) => { x.fillStyle = `hsl(${(+id.slice(1) * 47) % 360} 60% 50%)`; x.fillRect(0, 0, 8, 8); return c.toDataURL('image/jpeg').split(',')[1]; };
     window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (a) => location.origin + a.replace('content:/', '/_capacitor_content_'), Plugins: {
       Kathrika: { tick: none, awake: none, leave: async () => { t.calls.push('leave'); return {}; }, given: async () => ({ files: [] }), pictures: async () => ({ says: 'com.sec.android.gallery3d, asked for files' }), addListener: () => {},
-        chosen: async () => ({ files: t.given }), shown: async ({ url }) => { t.calls.push(`shown ${url}`); await wait(t.slow); if (t.full) throw Object.assign(new Error('full'), { code: 'NO_SPACE' }); return { files: [{ url: 'content://made/leaf.jpg', name: 'leaf.jpg', type: 'image/jpeg' }] }; } },
+        chosen: async () => { await wait(t.late); return { files: t.given }; }, shown: async ({ url }) => { t.calls.push(`shown ${url}`); await wait(t.slow); if (t.full) throw Object.assign(new Error('full'), { code: 'NO_SPACE' }); return { files: [{ url: 'content://made/leaf.jpg', name: 'leaf.jpg', type: 'image/jpeg' }] }; } },
       KathrikaPhotos: {
         access: async () => t.right, settings: async () => { t.calls.push('settings'); return {}; }, ask: async () => { t.calls.push('ask'); await wait(60); t.right = t.answers.shift() ?? { access: 'all' }; return t.right; },
         list: async (o) => { t.calls.push(`list ${o.kinds} ${o.folder || '-'} ${o.from}`); await wait(20); if (t.broken) throw new Error('the list is broken'); const l = seen(o.kinds, o.folder), p = l.slice(o.from, o.from + o.count); return { all: l.length, ids: p.map((q) => q.id), secs: p.map((q) => q.secs), at: p.map((q) => q.at) }; },
@@ -2249,6 +2249,12 @@ FLOWS.gallery = async () => {
   await strange({ slow: 0, full: false }); await page.waitForSelector('.ed .it.m');
   const made = await u.S(async (S) => { const { assetOf } = await import('/src/engine/media/assets.ts'), a = assetOf(S.project.value.main[0].asset); return `${a.name} ${a.kind} ${a.mime} ${a.w > 0}`; });
   check(made === 'photo image image/jpeg true' && (await calls()).includes('shown content://media/external/images/media/7'), 'and when it comes, it goes into the video under its own name', made); await u.back();
+  // the app that has the files may take its time as well, as with a film that lies on the internet
+  const later = async (late) => { await page.evaluate((late) => { T.late = late; }, late); await gives(['count.mp4'], add); await page.waitForSelector('.busy', { timeout: 5000 }); };
+  await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(500); await tile(0).click(); await later(4000); await u.shot('late');
+  check(/^Opening files/.test(await text('.busy')), 'when whoever has the files keeps the page waiting, it says that it is at work', await text('.busy'));
+  await u.press('Cancel', page.locator('.busy')); await u.wait(4000); check(await page.locator('.gt.on').count() === 1 && !(await page.locator('.busy, .toast, .ed').count()), 'nobody has to wait for that either, and what was chosen is still chosen');
+  await later(2500); await page.waitForSelector('.ed .it.m'); check(!(await page.locator('.busy').count()), 'and when they come, they open'); await page.evaluate(() => { T.late = 0; }); await u.back();
 
   // another app hands over a video while somebody is choosing: that was for what is closed now
   await page.click('.hero'); await page.waitForSelector('.gt img'); await u.wait(500); await tile(0).click();

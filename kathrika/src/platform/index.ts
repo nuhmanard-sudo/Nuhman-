@@ -116,12 +116,17 @@ const opens = (f: Blob) => f.slice(0, 1).arrayBuffer().then((b) => b.byteLength 
 /** How the app itself reads what was chosen. */
 const byApp = new WeakMap<Blob, { url: string; get(): Promise<File> }>();
 const mark = (f: File, url: string, get: () => Promise<File>) => { byApp.set(f, { url, get }); return f; };
-/** The files as the page can really read them. Some Android web views get files from the phone's photo picker that they cannot open; the app itself can. `slow` runs before that. */
+/**
+ * The files as the page can really read them. Some Android web views get files from the phone's photo picker that they cannot open; the app itself can. `slow` runs before that, and
+ * when whoever has the files keeps the page waiting: a phone may have to fetch them from the internet first.
+ */
 export async function readable(files: File[], slow = () => {}): Promise<File[]> {
   const c = cap(), k = c?.Plugins.Kathrika;
   if (!c || !k?.chosen || !files.length) return files;
-  const [good, same] = await Promise.all([Promise.all(files.map(opens)), k.chosen().then((r) => (r as { files: Given[] }).files, () => [])]);
-  if (same.length !== files.length) return files;
+  const late = setTimeout(slow, 1000);
+  const [good, same] = await Promise.all([Promise.all(files.map(opens)), k.chosen().then((r) => (r as { files: Given[] }).files, (e) => { console.warn('the phone does not say what was chosen:', e); return null; })]);
+  clearTimeout(late);
+  if (same?.length !== files.length) { if (same) console.warn(`of ${files.length} chosen files the phone names ${same.length}`); return files; }
   const out: File[] = [];
   for (const [i, f] of files.entries()) {
     const get = () => readGiven(c.convertFileSrc(same[i].url), { ...same[i], name: same[i].name || f.name, type: same[i].type || f.type });
