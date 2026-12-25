@@ -5,7 +5,7 @@ import { storage } from './storage';
 
 let phone: ReturnType<typeof storage>;
 beforeEach(() => {
-  const words = new Map<string, string>();
+  const words = new Map<string, string>(); let clock = 1e6; vi.spyOn(Date, 'now').mockImplementation(() => ++clock); // nobody changes two things in the same millisecond
   phone = storage({ copies: true }); vi.stubGlobal('window', globalThis);
   vi.stubGlobal('localStorage', { getItem: (k: string) => words.get(k) ?? null, setItem: (k: string, v: string) => void words.set(k, v), removeItem: (k: string) => void words.delete(k) });
   vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -69,6 +69,36 @@ it('leaves a project alone that was changed while the files of the other window 
   write(b, 3); await b.saveNow();
   await a.catchUp(async () => mute(a)); expect(a.project.value!.layers.length).toBe(0);
   await a.saveNow(); expect(stored()).toEqual(['Wedding – copy: 0 texts, muted', 'Wedding: 3 texts, loud']);
+});
+/** With two clips that are combined to one. Nothing in there has changed for a long time. */
+async function twoWithParts() {
+  const { a, b, film } = await two(), { combine, setInner } = await import('@/engine/ops');
+  a.edit((p) => ({ ...p, main: [...p.main, a.newMedia('scene:kite', 5), a.newMedia('scene:beach-top', 5)] })); a.edit((p) => combine(p, p.main.slice(1).map((c) => c.id))!.p); await a.saveNow(); await open(b, film.id); await b.saveNow();
+  const into = (t: Tab) => { const c = t.project.value!.main.find((m) => m.sub)!; t.enter({ ...c.sub!, updated: 1500 }, 'in_combined', (h, q) => setInner(h, c.id, q)); };
+  return { a, b, into };
+}
+it('is not older because of an old clip that is open inside it', async () => {
+  const { a, b, into } = await twoWithParts(), changed = () => Object.values(phone.of('projects'))[0].updated, at = changed();
+  into(b); b.keepSoon(); await b.saveNow(); // only looked into
+  expect([stored(), changed()]).toEqual([['Wedding: 0 texts, loud'], at]);
+  write(a, 3); await a.saveNow(); into(a); a.keepSoon(); await a.saveNow();
+  await b.catchUp(b.learnOf); while (b.levels.value.length) b.leave();
+  write(b, 1); await b.saveNow(); expect(stored()).toEqual(['Wedding: 4 texts, loud']);
+});
+it('takes a new name over from the other one, and makes no second project of that', async () => {
+  const { a, b, film } = await two(), name = (n: string) => phone.kept.get('projects')!.set(film.id, { ...phone.of('projects')[film.id], name: n }); // as on the first page, where the date stays
+  await b.saveNow();
+  name('Ammu’s wedding'); write(a, 1); await a.saveNow();
+  expect([stored(), a.project.value!.name]).toEqual([['Ammu’s wedding: 1 texts, loud'], 'Ammu’s wedding']);
+  await b.catchUp(b.learnOf); expect(b.project.value!.name).toBe('Ammu’s wedding'); await b.saveNow();
+  name('Beach'); await b.catchUp(b.learnOf); expect(b.project.value!.name).toBe('Beach');
+  name('Onam'); b.edit((p) => ({ ...p, updated: p.updated + 1, name: 'Vishu' })); await b.saveNow(); expect(stored()).toEqual(['Vishu: 1 texts, loud']); // given here last
+});
+it('makes no copy when nothing was done in the older one but wait for something', async () => {
+  const { a, b } = await two();
+  write(b, 2); await b.saveNow();
+  a.keepSoon(); await a.saveNow(); // a background that was taken away is ready
+  expect(stored()).toEqual(['Wedding: 2 texts, loud']);
 });
 it('goes on saving after something went wrong once', async () => {
   const a = await tab(), get = a.db.get;

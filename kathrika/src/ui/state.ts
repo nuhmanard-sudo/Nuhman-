@@ -147,8 +147,8 @@ export const states = (): Project[] => { const p = project.peek(); return [...(p
 /** The video that waits outside while a combined clip or the cover is edited, and how the result goes back into it. */
 interface Level { host: Project; what: Str; put(host: Project, inner: Project): Project; past: Project[]; future: Project[]; at: number; sel: Id | null }
 export const levels = signal<readonly Level[]>([]);
-/** The whole video, also while only a part of it is open. */
-export const whole = (): Project | null => levels.peek().reduceRight<Project | null>((p, l) => (p && p !== l.host ? { ...l.put(l.host, p), updated: p.updated } : p), project.peek());
+/** The whole video, also while only a part of it is open. That part may have been changed long before the rest was, and does not make the video older. */
+export const whole = (): Project | null => levels.peek().reduceRight<Project | null>((p, l) => (p && p !== l.host ? { ...l.put(l.host, p), updated: Math.max(p.updated, l.host.updated) } : p), project.peek());
 
 export function enter(inner: Project, what: Str, put: Level['put'], at = 0) {
   const host = project.peek();
@@ -186,7 +186,7 @@ export function openProject(p: Project, at = 0) {
   const end = duration(p);
   // long videos start zoomed out enough to see where things are
   pps.value = Math.max(12, Math.min(80, end > 0 ? Math.max(1400 / end, 40) : 60));
-  seen = p.updated;
+  seen = p.updated; called = p.name;
   project.value = p;
   screen.value = 'edit';
   thePlayer()?.seek(Math.min(at, end));
@@ -219,7 +219,7 @@ export function clipAtHead(): Id | null {
 export interface Draft { id: Id; name: string; updated: number; dur: number; w: number; h: number; thumb?: string; photo?: boolean; trash?: number }
 /** Projects on the home screen, and those in the bin. `listed` once they have been read. `unread`: those that cannot be read, or null when that is so for the whole list. */
 export const drafts = signal<Draft[]>([]), binned = signal<Draft[]>([]), listed = signal(false), unread = signal<Id[] | null>([]);
-let timer = 0, dirty = false, seen = 0, saving: Promise<void> = Promise.resolve();
+let timer = 0, dirty = false, /** When the open project was changed last, and its name, as this window has read or stored them. */ seen = 0, called = '', saving: Promise<void> = Promise.resolve();
 /** Something that belongs to the project has changed: it is written down again, with a new picture for the home screen. */
 export function keepSoon() { dirty = true; clearTimeout(timer); timer = window.setTimeout(saveNow, 900); }
 effect(() => { if (project.value) keepSoon(); });
@@ -233,20 +233,23 @@ async function save(): Promise<void> {
   dirty = false;
   if (!p.main.length && !p.layers.length && !p.audio.length) return;
   try {
-    if (await elsewhere(p)) { // nothing of either is lost: what was done here goes on as a project of its own
+    const there = await elsewhere(p);
+    if (there && there.updated === seen) { if (p.name === called) { goOnAs(p.id, there.name); p = whole()!; } } // it has only got a new name there
+    else if (there && p.updated === seen) return; // nothing was done here: it is only a background that is ready now, or a new small picture
+    else if (there) { // nothing of either is lost: what was done here goes on as a project of its own
       const name = `${p.name || t('untitled')} – ${t('copy_word')}`;
       goOnAs(uid('p'), name); p = whole()!;
       say(t('two_windows').replace('{n}', name), undefined, 9000);
     }
     keepPlace();
-    await db.put('projects', p.id, p); seen = p.updated; // on a full phone this waits in memory until there is room, and room.tsx says so
+    await db.put('projects', p.id, p); seen = p.updated; called = p.name; // on a full phone this waits in memory until there is room, and room.tsx says so
   } catch (e) { console.error(e); dirty = true; return; }
   await keepCover(p).catch(() => {});
 }
 /** The project as another window of the browser has stored it since this one read or wrote it. The phone apps have only one window. */
 async function elsewhere(p: Project): Promise<Project | undefined> {
   const there = native() ? undefined : await db.get<Project>('projects', p.id).catch(() => undefined);
-  return there && there.updated !== seen ? there : undefined;
+  return there && (there.updated !== seen || there.name !== called) ? there : undefined;
 }
 function goOnAs(id: Id, name: string) {
   const as = (p: Project): Project => ({ ...p, id, name }), l = levels.peek()[0];

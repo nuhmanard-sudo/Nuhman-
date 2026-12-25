@@ -99,7 +99,8 @@ void keepStorage();
 if (!native()) {
   // two windows of a browser can have the same project open
   const back = () => { if (!document.hidden && !exporting.peek() && !filming.peek() && !busy.peek() && !ask.peek()) void catchUp(learnOf); };
-  document.addEventListener('visibilitychange', back); window.addEventListener('focus', back); window.addEventListener('blur', () => void saveNow());
+  document.addEventListener('visibilitychange', back); window.addEventListener('blur', () => void saveNow());
+  window.addEventListener('focus', () => { back(); setTimeout(back, 150); }); // beside each other, the other window begins to store only now
   window.addEventListener('beforeunload', (e) => { if (copying.peek() || waiting.peek()) { e.preventDefault(); e.returnValue = true; } });
 }
 render(<App />, document.getElementById('app')!);
