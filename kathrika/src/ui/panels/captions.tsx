@@ -11,6 +11,7 @@ import { setCaptions } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
 import { asMalayalam, fromPasted, wordsIn } from '../malayalam';
+import { hearing, stopHearing } from '../speech';
 import { edit, mayLeave, now, panel, project, say, sayKept, seal, sel, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Act, chooseFiles, Sheet, Strip } from '../widgets';
@@ -36,8 +37,9 @@ const mended = (w: Written, said: string[]) => {
 export function CaptionsPanel() {
   const p = project.value!, list = captionsOf(p), said = linesOf(list.map((c) => c.text).join('\n')), [kept] = useState(() => ({ is: writtenFor(p.id) ?? { of: p.id, text: '' } }));
   const page = useSignal<'list' | 'write' | 'tap' | 'hear'>(list.length && (!kept.is.text || kept.is.made) ? 'list' : 'write'), text = useSignal(mended(kept.is, said)), finding = useSignal(false);
-  /** Undo can take the captions away while their list is open. */
-  const at = page.value === 'list' && !list.length ? 'write' : page.value;
+  /** A run that was begun from its message, with this panel closed or at another page, is to be seen and stopped as well. And Undo can take the captions away while their list is open. */
+  const at = hearing.value ? 'hear' : page.value === 'list' && !list.length ? 'write' : page.value;
+  useSignalEffect(() => { if (hearing.value && page.peek() !== 'hear') page.value = 'list'; });
   /** Kept is only what somebody writes, pastes or opens here. Captions that were put into the field to be looked at may be mended in their list a moment later. */
   const keep = (v: string, used: number, made: boolean) => { kept.is = { of: p.id, text: v, used, made }; write(kept.is); };
   const type = (v: string) => { text.value = v; const l = linesOf(v), n = said.every((x, k) => x === l[k]) ? said.length : 0; keep(v, n, !!n && n === l.length); };
@@ -65,7 +67,7 @@ export function CaptionsPanel() {
   const clear = () => { type(mended(kept.is, said)); edit((q) => remove(q, list.map((c) => c.id))); page.value = 'write'; };
   const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
   return (
-    <Sheet title={t('captions')} tall extra={at === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = kept.is.text && (kept.is.used || !kept.is.made) ? mended(kept.is, said) : said.join('\n'); page.value = 'write'; }} /> : at === 'hear' ? <Act n="back" label={t('back')} onClick={async () => { if (await mayLeave()) page.value = list.length ? 'list' : 'write'; }} /> : at === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { text.value = kept.is.text; page.value = 'list'; }} /> : undefined}>
+    <Sheet title={t('captions')} tall extra={at === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = kept.is.text && (kept.is.used || !kept.is.made) ? mended(kept.is, said) : said.join('\n'); page.value = 'write'; }} /> : at === 'hear' ? <Act n="back" label={t('back')} onClick={async () => { if (await mayLeave()) { stopHearing(); page.value = list.length ? 'list' : 'write'; } }} /> : at === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { text.value = kept.is.text; page.value = 'list'; }} /> : undefined}>
       {at === 'write' && (
         <>
           <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} {...wordsIn(() => text.peek(), type)} />

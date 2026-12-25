@@ -17,7 +17,7 @@ type Speaker = MediaItem | AudioItem;
  */
 export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filter((l): l is MediaItem => l.kind === 'media'), ...p.audio]
   .filter((i) => !i.off && !i.muted && !(i.speed > QUIET) && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit && !assetOf(i.asset)?.rev);
-/** A sound from the phone that was laid under the film and may be a song. Not one that the app's own recorder has made, which goes by such a name, nor one that was taken out of a clip. */
+/** A sound from the phone that was laid under the film and may be a song. Not one that the app's own recorder has made, which goes by such a name, nor one that was taken out of a clip that is still in the film. */
 const laid = (i: Speaker, p: Project) => i.kind === 'audio' && !i.sub && !/^(Voice|ശബ്ദം) \d+$/.test(assetOf(i.asset)?.name ?? '') && ![...p.main, ...p.layers].some((m) => m.kind === 'media' && m.asset === i.asset);
 
 /** When in the film a moment of a recording is heard. */
@@ -44,9 +44,9 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
  * Where somebody talks in the clips, a sound that was laid under them is the song to it, and nobody wants its words between what is said. Where the clips
  * have nothing but noise, or it waits until they are through, it is the voice that tells what is to be seen.
  */
-export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number }> {
+export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal, all = false): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number; /** Sounds that were taken for the song to it and left out. */ left: string[] }> {
   const film = filmEnd(p), jobs: { i: Speaker; pcm: Awaited<ReturnType<typeof ensurePcm>>; ps: [number, number][] }[] = [];
-  for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p))) {
+  for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p) || +laid(a, p) * (b.vol - a.vol))) {
     if (i.start >= film) continue;
     const pcm = await ensurePcm(i.asset).catch(() => null);
     if (stop.aborted) throw new Cancelled();
@@ -60,18 +60,19 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
   const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), said: Word[][] = [];
   /** When somebody is sure to talk, and the few words that may have been made of a noise. */
   const talk: { i: Speaker; from: number; to: number }[] = [], odd: { i: Speaker; l: Word[] }[] = [];
-  let all = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0, lines = 0;
+  const left = new Set<string>();
+  let sum = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0, lines = 0;
   for (const { i, pcm, ps } of jobs) {
     // when in the film a moment of the recording is heard
     const at = (s: number) => heardAt(i, i.in + s);
-    if (laid(i, p)) {
+    if (!all && laid(i, p)) {
       // how much of it is heard while somebody talks. Whoever is turned down below it then does not count: there it is the voice, and the clips are what lies under
       // it. Not so where it goes down by itself when somebody talks
       const own = ps.map(([a, b]): [number, number] => [at(a), at(b)]), over = own.reduce((n, [a, b]) => n + talk.reduce((m, x) => {
         const from = Math.max(a, x.from), to = Math.min(b, x.to), vol = (y: Speaker) => kfValue(y.kf?.vol, (from + to) / 2 - y.start, y.vol);
-        return from >= to || laid(x.i, p) || (vol(x.i) < vol(i) && !(i as AudioItem).duck) ? m : m + to - from;
+        return from >= to || (laid(x.i, p) && vol(x.i) <= vol(i)) || (vol(x.i) < vol(i) && !(i as AudioItem).duck) ? m : m + to - from;
       }, 0), 0);
-      if (over > 0.1 * long(own)) { all -= long(ps); continue; }
+      if (over > 0.1 * long(own)) { sum -= long(ps); left.add((i as AudioItem).name); continue; }
     }
     const words: Word[] = [];
     for (const [a, b] of ps) {
@@ -86,7 +87,7 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
       // only one in two seconds; and asked for English, the small model makes whole sentences of a noise, but not many
       if (n < 3) odd.push({ i, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a) || (n > 4 && got.length >= 1.5 * (b - a))) talk.push({ i, from: at(a), to: at(b) });
       done += b - a;
-      on(done / all, lines + linesOf(words).length);
+      on(done / sum, lines + linesOf(words).length);
     }
     said.push(words); lines += linesOf(words).length;
   }
@@ -94,5 +95,5 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
   const main = new Set<Speaker>(p.main), gone = new Set(odd.flatMap((o) => o.l.filter((w) => talk.some((x) => x.i !== o.i && !(main.has(x.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
   const cues = toTheEnd(said.flatMap((l) => linesOf(l.filter((w) => !gone.has(w)))), p).sort((x, y) => x.start - y.start);
   // where two speak at once, each line makes way for the next
-  return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: all };
+  return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: sum, left: [...left] };
 }

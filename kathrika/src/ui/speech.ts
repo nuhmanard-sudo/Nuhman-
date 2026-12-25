@@ -9,9 +9,9 @@ import { ownFile } from '@/lib/own';
 import { sha256Of } from '@/lib/sha256';
 import { fetchFile, isIOS, native, NetError, stayAwake } from '@/platform';
 import { setCaptions } from './actions';
-import { ofRoom } from './i18n';
+import { ofRoom, t as words } from './i18n';
 import { soundError } from './listen';
-import { project, say, thePlayer } from './state';
+import { panel, project, say, thePlayer } from './state';
 
 /** What it is doing now: fetching the model, loading it, or listening. `lines`: how many are written so far. */
 export const hearing = signal<{ step: 'get' | 'load' | 'hear'; done: number; lines: number } | null>(null);
@@ -76,7 +76,7 @@ async function filesOf(m: ModelId, tell: (done: number) => void, s: AbortSignal)
 }
 
 /** Writes the captions of the open project from what is said in it. Says so itself when that does not work. */
-export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
+export async function captionsFromSpeech(t: Tongue, all = false): Promise<boolean> {
   const p = project.peek();
   if (!p || hearing.peek()) return false;
   // photos, music and muted clips say nothing: nobody has to fetch 200 MB to be told so
@@ -107,10 +107,12 @@ export async function captionsFromSpeech(t: Tongue): Promise<boolean> {
     noteRun(`${m}: not ended. The app was closed, or the phone closed it, while the model listened`);
     const ready = (performance.now() - began) / 1000;
     began = performance.now();
-    const { cues, secs } = await hearProject(p, mine, t === 'en', (done, lines) => { hearing.value = { step: 'hear', done, lines }; }, s);
+    const { cues, secs, left } = await hearProject(p, mine, t === 'en', (done, lines) => { hearing.value = { step: 'hear', done, lines }; }, s, all);
     noteRun(`${m}${t === 'en' ? ', English' : ''}: ready in ${ready.toFixed(1)} s, ${secs.toFixed(0)} s of speech heard in ${((performance.now() - began) / 1000).toFixed(1)} s, ${cues.length} lines`);
     if (!cues.length) { say('cap_silent'); return false; }
     setCaptions(cues);
+    // nobody would find out alone why the voice laid over the clips is missing
+    if (left.length) say(`${words('cap_added')}: ${cues.length}. ${words('cap_left')}: ${left.join(', ')}`, { label: words('cap_left_too'), run: () => { if (project.peek()?.id === p.id) { panel.value = { id: 'captions' }; void captionsFromSpeech(t, true); } } }, 12000);
     return true;
   } catch (e) {
     if (e instanceof Cancelled || s.aborted) { if (mine) noteRun(`${m}: stopped after ${since()} s while ${hearing.peek()?.step ?? '?'}`); return false; }

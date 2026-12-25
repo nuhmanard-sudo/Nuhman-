@@ -1240,6 +1240,21 @@ FLOWS.speech = async () => {
   await page.locator('.hear .li').first().click();
   check(/too little memory/.test(await page.locator('.hear .hint.bad').innerText()), 'and warned when the large one is chosen all the same');
   await u.shot('little-memory');
+  // Somebody has recorded what they say, and laid another voice under it: that is taken for a song. The app says so, and writes it down too when asked to, also with the panel closed.
+  // The model is played: it hears three words a second
+  const bits = [['Voice 1', 300, 1.6], ['AUD-20261225-WA0001', 500, 0.9]].map(([name, f, on]) => { execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${f}:d=8:r=16000`, '-af', `volume='if(lt(mod(t,2),${on}),1,0.002)':eval=frame`, '-c:a', 'pcm_s16le', c.at(`${name}.wav`)]); return [name, c.b64(`${name}.wav`)]; });
+  await page.evaluate(async (bits) => {
+    const [A, S, O, M, { Listener }, { sha256Of }] = await Promise.all(['media/assets', '../ui/state', 'model', 'recognise/models', 'recognise/listener', '../lib/sha256'].map((f) => import(new URL(`/src/engine/${f}.ts`, location).pathname))), l = [], files = M.MODELS.shruti.files;
+    for (const [name, b64] of bits) l.push(await A.importFile(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], `${name}.wav`, { type: 'audio/wav' }), name));
+    S.edit((p) => ({ ...p, main: p.main.map((m) => ({ ...m, muted: true })), audio: l.map((a, k) => O.newAudio(a.id, bits[k][0], 0, a.dur)) }));
+    files.length = 1; files[0].sha256 = await sha256Of(new Blob([new Uint8Array(files[0].bytes).fill(32)]));
+    let n = 0; Listener.prototype.start = async () => {}; Listener.prototype.hear = async (wav) => { await new Promise((ok) => setTimeout(ok, 150)); return Array.from({ length: Math.ceil(wav.length / 5333) }, (_, k) => ({ text: `word${++n}`, from: k / 3, to: k / 3 + 0.3, sure: 1 })); };
+  }, bits);
+  const lines = () => u.S(async (S) => (await import('/src/engine/captions.ts')).captionsOf(S.project.value).length), song = page.locator('.toast', { hasText: 'Left out as a song' });
+  await page.locator('.hear .li').nth(1).click(); await page.locator('.hear .btn.pri').click(); await song.waitFor({ timeout: 20000 }); const named = (await song.innerText()).replace(/\s+/g, ' '), had = await lines(); await u.shot('left-out');
+  await u.done(); await song.locator('button').click(); await page.waitForSelector('.hear-n'); const more = await said();
+  check(named === `Lines added: ${had}. Left out as a song: AUD-20261225-WA0001 Write it too` && more === `Lines added: ${await lines()}` && await lines() > had && await page.locator('.cues textarea').count() === await lines(), 'a sound that was taken for a song is named, and written down as well when somebody wants it', `${named} | ${more}`);
+  await page.evaluate(async () => { const { db } = await import('/src/lib/db.ts'); for (const k of await db.keys('blobs')) if (k.startsWith('speech:')) await db.del('blobs', k); }); // it is not the real one
   u.errors.splice(0, u.errors.length, ...u.errors.filter((e) => !/the speech model that was tested|status of 404|no room|QuotaExceededError/.test(e))); // the refusals above
   if (!KIT) return u;
 
@@ -1250,7 +1265,7 @@ FLOWS.speech = async () => {
   try {
     await page.addInitScript((at) => { localStorage.setItem('kathrika.speech.at', at); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8, configurable: true }); }, `http://127.0.0.1:${site.address().port}/`);
     await u.start(['count.mp4']);
-    await page.evaluate(async (b64) => { const A = await import('/src/engine/media/assets.ts'), S = await import('/src/ui/state.ts'), O = await import('/src/engine/model.ts'), a = await A.importFile(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'Ammu at home.wav', { type: 'audio/wav' }), 'Ammu at home.wav'); S.edit((p) => ({ ...p, main: p.main.map((m) => ({ ...m, muted: true })), audio: [O.newAudio(a.id, 'Ammu at home', 0.5, a.dur)] })); }, wav.toString('base64'));
+    await page.evaluate(async (b64) => { const A = await import('/src/engine/media/assets.ts'), S = await import('/src/ui/state.ts'), O = await import('/src/engine/model.ts'), a = await A.importFile(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'Ammu at home.wav', { type: 'audio/wav' }), 'Ammu at home.wav'); S.edit((p) => ({ ...p, main: [], audio: [O.newAudio(a.id, 'Ammu at home', 0.5, a.dur)] })); }, wav.toString('base64')); // no clip: a film ends with its clips, and what is said later is not written down
     for (const [k, name, files] of [[1, 'the small model', 4], [0, 'the accurate model', 3]]) {
       await u.none(); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear');
       got.length = 0;

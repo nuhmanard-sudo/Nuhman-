@@ -131,6 +131,17 @@ describe('what lies under the clips', () => {
 });
 
 describe('what is left out under the clips, or heard twice', () => {
+  it('is said by its name, and written down as well when somebody wants it', async () => {
+    sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('mine', sounding(10, SUNG, ...ALL));
+    const p = O.addAudio(O.insertMain(newProject(), [newMedia('talk', 10)], 0), newAudio('mine', 'AUD-20261224-WA0003', 0, 10, { vol: 0.6 })), run = (all: boolean) => hearProject(p, writer() as unknown as Listener, false, () => {}, new AbortController().signal, all), has = (f: { cues: { text: string }[] }) => f.cues.some((c) => /sung/.test(c.text));
+    const [one, all] = [await run(false), await run(true)];
+    expect([has(one), one.left, has(all), all.left]).toEqual([false, ['AUD-20261224-WA0003'], true, []]);
+  });
+  it('is the softer one of two in a film of photos: the voice that tells something, and the song under it', async () => {
+    sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('under', sounding(10, SAID, ...ALL));
+    const p = (vol: number) => [newAudio('under', 'under', 0, 10, { vol }), newAudio('mine', 'mine', 0, 10)].reduce((q, a) => O.addAudio(q, a), O.insertMain(newProject(), [newMedia('color:#000000', 10)], 0)), words = async (vol: number) => [...new Set((await hear(p(vol), writer() as unknown as Listener)).cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))].sort();
+    expect(await words(0.4)).toEqual(['sung']); expect(await words(1)).toEqual(['said', 'sung']);
+  });
   it('is the song to somebody who teaches English as well, and says the same few words again and again', async () => {
     sound.set('talk', sounding(10, SAID, [1, 8.8])); sound.set('mine', sounding(10, SUNG, ...ALL));
     const l = writer({ said: 1.7 }), few = { ...l, hear: async (wav: Float32Array, en: boolean) => (await l.hear(wav, en)).map((w, k) => (/said/.test(w.text) ? { ...w, text: `said${k % 5}` } : w)) };
