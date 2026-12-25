@@ -8,6 +8,8 @@ const BUILD = 'kathrika-build', SCRIPTS = [], KEPT = {}; // vite.config.ts fills
 const FILES = 'kathrika-files';
 /** Where such a file lies. The old and the new worker use the same place for what has not changed, and do not disturb each other over the rest. */
 const place = (f) => new URL(`${f}?${KEPT[f]}`, self.location).href;
+/** Whether this is the file that this version means. While the host gets a new one, some files on it can still be those of the old. */
+const right = async (f, r) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await r.arrayBuffer())), (x) => x.toString(16).padStart(2, '0')).join('').startsWith(KEPT[f]);
 /** The files that a page names itself. */
 const named = (html) => Array.from(html.matchAll(/["'(]\.\/([\w./-]+)["')]/g), (m) => m[1]);
 let first = false; // nobody has been here before
@@ -23,7 +25,7 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
     if (!Object.hasOwn(KEPT, f) || (await files.match(place(f)))) return;
     const r = await fetch(f, { cache: 'no-cache' });
     if (!r.ok) throw new Error(`${f}: ${r.status}`);
-    await files.put(place(f), r);
+    if (await right(f, r.clone())) await files.put(place(f), r);
   }));
   if (first) await early();
   await build.put('./', new Response(html, page));
@@ -44,7 +46,7 @@ async function early() {
   await Promise.all(Object.keys(KEPT).map(async (f) => {
     if (await files.match(place(f))) return;
     const r = await fetch(f, { cache: 'only-if-cached', mode: 'same-origin' }).catch(() => null);
-    if (r?.ok) await files.put(place(f), r).catch(() => {});
+    if (r?.ok && (await right(f, r.clone()))) await files.put(place(f), r).catch(() => {});
   }));
 }
 
@@ -54,7 +56,7 @@ self.addEventListener('fetch', (e) => {
   if (r.method !== 'GET' || !r.url.startsWith(home) || r.headers.has('range')) return;
   const path = new URL(r.url).pathname.slice(new URL(home).pathname.length);
   if (r.mode === 'navigate') { if (path === '' || path === 'index.html') e.respondWith(page(r)); }
-  else if (Object.hasOwn(KEPT, path)) e.respondWith(file(e, r, place(path)));
+  else if (Object.hasOwn(KEPT, path) && !new URL(r.url).search) e.respondWith(file(e, r, path)); // with a ? the page asks for one that is not kept here
   else if (path.startsWith('assets/')) e.respondWith(caches.match(r, { ignoreVary: true }).then((kept) => kept ?? fetch(r)));
 });
 
@@ -79,10 +81,10 @@ async function whole(r) {
   return fresh;
 }
 
-async function file(e, r, at) {
-  const files = await caches.open(FILES), kept = await files.match(at, { ignoreVary: true });
+async function file(e, r, f) {
+  const files = await caches.open(FILES), kept = await files.match(place(f), { ignoreVary: true });
   if (kept) return kept;
   const fresh = await fetch(r, { cache: 'no-cache' });
-  if (fresh.ok) e.waitUntil(files.put(at, fresh.clone()).catch(() => {})); // a full phone still gets its font
+  if (fresh.ok) { const copy = fresh.clone(); e.waitUntil(right(f, fresh.clone()).then((ok) => ok && files.put(place(f), copy)).catch(() => {})); } // a full phone still gets its font
   return fresh;
 }

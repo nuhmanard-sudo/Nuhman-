@@ -49,7 +49,7 @@ function call<T>(req: Job, secs = 60, give: ArrayBufferLike[] = []): Promise<T> 
 export interface SoundInfo {
   id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number;
   /** Where a recording lies in its pack in public/sounds. */
-  at?: { file: string; from: number; bytes: number; /** dB */ gain: number };
+  at?: { file: string; /** Of the whole pack. */ size: number; from: number; bytes: number; /** dB */ gain: number };
 }
 export interface SoundLibrary { sfx: SoundInfo[]; sfxCats: [string, string, string][]; music: SoundInfo[]; musicCats: [string, string, string][] }
 let lib: Promise<SoundLibrary> | null = null;
@@ -109,8 +109,13 @@ async function load(id: Id): Promise<Pcm> {
 
 /** The packs used last. Sounds beside each other in the list share one, so trying them out in turn loads it once. */
 const packs = new Map<string, Promise<ArrayBuffer>>();
-function pack(file: string): Promise<ArrayBuffer> {
-  const p = packs.get(file) ?? ownFile(`sounds/${file}.mp3`);
+/** In the web version the first visit after an update still has the helper of the old one, which hands out what it has kept. In a pack of another length the sounds lie elsewhere, so that is asked for past it (sw.js). */
+export async function fetchPack(file: string, size: number): Promise<ArrayBuffer> {
+  for (const more of ['', `?${size}`]) { const b = await ownFile(`sounds/${file}.mp3${more}`); if (b.byteLength === size) return b; }
+  throw new Error('a pack of another version');
+}
+function pack(file: string, size: number): Promise<ArrayBuffer> {
+  const p = packs.get(file) ?? fetchPack(file, size);
   packs.delete(file);
   packs.set(file, p);
   p.catch(() => packs.delete(file));
@@ -122,7 +127,7 @@ const MP3_LEAD = 1105;
 async function loadRecorded(name: string): Promise<Pcm> {
   const s = (await soundLibrary()).sfx.find((x) => x.id === name);
   if (!s?.at) throw new Error('no such sound');
-  const data = (await pack(s.at.file)).slice(s.at.from, s.at.from + s.at.bytes), b = await new OfflineAudioContext(2, 1, SR).decodeAudioData(data);
+  const data = (await pack(s.at.file, s.at.size)).slice(s.at.from, s.at.from + s.at.bytes), b = await new OfflineAudioContext(2, 1, SR).decodeAudioData(data);
   const n = Math.min(b.length, Math.round(s.dur! * SR)), skip = b.length - n >= MP3_LEAD ? MP3_LEAD : 0, g = 10 ** (s.at.gain / 20);
   return finish(Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, c) => { const x = b.getChannelData(c), y = new Int16Array(n); for (let i = 0; i < n; i++) y[i] = i16(x[i + skip] * g); return y; }), SR);
 }

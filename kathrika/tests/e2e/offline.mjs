@@ -109,6 +109,8 @@ check((await started(page)) === 'one' && Date.now() - t1 < 5000, 'a new page who
 host.answer = null;
 await page.reload();
 check((await started(page)) === 'two', 'the new version shows at once, although the old one is kept and still fresh');
+const past = await had([SOUND, `${SOUND}?`, `${SOUND}?1`]), was = `200 ${statSync(at(`one/${SOUND}`)).size}`, now = `200 ${statSync(at(`two/${SOUND}`)).size}`;
+check(past.map((x) => x.slice(x.indexOf(' ') + 1)).join() === [was, was, now].join(), 'and can ask past the worker of the old one for sounds that have changed', past.join(', '));
 const asked = host.asked.length;
 await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); for (let i = 0; !r.waiting && i < 100; i++) await new Promise((ok) => setTimeout(ok, 100)); });
 await stop();
@@ -138,7 +140,9 @@ host.answer = null;
 /* ---- video, blobs and sending go past the worker */
 await page.reload();
 await started(page);
-check(`${await had([SOUND])}` === `${sizes('two', [SOUND])}`, 'with a network the changed sound comes in its new form');
+host.answer = (path, r) => path === SOUND && !!r.writeHead(200, { 'content-type': 'audio/mpeg' }).end(readFileSync(at(`one/${SOUND}`))); // the host does not have all of the new version yet
+const half = await had([SOUND]); await page.waitForTimeout(300); host.answer = null;
+check(`${half}` === `${sizes('one', [SOUND])}` && `${await had([SOUND])}` === `${sizes('two', [SOUND])}`, 'with a network the changed sound comes in its new form, and an old one from a host that is behind is not kept for it', `${half}, ${await had([SOUND])}`);
 page.seen.length = 0;
 const video = await page.evaluate(async (b64) => {
   const play = async (src) => {

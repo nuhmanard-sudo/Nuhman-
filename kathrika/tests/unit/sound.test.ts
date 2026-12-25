@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mix, sounds } from '@/engine/audio/mix';
-import { finish, needsWork, SR, type Pcm } from '@/engine/audio/pcm';
+import { fetchPack, finish, needsWork, SR, type Pcm } from '@/engine/audio/pcm';
 import { Joined, mono, pair } from '@/engine/audio/rate';
 import { goodProject } from '@/engine/check';
 import { assets } from '@/engine/media/assets';
@@ -74,6 +74,18 @@ describe('sound at another rate', () => {
     expect(rest(through(SR, 24000, 5000, 1), 24000, 5000, 0.1, 0.9).db).toBeLessThan(-65);
     const y = through(SR, 24000, 16000, 1), loud = Math.sqrt(y.reduce((s, v) => s + (v / 32767) ** 2, 0) / y.length);
     expect(loud).toBeLessThan(0.001);
+  });
+});
+
+describe('a pack of recorded sounds', () => {
+  it('that is not as long as this version means is asked for once more, past what the old version kept', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('document', { baseURI: 'http://x/app/' }); vi.stubGlobal('fetch', async (u: URL) => { asked.push(u.href); return new Response(new Uint8Array(u.search ? 12 : 10)); });
+    try {
+      expect((await fetchPack('hits-1', 10)).byteLength).toBe(10); expect((await fetchPack('hits-1', 12)).byteLength).toBe(12);
+      expect(asked).toEqual(['', '', '?12'].map((x) => `http://x/app/sounds/hits-1.mp3${x}`));
+      await expect(fetchPack('hits-1', 14)).rejects.toThrow(); // its pieces would be other sounds
+    } finally { vi.unstubAllGlobals(); }
   });
 });
 

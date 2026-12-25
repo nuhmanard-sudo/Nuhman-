@@ -27,7 +27,7 @@ self.onmessage = async (e: MessageEvent<Req>) => {
     if (m.op === 'list') {
       const [{ SFX, SFX_CATS }, { MUSIC, MUSIC_CATS }, { SFX_LEN }, { PACKS }] = await Promise.all([effects(), music(), get(() => import('@/data/audio/lengths.gen')), get(() => import('@/data/audio/recorded.gen'))]);
       const slim = (x: { id: string; name: string; ml: string; cat: string; dur?: number; bpm?: number }): SoundInfo => ({ id: x.id, name: x.name, ml: x.ml, cat: x.cat, dur: x.dur ?? SFX_LEN[x.id], bpm: x.bpm });
-      const recorded = PACKS.flatMap(([file, cat, sounds]) => { let from = 0; return sounds.map(([id, name, ml, bytes, ms, gain]): SoundInfo => { from += bytes; return { id, name, ml, cat, dur: ms / 1000, at: { file, from: from - bytes, bytes, gain } }; }); });
+      const recorded = PACKS.flatMap(([file, cat, sounds]) => { let from = 0; const size = sounds.reduce((n, s) => n + s[3], 0); return sounds.map(([id, name, ml, bytes, ms, gain]): SoundInfo => { from += bytes; return { id, name, ml, cat, dur: ms / 1000, at: { file, size, from: from - bytes, bytes, gain } }; }); });
       // recordings first, then those made in code
       out = { sfx: [...recorded, ...SFX.map(slim)], sfxCats: SFX_CATS, music: MUSIC.map(slim), musicCats: MUSIC_CATS } satisfies SoundLibrary;
     } else if (m.op === 'gen') {
