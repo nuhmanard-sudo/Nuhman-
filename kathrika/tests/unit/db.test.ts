@@ -134,7 +134,7 @@ describe('storage on a full phone', () => {
     expect(p.of('projects')).toEqual({ a: { id: 'a', n: 1 } });
     p.full = true;
     const waits = db.put('projects', 'a', { id: 'a', n: 2 });
-    await vi.advanceTimersByTimeAsync(8000);
+    await vi.advanceTimersByTimeAsync(16e3);
     await waits;
     expect(waiting.value).toBe('work');
   });
@@ -146,6 +146,17 @@ describe('storage on a full phone', () => {
     expect([aside, brim.value, waiting.value]).toEqual([16e6, false, 'files']);
     await db.put('projects', 'a', { id: 'a' });
     expect([aside, brim.value, p.of('projects')]).toEqual([0, true, { a: { id: 'a' } }]);
+  });
+  it('waits for that room on a slow phone, and does not say that nothing is saved before it has it', async () => {
+    const { phone: p, db, waiting, brim, roomRules } = await start();
+    let left = 1e6;
+    const said: string[] = [];
+    waiting.subscribe((v) => { if (v) said.push(v); });
+    roomRules({ left: async () => left, reserve: () => new Promise((ok) => { setTimeout(() => { left = 17e6; ok(true); }, 6000); }) });
+    const stored = db.put('projects', 'a', { id: 'a' });
+    await vi.advanceTimersByTimeAsync(6500);
+    await stored;
+    expect([said, brim.value, p.of('projects')]).toEqual([[], true, { a: { id: 'a' } }]);
   });
   it('mends itself when it has broken although nothing waits, and says that files have to be fetched again', async () => {
     const { phone: p, db, waiting, renewed, writeWaiting } = await start();

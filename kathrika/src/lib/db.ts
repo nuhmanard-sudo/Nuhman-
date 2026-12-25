@@ -107,12 +107,13 @@ export interface RoomRules {
 let rules: RoomRules = { giveUp: async () => false, left: async () => undefined, reserve: async () => false };
 export const roomRules = (r: Partial<RoomRules>) => { rules = { ...rules, ...r }; };
 /** A phone that does not answer must not keep anything from being stored. */
-const soonest = <T>(job: Promise<T>, none: T): Promise<T> => Promise.race([job.catch(() => none), pause(2000).then(() => none)]);
+const soonest = <T>(job: Promise<T>, none: T, ms = 2000): Promise<T> => Promise.race([job.catch(() => none), pause(ms).then(() => none)]);
 /** Free bytes of the phone, where that is known. */
 export const freeBytes = () => soonest(rules.left(), undefined);
 /** Whether files of these sizes, stored one after the other, would all be let in. For whoever has to fetch them first. */
 export const roomFor = async (sizes: number[]) => !sizes.some((s) => s > BIG) || ((await freeBytes()) ?? Infinity) >= sizes.reduce((n, s) => n + s, 0) + MUCH;
-const useReserve = async () => { const had = await soonest(rules.reserve(), false); if (had) brim.value = true; return had; };
+/** Making room takes a slow phone longer than an answer does. Without it nothing can be stored, so there is nothing to hurry for. */
+const useReserve = async () => { const had = await soonest(rules.reserve(), false, 10e3); if (had) brim.value = true; return had; };
 
 const sizeOf = (v: unknown) => (v instanceof Blob ? v.size : 0);
 async function fit(s: Store, k: string, v: unknown, still = () => true, spare = false) {

@@ -391,9 +391,13 @@ async function brim(drafts) {
     await until(() => !document.querySelector('.toast'), undefined, 6000).catch(() => {});
   }
   const a = await fill(1), one = await name('Into what was put aside'); await u.shot('brim');
-  // Android may clear what apps can fetch again just then. Then the change fits without what was put aside, and nothing has to be said
-  const aside = /almost full/.test(one.says), there = one.says.split('stored are ')[1].includes('Into what was put aside');
-  check(!one.waits && (aside || there), aside ? 'without any room the last changes go into what was put aside' : 'the last changes are saved all the same, because the phone had made room by itself', `${a} MB free, afterwards ${await free()} MB; the app says: ${one.says}`);
+  // Android may clear what apps can fetch again just then. Then the change fits without what was put aside, and nothing has to be said.
+  // And a phone may be so slow with giving the room free that the app says first that nothing is saved yet. Then it has to save by itself soon after
+  const aside = /almost full/.test(one.says), early = /not saved yet/.test(one.says), t0 = Date.now(), stored = async () => (await run(NAMES)).includes('Into what was put aside');
+  let there = await stored();
+  while (early && !there && Date.now() - t0 < 25000) { await sleep(500); there = await stored(); }
+  const after = Math.round((Date.now() - t0) / 1000), waits = early ? await until(() => !document.querySelector('.top .unk'), undefined, 6000).then(() => false, () => true) : one.waits;
+  check(!waits && (aside || there), aside ? 'without any room the last changes go into what was put aside' : early ? 'the last changes are saved by themselves soon after the app has said that they are not' : 'the last changes are saved all the same, because the phone had made room by itself', `${a} MB free, afterwards ${await free()} MB; the app says: ${one.says}${early ? `. They were ${there ? `saved ${after} s later` : `not saved ${after} s later`}` : ''}`);
   // the phone now clears what it can do without, so whatever becomes free is taken at once until the app has said something
   const taker = 'i=0; while [ -e /data/local/tmp/taking ]; do l=$(df -k /data | tail -1 | awk "{print \\$4}"); if [ "$l" -gt 1700 ]; then fallocate -l $(((l - 1500) * 1024)) /data/local/tmp/full-more-$i; i=$((i + 1)); fi; sleep 0.2; done';
   const b = await fill(2); sh(`touch /data/local/tmp/taking; nohup sh -c '${taker}' > /dev/null 2>&1 &`);
