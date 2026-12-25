@@ -15,7 +15,7 @@ import { ownFile } from '@/lib/own';
 import { condition, goOnBehind, native, stayAwake, type Condition } from '@/platform';
 import { clock, size } from '@/ui/clock';
 import { t } from '@/ui/i18n';
-import { measure, tooFar } from './compare';
+import { measure, tooFar, wrong } from './compare';
 import { beepsIn, FPS, offBy, picturesIn, some, strip, testFilm } from './film';
 
 export type Step = 'looks' | 'film' | 'read' | 'pace';
@@ -49,7 +49,7 @@ async function looks(on: (done: number) => void, stop: AbortSignal): Promise<Par
       await breathe();
     }
   } finally { end(); }
-  const seen = measure(want.default, got), n = seen.length, bad = seen.filter(tooFar(8, 60)), at = (share: number) => seen[Math.min(n - 1, Math.floor(n * (1 - share)))]?.apart ?? 0;
+  const seen = measure(want.default, got), n = seen.length, bad = seen.filter(wrong), at = (share: number) => seen[Math.min(n - 1, Math.floor(n * (1 - share)))]?.apart ?? 0;
   const tell = (l: typeof seen) => l.map((x) => `${x.id} (${x.why})`).join('; '), off = seen.filter((x) => !bad.includes(x) && (x.apart > 0.5 || x.most > 4)).slice(0, 8);
   return {
     id: 'looks', ok: !bad.length && n === all.length, says: `${n - bad.length} / ${all.length}`,

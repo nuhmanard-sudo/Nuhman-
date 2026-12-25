@@ -29,3 +29,8 @@ function compare(id: string, want: string | undefined, got: string): Seen {
 export const measure = (want: Record<string, string>, got: Record<string, string>): Seen[] => Object.entries(got).map(([id, b]) => compare(id, want[id], b)).sort((a, b) => b.apart - a.apart || b.most - a.most);
 /** Whether that is too far: `far` on the whole, `most` in one place. */
 export const tooFar = (far: number, most: number) => (s: Seen) => !!s.fault || s.flat || s.apart > far || s.most > most;
+/**
+ * Whether it is wrong, and not only what another graphics chip or other emoji make of it. Words have to do with neither: they are 2 apart at most, and 10 in one place, on all phones that draw them
+ * rightly. An iPhone on which they lost their colours was not even 6 apart.
+ */
+export const wrong = (s: Seen) => (/^(?:moving )?words |^title /.test(s.id) ? tooFar(3, 24) : tooFar(8, 60))(s);

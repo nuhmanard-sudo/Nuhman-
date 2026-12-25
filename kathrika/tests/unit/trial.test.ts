@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { duration } from '@/engine/model';
-import { measure, tooFar } from '@/trial/compare';
+import { measure, tooFar, wrong } from '@/trial/compare';
 import { FILTERS } from '@/data';
 import { beepsIn, COLOURS, FPS, MILD, offBy, picturesIn, some, strip, testFilm } from '@/trial/film';
 
@@ -23,6 +23,15 @@ describe('a look beside how it should be', () => {
   it('counts what could not be drawn, and what nobody knows, as wrong, and puts the worst first', () => {
     const l = measure({ a: hills, b: hills, c: hills }, { a: hills, b: '!shader x: no', c: fields((i) => [i * 6 + 9, 255 - i * 5, 90]), d: hills });
     expect(l.map((x) => x.id).slice(-2)).toEqual(['c', 'a']); expect(l.filter(tooFar(8, 60)).map((x) => `${x.id}: ${x.fault}`).sort()).toEqual(['b: shader x: no', 'd: nobody knows how it should be']);
+  });
+  it('allows less for words, which have to do with neither the graphics chip nor the emoji of a phone', () => {
+    const ids = ['words like m-mass', 'words lit by box', 'words with marks', 'moving words t-slam-in', 'title ker-mass', 'sticker globe', 'effect 8-bit', 'transition shatter, later'];
+    // 4 apart everywhere, or 45 in one place: about as words were on an iPhone that lost their colours
+    for (const more of [() => 13, (i: number) => (i === 7 ? 135 : 0)]) {
+      const off = fields((i) => [i * 6 + more(i), 255 - i * 5, 90]), l = measure(Object.fromEntries(ids.map((id) => [id, hills])), Object.fromEntries(ids.map((id) => [id, off])));
+      expect(l.filter(wrong).map((x) => x.id).sort()).toEqual(ids.slice(0, 5).sort());
+    }
+    expect(measure({ 'words like l-note': hills, x: hills }, { 'words like l-note': fields((i) => [i * 6 + 5, 255 - i * 5, 90]), x: '!lost' }).filter(wrong).map((x) => x.id)).toEqual(['x']);
   });
   it('has a measure for every look by its name, each of 5 × 8 fields', () => {
     const want = JSON.parse(readFileSync(new URL('../../src/trial/looks.json', import.meta.url), 'utf8')) as Record<string, string>;
