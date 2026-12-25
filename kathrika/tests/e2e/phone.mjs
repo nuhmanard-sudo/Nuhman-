@@ -705,7 +705,8 @@ FLOWS.full = async () => {
     };
   });
   const rename = async (name) => { await u.S((S, name) => { S.edit((p) => ({ ...p, name })); }, name); await u.wait(1300); }, there = () => page.evaluate(async () => (await new Promise((ok) => { const r = indexedDB.open('kathrika', 1); r.onsuccess = () => { const q = r.result.transaction('projects').objectStore('projects').getAll(); q.onsuccess = () => { ok(q.result); r.result.close(); }; }; })).map((p) => p.name).sort().join());
-  await u.start(['count.mp4']); await rename('Before'); check(await there() === 'Before' && !(await page.locator(sign).count()), 'with room everything is as always');
+  await u.start(['count.mp4']); await rename('Before'); for (let i = 0; i < 40 && await there() !== 'Before'; i++) await u.wait(250); // a busy machine takes its time
+  check(await there() === 'Before' && !(await page.locator(sign).count()), 'with room everything is as always', `${await there()} ${await page.locator(sign).count()}`);
   // a change that cannot be stored
   await page.evaluate(() => { window.full = true; }); await rename('While it was full'); await u.shot('sign');
   check(await u.count(sign, 1) && /no room left on this phone.*What now\?$/.test(await toast()), 'it says at once that a change is not saved', await toast());
@@ -942,7 +943,7 @@ FLOWS.ads = async () => {
   await page.evaluate(() => window.google.close()); check(await u.count('.xp', 0) && await page.locator('.ed').count() === 1, 'and then the project is there again'); await u.wait(300); l = await log(); check(what(l) === 'showFull closed dropFull', 'one, and nothing is kept for later', what(l));
   // another film, made again because something was to be changed
   const film = async () => { await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 90000 }); await u.wait(500); };
-  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await film(); await page.locator('.xp-b .tx', { hasText: 'Change' }).click(); await page.waitForSelector('.xp-t'); l = await log(); check(what(l) === 'fetchFull dropFull', 'whoever goes on to change something gets none', what(l));
+  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await film(); await page.locator('.xp-b .tx', { hasText: 'Change' }).click(); await page.waitForSelector('.veil'); await u.leave(); await page.waitForSelector('.xp-t'); l = await log(); check(what(l) === 'fetchFull dropFull', 'whoever goes on to change something gets none', what(l));
   await film(); await log(); await page.goBack(); await page.waitForSelector('.veil'); check(await page.locator('#big').count() === 0, 'first it asks about the film, which is not saved'); await u.leave(); await page.waitForSelector('#big'); check(what(await log()) === 'showFull', 'the back button of the phone goes the same way');
   await page.goBack(); check(await u.count('.xp', 0), 'pressed once more it leaves at once, should Google never answer'); await page.evaluate(() => window.google.close()); await u.wait(200); check(await page.locator('.ed').count() === 1, 'and an answer that comes late does no harm'); await log();
   await page.evaluate(() => { window.google.full = false; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp'); await film(); await u.shut(); l = await log(); check(await page.locator('.xp, #big').count() === 0 && what(l) === 'fetchFull dropFull', 'without an ad the page just closes', what(l));

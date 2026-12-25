@@ -41,15 +41,15 @@ await old.close();
 
 /* ---- sounds that have to be prepared */
 const work = await page.evaluate(async (song) => {
-  const { model: m, ops, mixer, pcm, assets } = K, post = Worker.prototype.postMessage; let jobs = 0;
-  Worker.prototype.postMessage = function (x, ...a) { if (x?.op === 'process') jobs++; return post.call(this, x, ...a); };
+  const { model: m, ops, mixer, pcm, assets } = K, post = Worker.prototype.postMessage; let jobs = 0, late = 0, want = 0;
+  Worker.prototype.postMessage = function (x, ...a) { if (x?.op === 'process') { jobs++; if (x.job.pitch !== want) late++; } return post.call(this, x, ...a); };
   const a = await assets.importFile(K.file(song, 'song.mp3', 'audio/mpeg')), film = (pitch) => ops.addAudio(m.newProject(), m.newAudio(a.id, 'song', 0, 6, { id: 's', pitch }));
   await pcm.ensurePcm(a.id);
   // a finger on the slider: forty heights of the voice within a second
   const asked = [];
-  for (let k = 1; k <= 40; k++) { const p = film(k / 4); pcm.hold('test', mixer.sounds(p)); asked.push(mixer.prepareSounds(p)); await new Promise((f) => setTimeout(f, 16)); }
+  for (let k = 1; k <= 40; k++) { const p = film((want = k / 4)); pcm.hold('test', mixer.sounds(p)); asked.push(mixer.prepareSounds(p)); await new Promise((f) => setTimeout(f, 16)); }
   await Promise.all(asked);
-  const out = { jobs, last: mixer.soundsReady(film(10)), lost: mixer.lostSounds(film(10)).length };
+  const out = { jobs, late, last: mixer.soundsReady(film(10)), lost: mixer.lostSounds(film(10)).length };
   // the same one, wanted again after it had been given up
   const again = film(5.25); pcm.hold('test', mixer.sounds(again)); await mixer.prepareSounds(again); out.again = mixer.soundsReady(again);
   // a voice on a clip inside a combined clip, and one on the combined clip
@@ -61,7 +61,7 @@ const work = await page.evaluate(async (song) => {
   const [l] = mixer.mix(mixer.sounds(p), 48000, 48000); out.loud = Math.sqrt(l.reduce((s, v) => s + v * v, 0) / l.length);
   return out;
 }, c.b64('song.mp3'));
-check(work.jobs < 20 && work.last && !work.lost && work.again, 'a finger on a slider: only what is still wanted is prepared, and the last one is there', JSON.stringify(work));
+check(!work.late && work.last && !work.lost && work.again, 'a finger on a slider: only what is still wanted is prepared, and the last one is there', JSON.stringify(work));
 check(work.nested && work.loud > 0.02, 'a voice inside a combined clip and one on it', work.loud.toFixed(3));
 
 check(!errors.length, 'no errors', errors.join('\n'));

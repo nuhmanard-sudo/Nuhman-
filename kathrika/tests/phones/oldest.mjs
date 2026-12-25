@@ -31,7 +31,9 @@ for (const apk of apks) {
     const lives = sh(`pidof ${APP} || true`), why = sh(`logcat -d -T '${from}' 2> /dev/null | grep -A 14 'FATAL EXCEPTION' | cut -c1-240 || true`), fell = why.includes(APP) ? why : '';
     writeFileSync(join(out, `${name}-${time === 'and once more' ? 2 : 1}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }));
     check(lives && !fell, `${name}, ${time}: the app stays open`, fell || says.slice(0, 200));
-    check(/Android System WebView/.test(says), 'and says what the phone needs for it', says.slice(0, 300) || 'nothing is on the screen');
+    const right = /Android System WebView/.test(says);
+    check(right, 'and says what the phone needs for it', says.slice(0, 300) || 'nothing is on the screen');
+    if (!right) console.log(sh('wm size; wm density; cat /sdcard/screen.xml 2> /dev/null || true').replaceAll('><', '>\n<').split('\n').map((l) => l.replace(/ (?:\w|-)+="(?:false|true|)"/g, '').slice(0, 300)).join('\n'));
   }
 }
 console.log(failed ? `${failed} step(s) went wrong` : 'all steps went well');
