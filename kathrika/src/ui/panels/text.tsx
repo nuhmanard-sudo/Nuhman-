@@ -119,9 +119,9 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   /** Every word that was typed becomes Malayalam, but for the one that is still being typed in front of the caret, unless that is done as well. Also those from before the word list was here. */
   const finish = (all = false) => {
     const at = caret.peek(), from = all ? at : at - (LAST.exec(raw.peek().slice(0, at))?.[0].length ?? 0);
-    for (const g of [...raw.peek().matchAll(WORDS)].reverse()) {
+    // which ones is seen in the text as it was typed: a word in capitals stays or not by the next one, and the last is exchanged first
+    for (const g of [...raw.peek().matchAll(WORDS)].filter((g) => !(g.index >= from && g.index < at) && typed(g[0], g.index)).reverse()) {
       const v = raw.peek(), c = caret.peek(), a = g.index, b = a + g[0].length;
-      if ((a >= from && a < at) || !typed(g[0], a)) continue;
       const w = manglish(g[0], 1)[0], end = a + (w?.length ?? 0);
       if (w) note(v.slice(0, a) + w + v.slice(b), c >= b ? c + end - b : Math.min(c, end), false, end);
     }

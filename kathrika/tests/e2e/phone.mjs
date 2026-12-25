@@ -141,10 +141,10 @@ FLOWS.edit = async () => {
   check(named.join() === 'More letters,Delete,Numbers and signs,New line', 'its other keys have names that can be read out', named.join());
   check(at.line === 'ഒന്ന്', 'it deletes an emoji whole', JSON.stringify(at)); check(at.caret === 0 && at.top === 0, 'and the field stays at the line that is written in', JSON.stringify(at));
   const wipe = async () => { await page.locator('.sheet textarea').click(); await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await u.wait(120); };
-  await wipe(); await u.tab('Manglish'); await field.click(); await page.keyboard.type('ente keralam ', { delay: 25 }); await u.wait(200); const early = await words();
+  await wipe(); await u.tab('Manglish'); await field.click(); await page.keyboard.type('ORU NALLA DIVASAM, ente keralam ', { delay: 25 }); await u.wait(200); const early = await words();
   await field.evaluate((e) => e.blur()); come(); await u.until(async () => !!(await import('/src/ui/malayalam.ts')).words.value, undefined, 20000); await u.wait(200); const late = await words();
   await field.click(); await page.keyboard.press('Control+End'); await page.keyboard.type('oru ', { delay: 25 }); await u.wait(300);
-  check(early === 'ente keralam ' && late === 'എന്റെ കേരളം ' && await words() === 'എന്റെ കേരളം ഒരു ', 'what was typed before the word list was here becomes Malayalam as well, also when the field was left by then', [early, late, await words()].join('| '));
+  check(early === 'ORU NALLA DIVASAM, ente keralam ' && late === 'ഒരു നല്ല ദിവസം, എന്റെ കേരളം ' && await words() === 'ഒരു നല്ല ദിവസം, എന്റെ കേരളം ഒരു ', 'what was typed before the word list was here becomes Malayalam as well, also when the field was left by then', [early, late, await words()].join('| '));
   await u.tab('മലയാളം'); await wipe(); await field.click(); await page.keyboard.insertText('കേ ഓണം'); await field.evaluate((e) => e.setSelectionRange(2, 2)); await u.wait(500);
   const offer = await page.locator('.kbd .kb-s button:not(.j)').first().textContent(); await page.locator('.kbd .kb-s button:not(.j)').first().click(); await u.wait(150); await key('ക');
   check(offer.startsWith('കേ') && await words() === `${offer} കഓണം`, 'a word that it offers brings no second space', JSON.stringify(await words()));
