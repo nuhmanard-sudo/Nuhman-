@@ -2,6 +2,7 @@
 import { duration, MIN_DUR, newProject, transDur, type AnyItem, type Id, type MediaItem, type Project } from '@/engine/model';
 import { all, combine, copyOut, find, isMain, members, pasteIn, patch, patchAll, setGroup, splitAll, toggleMarker, trim, uncombine } from '@/engine/ops';
 import { haptic } from '@/platform';
+import { isOver } from './actions';
 import { clock, parseTime } from './clock';
 import { onCanvas } from './geometry';
 import { t } from './i18n';
@@ -73,7 +74,9 @@ export function copyItems() {
 export function pasteItems() {
   const p = project.peek(), c = clipboard.peek();
   if (!p || !c) return;
-  const { main, layers, audio } = onCanvas({ ...newProject({ w: c.w, h: c.h }), main: c.main, layers: c.layers, audio: c.audio }, p.w, p.h), r = pasteIn(p, { main, layers, audio, w: p.w, h: p.h }, now());
+  const { main, layers, audio } = onCanvas({ ...newProject({ w: c.w, h: c.h }), main: c.main, layers: c.layers, audio: c.audio }, p.w, p.h), long = Math.max(0, ...[...layers, ...audio].map((i) => i.start + i.dur));
+  // where the film is over, what belongs on its pictures goes onto the last ones, as something new does
+  const r = pasteIn(p, { main, layers, audio, w: p.w, h: p.h }, isOver(p) && !main.length ? Math.max(0, duration(p) - long) : now());
   edit(r.p); adding.value = false; chooseMany(r.ids);
   seekTo(r.p, r.ids);
 }

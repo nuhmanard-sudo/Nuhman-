@@ -1,10 +1,10 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
 import {
-  areaMask, clamp, covers, duration, mainEnd, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, seenAt, srcSpan, srcTime, TEXT0, timeOf, uid,
+  areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, seenAt, srcSpan, srcTime, TEXT0, timeOf, uid,
   type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, filmOnly, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
@@ -217,9 +217,7 @@ export function spot(want = 3, least = 1): { start: number; dur: number } {
   const dur = Math.min(end, isOver(p) ? want : few);
   return { start: end - dur, dur };
 }
-/** Whether the film ends with its pictures. */
-const filmOnly = (p: Project) => p.main.length > 0 && duration(p) < mainEnd(p) + 0.01;
-/** Whether the line stands there. */
+/** Whether the line stands at the end of a film that ends with its pictures. */
 export const isOver = (p: Project) => filmOnly(p) && duration(p) - now() <= 0.4;
 const put = (item: LayerItem) => { edit((p) => addLayer(p, item)); sel.value = item.id; thePlayer()?.pause(); };
 

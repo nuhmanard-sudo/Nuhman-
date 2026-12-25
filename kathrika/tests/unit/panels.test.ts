@@ -244,6 +244,13 @@ describe('something new', () => {
     // stickers put in one after the other do not lie on top of each other
     put(film(), 10, () => { addSticker('heart'); addSticker('heart'); }); const [a, b] = project.peek()!.layers as StickerItem[]; expect([a.tf.x, a.tf.y]).not.toEqual([b.tf.x, b.tf.y]);
   });
+  it('does so when it is pasted, too', () => {
+    const copied = (...ids: string[]) => { let p = addLayer(film(), { ...newText('a', 1, 3), id: 't' }); p = addAudio(addLayer(p, { ...newSticker('heart', 2, 4), id: 's' }), { ...newAudio('sfx:pop', 'n', 2, 1), id: 'a' }); project.value = p; chooseMany(ids); copyItems(); chooseNone(); };
+    const pasted = (at: number, p = film()) => { put(p, at, pasteItems); const q = project.peek()!; return [...q.layers, ...q.audio].map((i) => [i.start, i.start + i.dur]); };
+    copied('t', 's'); expect(pasted(10)).toEqual([[5, 8], [6, 10]]); expect(pasted(4)).toEqual([[4, 7], [5, 9]]); expect(pasted(2, film({ dur: 2 }))).toEqual([[0, 3], [1, 5]]);
+    copied('a', 't'); expect(pasted(10)).toEqual([[7, 10], [8, 9]]);
+    copied('c', 't'); expect(pasted(10)).toEqual([[11, 14]]); // a clip makes the film longer, and what belongs to it comes along
+  });
   it('follows what is there where nothing but layers is, or where they go on behind the pictures', () => {
     const words = (p: Project, start: number, dur: number) => addLayer(p, { ...newText('a', start, dur), id: 't' });
     for (const [p, at] of [[words(newProject(), 0, 3), 3], [words(film(), 9, 4), 13], [newProject(), 0]] as [Project, number][]) for (const f of Object.values(layers)) { put(p, at, f); expect(made()).toMatchObject({ start: at, dur: 3 }); }

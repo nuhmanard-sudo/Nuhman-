@@ -9,6 +9,7 @@ beforeAll(() => {
 });
 const base = (): Project => O.insertMain(newProject(), [newMedia('v1', 10, { id: 'a' }), newMedia('v2', 6, { id: 'b' }), newMedia('img', 3, { id: 'c' })], 0);
 const get = <T = MediaItem>(p: Project, id: string) => O.find(p, id)!.item as T;
+const text = (id: string, start: number, dur: number) => ({ ...newText('x', start, dur), id });
 
 describe('a cut-out', () => {
   const cut = { what: 'tap' as const, at: [[0.5, 0.4, 3]] as [number, number, number][], soft: 20, brush: [{ w: 0.05, p: [0, 0, 1, 1] }], back: { how: 'blur' as const, amt: 0.4 } };
@@ -102,6 +103,25 @@ describe('editing', () => {
     const small = newMedia('v2', 4, { id: 'z', tf: { x: 0.3, y: -0.3, scale: 0.4, rot: 10, opacity: 0.5, flipX: true }, kf: { x: [{ t: 0, v: 0.3 }], y: [{ t: 0, v: -0.3 }], rot: [{ t: 0, v: 10 }, { t: 2, v: 20 }], scale: [{ t: 0, v: 0.4 }, { t: 2, v: 0.5 }], opacity: [{ t: 0, v: 0.5 }] } });
     const m = O.toMain(O.addLayer(base(), small), 'z');
     expect([at(m, 'z', 0), at(m, 'z', 2), get(m, 'z').tf.flipX]).toEqual([[0, 0, 1, 0, 1], [0, 0, 1.25, 10, 1], true]);
+    // one that grows from its corner to the whole picture does the same on the main track, and a strong zoom has its old size again
+    const corner = newMedia('v2', 4, { id: 'z', tf: { x: 0.33, y: -0.33, scale: 0.25, rot: 0, opacity: 1 }, kf: { x: [{ t: 0, v: 0.33 }, { t: 2, v: 0 }], y: [{ t: 0, v: -0.33 }, { t: 2, v: 0 }], scale: [{ t: 0, v: 0.25 }, { t: 2, v: 1 }] } });
+    const grown = O.toMain(O.addLayer(base(), corner), 'z'); expect([at(grown, 'z', 0), at(grown, 'z', 2)]).toEqual([[0.33, -0.33, 0.25, 0, 1], [0, 0, 1, 0, 1]]); expect(get(grown, 'z').tf).toMatchObject({ x: 0, y: 0, scale: 1 });
+    const far = O.patch<MediaItem>(base(), 'b', (i) => ({ ...i, kf: { scale: [{ t: 0, v: 1 }, { t: 4, v: 3 }] } })); expect(at(O.toMain(O.toOverlay(far, 'b'), 'b'), 'b', 4)).toEqual([0, 0, 3, 0, 1]);
+  });
+  test('a copy comes behind the first one, or lies on the last pictures of the film where that would be behind them', () => {
+    const film = O.addLayer(O.addLayer(base(), text('t', 1, 3)), text('u', 5, 2)), end = duration(film), late = O.addLayer(base(), text('t', end - 3, 3));
+    const copy = (p: Project, id: string) => { const r = O.duplicate(p, id)!, i = get(r.p, r.id); return [i.start, duration(r.p)]; };
+    expect(copy(film, 't')).toEqual([4, end]); expect(copy(late, 't')).toEqual([end - 3, end]); expect(copy(O.addLayer(base(), text('t', end - 5, 3)), 't')).toEqual([end - 3, end]);
+    const song = O.addAudio(base(), { ...newAudio('v1', 'n', 0, end), id: 'm' }); expect(copy(song, 'm')).toEqual([0, end]);
+    // several at once keep their distance, and what goes on behind the pictures already may go on
+    const two = O.duplicateAll(film, ['t', 'u']); expect(two.ids.map((id) => get(two.p, id).start)).toEqual([7, 11]);
+    // where both are seen at once the copy lies a little aside, also when it moves; behind the first one it has its place
+    const where = (p: Project, id: string, over = false) => { const r = O.duplicate(p, id, over)!, a = tfAt(get(p, id), 1), b = tfAt(get(r.p, r.id), 1); return [b.x - a.x, b.y - a.y].map((v) => +v.toFixed(3)); };
+    const moving = O.patch(late, 't', (i) => ({ ...i, kf: { x: [{ t: 0, v: 0 }, { t: 2, v: 0.4 }] } }) as typeof i);
+    for (const p of [late, moving]) expect(where(p, 't')).toEqual([0.06, 0.05]); expect(where(film, 't')).toEqual([0, 0]); expect(where(film, 't', true)).toEqual([0.06, 0.05]);
+    const over = O.duplicate(film, 't', true)!; expect(get(over.p, over.id)).toMatchObject({ start: 1, dur: 3 }); expect(get(over.p, over.id).lane).not.toBe(get(film, 't').lane);
+    const last = O.addLayer(late, text('u', end - 5, 1)), both = O.duplicateAll(last, ['t', 'u']); expect(both.ids.map((id) => +(get(both.p, id).tf.x).toFixed(3))).toEqual([0.06, 0.06]); expect(both.ids.map((id) => get(both.p, id).start).sort((a, b) => a - b)).toEqual([end - 5, end - 3]); expect(duration(both.p)).toBe(end);
+    expect(copy(O.addLayer(base(), text('t', end - 1, 3)), 't')).toEqual([end + 2, end + 5]); expect(copy(O.addLayer(newProject(), text('t', 0, 3)), 't')).toEqual([3, 6]);
   });
   test('freeze frame, replace, detach sound, overlay and back', () => {
     const p = base();

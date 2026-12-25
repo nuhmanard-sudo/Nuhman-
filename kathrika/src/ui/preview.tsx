@@ -234,7 +234,7 @@ function Handles({ k, mask }: { k: number; mask: boolean }) {
       {!main && !cell && (i.kind === 'text'
         ? <button type="button" class="hb" style={spot(1, -1)} aria-label={t('edit')} {...tap(() => { panel.value = { id: 'text' }; })}><Icon n="edit" s={14} w={2} /></button>
         : <button type="button" class="hb" style={spot(1, -1)} aria-label={t('flip')} {...tap(() => edit((q) => patch<Placed>(q, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX } }))))}><Icon n="flipx" s={14} w={2} /></button>)}
-      {!main && !cell && <button type="button" class="hb" style={spot(-1, 1)} aria-label={t('duplicate')} {...tap(() => { const r = duplicate(project.peek()!, i.id); if (r) { edit(patch<Placed>({ ...r.p }, r.id, (x) => ({ ...x, start: i.start, tf: { ...x.tf, x: x.tf.x + 0.06, y: x.tf.y + 0.05 } }))); sel.value = r.id; } })}><Icon n="copy" s={14} w={2} /></button>}
+      {!main && !cell && <button type="button" class="hb" style={spot(-1, 1)} aria-label={t('duplicate')} {...tap(() => { const r = duplicate(project.peek()!, i.id, true); if (r) { edit(r.p); sel.value = r.id; } })}><Icon n="copy" s={14} w={2} /></button>}
       {!cell && <button type="button" class="hb" style={spot(1, 1)} aria-label={t('scale')} onPointerDown={corner}><Icon n="rotate" s={14} w={2.2} /></button>}
       {i.kind === 'text' && h > 30 && <button type="button" class="hs tw" style={{ ...spot(1, 0), transform: `rotate(${b.rot}deg)` }} aria-label={t('text_width')} onPointerDown={side} />}
     </>

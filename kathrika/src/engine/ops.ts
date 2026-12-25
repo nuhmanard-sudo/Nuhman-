@@ -416,12 +416,17 @@ export function pasteIn(p: Project, c: Copied, t: number, index = insertIndex(p,
   for (const a of c.audio) { const n = re(a); q = addAudio(q, { ...n, start: Math.max(0, at + n.start) }); }
   return { p: q, ids };
 }
+/** Whether the film ends with its pictures. */
+export const filmOnly = (p: Project) => p.main.length > 0 && duration(p) < mainEnd(p) + 0.01;
+/** Where a copy of `dur` seconds begins that comes behind something ending at `end`: on the last pictures of the film, rather than on black after them. */
+const behind = (p: Project, end: number, dur: number) => (filmOnly(p) ? Math.max(0, Math.min(end, mainEnd(p) - dur)) : end);
 /** Copies of several items, placed right behind them. */
 export function duplicateAll(p: Project, ids: Id[]): { p: Project; ids: Id[] } {
   const s = new Set(ids), mine = all(p).filter((i) => s.has(i.id));
   if (!mine.length) return { p, ids: [] };
-  const last = p.main.reduce((m, c, i) => (s.has(c.id) ? i : m), -1);
-  return pasteIn(p, copyOut(p, ids), Math.max(...mine.map((i) => i.start + i.dur)), last + 1);
+  const last = p.main.reduce((m, c, i) => (s.has(c.id) ? i : m), -1), end = Math.max(...mine.map((i) => i.start + i.dur));
+  const c = copyOut(p, ids), t = last < 0 ? behind(p, end, end - Math.min(...mine.map((i) => i.start))) : end;
+  return pasteIn(p, t < end - EPS ? { ...c, layers: c.layers.map(aside) } : c, t, last + 1);
 }
 
 /** Parts of an item's look that can be carried over to others. */
@@ -560,33 +565,41 @@ export function toggleMarker(p: Project, t: number, c = MARKER_COLORS[0]): Proje
   return { ...p, markers: old ? p.markers!.filter((m) => m !== old) : [...(p.markers ?? []), { t, c }].sort((a, b) => a.t - b.t) };
 }
 
-export function duplicate(p: Project, id: Id): { p: Project; id: Id } | null {
+/** A copy of one item, right behind it, or with `over` at the same time as it is. */
+export function duplicate(p: Project, id: Id, over = false): { p: Project; id: Id } | null {
   const f = find(p, id);
   if (!f) return null;
   const c = { ...structuredClone(f.item), id: uid(f.item.id[0]), group: undefined } as AnyItem;
   if (f.where === 'main') { delete (c as MediaItem).trans; return { p: settle(p, put(p, f, f.item, c)), id: c.id }; }
-  c.start = f.item.start + f.item.dur;
-  return { p: f.where === 'layers' ? addLayer(p, c as LayerItem) : addAudio(p, c as AudioItem), id: c.id };
+  c.start = over ? f.item.start : behind(p, f.item.start + f.item.dur, f.item.dur);
+  return { p: f.where === 'audio' ? addAudio(p, c as AudioItem) : addLayer(p, c.start < f.item.start + f.item.dur - EPS ? aside(c as LayerItem) : (c as LayerItem)), id: c.id };
 }
 
+/** A copy that is seen together with the first one lies a little aside of it, so that there are two to be seen. */
+const aside = (c: LayerItem): LayerItem => ('tf' in c && !(c.kind === 'media' && c.cell !== undefined) ? restAt(c, { x: c.tf.x + 0.06, y: c.tf.y + 0.05 }) : c);
 /** An item at another resting place. What moves goes on from there as it did from the old one. */
-function restAt(i: MediaItem, to: Partial<Transform>): MediaItem {
+function restAt<T extends { tf: Transform; kf?: Keyframes }>(i: T, to: Partial<Transform>): T {
   const a = i.tf, b = { ...a, ...to }, kf = { ...i.kf }, each = (k: 'x' | 'y' | 'scale' | 'rot' | 'opacity', f: (v: number) => number) => { if (kf[k]) kf[k] = kf[k].map((x) => ({ ...x, v: f(x.v) })); };
   for (const k of ['x', 'y', 'rot'] as const) each(k, (v) => v - a[k] + b[k]);
   if (a.scale) each('scale', (v) => (v / a.scale) * b.scale);
   if (a.opacity) each('opacity', (v) => clamp((v / a.opacity) * b.opacity, 0, 1));
   return { ...i, tf: b, ...(i.kf && { kf }) };
 }
+/** So large is a clip as a layer that filled the picture before. */
+const SMALLER = 0.6;
 export function toOverlay(p: Project, id: Id): Project {
   const c = p.main.find((x) => x.id === id);
   if (!c) return p;
   const left = settle(p, { ...p, main: p.main.filter((x) => x.id !== id) });
-  return addLayer(left, { ...restAt(c, { scale: c.tf.scale * 0.6 }), trans: undefined, fit: 'fit', start: Math.min(c.start, Math.max(0, mainEnd(left) - MIN_DUR)) });
+  return addLayer(left, { ...restAt(c, { scale: c.tf.scale * SMALLER }), trans: undefined, fit: 'fit', start: Math.min(c.start, Math.max(0, mainEnd(left) - MIN_DUR)) });
 }
 export function toMain(p: Project, id: Id): Project {
   const c = p.layers.find((x): x is MediaItem => x.id === id && x.kind === 'media');
   if (!c) return p;
-  return insertMain({ ...p, layers: p.layers.filter((x) => x.id !== id) }, [{ ...restAt(c, TF0), lane: 0, blend: undefined }], insertIndex(p, c.start));
+  // A small picture that grows to the whole one comes to the right size by itself: as many times larger again, only a piece of it would be left.
+  // One that lies as it was put there from the main track is no small picture, and has its old movement back
+  const { x, y, scale } = c.tf, grows = Math.max(0, ...(c.kf?.scale ?? []).map((k) => k.v)) > scale * 2 && !(!x && !y && Math.abs(scale - SMALLER) < 1e-6);
+  return insertMain({ ...p, layers: p.layers.filter((x) => x.id !== id) }, [{ ...(grows ? { ...c, tf: { ...c.tf, ...TF0 } } : restAt(c, TF0)), lane: 0, blend: undefined }], insertIndex(p, c.start));
 }
 
 /* ------------------------------------------------------------------ clip tools */
