@@ -8,7 +8,7 @@ import { BlobSource, Input, MP4, VideoSampleSink, type InputVideoTrack, type Vid
 import { Gl, type Tex } from '../gl/gl';
 import { pictureMap } from '../gl/map';
 import { hdrSource, type Hdr } from '../gl/shaders';
-import { lent, onDuty, onScreen, within } from '../stop';
+import { lent, onDuty, onScreen, timesAway, within } from '../stop';
 import { BARS, CLIPS } from './hdr.gen';
 
 export type { Hdr };
@@ -98,6 +98,7 @@ async function look(who: By): Promise<Seen | null> {
   if (who === 'player' && document.hidden && !seen.has(who)) { const was = told(); if (was || onDuty() === 'stop') return was; await onScreen(true); }
   let job = seen.get(who);
   if (!job) {
+    const n = timesAway();
     seen.set(who, (job = (async () => {
       await onScreen();
       for (const [clip, data] of Object.entries(CLIPS)) {
@@ -107,7 +108,9 @@ async function look(who: By): Promise<Seen | null> {
         if (who === 'player') try { localStorage.setItem(TOLD, JSON.stringify({ ...r, by: navigator.userAgent })); } catch { /* it is asked anew the next time */ }
         return r;
       }
-      return who === 'player' ? told() : null;
+      const was = who === 'player' ? told() : null;
+      if (who === 'player' && !was && n !== timesAway()) { seen.delete(who); return look(who); } // the app was left meanwhile, and a player shows nothing then: that says nothing about it
+      return was;
     })()));
     void job.then((r) => { if (!r) setTimeout(() => seen.delete(who), 60000); });
   }

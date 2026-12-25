@@ -433,6 +433,16 @@ const behind = await first.evaluate(async ([bright, count]) => {
   return { strip, given, w: b.w, missing: r.missing.length };
 }, [c.b64('bright.mp4'), c.b64('count.mp4')]); await first.close();
 check(near(behind.strip, [187, 180, 92], 9), 'timeline pictures of one that is brought in behind another app wait until the player can be asked', behind.strip.join());
+// or the person goes away just while it is asked, and comes back a moment later
+const gone = await browser.newPage({ userAgent: ANDROID }); gone.on('pageerror', (e) => errors.push(e.message)); await gone.addInitScript(LEAVE); await gone.addInitScript(OWN);
+await gone.goto(`${s.url}/tests/e2e/engine.html`); await gone.waitForFunction(() => window.K, null, { timeout: 60000 });
+const left = await gone.evaluate(async (bright) => {
+  const { assets } = K, P = HTMLMediaElement.prototype, d = Object.getOwnPropertyDescriptor(P, 'src'); let times = 0;
+  Object.defineProperty(P, 'src', { ...d, set(v) { if (this.style.width === '2px' && !times++) { leave(true); setTimeout(() => leave(false), 600); } if (document.hidden) setTimeout(() => this.onerror?.()); else d.set.call(this, v); } });
+  const a = await assets.importFile(K.file(bright, 'bright.mp4', 'video/mp4')), s = assets.stripOf(a.id); for (let i = 0; i < 100 && [...s.frames].some((f) => !f); i++) await new Promise((r) => setTimeout(r, 50));
+  const f = s.frames[1], x = f.getContext('2d'); return { times, strip: [1, 3, 5].map((k) => x.getImageData(Math.round((f.width * k) / 8), Math.round(f.height * 0.6), 1, 1).data[0]) };
+}, c.b64('bright.mp4')); await gone.close();
+check(left.times > 1 && near(left.strip, [187, 180, 92], 9), 'and those of one that is brought in when somebody leaves the app just while the player is asked', JSON.stringify(left));
 check(!behind.given && behind.w === 1280 && !behind.missing, 'films that only the player reads are opened there when the person is back, for the project and for the finished film', JSON.stringify(behind));
 
 /* ---- a nested project exports exactly, and plays */
