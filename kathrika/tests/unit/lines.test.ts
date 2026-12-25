@@ -1,6 +1,7 @@
 /** What somebody wrote for captions is not lost with them, nor what was mended in them. The panel is played: its field, its list, Undo, a file opened by mistake, and the app closed in between. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TextItem } from '@/engine/model';
+import { parseCues } from '@/lib/cues';
 import { linesOf, mended, opened, passed, typed, used, write, writtenFor, type Written } from '@/ui/lines';
 
 const store = new Map<string, string>();
@@ -22,6 +23,8 @@ class Panel {
   type(...l: string[]) { this.keep(typed(this.is, l.join('\n'), this.list)); return this; }
   /** So many lines are tapped in time, or all of them spread. */
   tap(n = 1e9) { const is = this.is; this.edit(linesOf(is.text).slice(0, n).map(cap)); this.keep(used(is, this.list)); this.page = 'list'; return this; }
+  /** Lines that have their times with them become captions by these. */
+  times() { const is = this.is; this.edit(parseCues(is.text).map((c) => cap(c.text))); this.keep(used(is, this.list, true)); this.page = 'list'; return this; }
   file(...l: string[]) { const is = this.was ?? this.is, before = this.list; this.edit(l.map(cap)); this.keep(passed(is, before)); this.page = 'list'; return this; }
   pencil() { this.was = this.is; this.is = opened(this.is, this.list); this.page = 'write'; return this; }
   back() { this.is = this.was ?? this.is; this.was = null; this.page = 'list'; return this; }
@@ -113,6 +116,22 @@ describe('what was written comes back', () => {
     expect(lines(p.back().clear())).toEqual(['something else']); expect(lines(p.type('').open())).toEqual([]);
     p.type(...SONG).file('one', 'two').pencil().type(''); expect(lines(p.open().clear())).toEqual(SONG); // only the words of the other captions were taken out here
   });
+  it('once, when the lines had their times with them: as they were pasted, or without the times as they were mended', () => {
+    const PASTED = ['[ar:Anu]', '[00:01.00]mazha peyyum neram', '[00:03.50]puzhayil oru thoni', '[00:06.00]ninte paattu kettu'], plain = SONG.slice(1, 4), now = plain.with(1, 'puzhayil oru vanchi');
+    const p = new Panel().type(...PASTED).times(); expect(said(p.list)).toEqual(plain);
+    expect(lines(p.pencil())).toEqual(plain); expect(lines(p.back().open().clear())).toEqual(PASTED);
+    expect(lines(p.undo().open().undo())).toEqual(PASTED); expect(p.page).toBe('write');
+    // mended in the list, in the field, and with a file opened by mistake
+    expect(lines(p.times().mend(1, now[1]).clear())).toEqual(now);
+    p.type(...PASTED).times().pencil().type(...now); expect(lines(p.clear())).toEqual(now);
+    p.type(...PASTED).times().mend(1, now[1]).file('one', 'two'); expect(lines(p.clear())).toEqual(now); expect(lines(p.undo().undo().pencil())).toEqual(now);
+    // those without a time stay as well, and so do lines that waited
+    p.back().clear().type(...PASTED, 'words by Ravi').times().mend(1, now[1]); expect(lines(p.clear())).toEqual([...now, 'words by Ravi']);
+    p.type(...SONG).tap().file('one', 'two').pencil().type(...PASTED).times(); expect(lines(p.clear())).toEqual([...PASTED, ...SONG]);
+    expect(lines(p.undo().mend(1, now[1]).clear())).toEqual([...now, ...SONG]);
+    // and what was written since they were captions is not covered by these
+    p.type(...PASTED).times().undo().type(...PASTED, 'one more').redo(); expect(lines(p.pencil())).toEqual([...PASTED, 'one more']);
+  });
   it('for the last twenty films in which something was written', () => {
     for (let k = 1; k <= 25; k++) write({ of: `film${k}`, text: `line ${k}` });
     write({ of: 'empty', text: ' ' }); write({ of: 'film7', text: 'line 7, once more' });
@@ -156,9 +175,9 @@ it('whatever somebody does: no line that was written is out of reach, unless it 
       else if (x < 0.2) { say('close'); p.open(); }
       else if (p.page === 'write') {
         const y = r();
-        if (!now.length || y < 0.1) { say('paste'); for (const w of names(p.is.text)) { there.delete(w); over.add(w); } p.type(...Array.from({ length: 3 + pick(5) }, line)); }
+        if (!now.length || y < 0.1) { say('paste'); for (const w of names(p.is.text)) { there.delete(w); over.add(w); } const at = r() < 0.3; if (at) say('with times'); p.type(...Array.from({ length: 3 + pick(5) }, (_, m) => `${at && r() < 0.9 ? `[00:0${m}.00]` : ''}${line()}`)); }
         else if (y < 0.3) { say('type'); p.type(...now, line()); for (const w of names(p.is.text)) { if (!loose.has(w)) there.add(w); over.delete(w); } } else if (y < 0.4) { say('mend in the field'); const m = pick(now.length); p.type(...now.with(m, `${now[m]}x`)); }
-        else if (y < 0.65) { say('spread'); p.tap(); } else if (y < 0.75) { say('tap some'); p.tap(1 + pick(now.length)); } else if (y < 0.88) { say('file'); p.file('f1', 'f2', 'f3'); } else if (p.list.length) { say('back'); p.back(); }
+        else if (y < 0.75 && parseCues(p.is.text).length) { say('by their times'); p.times(); } else if (y < 0.65) { say('spread'); p.tap(); } else if (y < 0.75) { say('tap some'); p.tap(1 + pick(now.length)); } else if (y < 0.88) { say('file'); p.file('f1', 'f2', 'f3'); } else if (p.list.length) { say('back'); p.back(); }
       } else {
         const y = r();
         if (y < 0.25) { say('mend'); p.mend(k, `${p.list[k].text}y`); } else if (y < 0.45) { say('delete'); for (const w of names(p.list[k].text)) { there.delete(w); loose.add(w); } p.drop(k); }

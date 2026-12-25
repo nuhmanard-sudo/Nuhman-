@@ -3,12 +3,14 @@
  * a phone may close it while somebody looks for the words of a song in another one.
  */
 import type { Id, TextItem } from '@/engine/model';
+import { untimed } from '@/lib/cues';
 
 /**
  * `made`: since they were written, captions were made. `by`: which one each line became, from the first line on. The others are still to be used, and all come back when the captions are taken away.
  * `aside`: lines that waited while the words of other captions were in the field. They are there again when the captions are not.
+ * `timed`: the lines had their times with them. This is what they said without those when they became captions. `text` has them as they were pasted, until a word of them is mended.
  */
-export interface Written { of: Id; text: string; made?: boolean; by?: Id[]; aside?: string }
+export interface Written { of: Id; text: string; made?: boolean; by?: Id[]; aside?: string; timed?: string }
 type Captions = readonly TextItem[];
 
 const KEY = 'kathrika.lines';
@@ -28,7 +30,8 @@ const both = (w: Written) => [w.text, w.aside].filter(Boolean).join('\n');
  * they were taken away, with a part of the film for example: then their lines are there as they were written.
  */
 export function mended(w: Written, list: Captions): Written {
-  if (!list.length && w.aside) return { ...w, text: both(w), aside: undefined };
+  if (!list.length && w.aside) return { ...w, text: both(w), aside: undefined, timed: w.timed && `${w.timed}\n${w.aside}` };
+  if (w.timed) { const now = bare(w, list); return now.text === w.timed ? w : now; }
   const by = w.by ?? [], l = linesOf(w.text), rows = rowsOf(list), there = new Set(idsOf(rows)), mine = new Set(by), left = by.filter((id) => there.has(id)).length;
   if (!left) return w;
   if (left * 2 < by.length) {
@@ -43,18 +46,20 @@ export function mended(w: Written, list: Captions): Written {
   }
   return { ...w, text: [...rows.map((r) => r.text), ...l.slice(by.length)].join('\n'), by: idsOf(rows) };
 }
+/** The same for lines that were pasted with their times, and without these. */
+const bare = (w: Written, list: Captions): Written => mended({ ...w, text: w.timed!, timed: undefined }, list);
 /** What the pencil puts into the field: the lines as they are now. But when the captions were made of something else since, a file or what was heard, it is the words of those, and the lines wait aside. */
 export function opened(w: Written, list: Captions): Written {
   const rows = rowsOf(list);
-  if (!rows.length || (w.text && !(w.made && !rows.some((r) => w.by?.includes(r.id))))) return mended(w, list);
+  if (!rows.length || (w.text && !(w.made && !rows.some((r) => w.by?.includes(r.id))))) return rows.length && w.timed ? bare(w, list) : mended(w, list);
   return { of: w.of, text: textOf(rows), by: idsOf(rows), made: true, aside: both(w) || undefined };
 }
 /** The field says `text` now, beside these captions. */
 export function typed(w: Written, text: string, list: Captions): Written {
   const rows = rowsOf(list), l = linesOf(text), n = rows.every((r, k) => r.text === l[k]) ? rows.length : 0;
-  return { ...w, text, by: idsOf(rows.slice(0, n)), made: !!n && n === l.length };
+  return { ...w, text, by: idsOf(rows.slice(0, n)), made: !!n && n === l.length, timed: undefined };
 }
-/** These captions were made of the first lines in the field. */
-export const used = (w: Written, list: Captions): Written => ({ ...w, by: idsOf(rowsOf(list)), made: true });
+/** These captions were made of the first lines in the field, or of those in it that have their `times` with them. */
+export const used = (w: Written, list: Captions, times = false): Written => ({ ...w, by: idsOf(rowsOf(list)), made: true, timed: times ? [textOf(rowsOf(list)), ...untimed(w.text)].join('\n') : undefined });
 /** Captions were made of something else, in place of those that were there `before`. Undo may bring those back. */
 export const passed = (w: Written, before: Captions): Written => ({ ...mended(w, before), made: true });

@@ -31,8 +31,8 @@ export function CaptionsPanel() {
   const type = (v: string) => keep(typed(kept.is, v, list));
   const look = () => { kept.was = kept.is; page.value = 'write'; show(opened(kept.is, list)); };
   const back = () => { if (kept.was) show(kept.was); kept.was = null; page.value = 'list'; };
-  /** Captions were made of the lines in the field, or of something else: a file, or what is heard. */
-  const made = (ofLines = false) => { keep(ofLines ? used(kept.is, captionsOf(project.peek()!)) : passed(kept.was ?? kept.is, list)); page.value = 'list'; };
+  /** Captions were made of the lines in the field, of those with times in it, or of something else: a file, or what is heard. */
+  const made = (of?: 'lines' | 'times') => { keep(of ? used(kept.is, captionsOf(project.peek()!), of === 'times') : passed(kept.was ?? kept.is, list)); page.value = 'list'; };
   // Undo changes the captions under the open field: it shows what it would show now. And with the last caption gone it has all that was written
   useLayoutEffect(() => { if (kept.was) show(opened(kept.was, list)); else if (!list.length && kept.is.aside) keep(mended(kept.is, list)); });
   const lines = linesOf(text.value);
@@ -41,7 +41,7 @@ export function CaptionsPanel() {
     const code = parseCues(s, true), ml = asIs ? null : await fromPasted(code.length ? code.map((c) => c.text).join('\n') : s), q = project.peek();
     if (q?.id !== p.id) return; // the word list may have to be fetched first
     const cues = ml ? code.map((c) => ({ ...c, text: asMalayalam(c.text) })) : asIs ? code : parseCues(s);
-    if (cues.length) { setCaptions(toTheEnd(cues, q, true)); made(); } else { type(ml ?? s); page.value = 'write'; }
+    if (cues.length) { setCaptions(toTheEnd(cues, q, true)); made(kept.is.text === s ? 'times' : undefined); } else { type(ml ?? s); page.value = 'write'; }
     if (ml) say('fml_found', { label: t('keep_code'), run: () => void take(s, true) });
   };
   const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false), s = f && (await readText(f)); if (s?.trim()) await take(s); };
@@ -52,7 +52,7 @@ export function CaptionsPanel() {
     const film = duration(withoutCaptions(p)) || lines.length * 2.5, end = film < lines.length * 0.6 ? lines.length * 1.2 : film, all = lines.reduce((n, l) => n + l.length + 6, 0);
     let at = 0;
     setCaptions(lines.map((l) => { const d = ((l.length + 6) / all) * end, c = { start: at, end: at + d, text: l }; at += d; return c; }));
-    made(true);
+    made('lines');
   };
   const clear = () => { keep(mended(kept.is, list)); edit((q) => remove(q, list.map((c) => c.id))); page.value = 'write'; };
   const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
@@ -70,7 +70,7 @@ export function CaptionsPanel() {
         </>
       )}
       {at === 'hear' && <Hear done={(ok) => { if (ok) made(); }} />}
-      {at === 'tap' && <Tapper lines={lines} done={(c) => { if (c.length) { setCaptions(c); made(true); } else page.value = 'write'; }} />}
+      {at === 'tap' && <Tapper lines={lines} done={(c) => { if (c.length) { setCaptions(c); made('lines'); } else page.value = 'write'; }} />}
       {at === 'list' && (
         <>
           <Strip class="row acts">
