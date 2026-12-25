@@ -39,12 +39,15 @@ const secs1 = (ms: number) => (ms / 1000).toFixed(1);
 
 /** Every look beside how it should be. Chips reckon in their own ways, and every phone draws letters in its own way, so only what is far off counts as wrong. */
 async function looks(on: (done: number) => void, stop: AbortSignal): Promise<Part> {
-  const [{ names, draw, end }, want] = await Promise.all([import('./looks'), import('./looks.json')]), got: Record<string, string> = {}, all = names(), t0 = performance.now(), AT = 12;
+  const [{ names, draw, end, GAVE_UP }, want] = await Promise.all([import('./looks'), import('./looks.json')]), got: Record<string, string> = {}, all = names(), t0 = performance.now(), AT = 12;
+  const some = async (i: number) => { await onScreen(); if (stop.aborted) throw new Cancelled(); return within(120000, draw(i, AT), 'the graphics chip'); };
+  let gone = 0;
   try {
     for (let i = 0; i < all.length && performance.now() - t0 < 900e3; i += AT) {
-      await onScreen();
-      if (stop.aborted) throw new Cancelled();
-      Object.assign(got, await within(120000, draw(i, AT), 'the graphics chip'));
+      let l = await some(i);
+      // a graphics chip that gives up takes with it all that it was drawing. The editor gets it back and draws that anew, and so does the test. What makes it give up every time stays wrong
+      for (let again = 1; again <= 3 && Object.values(l).includes(GAVE_UP); again++) { gone++; await new Promise((r) => setTimeout(r, again * 1000)); l = await some(i); }
+      Object.assign(got, l);
       on(Math.min(1, (i + AT) / all.length));
       await breathe();
     }
@@ -53,8 +56,8 @@ async function looks(on: (done: number) => void, stop: AbortSignal): Promise<Par
   const tell = (l: typeof seen) => l.map((x) => `${x.id} (${x.why})`).join('; '), off = seen.filter((x) => !bad.includes(x) && (x.apart > 0.5 || x.most > 4)).slice(0, 8);
   return {
     id: 'looks', ok: !bad.length && n === all.length, says: `${n - bad.length} / ${all.length}`,
-    more: `${n - bad.length} of ${all.length} looks are as they should be, drawn in ${secs1(performance.now() - t0)} s${n < all.length ? `, ${all.length - n} not tried` : ''}. Apart: ${at(0.5).toFixed(2)} in the middle, ${at(0.99).toFixed(2)} for 99 of a hundred${bad.length ? `. Wrong: ${tell(bad.slice(0, 40))}` : ''}${off.length ? `. The furthest${bad.length ? ' of the others' : ''}: ${tell(off)}` : ''}`,
-    n: { all: all.length, drawn: n, wrong: bad.length, close: n - seen.filter(tooFar(4, 20)).length, middle: at(0.5), most: seen[0]?.apart ?? 0, secs: (performance.now() - t0) / 1000 },
+    more: `${n - bad.length} of ${all.length} looks are as they should be, drawn in ${secs1(performance.now() - t0)} s${n < all.length ? `, ${all.length - n} not tried` : ''}${gone ? `. The graphics chip gave up ${gone} time${gone > 1 ? 's' : ''}, and what it was drawing was drawn again` : ''}. Apart: ${at(0.5).toFixed(2)} in the middle, ${at(0.99).toFixed(2)} for 99 of a hundred${bad.length ? `. Wrong: ${tell(bad.slice(0, 40))}` : ''}${off.length ? `. The furthest${bad.length ? ' of the others' : ''}: ${tell(off)}` : ''}`,
+    n: { all: all.length, drawn: n, wrong: bad.length, close: n - seen.filter(tooFar(4, 20)).length, middle: at(0.5), most: seen[0]?.apart ?? 0, secs: (performance.now() - t0) / 1000, gone },
   };
 }
 

@@ -808,7 +808,7 @@ export async function use(u) {
     for (const p of x?.parts ?? []) console.log(`     ${p.ok ? 'ok   ' : 'WRONG'} ${p.id}: ${p.more}`);
     const looks = by('looks'), film = by('film'), pics = by('pictures'), sound = by('sound');
     // every chip reckons a little differently: a fine grid lies a fraction of a point elsewhere, something thrown at random flies another way. What the app allows for that is the measure
-    check(!!looks?.ok, 'everything that the app can draw looks as it should: effects, transitions, filters, words, stickers', looks?.n ? `${looks.n.wrong} of ${looks.n.all} do not; ${looks.n.all - looks.n.close} are further off than between two computers, the furthest ${looks.n.most.toFixed(1)} of 255; drawn in ${Math.round(looks.n.secs)} s` : looks?.more ?? says);
+    check(!!looks?.ok, 'everything that the app can draw looks as it should: effects, transitions, filters, words, stickers', looks?.n ? `${looks.n.wrong} of ${looks.n.all} do not; ${looks.n.all - looks.n.close} are further off than between two computers, the furthest ${looks.n.most.toFixed(1)} of 255; drawn in ${Math.round(looks.n.secs)} s${looks.n.gone ? `, the graphics chip gave up ${looks.n.gone} time(s) meanwhile` : ''}` : looks?.more ?? says);
     check(!!film?.ok, 'it makes a film with cuts, filters, transitions, words and music', film?.more ?? says);
     // the name of the encoder that made it says so. What was tried before stands in brackets behind that name, and does not count
     if (u.side) check(/ with [^;]*, on its side/.test((film?.more ?? '').split(' (before that')[0]), 'and that film lies on its side in its file, as it was asked to', film?.more ?? says);

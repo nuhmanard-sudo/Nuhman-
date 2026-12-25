@@ -125,6 +125,8 @@ function all(): Look[] {
 const W = 144, H = 256, X = 5, Y = 8;
 let list: Look[] | undefined, comp: Compositor | undefined;
 
+/** What `draw` says of all it was asked for when the graphics chip was taken away meanwhile. */
+export const GAVE_UP = '!the graphics chip gave up';
 /** The names of all looks, in their order. */
 export const names = () => (list ??= all()).map((l) => l[0]);
 
@@ -149,7 +151,7 @@ export async function draw(from: number, n: number): Promise<Record<string, stri
     } catch (e) { out[id] = '!' + String((e as Error).message ?? e).slice(0, 300); }
   }
   const lost = g.gl.isContextLost();
-  if (lost) { comp = undefined; for (const { id } of some) out[id] = '!the graphics chip gave up'; }
+  if (lost) { comp = undefined; for (const { id } of some) out[id] = GAVE_UP; }
   return out;
 }
 /** Lets the memory go. */

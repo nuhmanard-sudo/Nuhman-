@@ -1129,6 +1129,9 @@ FLOWS.trial = async () => {
   await page.addInitScript(() => {
     const none = async () => ({}); let asked = 0;
     window.told = [];
+    // whatever draws with the graphics chip, so that the chip can be taken away from it
+    const get = HTMLCanvasElement.prototype.getContext; window.chips = [];
+    HTMLCanvasElement.prototype.getContext = function (kind, ...a) { const c = get.call(this, kind, ...a); if (c && String(kind).startsWith('webgl') && !window.chips.includes(c)) window.chips.push(c); return c; };
     window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x, Plugins: { Kathrika: {
       tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: none, ends: async () => ({ ends: [] }), working: async (o) => { window.told.push(o); return {}; },
       condition: async () => ({ battery: 31 + Math.min(6, asked++ * 2), heat: asked > 3 ? 1 : 0, level: 80 - Math.min(3, asked), plugged: false, free: 2.1e9, memory: 6e9 }),
@@ -1146,12 +1149,15 @@ FLOWS.trial = async () => {
   await page.evaluate(() => localStorage.setItem('kathrika.trial.pace', 'always'));
   const t0 = Date.now();
   await page.locator('.trl-b .btn').first().click(); await page.waitForSelector('.trl-n');
+  await page.waitForFunction(() => /every effect\s*([5-9]|\d\d)%/.test(document.querySelector('.trl-n')?.innerText ?? ''), undefined, { timeout: 120000 });
+  await page.evaluate(() => { for (const c of window.chips) c.getExtension('WEBGL_lose_context')?.loseContext(); });
   await page.waitForSelector('.trl-n >> text=Making the test video', { timeout: 300000 });
   check(await page.evaluate(() => window.told.some((o) => o.on && o.title === 'Making the test video')), 'the phone is told that a film is being made, so that it lets the app go on', JSON.stringify(await page.evaluate(() => window.told.slice(0, 2))));
   await page.waitForSelector('.trl-r', { timeout: 420000 }); await u.shot('after');
   const x = await kept(), l = await rows(), by = (id) => x.parts.find((p) => p.id === id), text = await page.locator('.rep pre').innerText();
   check(await page.locator('.trl-r').innerText() === 'Everything that was tested is right.' && l.length === 6 && !l.some((r) => r.startsWith('WRONG')), 'at the end it says that all is right', `${l.join(' | ')} (${Math.round((Date.now() - t0) / 1000)} s)`);
   check(by('looks').n.all > 1500 && by('looks').n.close === by('looks').n.all && /^Effects, filters and text that are right \d+ \/ \d+$/.test(l[0]), 'every look was drawn, and is as it should be', by('looks').more);
+  check(by('looks').n.gone === 1 && /\. The graphics chip gave up 1 time, and what it was drawing was drawn again\./.test(by('looks').more), 'also when the graphics chip gives up on the way, and that is said', by('looks').more);
   check(by('film').ok && /^A video of 00:16 was made in \d\d:\d\d$/.test(l[1]) && by('film').n.bytes > 3e6, 'a film was made, with the time it took', by('film').more);
   check(by('pictures').n.there === 480 && by('pictures').n.looked === 8 && by('pictures').n.right === 8 && by('pictures').n.colours < 16, 'its pictures are the ones that belong there, in their colours', by('pictures').more);
   check(by('sound').n.found === by('sound').n.beeps && by('sound').n.beeps >= 12 && by('sound').n.off < 10 && Math.abs(by('sound').n.long - 16) < 0.05, 'and its sound is where its pictures are', by('sound').more);
