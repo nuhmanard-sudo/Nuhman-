@@ -121,6 +121,7 @@ describe('detecting pasted FML code', () => {
     const code = [...list.words.keys()].filter((w, i) => w.length > 2 && i % 23 === 0).map((w) => toLegacyText(w)).filter((s) => !/[\u0D00-\u0D7F]/.test(s));
     expect(code.length).toBeGreaterThan(1500);
     expect(code.filter((s) => looksLikeLegacyText(s, list)).length / code.length).toBeGreaterThan(0.95);
+    const often = 'ചില ഓരോ ഇവർ ആരാ കടം വില കവി കഥാ ജലം ഇതി ലാൽ എന്റെ ഒരു അമ്മ വീട്'.split(' '); expect(often.filter((w) => !looksLikeLegacyText(toLegacyText(w), list))).toEqual([]); // though they have few letters
     expect(code.filter((s, i) => !looksLikeLegacyText(`${s} ${code[(i * 7 + 1) % code.length]}`, list))).toEqual([]);
   });
   test('is done at once with long texts that have no blanks', () => {

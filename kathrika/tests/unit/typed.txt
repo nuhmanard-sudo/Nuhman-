@@ -459,6 +459,10 @@ suhruthukkale സുഹൃത്തുക്കളെ
 kaanaam കാണാം
 athu അത്
 ithu ഇത്
+shramikkenda ശ്രമിക്കേണ്ട
+kaanikkanam കാണിക്കണം
+enganeyaano എങ്ങനെയാണോ
+vangiyilla വാങ്ങിയില്ല
 # Words of news and of the encyclopaedia that are not in the list
 ammuvinte അമ്മുവിന്റെ
 azhimathikkum അഴിമതിക്കും
@@ -469,7 +473,6 @@ prakkattu പ്രക്കാട്ട്
 nidra നിദ്ര
 eprakaaramaanu എപ്രകാരമാണ്
 eedgahu ഈദ്ഗാഹ്
-shramikkenda ശ്രമിക്കേണ്ട
 vishishdaathithi വിശിഷ്ടാതിഥി
 kodiyumayi കോടിയുമായി
 irakkiyilla ഇറക്കിയില്ല
@@ -525,7 +528,6 @@ malayile മാളയിലെ
 kaivittupoyi കൈവിട്ടുപോയി
 panippettu പണിപ്പെട്ടു
 pathinmadangu പതിൻമടങ്ങ്
-kaanikkanam കാണിക്കണം
 aathirappalli ആതിരപ്പള്ളി
 kaliyakkunna കളിയാക്കുന്ന
 kameeshanaanu കമീഷനാണ്
@@ -558,7 +560,6 @@ northil നോർത്തിൽ
 roopayaayirunnathu രൂപയായിരുന്നത്
 vaachum വാച്ചും
 kondanennu കൊണ്ടാണെന്ന്
-enganeyaano എങ്ങനെയാണോ
 nrithaveshamaninja നൃത്തവേഷമണിഞ്ഞ
 simhavaalan സിംഹവാലൻ
 gaandhikkethire ഗാന്ധിക്കെതിരെ
@@ -594,7 +595,6 @@ pillayaanu പിള്ളയാണ്
 chuvaduvayppaanu ചുവടുവയ്പ്പാണ്
 parishodhanayilum പരിശോധനയിലും
 prakadamakum പ്രകടമാകും
-vangiyilla വാങ്ങിയില്ല
 meldal മെൽഡൽ
 chattakkoodine ചട്ടക്കൂടിനെ
 pathimoonnukaari പതിമൂന്നുകാരി

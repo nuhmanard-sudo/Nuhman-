@@ -330,7 +330,7 @@ export function looksLikeLegacyText(text: string, list?: Weights | null): boolea
     marks += marksIn(word);
     if (list) sum += speaks(word, list);
   }
-  return list ? sum > 5.5 : marks > Math.max(4, words);
+  return list ? sum > ENOUGH : marks > Math.max(4, words);
 }
 type Weights = Pick<MalayalamModel, 'words' | 'odd'>;
 const LETTER = /[A-Za-z\u00C0-\u00FE]/;
@@ -347,6 +347,8 @@ function weight(word: string, list: Weights): number {
   for (const w of ml.match(/[\u0D00-\u0D7F]+/g) ?? []) sum += (w.length > 2 && list.words.has(w) ? 4 : 0) + 3 * (w.length + 1) - list.odd(w);
   return sum;
 }
+/** How much must speak for a text being code. It goes with the word list, that says how likely letters are: ചില (Nne) alone has 5.3 then, and Ben 5.05. */
+const ENOUGH = 5.25;
 /** The same as one voice of many: an English word speaks against it, but one alone does not outweigh what is clear. */
 const speaks = (word: string, list: Weights) => Math.max(-2.5, weight(word, list));
 /** Neither a sign of the code nor a capital behind a small letter: no English word below has them, and a word of the code that looks like one mostly does. */
@@ -358,7 +360,7 @@ const BESIDE = /^\W*(?:a|am|an|be|do|he|i|if|in|new|so|the|then|up|[a-z]\.|\d+k)
 const INITIAL = /^\W*[cfgh]\.\W*$/i;
 /** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are. */
 export function readLegacyText(text: string, list: Weights): string {
-  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w) => (w.search(ASIDE) === 0 && w.split(/\s+/).reduce((n, x) => n + speaks(x, list), 0) < 5.5) || w.search(LINK) >= 0 || (plain(w) && LITTLE.test(w)) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
+  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w, i) => (w.search(ASIDE) === 0 && w.split(/\s+/).reduce((n, x) => n + speaks(x, list), 0) < ENOUGH) || w.search(LINK) >= 0 || (plain(w) && LITTLE.test(w)) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
   const words = parts.map((w, i) => i).filter((i) => LETTER.test(parts[i]));
   for (const l of [words, [...words].reverse()]) l.forEach((i, k) => {
     const named = INITIAL.test(parts[i]) && LETTER.test(parts[i + 2] ?? '') && !stays[i + 2];

@@ -5,6 +5,9 @@
  * cannot recover that, so this is a small noisy-channel decoder: every plausible reading of each letter group has
  * a cost, a letter model learnt from a Malayalam word list says how much a word looks like Malayalam, and a word of
  * that list counts by how common it is. English words that are written as they sound have a table (loans.ts).
+ *
+ * What a reading costs was weighed with the Malayalam part of the Dakshina collection of Google Research (CC BY-SA 4.0,
+ * https://github.com/google-research-datasets/dakshina): how native speakers typed 10,000 sentences in English letters.
  */
 
 import { LOANS, spelt } from './loans';
@@ -33,45 +36,45 @@ const CONSONANTS = table(`
 k ക ക്ക:1.5 ഖ:3
 kk ക്ക
 kh ഖ ക:2.4 ഃഖ:1.2 ഘ:2
-g ഗ ഗ്ഗ:2.4 ഖ:2 ഘ:2 ങ്ങ:3 ക:3
+g ഗ ഗ്ഗ:1.6 ഘ:2.4 ഖ:3.2 ക:3.5 ജ:3.5 ങ്ങ:3.6
 gg ഗ്ഗ
 gh ഘ ഗ:1.6 ഖ:1.4
-ng ങ്ങ ംഗ:0.8 ങ:2 ങ്ക:2.2 ൻഗ:2
+ng ങ്ങ ംഗ:0.8 ങ:1.3 ങ്ക:2.2 ൻഗ:2 ംഘ:3
 nng ങ്ങ
 nk ങ്ക ൻക:1.5 ണ്ക:3
 ngk ങ്ക
 ngh ംഘ ങ്ഘ:2
 gn ഗ്ന ജ്ഞ:1.2
 ch ച ച്ച:0.6 ച്ഛ:1 ഛ:2.6
-cch ച്ച
+cch ച്ച ച്ഛ:1.4
 chch ച്ച
 chh ച്ച:0.4 ച്ഛ:0.3 ഛ:0.6
 j ജ ജ്ജ:2
 jj ജ്ജ
 jh ഝ
 jn ജ്ഞ
-nj ഞ:0.2 ഞ്ഞ:0.2 ഞ്ച:1.2 ഞ്ജ:1.2
+nj ഞ:0.2 ഞ്ഞ:0.2 ഞ്ച:1.2 ഞ്ജ:1.2 ജ്ഞ:1.8
 nnj ഞ്ഞ
 ny ഞ:1 ന്യ:0.2
 nch ഞ്ച
 nc ഞ്ച:1
-t ട:0.1 റ്റ:1.1 ട്ട:1.3 ത:1.6 ത്ത:2.4
+t ട:0.1 റ്റ:1.1 ട്ട:1.3 ത:1.6 ത്ത:2.4 ഠ:2
 tt ട്ട:0.1 റ്റ:0.2 ത്ത:1.4
 T ട ട്ട:1.2
 TT ട്ട
-th ത ത്ത:0.7 ത്ഥ:1.6 ഥ:1.8 ദ:2 ഠ:3
+th ത ത്ത:0.7 ത്ഥ:1.6 ഥ:1.3 ദ:2 ഠ:3
 tth ത്ത
 thth ത്ത
 thh ഥ:0.4 ത്ത:0.8
 Th ഠ ഥ:1
-d ദ:0.3 ഡ:0.3 ട:0.9 ഠ:1.7 ദ്ദ:2 ധ:2 ഡ്ഡ:2.4 ത:2.6 ദ്ധ:3
+d ദ:0.3 ഡ:0.3 ട:0.9 ഠ:1.7 ദ്ദ:2 ധ:2 ഡ്ഡ:2.4 ത:2.6 ദ്ധ:3 ഢ:3
 dd ദ്ദ:0.2 ഡ്ഡ:0.4 ട്ട:2
 D ഡ ട:1.2
-dh ധ ദ:0.7 ദ്ധ:1.4 ഥ:1.4 ത:2.4 ഢ:3
+dh ധ ദ:0.7 ദ്ധ:1.4 ഥ:1.4 ത:2.4 ഢ:3 ദ്ദ:1.4
 ddh ദ്ധ
 Dh ഢ
 n ന ണ:0.7 ന്ന:1.3 ണ്ണ:2 ഞ:3
-nn ന്ന ണ്ണ:0.5
+nn ന്ന ണ്ണ:0.5 ണ:3.6
 N ണ ണ്ണ:1.2
 NN ണ്ണ
 nt ന്റ ണ്ട:0.8 ന്ത:1.6
@@ -85,22 +88,22 @@ p പ പ്പ:1.4 ഫ:3
 pp പ്പ
 ph ഫ
 f ഫ
-ff ഫ്ഫ
+ff ഫ്ഫ ഫ:1
 b ബ ഭ:1.2
 bb ബ്ബ
-bh ഭ
+bh ഭ ബ:4
 m മ മ്മ:1.4
 mm മ്മ
 mp മ്പ ംപ:1.6
 mb മ്പ:0.2 ംബ:0.6
 y യ യ്യ:1.4
 yy യ്യ
-r ര റ:0.4
+r ര റ:0.4 ഴ:3.4
 rr റ:0.5 റ്റ:1.5 ര്ര:3
 R റ
 tr ട്ര ത്ര:0.5
 l ല ള:0.6 ല്ല:1.2 ള്ള:1.6
-ll ല്ല ള്ള:0.3
+ll ല്ല ള്ള:0.3 ള:3.6
 ls ത്സ:0.4
 lgh ദ്ഘ:0.5
 lbh ത്ഭ:0.2
@@ -113,10 +116,10 @@ zh ഴ
 v വ വ്വ:1.5
 w വ വ്വ:1.5
 vv വ്വ
-s സ ശ:0.9 ഷ:1.8 സ്സ:2
-ss സ്സ ശ്ശ:0.8
+s സ ശ:0.9 ഷ:1.8 സ്സ:2 ശ്ശ:2.5
+ss സ്സ ശ്ശ:0.8 സ:3.5
 S ശ
-sh ഷ:0.2 ശ:0.2 ശ്ശ:1.8 ഷ്ഷ:3
+sh ഷ:0.2 ശ:0.2 ശ്ശ:1.8 ഷ്ഷ:3 ക്ഷ:3
 ssh ശ്ശ:0.3 ഷ്ഷ:1
 st സ്റ്റ സ്ത:1 ഷ്ട:1.4 സ്ഥ:2
 sht ഷ്ട
@@ -128,17 +131,17 @@ x ക്സ:0.2 ക്ഷ:0.4
 ksh ക്ഷ
 kṣ ക്ഷ
 q ക
-c ക:0.4 ച:1 സ:1.4 ക്ക:1.8
+c ക:0.4 ച:1 സ:1.8 ക്ക:1.8
 ck ക്ക:0.3 ക:0.6
 z സ:0.3 ശ:1.2 ഴ:1.6
 `);
 
 /** Vowel after a consonant: written as a sign. "_" is the built-in അ. */
 const SIGNS = table(`
-a _ ാ:0.8
+a _ ാ:0.8 േ:2.6
 aa ാ
 A ാ
-i ി ീ:1.1
+i ി ീ:1.1 ൈ:1.6
 ii ീ
 I ീ
 ee ീ ി:1.6 േ:2.4 െ:3
@@ -146,7 +149,7 @@ u ു:0.1 ൂ:1.2
 uu ൂ
 U ൂ
 oo ൂ ോ:1.3 ു:1.4
-e െ:0.1 േ:0.5 ീ:2.6
+e െ:0.1 േ:0.5 ീ:2.6 _:3.5 ി:4.2
 ea േ:0.6 ീ:1
 E േ
 ae േ:0.4 ായേ:3
@@ -155,7 +158,7 @@ aai ായി
 ay ായ്:0.8 േ:1.2 യ്:1
 ei ൈ:0.6 േ:0.8 െയ്:1.2
 ey േ:0.8 െയ്:0.6
-o ൊ:0.1 ോ:0.5
+o ൊ:0.1 ോ:0.5 ൂ:4.4
 O ോ
 oa ോ:0.3
 au ൗ:0.1 ാവു:1.8
@@ -163,6 +166,9 @@ ou ൗ:0.4 ൊ:1
 ow ൗ:0.5 ൊവ്:2
 ru ൃ:0.9
 ri ൃ:1.1
+y ി:3 ൈ:2.5
+ew ൂ:2
+ie ീ:3
 `);
 
 /** Vowel at the start of a word. */
@@ -170,7 +176,7 @@ const INITIALS = table(`
 a അ ആ:0.7
 aa ആ
 A ആ
-i ഇ ഈ:1
+i ഇ ഈ:1 ഐ:1.2
 ii ഈ
 I ഈ
 ee ഈ ഇ:1.6
@@ -178,7 +184,7 @@ u ഉ ഊ:1.2
 uu ഊ
 U ഊ
 oo ഊ:0.2 ഓ:0.8
-e എ:0.1 ഏ:0.5 ഇ:2
+e എ:0.1 ഏ:0.5 ഇ:1.7 ഈ:1.6
 ea ഏ:0.6 ഈ:1
 E ഏ
 ae ഏ:0.4
@@ -187,10 +193,11 @@ ei ഐ:0.6 ഏ:0.8
 o ഒ:0.1 ഓ:0.5
 O ഓ
 oa ഓ:0.3
-au ഔ
+au ഔ ഓ:2
 ou ഔ:0.4
 ru ഋ:1.4 രു
 ri ഋ:1.4 രി
+ye എ:1.4 ഏ:1.5
 `);
 
 const CHILLU: Record<string, string> = { 'ന': 'ൻ', 'ണ': 'ൺ', 'ര': 'ർ', 'റ': 'ർ', 'ല': 'ൽ', 'ള': 'ൾ' };
@@ -312,6 +319,8 @@ interface State extends Look {
 
 const LM_WEIGHT = 0.62;
 const BEAM = 40;
+/** An English word of the table with a Malayalam ending: what it costs, and how much the letter guesser has to say about it. */
+const LOAN_ODD = 0.3, LOAN_COST = 6;
 const look = (model: MalayalamModel, l: Look, code: number): Look => ({ past: after(l.past, code), odd: l.odd + LM_WEIGHT * model.cost(l.past, code) });
 
 /** Phones capitalise the first letter; full capitals are never meant phonetically. */
@@ -322,6 +331,11 @@ function tidy(word: string): string {
 }
 
 const NO_VOWEL = /^[^aeiouy]+$/;
+/** What an English word goes on with when it has a Malayalam ending: schoolil, indiayude, busukal, videokk. */
+const ENDING = /^(?:[aeiou]|y[aeiou]|kal|kk|kar)/;
+const LONGEST = Math.max(...[...LOANS.keys()].map((w) => w.length));
+/** The consonant that comes back when a word goes on that has ended without a vowel: ഫോൺ, ഫോണിൽ; കാർ, കാറിൽ; ഫിലിം, ഫിലിമിൽ. */
+const WAKES: Record<string, string> = { 'ൻ': 'ന', 'ൺ': 'ണ', 'ർ': 'റ', 'ൽ': 'ല', 'ൾ': 'ള', 'ം': 'മ' };
 
 export function suggest(word: string, model: MalayalamModel, limit = 5): string[] {
   const src = tidy(word).replace(/[^A-Za-z]/g, '');
@@ -341,6 +355,15 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
   const none: Look = { past: 0, odd: 0 };
   beams[0].set('', { ...none, out: '', cost: 0, back: none, open: '', shut: false });
   const done = new Map<string, number>();
+  // an English word that goes on with a Malayalam ending is one of the beginnings
+  for (let len = Math.min(LONGEST, n - 1); len > 2; len--) {
+    const word = LOANS.get(src.slice(0, len).toLowerCase());
+    if (!word || !ENDING.test(src.slice(len))) continue;
+    const k = word.length - 1, open = word[k] === V ? word[k - 1] : WAKES[word[k]] ?? '', out = open ? word.slice(0, word[k] === V ? k - 1 : k) + open : word;
+    let now = none, back = none;
+    for (const c of out) { back = now; now = look(model, now, c.charCodeAt(0) & 0x7f); }
+    beams[len].set(out + (open ? '+' : ''), { out, past: now.past, odd: now.odd * LOAN_ODD, cost: LOAN_COST, back: { past: back.past, odd: back.odd * LOAN_ODD }, open: open && out[out.length - 2] === V ? open + '*' : open, shut: false });
+  }
 
   for (let i = 0; i <= n; i++) {
     const states = [...beams[i].values()].sort((a, b) => a.cost + a.odd - b.cost - b.odd).slice(0, BEAM);
@@ -368,13 +391,14 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
       for (let len = Math.min(MAX_V, n - i); len > 0; len--) {
         const key = src.slice(i, i + len);
         if (s.open) {
-          for (const [o, c] of SIGNS[key] ?? []) push(i + len, s, o, c, '', false);
+          for (const [o, c] of SIGNS[key] ?? []) if (o || key !== 'e' || i + 1 < n) push(i + len, s, o, c, '', false);
         } else if (!s.out) {
           for (const [o, c] of INITIALS[key] ?? []) push(i + len, s, o, c, '', false);
         } else if (!s.shut) {
           // a vowel after a vowel is written with a glide: "priya", "poovukal" typed as "pria", "pookal"
-          const glide = /[ാിീെേൈ]$/.test(s.out) || !/[ു-ൂൊ-ൌ]$/.test(s.out) ? 'യ' : 'വ';
-          for (const [o, c] of SIGNS[key] ?? []) push(i + len, s, glide + o, c + 1.3, '', false);
+          // വ after a rounded one, but after ോ mostly യ: പോയി, വീഡിയോയിൽ, and നാഗർകോവിൽ
+          const last = s.out[s.out.length - 1], glides = 'ൊോ'.includes(last) ? 'യവ' : 'ുൂൌൗ'.includes(last) ? 'വ' : 'യ';
+          for (const glide of glides) for (const [o, c] of SIGNS[key] ?? []) push(i + len, s, glide + o, c + (glide === 'വ' && glides.length > 1 ? 2 : 1.3), '', false);
           for (const [o, c] of INITIALS[key] ?? []) push(i + len, s, o, c + 3.2, '', false);
         }
       }
@@ -391,6 +415,8 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
         const opts = CONSONANTS[src.slice(i, i + len)];
         if (!opts) continue;
         for (const [o, c] of opts) {
+          // g is ജ as in "gel" before e, i and y only, and ക, ഖ or ങ്ങ only between vowels
+          if (len === 1 && src[i] === 'g' && (o === 'ജ' ? !'eiy'.includes(src[i + 1] ?? '-') : 'കഖങ'.includes(o[0]) && (!i || src[i - 1] === 'g' || (i + 1 < n && !'aeiouy'.includes(src[i + 1]))))) continue;
           const last = o[o.length - 1];
           const unit = o.length === 1 ? o : last + '*';
           if (s.open) {

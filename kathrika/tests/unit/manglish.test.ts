@@ -30,6 +30,25 @@ describe('Manglish typing', () => {
     const wanted = 'kadha കഥ|adhava അഥവാ|sugam സുഖം|sugham സുഖം|megam മേഘം|akhosham ആഘോഷം|adikam അധികം|budi ബുദ്ധി|avasta അവസ്ഥ|albhutham അത്ഭുതം|njagal ഞങ്ങൾ|ashamsagal ആശംസകൾ'.split('|').map((s) => s.split(' '));
     expect(wanted.map(([typed]) => [typed, suggest(typed, model, 1)[0]])).toEqual(wanted);
   });
+  const reads = (list: string) => { const wanted = list.split('|').map((s) => s.split(' ')); expect(wanted.map(([typed]) => [typed, suggest(typed, model, 1)[0]])).toEqual(wanted); };
+  test('g is ഗ, ജ only before e, i and y, and ക, ഖ or ങ്ങ only between vowels', () => {
+    reads('garam ഗരം|tags ടാഗ്സ്|vlogs വ്ലോഗ്സ്|hashtag ഹാഷ്ടാഗ്|dogs ഡോഗ്സ്|grab ഗ്രാബ്|gaadi ഗാഡി|mounaragam മൗനരാഗം|vadasserikkara വടശ്ശേരിക്കര|jalagam ജാലകം|angane അങ്ങനെ|gireesh ഗിരീഷ്|geetha ഗീത');
+    expect(suggest('gelosi', model, 5).some((w) => w[0] === 'ജ')).toBe(true);
+    expect(['galosi', 'gloosi', 'pagsi'].flatMap((w) => suggest(w, model, 5)).filter((w) => /ജ|^[കഖങ]|[കഖങ]്/.test(w))).toEqual([]);
+  });
+  test('between two vowels stands യ, after a rounded one വ, and an e at the end is no അ', () => {
+    reads('priyam പ്രിയം|poi പോയി|radioil റേഡിയോയിൽ|koil കോവിൽ|nagarkoil നാഗർകോവിൽ|poam പോവാം|goa ഗോവ|srilankayilumaye ശ്രീലങ്കയിലുമായി');
+  });
+  test('verbs and what is said of a thing, as they are spoken', () => {
+    reads('nadakkatte നടക്കട്ടെ|parayatte പറയട്ടെ|varatte വരട്ടെ|marakkalle മറക്കല്ലേ|pedikkenda പേടിക്കേണ്ട|kazhicho കഴിച്ചോ|kandittundo കണ്ടിട്ടുണ്ടോ|poyallo പോയല്ലോ|cheytholu ചെയ്തോളൂ|sugano സുഖാണോ|ishtamano ഇഷ്ടമാണോ|sathyamano സത്യമാണോ|enthada എന്താടാ|engottu എങ്ങോട്ട്');
+    // also those that the list does not have
+    expect(['നൃത്തമാണോ', 'കുഴിക്കട്ടെ', 'മുങ്ങല്ലേ'].filter((w) => model.words.has(w))).toEqual([]);
+    reads('nrithamano നൃത്തമാണോ|kuzhikkatte കുഴിക്കട്ടെ|mungalle മുങ്ങല്ലേ');
+  });
+  test('an English word takes a Malayalam ending, and is found in the plural', () => {
+    reads('schoolil സ്കൂളിൽ|busil ബസിൽ|phoneil ഫോണിൽ|caril കാറിൽ|filmil ഫിലിമിൽ|videoyil വീഡിയോയിൽ|videoil വീഡിയോയിൽ|likeum ലൈക്കും|shareum ഷെയറും|collegil കോളേജിൽ|collegeil കോളേജിൽ|officeil ഓഫീസിൽ|indiayude ഇന്ത്യയുടെ|editorude എഡിറ്ററുടെ|messageukal മെസേജുകൾ|googleil ഗൂഗിളിൽ');
+    reads('videos വീഡിയോസ്|books ബുക്സ്|classes ക്ലാസസ്|services സർവീസസ്|editors എഡിറ്റേഴ്സ്|pictures പിക്ചേഴ്സ്|stories സ്റ്റോറീസ്|holidays ഹോളിഡേയ്സ്|bikes ബൈക്ക്സ്|storiesil സ്റ്റോറീസിൽ|friendsinte ഫ്രണ്ട്സിന്റെ|videosinu വീഡിയോസിന്');
+  });
   test('English words and names are written as they sound', () => {
     const wrong = [...LOANS].filter(([en, ml]) => suggest(en[0].toUpperCase() + en.slice(1), model, 1)[0] !== ml);
     expect([wrong, [...LOANS].filter(([en, ml]) => !/^[a-z]+$/.test(en) || !/^[\u0D00-\u0D7F]+$/.test(ml))]).toEqual([[], []]);
