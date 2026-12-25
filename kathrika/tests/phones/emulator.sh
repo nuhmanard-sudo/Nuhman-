@@ -5,11 +5,18 @@
 # Needs adb and emulator on the PATH, and a phone made with: avdmanager create avd --name phone ...
 set -eu
 mkdir -p phone
-nohup emulator -avd phone ${1:+-wipe-data} -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -memory 4096 -cores 4 > phone/emulator.txt 2>&1 &
-phone=$!
-began=$(date +%s)
-until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do
-  if [ $(($(date +%s) - began)) -gt 600 ] || ! kill -0 $phone; then tail -n 60 phone/emulator.txt; exit 1; fi
+# It is up after 20 to 60 seconds. One that is not after three minutes never will be, so it is switched off and on again once, as it came from the factory. And
+# an answer that does not come is not waited for: adb can stand still for good, and this script with it
+start() { nohup emulator -avd phone ${1:+-wipe-data} -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -memory 4096 -cores 4 > phone/emulator.txt 2>&1 & phone=$!; began=$(date +%s); }
+up() { [ "$(timeout -k 5 "${ANSWER:-20}" adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; }
+again=; start "${1-}"
+until up; do
+  if [ $(($(date +%s) - began)) -gt "${LATEST:-180}" ] || ! kill -0 $phone 2> /dev/null; then
+    tail -n 60 phone/emulator.txt
+    if [ "$again" ]; then echo 'It does not start.'; exit 1; fi
+    echo 'It does not start: once more.'; again=1; cp phone/emulator.txt phone/emulator-1.txt
+    kill -9 $phone 2> /dev/null || true; timeout -k 5 20 adb kill-server || true; sleep 3; start fresh
+  fi
   sleep 3
 done
 echo "On after $(($(date +%s) - began)) seconds"
