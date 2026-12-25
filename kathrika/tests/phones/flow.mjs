@@ -791,11 +791,12 @@ export async function use(u) {
     if (u.side) await u.run(() => { try { localStorage.setItem('kathrika.trial.side', 'always'); } catch { /* then the film is upright */ } });
     try {
     await u.tap('.trl-b .btn', 'Short test'); await u.until(there, '.trl-n', 20000).catch(() => {});
-    for (let told = Date.now(), was = ''; Date.now() - t0 < 1500000; await sleep(3000)) {
+    for (let told = Date.now(), was = '', last = 'nothing'; Date.now() - t0 < 1500000; await sleep(3000)) {
       const says = await now();
       if (!says) break;
       // two questions in a row without an answer: the page stands still or is gone, and asking on for 25 minutes tells nothing more
-      if (/stands still|page is gone/.test(says) && /stands still|page is gone/.test(was)) throw new Error(says);
+      if (/stands still|page is gone/.test(says) && /stands still|page is gone/.test(was)) throw new Error(`${says}; the last that it said: ${last}`);
+      if (!says.startsWith('no answer')) last = `${says} after ${since()}`; // where it was when a simulated phone fell over
       if (says.replace(/ \d+%$/, '') !== was.replace(/ \d+%$/, '') || Date.now() - told > 60000) { console.log(`     after ${since()}: ${says}`); told = Date.now(); was = says; }
     }
     await sleep(800); await u.shot('tested');
