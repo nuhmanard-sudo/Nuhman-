@@ -10,7 +10,7 @@ import { route, Sides } from './sides';
 import { OWN, ownCan, type By } from './pictures';
 import { needsWatching, readings, watchClip, type Job } from './watch';
 import { sceneById } from '@/data';
-import { Cancelled, Dead, NoAnswer, onScreen, within } from '../stop';
+import { Cancelled, Dead, lent, NoAnswer, onScreen, within } from '../stop';
 
 /** Asked for a moment later than the frame begins, so rounding never picks the one before. */
 const SLIP = 2e-4;
@@ -211,7 +211,7 @@ export class ExportFrames {
       for (const [who, way] of ways) {
         if ((who === 'chip' || who === 'own') && this.mute[who] > 1) continue;
         try {
-          const job = way(), r = await within(25000, job, 'the video decoder').catch((e) => { void job.then((x) => x?.close(), () => {}); throw e; });
+          const r = await lent(25000, way(), (x) => x?.close(), 'the video decoder');
           if (!r) continue;
           await show(r);
           this.fine.add(m.id);

@@ -8,7 +8,7 @@ import { BlobSource, Input, MP4, VideoSampleSink, type InputVideoTrack, type Vid
 import { Gl, type Tex } from '../gl/gl';
 import { pictureMap } from '../gl/map';
 import { hdrSource, type Hdr } from '../gl/shaders';
-import { onScreen, within } from '../stop';
+import { lent, onScreen, within } from '../stop';
 import { BARS, CLIPS } from './hdr.gen';
 
 export type { Hdr };
@@ -71,7 +71,7 @@ const by: Record<By, (file: Blob) => Promise<number[] | null>> = {
   async decoder(file) {
     const v = await new Input({ source: new BlobSource(file), formats: [MP4] }).getPrimaryVideoTrack();
     if (!v || !(await within(5000, v.canDecode()))) return null;
-    const s = await within(5000, new VideoSampleSink(v).getSample(0.1)), f = s?.toCanvasImageSource();
+    const s = await lent(5000, new VideoSampleSink(v).getSample(0.1), (x) => x?.close()), f = s?.toCanvasImageSource();
     try { return f instanceof VideoFrame ? read(f) : null; } finally { s?.close(); }
   },
 };

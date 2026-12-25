@@ -38,6 +38,10 @@ export function within<T>(ms: number, job: Promise<T>, who = ''): Promise<T> {
   });
   return Promise.race([job, late]).finally(() => { clearTimeout(t); limited--; alive(); });
 }
+/** The same for something that has to be given back: what comes after its time is up goes to `late`, or it would stay taken. */
+export async function lent<T>(ms: number, job: Promise<T>, late: (x: T) => void, who = ''): Promise<T> {
+  try { return await within(ms, job, who); } catch (e) { void job.then(late, () => {}); throw e; }
+}
 /** Goes through what `it` gives, and ends it when the next one does not come: a decoder that hangs says nothing. */
 export async function* steadily<T>(ms: number, it: AsyncIterableIterator<T>, who = ''): AsyncGenerator<T, void> {
   try { for (;;) { const r = await within(ms, it.next(), who); if (r.done) return; yield r.value; } } finally { void it.return?.().catch(() => {}); }
