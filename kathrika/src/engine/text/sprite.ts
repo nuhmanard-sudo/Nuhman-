@@ -1,7 +1,7 @@
 /** Draws laid-out text into an atlas the compositor can move piece by piece. */
 import type { Mark, Paint, TextStyle } from '../model';
 import type { Layout, Unit } from './layout';
-import { bared, beside, GREY, lay, part, putAway, sheet } from './sheet';
+import { bared, beside, easel, GREY, lay, part, putAway, sheet } from './sheet';
 
 /** Rectangle on the text block (project px, origin at the block's centre) and where its picture sits in the atlas. */
 export interface Cell {
@@ -118,9 +118,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     return at;
   });
 
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, aw); canvas.height = Math.max(1, ah);
-  const c = canvas.getContext('2d')!;
+  const canvas = document.createElement('canvas'), c = easel(canvas, Math.max(1, aw), Math.max(1, ah));
   c.textBaseline = 'alphabetic'; c.textAlign = 'left';
   c.lineJoin = 'round'; c.lineCap = 'round'; c.miterLimit = 2;
   const uv = (p: { x: number; y: number; w: number; h: number }, off = 0): UV => [p.x / canvas.width, (p.y + off) / canvas.height, (p.x + p.w) / canvas.width, (p.y + off + p.h) / canvas.height];

@@ -12,13 +12,14 @@ import { Compositor, PATTERNS, type FrameIn, type FrameProvider, type RenderOpts
 import { areaMask, inner, newAdjust, newFx, newMedia, newProject, newSticker, newText, TEXT0, type Adjust, type Blend, type Mask, type MediaItem, type Project, type TextItem } from '@/engine/model';
 import { placeTitle } from '@/engine/ops';
 import { loadFonts } from '@/engine/text/fonts';
+import { easel } from '@/engine/text/sheet';
 
 /* ---------------------------------------------------------------- pictures to work on */
 
-/** A drawn picture in place of a clip: sky, sun, hills, a house, somebody in a striped shirt. */
+/** A drawn picture in place of a clip: sky, sun, hills, a house, somebody in a striped shirt. Like a photo it lies in the memory, large as it is. */
 function drawn(w: number, h: number, sky: [string, string], shirt: string, ground = '#3f7d46'): HTMLCanvasElement {
-  const c = document.createElement('canvas'), x = c.getContext('2d')!, g = x.createLinearGradient(0, 0, 0, 16);
-  c.width = w; c.height = h; x.scale(w / 9, h / 16);
+  const c = document.createElement('canvas'), x = easel(c, w, h, true), g = x.createLinearGradient(0, 0, 0, 16);
+  x.scale(w / 9, h / 16);
   sky.forEach((s, i) => g.addColorStop(i, s));
   x.fillStyle = g; x.fillRect(0, 0, 9, 16);
   x.fillStyle = '#ffe9a8'; x.beginPath(); x.arc(6.8, 2.6, 1.1, 0, 7); x.fill();
@@ -37,7 +38,7 @@ let painted: ReturnType<typeof paint> | undefined;
 /** They are made when they are first needed, and go again with `end`. */
 const pics = () => (painted ??= paint());
 const grounds = new Map<string, HTMLCanvasElement>();
-function ground(c: string): HTMLCanvasElement { let e = grounds.get(c); if (!e) { e = document.createElement('canvas'); e.width = e.height = 4; const x = e.getContext('2d')!; x.fillStyle = c; x.fillRect(0, 0, 4, 4); grounds.set(c, e); } return e; }
+function ground(c: string): HTMLCanvasElement { let e = grounds.get(c); if (!e) { e = document.createElement('canvas'); const x = easel(e, 4, 4); x.fillStyle = c; x.fillRect(0, 0, 4, 4); grounds.set(c, e); } return e; }
 /** What stays when somebody is cut out: the person, with a soft edge. */
 const person = (() => { const w = 36, h = 64, v = new Uint8Array(w * h); for (let i = 0; i < v.length; i++) { const x = ((i % w) + 0.5) / 4 - 5.4, y = (Math.floor(i / w) + 0.5) / 4, d = Math.min(Math.hypot(x, y - 9.4) - 1.7, Math.max(Math.abs(x) - 1.8, 11 - y)); v[i] = Math.max(0, Math.min(255, 128 - d * 400)); } return { w, h, v, ver: '1' }; })();
 /** What else the app may know about the picture of a clip. */

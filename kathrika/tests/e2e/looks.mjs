@@ -9,6 +9,8 @@ import { check, chromium, devices, finish, serve } from './lib.mjs';
 const FILE = fileURLToPath(new URL('../../src/trial/looks.json', import.meta.url));
 const s = await serve(['tests/e2e/looks.html']), browser = await chromium.launch(), page = await browser.newPage();
 page.on('pageerror', (e) => check(false, 'the page runs without errors', e.message));
+// canvases that go to the graphics chip and were painted by it as well
+await page.addInitScript(() => { window.twice = []; const T = WebGL2RenderingContext.prototype, real = T.texImage2D; T.texImage2D = function (...a) { const c = a.at(-1); if (c instanceof HTMLCanvasElement && !c.getContext('2d')?.getContextAttributes().willReadFrequently) window.twice.push(`${c.width}x${c.height}`); return real.apply(this, a); }; });
 await page.goto(`${s.url}/tests/e2e/looks.html`);
 await page.waitForFunction(() => window.looks, null, { timeout: 60000 });
 const names = await page.evaluate(() => looks.names()), got = {};
@@ -16,6 +18,7 @@ for (let i = 0; i < names.length; i += 60) Object.assign(got, await page.evaluat
 await page.evaluate(() => looks.end());
 const all = Object.keys(got), wrong = all.filter((id) => got[id][0] === '!');
 check(all.length === names.length && !wrong.length, `each of ${names.length} looks can be drawn`, wrong.slice(0, 20).map((id) => `${id}: ${got[id].slice(1)}`).join(' | '));
+{ const twice = await page.evaluate(() => window.twice); check(!twice.length, 'small stickers and words are painted by the processor: the chip of a simulated Android 16 phone stood still over painting them', `${twice.length} not: ${twice.slice(0, 8).join(' ')}`); }
 if (process.env.KEEP && !wrong.length) { writeFileSync(FILE, `{\n${all.map((id) => `${JSON.stringify(id)}: ${JSON.stringify(got[id])}`).join(',\n')}\n}\n`); console.log(`kept in ${FILE}`); }
 else {
   // another graphics driver is at most 1.3 off, another version of the browser 1.1: each has its own way with small letters

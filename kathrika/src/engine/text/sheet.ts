@@ -9,6 +9,16 @@ type Ctx = CanvasRenderingContext2D;
 export type Put = (s: string, x: number, y: number) => void;
 
 export const beside = () => !/Chrome\/\d/.test(navigator.userAgent);
+/**
+ * The size of a canvas, and what to draw on it with, when its picture goes straight on to the graphics chip. In Chrome a small one is drawn by the processor: it is done at once, and the chip has no second
+ * drawing to keep in step with the film's. On the simulated Android 16 phone the chip stood still for good over that, mostly at the stickers.
+ */
+export function easel(cv: HTMLCanvasElement, w: number, h: number, small = w * h < SMALL): Ctx {
+  cv.width = w; cv.height = h;
+  return cv.getContext('2d', { willReadFrequently: small && !beside() })!;
+}
+/** In dots. */
+export const SMALL = 1e5;
 /** What letters are written in before their colours are laid over them: some browsers make letters a little thinner or wider when they are light or dark, and take the middle for several colours. */
 export const GREY = '#7f807f';
 

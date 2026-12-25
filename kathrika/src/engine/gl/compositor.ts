@@ -10,6 +10,7 @@ import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Po
 import { baking, finish, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
 import { buildSprite, type Cell, type Sprite } from '../text/sprite';
+import { easel, SMALL } from '../text/sheet';
 import { flat, type Light } from '../media/hdr';
 import { drawArt } from '../art';
 import { fieldKey, isDrawn, maskField, usable } from './field';
@@ -140,7 +141,8 @@ export class Compositor {
   private baking = new Map<string, { job: Generator<void, Uint16Array, void>; n: number }>();
   private sprites = new Map<string, { s: Sprite; used: number }>();
   private layouts = new Map<string, Layout>();
-  private stick: HTMLCanvasElement | null = null;
+  /** Where stickers are drawn: the large ones, and the small ones. */
+  private stick: [HTMLCanvasElement?, HTMLCanvasElement?] = [];
   private white: Target | null = null;
   private p!: Project;
   private frames!: FrameProvider;
@@ -808,9 +810,7 @@ export class Compositor {
     const ver = `${item.sticker}|${oid(art)}|${item.text ?? ''}|${item.color ?? ''}|${px}|${tick}|${art ? 0 : fontVersion.value}`;
     let tex = this.texs.get(key);
     if (!tex || (tex.ver !== ver && !this.g.dry)) {
-      const cv = (this.stick ??= document.createElement('canvas'));
-      cv.width = Math.max(1, Math.round(px * ar)); cv.height = Math.round(px);
-      const c = cv.getContext('2d')!;
+      const cw = Math.max(1, Math.round(px * ar)), ch = Math.round(px), cv = (this.stick[cw * ch < SMALL ? 1 : 0] ??= document.createElement('canvas')), c = easel(cv, cw, ch);
       c.save();
       c.translate(cv.width / 2, cv.height / 2);
       c.scale(px / (art?.h ?? 100), px / (art?.h ?? 100));
