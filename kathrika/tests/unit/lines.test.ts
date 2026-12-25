@@ -1,0 +1,142 @@
+/** What somebody wrote for captions is not lost with them, nor what was mended in them. The panel is played: its field, its list, Undo, a file opened by mistake, and the app closed in between. */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TextItem } from '@/engine/model';
+import { linesOf, mended, opened, passed, typed, used, write, writtenFor, type Written } from '@/ui/lines';
+
+const store = new Map<string, string>();
+vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
+beforeEach(() => store.clear());
+
+let ids = 0;
+const cap = (text: string) => ({ id: `t${++ids}`, text }) as TextItem;
+class Panel {
+  list: TextItem[] = []; past: TextItem[][] = []; next: TextItem[][] = []; is!: Written; was: Written | null = null; page = 'write';
+  constructor() { this.open(); }
+  /** Closed, and opened again. */
+  open() { this.is = mended(writtenFor('p'), this.list); this.was = null; this.page = this.list.length && (!this.is.text || this.is.made) ? 'list' : 'write'; return this; }
+  keep(w: Written) { this.is = w; this.was = null; write(w); }
+  see() { if (this.was) this.is = opened(this.was, this.list); else if (!this.list.length && this.is.aside) this.keep(mended(this.is, this.list)); if (!this.list.length) this.page = 'write'; return this; }
+  edit(l: TextItem[]) { this.past.push(this.list); this.next = []; this.list = l; return this.see(); }
+  undo() { if (this.past.length) { this.next.push(this.list); this.list = this.past.pop()!; } return this.see(); }
+  redo() { if (this.next.length) { this.past.push(this.list); this.list = this.next.pop()!; } return this.see(); }
+  type(...l: string[]) { this.keep(typed(this.is, l.join('\n'), this.list)); return this; }
+  /** So many lines are tapped in time, or all of them spread. */
+  tap(n = 1e9) { const is = this.is; this.edit(linesOf(is.text).slice(0, n).map(cap)); this.keep(used(is, this.list)); this.page = 'list'; return this; }
+  file(...l: string[]) { const is = this.was ?? this.is, before = this.list; this.edit(l.map(cap)); this.keep(passed(is, before)); this.page = 'list'; return this; }
+  pencil() { this.was = this.is; this.is = opened(this.is, this.list); this.page = 'write'; return this; }
+  back() { this.is = this.was ?? this.is; this.was = null; this.page = 'list'; return this; }
+  clear() { this.keep(mended(this.is, this.list)); return this.edit([]); }
+  mend(k: number, text: string) { return this.edit(this.list.map((c, n) => (n === k ? { ...c, text } : c))); }
+  drop(...k: number[]) { return this.edit(this.list.filter((_, n) => !k.includes(n))); }
+  add(k: number, text: string) { return this.edit(this.list.toSpliced(k, 0, cap(text))); }
+  /** Cut in two after so many words. */
+  split(k: number, n = 1) { const w = this.list[k].text.split(' '); return this.edit(this.list.toSpliced(k, 1, { ...this.list[k], text: w.slice(0, n).join(' ') }, cap(w.slice(n).join(' ')))); }
+  join(k: number) { return this.edit(this.list.toSpliced(k, 2, { ...this.list[k], text: `${this.list[k].text} ${this.list[k + 1].text}` })); }
+}
+const SONG = ['Kaattu by Anu', 'mazha peyyum neram', 'puzhayil oru thoni', 'ninte paattu kettu', 'raavil ninavu poothu', 'maanathoru thaaram', 'ente nenjil nee', 'words by Ravi'];
+const lines = (p: Panel) => linesOf(p.is.text), said = (l: readonly TextItem[]) => l.map((c) => c.text), all = (more: Record<number, string> = {}) => SONG.map((l, k) => more[k] ?? l);
+
+describe('the pencil shows the captions as they are now', () => {
+  it('with words that were mended, and without lines that were deleted', () => {
+    const p = new Panel().type(...SONG).tap().mend(2, 'puzhayil oru vanchi').drop(0, 7);
+    expect(lines(p.pencil())).toEqual(all({ 2: 'puzhayil oru vanchi' }).slice(1, 7));
+    expect(lines(p.back().open().pencil())).toEqual(all({ 2: 'puzhayil oru vanchi' }).slice(1, 7));
+    // and new captions are made of these
+    p.tap(); expect(said(p.list)).toEqual(all({ 2: 'puzhayil oru vanchi' }).slice(1, 7));
+  });
+  it('also when every line was put into other words', () => {
+    const p = new Panel().type(...SONG).tap(), ml = SONG.map((_, k) => `വരി${k + 1}`);
+    ml.forEach((l, k) => p.mend(k, l));
+    expect(lines(p.pencil())).toEqual(ml); expect(lines(p.back().clear())).toEqual(ml);
+  });
+  it('with lines that were cut in two, joined or put between, and with those after them that are not captions yet', () => {
+    const p = new Panel().type(...SONG).tap(4).split(1, 1).join(3).add(1, 'a new line');
+    expect(lines(p.pencil())).toEqual(['Kaattu by Anu', 'a new line', 'mazha', 'peyyum neram', 'puzhayil oru thoni ninte paattu kettu', ...SONG.slice(4)]);
+    expect(lines(p.back().open().pencil())).toEqual(['Kaattu by Anu', 'a new line', 'mazha', 'peyyum neram', 'puzhayil oru thoni ninte paattu kettu', ...SONG.slice(4)]);
+  });
+  it('and with captions of something else it shows those', () => {
+    const p = new Panel().type(...SONG).tap().file('one', 'two').mend(1, 'TWO');
+    expect(lines(p.pencil())).toEqual(['one', 'TWO']);
+    expect(lines(p.back().open().pencil())).toEqual(['one', 'TWO']);
+  });
+  it('but not in place of what was written since and is no captions yet: the panel opens with that', () => {
+    const p = new Panel().type(...SONG).tap().pencil().type(...SONG, 'one more');
+    expect(p.open().page).toBe('write'); expect(lines(p.back().mend(0, 'Kaattu').pencil())).toEqual([...all({ 0: 'Kaattu' }), 'one more']);
+    expect(p.type(...all({ 0: 'Kaattu' })).open().page).toBe('list'); // taken out again: the captions are all there is
+    p.pencil().type('one', 'two'); expect(p.open().page).toBe('write'); expect(lines(p.back().pencil())).toEqual(['one', 'two']);
+  });
+});
+
+describe('what was written comes back', () => {
+  it('when most of the captions are gone: they were taken away then, not mended, and those that are there stay as they are now, each line in its place', () => {
+    const p = new Panel().type(...SONG).tap().mend(4, 'raavil nilavu').split(4).drop(0, 1, 2, 6, 7, 8), now = ['Kaattu by Anu', 'mazha peyyum neram', 'puzhayil oru thoni', 'ninte paattu kettu', 'raavil', 'nilavu', 'maanathoru thaaram', 'ente nenjil nee', 'words by Ravi'];
+    expect(said(p.list)).toEqual(['ninte paattu kettu', 'raavil', 'nilavu']);
+    expect(lines(p.pencil())).toEqual(now); expect(lines(p.back().open().pencil())).toEqual(now);
+    // Undo brings the captions back, and with them their words, once
+    p.back().undo(); expect(lines(p.pencil())).toEqual(now); expect(lines(p.back().open().undo().undo().pencil())).toEqual(all());
+  });
+  it('and two that were joined before are not there twice', () => {
+    const p = new Panel().type(...SONG).tap().join(2).drop(3, 4, 5, 6);
+    expect(said(p.list)).toEqual(['Kaattu by Anu', 'mazha peyyum neram', 'puzhayil oru thoni ninte paattu kettu']);
+    expect(lines(p.pencil())).toEqual(['Kaattu by Anu', 'mazha peyyum neram', 'puzhayil oru thoni ninte paattu kettu', ...SONG.slice(4)]);
+  });
+  it('as it was mended, when a file was opened by mistake, with Undo and without', () => {
+    const p = new Panel().type(...SONG).tap().mend(1, 'mazha peyyunna neram').file('one', 'two'), want = all({ 1: 'mazha peyyunna neram' });
+    expect(lines(p.clear())).toEqual(want);
+    p.undo().undo(); expect(said(p.list)).toEqual(want); expect(lines(p.pencil())).toEqual(want); expect(lines(p.back().clear())).toEqual(want);
+  });
+  it('also those lines that were no captions yet', () => {
+    const p = new Panel().type(...SONG).tap(3).join(0).file('one', 'two').undo(), want = ['Kaattu by Anu mazha peyyum neram', ...SONG.slice(2)];
+    expect(lines(p.pencil())).toEqual(want);
+    p.type(...want.slice(0, -1), 'words by Ravi x'); expect(lines(p.back().open().clear())).toEqual([...want.slice(0, -1), 'words by Ravi x']);
+  });
+  it('when it took the place of other captions, and Undo brings those back', () => {
+    const p = new Panel().file('one', 'two').pencil().type(...SONG).tap().undo();
+    expect(lines(p.pencil())).toEqual(['one', 'two']); expect(lines(p.back().open().clear())).toEqual(SONG);
+  });
+  it('when somebody mends a word of other captions in the field, where nobody saw it', () => {
+    for (const end of ['clear', 'undo', 'drop'] as const) {
+      const p = new Panel().type(...SONG).file('one', 'two').pencil().type('one', 'two!').type('one', 'two more');
+      if (end === 'drop') p.back().drop(0).open().drop(0); else p[end]();
+      expect(lines(p.open()), end).toEqual(['one', 'two more', ...SONG]);
+      expect(lines(p.tap().clear()), end).toEqual(['one', 'two more', ...SONG]);
+    }
+  });
+  it('but not what somebody has taken out of the field', () => {
+    const p = new Panel().type(...SONG).tap().pencil().type('something else');
+    expect(lines(p.back().clear())).toEqual(['something else']); expect(lines(p.type('').open())).toEqual([]);
+    p.type(...SONG).file('one', 'two').pencil().type(''); expect(lines(p.open().clear())).toEqual(SONG); // only the words of the other captions were taken out here
+  });
+  it('for the last twenty films in which something was written', () => {
+    for (let k = 1; k <= 25; k++) write({ of: `film${k}`, text: `line ${k}` });
+    write({ of: 'empty', text: ' ' }); write({ of: 'film7', text: 'line 7, once more' });
+    expect([1, 5, 6, 7, 25].map((k) => writtenFor(`film${k}`).text)).toEqual(['', '', 'line 6', 'line 7, once more', 'line 25']);
+  });
+});
+
+it('whatever somebody does: no line that was written is out of reach, unless it was taken out by hand', () => {
+  for (let run = 1; run <= 3000; run++) {
+    store.clear(); let a = run; const r = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }, pick = (n: number) => Math.floor(r() * n);
+    const p = new Panel(), did: string[] = [], there = new Set<string>(), loose = new Set<string>(), over = new Set<string>(), names = (s: string): string[] => s.match(/w\d+/g) ?? []; let n = 0;
+    const line = () => { const w = `w${++n} word${pick(3)}`; there.add(`w${n}`); return w; }, say = (s: string) => void did.push(s);
+    for (let step = 0; step < 14; step++) {
+      const x = r(), k = pick(p.list.length), now = lines(p);
+      // a line that was added in the list goes with Undo, and one that was deleted there comes back with it, for as long as there are captions
+      if (x < 0.13) { const was = names(said(p.list).join(' ')); if (x < 0.1) { say('undo'); p.undo(); } else { say('redo'); p.redo(); } const is = names(said(p.list).join(' ')); for (const w of was) if (loose.has(w) && !is.includes(w)) there.delete(w); for (const w of is) if (!over.has(w)) there.add(w); }
+      else if (x < 0.2) { say('close'); p.open(); }
+      else if (p.page === 'write') {
+        const y = r();
+        if (!now.length || y < 0.1) { say('paste'); for (const w of names(p.is.text)) { there.delete(w); over.add(w); } p.type(...Array.from({ length: 3 + pick(5) }, line)); }
+        else if (y < 0.3) { say('type'); p.type(...now, line()); for (const w of names(p.is.text)) { if (!loose.has(w)) there.add(w); over.delete(w); } } else if (y < 0.4) { say('mend in the field'); const m = pick(now.length); p.type(...now.with(m, `${now[m]}x`)); }
+        else if (y < 0.65) { say('spread'); p.tap(); } else if (y < 0.75) { say('tap some'); p.tap(1 + pick(now.length)); } else if (y < 0.88) { say('file'); p.file('f1', 'f2', 'f3'); } else if (p.list.length) { say('back'); p.back(); }
+      } else {
+        const y = r();
+        if (y < 0.25) { say('mend'); p.mend(k, `${p.list[k].text}y`); } else if (y < 0.45) { say('delete'); for (const w of names(p.list[k].text)) { there.delete(w); loose.add(w); } p.drop(k); }
+        else if (y < 0.55) { if (p.list[k].text.includes(' ')) { say('split'); p.split(k); } } else if (y < 0.65) { if (p.list[k + 1]) { say('join'); p.join(k); } } else if (y < 0.7) { say('add'); const l = line(); loose.add(names(l)[0]); p.add(k, l); }
+        else if (y < 0.85) { say('pencil'); p.pencil(); } else if (y < 0.93) { say('clear'); p.clear(); } else { say('file'); p.file('g1', 'g2'); }
+      }
+      const reach = new Set(names([p.is.text, p.list.length ? p.is.aside : '', p.was?.text, ...[p.list, ...p.past, ...p.next].flatMap(said)].join(' ')));
+      expect([...there].filter((w) => !reach.has(w)), `run ${run}: ${did.join(', ')}`).toEqual([]);
+    }
+  }
+});

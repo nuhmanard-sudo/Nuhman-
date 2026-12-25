@@ -1,0 +1,59 @@
+/**
+ * Lines of lyrics and captions as somebody wrote them, those of the last twenty projects. They outlast the captions made of them, the panel, and the app too:
+ * a phone may close it while somebody looks for the words of a song in another one.
+ */
+import type { Id, TextItem } from '@/engine/model';
+
+/**
+ * `made`: since they were written, captions were made. `by`: which one each line became, from the first line on. The others are still to be used, and all come back when the captions are taken away.
+ * `aside`: lines that waited while the words of other captions were in the field. They are there again when the captions are not.
+ */
+export interface Written { of: Id; text: string; made?: boolean; by?: Id[]; aside?: string }
+type Captions = readonly TextItem[];
+
+const KEY = 'kathrika.lines';
+const all = (): Written[] => { try { return [JSON.parse(localStorage.getItem(KEY) ?? '[]')].flat().filter((w) => typeof w?.text === 'string'); } catch { return []; } };
+export const writtenFor = (of: Id): Written => all().find((w) => w.of === of) ?? { of, text: '' };
+export function write(w: Written) {
+  try { localStorage.setItem(KEY, JSON.stringify([...(w.text.trim() || w.aside ? [w] : []), ...all().filter((x) => x.of !== w.of)].slice(0, 20))); } catch { /* they last as long as the panel then */ }
+}
+
+export const linesOf = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+const rowsOf = (list: Captions) => list.flatMap((c) => linesOf(c.text).map((text) => ({ id: c.id, text })));
+const idsOf = (rows: { id: Id }[]) => rows.map((r) => r.id), textOf = (rows: { text: string }[]) => rows.map((r) => r.text).join('\n');
+const both = (w: Written) => [w.text, w.aside].filter(Boolean).join('\n');
+
+/**
+ * The lines as they are now: those that became captions as they have been mended since, and the others after them. A caption that is gone was not wanted. But where more than half are gone,
+ * they were taken away, with a part of the film for example: then their lines are there as they were written.
+ */
+export function mended(w: Written, list: Captions): Written {
+  if (!list.length && w.aside) return { ...w, text: both(w), aside: undefined };
+  const by = w.by ?? [], l = linesOf(w.text), rows = rowsOf(list), there = new Set(idsOf(rows)), mine = new Set(by), left = by.filter((id) => there.has(id)).length;
+  if (!left) return w;
+  if (left * 2 < by.length) {
+    let at = 0, last = ''; // where a line would come back, and what the caption before it says: two may have been joined
+    by.forEach((id, k) => {
+      if (there.has(id)) { while (rows.slice(at).some((r) => r.id === id)) at++; last = rows[at - 1].text; return; }
+      if (` ${last} `.includes(` ${l[k]} `)) return;
+      while (rows[at] && !mine.has(rows[at].id)) at++; // after what was cut off the one before it, or written behind it
+      rows.splice(at++, 0, { id, text: l[k] });
+    });
+  }
+  return { ...w, text: [...rows.map((r) => r.text), ...l.slice(by.length)].join('\n'), by: idsOf(rows) };
+}
+/** What the pencil puts into the field: the lines as they are now. But when the captions were made of something else since, a file or what was heard, it is the words of those, and the lines wait aside. */
+export function opened(w: Written, list: Captions): Written {
+  const rows = rowsOf(list);
+  if (!rows.length || (w.text && !(w.made && !rows.some((r) => w.by?.includes(r.id))))) return mended(w, list);
+  return { of: w.of, text: textOf(rows), by: idsOf(rows), made: true, aside: both(w) || undefined };
+}
+/** The field says `text` now, beside these captions. */
+export function typed(w: Written, text: string, list: Captions): Written {
+  const rows = rowsOf(list), l = linesOf(text), n = rows.every((r, k) => r.text === l[k]) ? rows.length : 0;
+  return { ...w, text, by: idsOf(rows.slice(0, n)), made: !!n && n === l.length };
+}
+/** These captions were made of the first lines in the field. */
+export const used = (w: Written, list: Captions): Written => ({ ...w, by: idsOf(rowsOf(list)), made: true });
+/** Captions were made of something else, in place of those that were there `before`. Undo may bring those back. */
+export const passed = (w: Written, before: Captions): Written => ({ ...mended(w, before), made: true });

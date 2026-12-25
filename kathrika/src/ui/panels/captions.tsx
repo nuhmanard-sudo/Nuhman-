@@ -1,6 +1,6 @@
 /** Lyrics and captions: paste the lines, tap along with the song, mend them in a list. Reads SRT, VTT, LRC and ASS, writes SRT. */
 import { useComputed, useSignal, useSignalEffect, type ReadonlySignal, type Signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
 import { duration, type Id, type TextItem } from '@/engine/model';
 import { moveAll, remove } from '@/engine/ops';
@@ -10,6 +10,7 @@ import { haptic, hosted, saveFile } from '@/platform';
 import { setCaptions } from '../actions';
 import { Icon } from '../icons';
 import { t } from '../i18n';
+import { linesOf, mended, opened, passed, typed, used, write, writtenFor, type Written } from '../lines';
 import { asMalayalam, fromPasted, wordsIn } from '../malayalam';
 import { hearing, stopHearing } from '../speech';
 import { edit, mayLeave, now, panel, project, say, sayKept, seal, sel, thePlayer } from '../state';
@@ -18,33 +19,22 @@ import { Act, chooseFiles, Sheet, Strip } from '../widgets';
 import { Hear } from './hear';
 import { fieldOf } from './text';
 
-/**
- * Lines written here, those of the last twenty projects. They outlast the panel, and the app too: a phone may close it while somebody looks for the words of a song in another one.
- * `made`: since they were written, captions were made, of so many of them as `used` says, from the first on. The others are still to be used, and all come back when the captions are taken away.
- */
-const LINES = 'kathrika.lines';
-interface Written { of: Id; text: string; made?: boolean; used?: number }
-const written = (): Written[] => { try { return [JSON.parse(localStorage.getItem(LINES) ?? '[]')].flat().filter((w) => typeof w?.text === 'string'); } catch { return []; } };
-const writtenFor = (id: Id) => written().find((w) => w.of === id);
-const write = (w: Written) => { try { localStorage.setItem(LINES, JSON.stringify([...(w.text.trim() ? [w] : []), ...written().filter((x) => x.of !== w.of)].slice(0, 20))); } catch { /* they last as long as the panel then */ } };
-const linesOf = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean), wordsOf = (l: string[]) => l.flatMap((x) => x.split(/\s+/)).length;
-/** The lines for the field: those that became captions as they have been mended since, and the others. Where many words are gone, captions were taken away, not mended: then all are as they were written. */
-const mended = (w: Written, said: string[]) => {
-  const l = linesOf(w.text), mine = l.slice(0, w.used ?? 0);
-  return !mine.length || !said.length || mine.join('\n') === said.join('\n') || wordsOf(said) < wordsOf(mine) * 0.9 - 2 ? w.text : [...said, ...l.slice(mine.length)].join('\n');
-};
-
 export function CaptionsPanel() {
-  const p = project.value!, list = captionsOf(p), said = linesOf(list.map((c) => c.text).join('\n')), [kept] = useState(() => ({ is: writtenFor(p.id) ?? { of: p.id, text: '' } }));
-  const page = useSignal<'list' | 'write' | 'tap' | 'hear'>(list.length && (!kept.is.text || kept.is.made) ? 'list' : 'write'), text = useSignal(mended(kept.is, said)), finding = useSignal(false);
+  const p = project.value!, list = captionsOf(p), [kept] = useState(() => ({ is: mended(writtenFor(p.id), list), was: null as Written | null }));
+  const page = useSignal<'list' | 'write' | 'tap' | 'hear'>(list.length && (!kept.is.text || kept.is.made) ? 'list' : 'write'), text = useSignal(kept.is.text), finding = useSignal(false);
   /** A run that was begun from its message, with this panel closed or at another page, is to be seen and stopped as well. And Undo can take the captions away while their list is open. */
   const at = hearing.value ? 'hear' : page.value === 'list' && !list.length ? 'write' : page.value;
   useSignalEffect(() => { if (hearing.value && page.peek() !== 'hear') page.value = 'list'; });
-  /** Kept is only what somebody writes, pastes or opens here. Captions that were put into the field to be looked at may be mended in their list a moment later. */
-  const keep = (v: string, used: number, made: boolean) => { kept.is = { of: p.id, text: v, used, made }; write(kept.is); };
-  const type = (v: string) => { text.value = v; const l = linesOf(v), n = said.every((x, k) => x === l[k]) ? said.length : 0; keep(v, n, !!n && n === l.length); };
-  /** Captions were made of the first `n` lines, or of something else: a file, or what is heard. */
-  const made = (n = 0) => { keep(n ? text.peek() : kept.is.text, n, true); page.value = 'list'; };
+  const show = (w: Written) => { kept.is = w; text.value = w.text; };
+  /** Kept is only what somebody writes, pastes or opens here. Captions that were put into the field to be looked at may be mended in their list a moment later: until something is written, `was` has what it was before. */
+  const keep = (w: Written) => { kept.was = null; show(w); write(w); };
+  const type = (v: string) => keep(typed(kept.is, v, list));
+  const look = () => { kept.was = kept.is; page.value = 'write'; show(opened(kept.is, list)); };
+  const back = () => { if (kept.was) show(kept.was); kept.was = null; page.value = 'list'; };
+  /** Captions were made of the lines in the field, or of something else: a file, or what is heard. */
+  const made = (ofLines = false) => { keep(ofLines ? used(kept.is, captionsOf(project.peek()!)) : passed(kept.was ?? kept.is, list)); page.value = 'list'; };
+  // Undo changes the captions under the open field: it shows what it would show now. And with the last caption gone it has all that was written
+  useLayoutEffect(() => { if (kept.was) show(opened(kept.was, list)); else if (!list.length && kept.is.aside) keep(mended(kept.is, list)); });
   const lines = linesOf(text.value);
   /** Lines with times become captions, others stand in the field to be tapped in time. What was typed for the FML and ML-TT fonts is Malayalam then, unless it shall stay `asIs`. */
   const take = async (s: string, asIs = false) => {
@@ -62,12 +52,12 @@ export function CaptionsPanel() {
     const film = duration(withoutCaptions(p)) || lines.length * 2.5, end = film < lines.length * 0.6 ? lines.length * 1.2 : film, all = lines.reduce((n, l) => n + l.length + 6, 0);
     let at = 0;
     setCaptions(lines.map((l) => { const d = ((l.length + 6) / all) * end, c = { start: at, end: at + d, text: l }; at += d; return c; }));
-    made(lines.length);
+    made(true);
   };
-  const clear = () => { type(mended(kept.is, said)); edit((q) => remove(q, list.map((c) => c.id))); page.value = 'write'; };
+  const clear = () => { keep(mended(kept.is, list)); edit((q) => remove(q, list.map((c) => c.id))); page.value = 'write'; };
   const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
   return (
-    <Sheet title={t('captions')} tall extra={at === 'list' ? <Act n="edit" label={t('edit')} onClick={() => { text.value = kept.is.text && (kept.is.used || !kept.is.made) ? mended(kept.is, said) : said.join('\n'); page.value = 'write'; }} /> : at === 'hear' ? <Act n="back" label={t('back')} onClick={async () => { if (await mayLeave()) { stopHearing(); page.value = list.length ? 'list' : 'write'; } }} /> : at === 'write' && list.length ? <Act n="back" label={t('back')} onClick={() => { text.value = kept.is.text; page.value = 'list'; }} /> : undefined}>
+    <Sheet title={t('captions')} tall extra={at === 'list' ? <Act n="edit" label={t('edit')} onClick={look} /> : at === 'hear' ? <Act n="back" label={t('back')} onClick={async () => { if (await mayLeave()) { stopHearing(); page.value = list.length ? 'list' : 'write'; } }} /> : at === 'write' && list.length ? <Act n="back" label={t('back')} onClick={back} /> : undefined}>
       {at === 'write' && (
         <>
           <textarea class="in ta tallta" dir={wayOf(text.value)} value={text.value} placeholder={t('cap_paste')} aria-label={t('captions')} {...wordsIn(() => text.peek(), type)} />
@@ -80,7 +70,7 @@ export function CaptionsPanel() {
         </>
       )}
       {at === 'hear' && <Hear done={(ok) => { if (ok) made(); }} />}
-      {at === 'tap' && <Tapper lines={lines} done={(c) => { if (c.length) { setCaptions(c); made(c.length); } else page.value = 'write'; }} />}
+      {at === 'tap' && <Tapper lines={lines} done={(c) => { if (c.length) { setCaptions(c); made(true); } else page.value = 'write'; }} />}
       {at === 'list' && (
         <>
           <Strip class="row acts">
