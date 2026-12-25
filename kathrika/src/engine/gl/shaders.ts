@@ -313,6 +313,30 @@ void main(){
   oC = vec4(smoothstep(.2,.8,m));
 }`;
 
+/** How the numbers of a film stand for light that is brighter than an ordinary screen: the two ways that cameras and phones use. */
+export type Hdr = 'hlg' | 'pq';
+/** Light from the numbers of a film: 1 is white paper, which has 203 nits. The colours are still those of BT.2020. */
+const LIGHT: Record<Hdr, string> = {
+  hlg: 'vec3 e = mix(v*v/3., (exp((v-.55991073)/.17883277)+.28466892)/12., step(.5,v)); return e*pow(max(dot(e, vec3(.2627,.6780,.0593)),1e-6), .2)*1000./203.;',
+  pq: 'vec3 p = pow(v, vec3(1./78.84375)); return pow(max(p-.8359375,0.)/(18.8515625-18.6875*p), vec3(1./.1593017578125))*10000./203.;',
+};
+/**
+ * Turns such a film into an ordinary picture. Skin, walls and grass come out as they are, up to about two thirds of the way to white. What is brighter shares the room above, so that white
+ * paper is a very light grey, and clouds, lamps and the sun still differ, up to 1000 nits. All three parts of a colour are made darker alike, which keeps it the same colour.
+ * `uMap` tells where in the file each point lies. Without `kind` that is all it does.
+ */
+export const hdrSource = (kind?: Hdr) => LIB + `uniform sampler2D uTex; uniform mat3 uMap;
+${kind ? `vec3 light(vec3 v){ ${LIGHT[kind]} }` : ''}
+void main(){
+  vec3 q = uMap*vec3(vUV,1.);
+  oC = texture(uTex, q.xy/q.z);
+${kind ? `  vec3 c = max(mat3(1.660491,-.124550,-.018151, -.587641,1.132900,-.100579, -.072850,-.008349,1.118730)*light(oC.rgb), 0.);
+  const float K = .45, M = (1000./203.-K)/(1.-K);
+  float m = max(c.r, max(c.g, c.b)), u = (m-K)/(1.-K);
+  if (m > K) c *= (K+(1.-K)*min(u*(1.+u/(M*M))/(1.+u), 1.))/m;
+  oC = vec4(mix(c*12.92, 1.055*pow(max(c, 1e-6), vec3(1./2.4))-.055, step(.0031308, c)), 1.);` : ''}
+}`;
+
 /** Dual-filter blur: cheap, wide and free of banding. */
 export const DOWN_FS = LIB + `uniform sampler2D uTex; uniform vec2 uPx;
 void main(){ vec4 s = texture(uTex,vUV)*4.; s += texture(uTex,vUV-uPx); s += texture(uTex,vUV+uPx); s += texture(uTex,vUV+vec2(uPx.x,-uPx.y)); s += texture(uTex,vUV-vec2(uPx.x,-uPx.y)); oC = s/8.; }`;

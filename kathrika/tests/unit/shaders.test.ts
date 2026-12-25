@@ -12,7 +12,7 @@ async function sources() {
   const { EFFECTS, TRANSITIONS, SCENES } = await import('@/data'), S = await import('@/engine/gl/shaders');
   // the files that hold shaders outside the lists of effects, transitions and scenes are read as they are
   const files = readdirSync('src/engine/gl').map((f) => readFileSync(`src/engine/gl/${f}`, 'utf8').match(/`[^`]*(?:void main|vec4 [a-z]+\()[^`]*`/g) ?? []).flat();
-  const all = [...EFFECTS, ...TRANSITIONS, ...SCENES].map((x) => [x.id, x.glsl] as const).concat(Object.entries(S).filter(([, v]) => typeof v === 'string') as [string, string][], files.map((code, i) => [`shader ${i} in src/engine/gl`, code] as const));
+  const all = [...EFFECTS, ...TRANSITIONS, ...SCENES].map((x) => [x.id, x.glsl] as const).concat(Object.entries(S).filter(([, v]) => typeof v === 'string') as [string, string][], [undefined, 'hlg' as const, 'pq' as const].map((k) => [`hdrSource ${k}`, S.hdrSource(k)] as const), files.map((code, i) => [`shader ${i} in src/engine/gl`, code] as const));
   expect(all.length).toBeGreaterThan(400);
   return all;
 }

@@ -31,7 +31,7 @@ async function make(file: Blob, x: Wish, on: (share: number) => void, stop: Abor
   await out.start();
   let paused = performance.now();
   try {
-    for await (const s of samplesIn(v).range(from, to)) {
+    for await (const s of samplesIn(v, x.w, x.h).range(from, to)) {
       try {
         await x.rest?.();
         if (stop.aborted) throw new Cancelled();

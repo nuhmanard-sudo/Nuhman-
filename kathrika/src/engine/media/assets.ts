@@ -9,6 +9,7 @@ import { parseCube, resample, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
 import { readLoop, type Loop } from './loops';
+import { hdrOf, type Hdr } from './hdr';
 import { canvasesIn } from './pictures';
 
 export type AssetKind = 'video' | 'image' | 'audio' | 'scene' | 'lut';
@@ -20,6 +21,8 @@ export interface Asset {
   loop?: number;
   /** Video with sound. */
   audio?: boolean;
+  /** Which numbers a video has for more light than a screen shows. Nothing: nobody has looked yet. */
+  hdr?: Hdr | 'no';
   created: number;
   /** Small cover as a data URL. */
   thumb?: string;
@@ -329,23 +332,42 @@ export async function videoIn(input: Input) {
   return v;
 }
 
+/** What each video that came before the app looked for it has for more light than a screen shows. */
+const asked = new Map<Id, Promise<Hdr | 'no'>>();
+export async function hdrIn(id: Id): Promise<Hdr | undefined> {
+  const a = assets.peek().get(id);
+  if (a?.kind !== 'video' || a.hdr === 'no') return undefined;
+  if (a.hdr) return a.hdr;
+  let job = asked.get(id);
+  if (!job) asked.set(id, (job = (async () => {
+    const v = await openInput(await blobOf(id)).getPrimaryVideoTrack(), hdr = (v && (await hdrOf(v))) ?? 'no', now = assets.peek().get(id);
+    if (now) setAsset({ ...now, hdr });
+    // its small copy and its strip were made without a thought to that, and are darker than the clip
+    if (hdr !== 'no') await Promise.all([db.del('blobs', 'light:' + id), db.del('kv', 'strip:' + id)]).catch(() => {});
+    void db.get<Asset>('assets', id).then((kept) => kept && db.put('assets', id, { ...kept, hdr })).catch(() => {}); // a full phone looks again the next time
+    return hdr;
+  })().catch(() => 'no' as const)));
+  const hdr = await job;
+  return hdr === 'no' ? undefined : hdr;
+}
+
 async function probeVideo(id: Id, file: Blob): Promise<Partial<Asset>> {
   try {
     const input = openInput(file);
     const v = await videoIn(input);
     if (v) {
-      const [w, h, dur, a, ok] = await Promise.all([v.getDisplayWidth(), v.getDisplayHeight(), input.computeDuration(), input.getPrimaryAudioTrack(), v.canDecode().catch(() => false)]);
+      const [w, h, dur, a, ok, kind] = await Promise.all([v.getDisplayWidth(), v.getDisplayHeight(), input.computeDuration(), input.getPrimaryAudioTrack(), v.canDecode().catch(() => false), hdrOf(v)]), hdr = kind ?? 'no';
       let fps: number | undefined, thumb: string | undefined;
       if (ok) {
         fps = await v.computeFrameRateMetrics({ limit: 120 } as never).then((m) => (m as { averageFrameRate?: number }).averageFrameRate).catch(() => undefined);
         const k = 200 / Math.min(w, h);
         // Some phones have a decoder that never answers. Then the phone's own player is asked below.
-        const c = await canvasesIn(v, { width: Math.round(w * k), height: Math.round(h * k), fit: 'fill' }).one(Math.max(await v.getFirstTimestamp(), Math.min(0.6, dur * 0.2))).catch(() => null);
+        const c = await canvasesIn(v, Math.round(w * k), Math.round(h * k)).one(Math.max(await v.getFirstTimestamp(), Math.min(0.6, dur * 0.2))).catch(() => null);
         if (c) { const cv = document.createElement('canvas'); cv.width = c.canvas.width; cv.height = c.canvas.height; cv.getContext('2d')!.drawImage(c.canvas, 0, 0); thumb = cv.toDataURL('image/jpeg', 0.72); }
       }
-      if (thumb && dur > 0) return { w, h, dur, fps, audio: !!a, thumb };
+      if (thumb && dur > 0) return { w, h, dur, fps, audio: !!a, hdr, thumb };
       const el = await probeElement(id);
-      return { w: el.w, h: el.h, dur: el.dur || dur, fps, audio: !!a, thumb: el.thumb };
+      return { w: el.w, h: el.h, dur: el.dur || dur, fps, audio: !!a, hdr, thumb: el.thumb };
     }
     if (await input.getPrimaryAudioTrack()) return { ...(await probeAudio(id, file)), kind: 'audio' };
   } catch { /* fall through to the browser's own player */ }
@@ -532,6 +554,7 @@ export function keepStrips(ids: ReadonlySet<Id>) { for (const id of strips.keys(
 async function recall(id: Id, s: Strip): Promise<boolean> {
   const n = s.frames.length, W = wide(s.aspect);
   try {
+    await hdrIn(id); // takes away one that shows the wrong light
     const k = await db.get<Kept>('kv', 'strip:' + id);
     if (k?.n !== n || k.w !== W) return false;
     for (let i = 0; i < n; i += SHEET) {
@@ -577,7 +600,7 @@ async function fillStrip(a: Asset, s: Strip) {
       const first = await v.getFirstTimestamp();
       while (order.length) {
         await free();
-        for await (const c of canvasesIn(v, { width: W, height: TALL, fit: 'fill', poolSize: 2 }).at(order.map((k) => Math.max(first, (k + 0.3) * s.step)))) {
+        for await (const c of canvasesIn(v, W, TALL, 2).at(order.map((k) => Math.max(first, (k + 0.3) * s.step)))) {
           const k = order.shift()!;
           if (c) put(k, c.canvas);
           while (onDuty() === 'wait') await sleep(150);

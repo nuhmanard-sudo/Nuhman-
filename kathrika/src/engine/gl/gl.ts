@@ -5,7 +5,7 @@
  */
 
 export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer | null; w: number; h: number; id: number; /** Something was drawn into it before. */ used?: boolean }
-export interface Tex { tex: WebGLTexture; w: number; h: number; ver: number | string; mip?: boolean; used: number; /** What it takes on the graphics chip, for clips and photos. */ bytes?: number }
+export interface Tex { tex: WebGLTexture; w: number; h: number; ver: number | string; mip?: boolean; used: number; /** What it takes on the graphics chip, for clips and photos. */ bytes?: number; /** Was drawn by `redraw`. */ drawn?: boolean }
 export type Uniform = number | boolean | readonly number[] | Float32Array | WebGLTexture | null | undefined;
 type Setter = (v: Uniform, unit: { n: number }) => void;
 export interface Prog {
@@ -55,6 +55,8 @@ export class Gl {
   private stamp = 0;
   private quad!: WebGLVertexArrayObject;
   private empty!: WebGLTexture;
+  /** What `redraw` draws on. */
+  private easel: WebGLFramebuffer | null = null;
   private empty3d!: WebGLTexture;
   onRestore?: () => void;
 
@@ -77,6 +79,7 @@ export class Gl {
     this.making.clear();
     this.free = [];
     this.steps = [];
+    this.easel = null;
     this.forget();
     this.done = gl.getExtension('KHR_parallel_shader_compile') as typeof this.done;
     this.quad = gl.createVertexArray()!;
@@ -336,17 +339,36 @@ export class Gl {
     return tex;
   }
 
-  /** Creates or refreshes a texture from an image, canvas, video or VideoFrame. */
-  upload(old: Tex | undefined, src: TexImageSource, w: number, h: number, ver: number | string, mip = false): Tex {
+  /** Creates or refreshes a texture from an image, canvas, video or VideoFrame. `raw`: with the numbers as they are, which the browser would otherwise turn into those of an ordinary screen. */
+  upload(old: Tex | undefined, src: TexImageSource, w: number, h: number, ver: number | string, mip = false, raw = false): Tex {
     const { gl } = this, tex = this.renew(old);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     if (!old || !!old.mip !== mip) this.params(mip);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (raw) gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); } finally {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      if (raw) gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    }
     if (mip) gl.generateMipmap(gl.TEXTURE_2D);
     return { tex, w, h, ver, mip, used: this.frame };
+  }
+
+  /** Creates or refreshes a texture by drawing it from others, at once and not with the rest of the picture: for a clip whose numbers have to be turned into others before anything else looks at it. */
+  redraw(old: Tex | undefined, prog: Prog, u: Record<string, Uniform>, w: number, h: number, ver: number | string, mip = false): Tex {
+    const { gl } = this, tex = this.renew(old), same = !!old?.drawn && old.w === w && old.h === h;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (!old || !!old.mip !== mip) this.params(mip);
+    if (!same) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    this.easel ??= gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.easel);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    this.step({ prog, to: { tex, fbo: this.easel, w, h, id: 0, used: same }, u, over: false });
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0); // or the texture would stay for as long as it hangs there
+    if (mip) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.generateMipmap(gl.TEXTURE_2D); }
+    return { tex, w, h, ver, mip, used: this.frame, drawn: true };
   }
 
   /** One channel of plain numbers, smoothed between points. */

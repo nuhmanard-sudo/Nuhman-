@@ -5,6 +5,7 @@ import { version } from '../../package.json';
 import { duration, every, type Project } from '@/engine/model';
 import { cutFacts } from '@/engine/cut/cut';
 import { assetOf, assets } from '@/engine/media/assets';
+import { hdrFacts } from '@/engine/media/hdr';
 import { bitrateFor, sizeFor } from '@/engine/export/export';
 import { waysFor } from '@/engine/export/ways';
 import { db, durable, waiting } from '@/lib/db';
@@ -74,7 +75,7 @@ async function facts(): Promise<string> {
   await soon(seeRight(), 2000);
   const own = photosBridge() ? right.peek()?.access : undefined;
   // the projects too: when the storage itself is stuck, which is when somebody needs this report, it must come all the same
-  const [stored, kept, phone, writes, closed, found] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), films(), soon(ends()), soon(db.all<Project>('projects'))]), all = found ?? [];
+  const [stored, kept, phone, writes, closed, found, bright] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), films(), soon(ends()), soon(db.all<Project>('projects')), soon(hdrFacts(), 7000)]), all = found ?? [];
   const p = whole() ?? [...all].sort((a, b) => b.updated - a.updated)[0], faults = notes('fault'), made = notes('film'), starts = notes('start');
   const out = [
     `Kathrika ${version}, ${native() ? `${native() === 'ios' ? 'iPhone' : 'Android'} app` : hosted() ? 'claude.ai page' : 'web page'}, ${when(Date.now())}`,
@@ -82,6 +83,7 @@ async function facts(): Promise<string> {
     `Screen ${innerWidth} x ${innerHeight} (${devicePixelRatio.toFixed(2)}), ${nav.hardwareConcurrency ?? '?'} cores${nav.deviceMemory ? `, ${nav.deviceMemory} GB of memory` : ''}, language ${lang.peek()}`,
     gl ? `Graphics ${String(gl.getParameter(more?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER))}, up to ${gl.getParameter(gl.MAX_TEXTURE_SIZE)}` : 'Graphics: none',
     `Films: ${writes ?? 'no answer'}`,
+    `Numbers of HDR clips: ${bright ?? 'no answer'}`,
     `Storage ${stored?.quota ? gb(stored.usage) + (phone?.how ? '' : ` of ${gb(stored.quota)}`) : 'unknown'}${phone ? `, ${gb(phone.free)} of ${gb(phone.all)} free on the phone` : ''}, ${!durable ? 'not kept' : phone?.how ? `${phone.kept ? 'safe' : 'may be cleared when the phone is full'} (${phone.how})` : kept ? 'kept' : 'may be cleared by the browser'}${waiting.peek() ? ', no room for the latest changes' : ''}`,
     ...(cutFacts() ? [`Background removal: ${cutFacts()}`] : []),
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),

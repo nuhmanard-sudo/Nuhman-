@@ -2,7 +2,8 @@
 import { BufferTarget, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
-import { assetOf, assets, blobOf, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
+import { assetOf, assets, blobOf, hdrIn, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
+import { ordinary } from './hdr';
 import { bitrateFor } from '../export/export';
 import { letGo, sinkFor, twice } from '../export/filmFile';
 import { soundIn, writeSound } from '../export/sound';
@@ -23,9 +24,14 @@ export async function grabStill(id: Id, t: number): Promise<Asset> {
   let done = false;
   try {
     const v = await videoIn(openInput(await blobOf(id)));
-    if (v && (await v.canDecode())) { const f = await canvasesIn(v, { width: w, height: h, fit: 'fill' }).one(Math.max(await v.getFirstTimestamp(), t)); if (f) { x.drawImage(f.canvas, 0, 0); done = true; } }
+    if (v && (await v.canDecode())) { const f = await canvasesIn(v, w, h).one(Math.max(await v.getFirstTimestamp(), t)); if (f) { x.drawImage(f.canvas, 0, 0); done = true; } }
   } catch { /* use the element */ }
-  if (!done) { const el = await videoElement(id); await seekTo(el, t, true); x.drawImage(el, 0, 0, w, h); el.removeAttribute('src'); el.load(); }
+  if (!done) {
+    const [el, hdr] = await Promise.all([videoElement(id), hdrIn(id)]);
+    await seekTo(el, t, true);
+    if (hdr) await ordinary(el, hdr, w, h, (from) => x.drawImage(from, 0, 0)); else x.drawImage(el, 0, 0, w, h);
+    el.removeAttribute('src'); el.load();
+  }
   return importFile(await jpeg(c), `${a.name} ${t.toFixed(1)}s.jpg`);
 }
 
@@ -56,7 +62,7 @@ async function backwards(id: Id, from: number, to: number, on: (done: number) =>
     v = (await videoIn(openInput(file)))!;
   }
   const len = to - from, first = await v.getFirstTimestamp();
-  const pics = canvasesIn(v, { width: w, height: h, fit: 'fill', poolSize: room + 1 }); // they are used over and over
+  const pics = canvasesIn(v, w, h, room + 1); // they are used over and over
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const g = canvas.getContext('2d', { alpha: false })!;

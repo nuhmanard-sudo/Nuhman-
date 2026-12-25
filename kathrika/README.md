@@ -100,6 +100,7 @@ what you see is what you get.
 | `node tools/sound-lengths.mjs` | Measures the sound effects. Run it after adding or changing one |
 | `node tools/icons.mjs` | Draws the app icons and start pictures |
 | `node tools/trial-clip.mjs` | Makes `public/data/trial.mp4`, the clip that "Test this phone" cuts its film from: its pictures say which ones they are, and it beeps every second. Needs ffmpeg |
+| `node tools/hdr-clip.mjs` | Makes `src/engine/media/hdr.gen.ts`, the tiny HDR film with which the app finds out what a browser makes of such clips. Needs ffmpeg with libx265 and libvpx |
 | `node tools/sounds.mjs <SFX Kit> <earshot>` | Packs the recorded sound effects into `public/sounds`. Their names in both languages are in `tools/sounds/names.txt`: run it after changing them. Where the two folders come from is written in the tool |
 | `node tools/music-list.mjs <incompetech.json>` | Writes the list of the online music. Where that file comes from is written in the tool |
 | `python3 -I tools/nets.py <folder> public/nets` | Turns the networks that find people and things in a picture into the small files the app reads. Where they come from is written in the tool |

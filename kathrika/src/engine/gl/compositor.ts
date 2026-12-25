@@ -5,7 +5,7 @@ import {
   type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
 } from '../model';
 import { Gl, type Target, type Tex, type Uniform } from './gl';
-import { BG_FS, DOWN_FS, fxSource, prepSource, QUAD_FS, QUAD_VS, RIM_FS, sceneSource, transSource, UP_FS } from './shaders';
+import { BG_FS, DOWN_FS, fxSource, hdrSource, prepSource, QUAD_FS, QUAD_VS, RIM_FS, sceneSource, transSource, UP_FS, type Hdr } from './shaders';
 import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
 import { baking, finish, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
@@ -28,6 +28,8 @@ export interface FrameIn {
   rot?: 0 | 1 | 2 | 3;
   /** Mirrored after that, as the file says. */
   mirror?: boolean;
+  /** Its numbers stand for light that is brighter than the screen, and come as they are in the file (media/hdr.ts). */
+  hdr?: Hdr;
   /** Still pictures get mipmaps for clean downscaling. */
   still?: boolean;
   /** Share of its full size that `src` really has, when a photo was read smaller. */
@@ -299,7 +301,8 @@ export class Compositor {
   private taken = 0;
   /** Uploads the picture if it changed. Null for scenes. */
   private texture(f: FrameIn, mip = !!f.still): WebGLTexture | null {
-    if (this.g.dry && !(f.still && f.src)) return this.g.nothing;
+    const plain = f.hdr && (() => hdrSource(f.hdr!)), key = 'hdr:' + f.hdr;
+    if (this.g.dry && !(f.still && f.src)) { if (plain) this.g.warm(key, plain); return this.g.nothing; }
     if (f.exact === false) this.ok = false;
     const old = this.texs.get(f.key);
     if (old && old.ver === f.ver && old.w === f.w) { old.used = this.g.frame; return old.tex; }
@@ -308,7 +311,13 @@ export class Compositor {
     if (old && f.mix !== undefined && !f.then && this.g.frame - old.used < 4) { into = this.texs.get(f.key + '~'); this.texs.set(f.key + '~', old); } // the picture before this one is still needed
     else if (old) this.forget(f.key + '~'); // this one comes from another place, so nothing may fade out of what was there
     try {
-      const t = this.g.upload(into, f.src, f.w, f.h, f.ver ?? 0, mip);
+      let t: Tex;
+      if (plain) {
+        const raw = this.g.upload(this.texs.get('raw'), f.src, f.w, f.h, 0, false, true); // one for all clips, as each is needed only for a moment
+        raw.bytes = f.w * f.h * 4;
+        this.texs.set('raw', raw);
+        t = this.g.redraw(into, this.g.program(key, plain), { uTex: raw.tex, uMap: ID }, f.w, f.h, f.ver ?? 0, mip);
+      } else t = this.g.upload(into, f.src, f.w, f.h, f.ver ?? 0, mip);
       this.texs.set(f.key, t);
       const bytes = f.w * f.h * (f.real ?? 1) ** 2 * (mip ? 5.3 : 4);
       if (!into) this.taken += bytes;
@@ -356,7 +365,7 @@ export class Compositor {
       tex = sceneT?.tex ?? null;
     }
     if (tex && f.mix !== undefined) {
-      if (f.then) { tex2 = this.texture({ key: f.then.key, src: f.then.src, ver: f.then.ver, w: f.w, h: f.h }, mip) ?? undefined; mix = tex2 ? f.mix : 0; }
+      if (f.then) { tex2 = this.texture({ key: f.then.key, src: f.then.src, ver: f.then.ver, w: f.w, h: f.h, hdr: f.hdr }, mip) ?? undefined; mix = tex2 ? f.mix : 0; }
       else { const last = this.texs.get(f.key + '~'); if (last) { last.used = g.frame; tex2 = tex; tex = last.tex; mix = Math.max(0.001, f.mix); } }
     }
     if (!tex) { this.ok = false; return null; }

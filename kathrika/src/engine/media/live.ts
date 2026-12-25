@@ -1,6 +1,7 @@
 /** Pictures for the live preview: plays and seeks real <video> elements and hands their frames to the compositor. */
 import { clamp, inner, shown, speedNow, srcTime, type Id, type MediaItem, type Project, type Shown } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
+import type { Hdr } from '../gl/shaders';
 import { cutAt } from '../cut/cut';
 import { assetOf, bitmapOf, LIVE_SIDE, loopOf, stripOf } from './assets';
 import { playUrl } from './light';
@@ -26,6 +27,8 @@ interface Slot {
   asked?: number;
   /** Plays the small copy. */
   light?: boolean;
+  /** Its pictures come with the numbers of a film that has more light than a screen shows. */
+  hdr?: Hdr;
   /** What was shown last. It stays on the screen while the element changes to another copy of the same video. */
   last?: FrameIn;
 }
@@ -93,7 +96,7 @@ export class LiveFrames {
     const s = this.slots.find((x) => x.item === m.id);
     if (s && !s.fresh && (s.el.readyState >= 2 || (s.hop && s.seen === s.ver))) {
       s.seen = s.ver;
-      const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h };
+      const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, hdr: s.hdr };
       s.last = f; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = !s.seeking;
       if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
       if (m.cut) f.cut = cutAt(m, s.at ?? s.el.currentTime);
@@ -118,7 +121,7 @@ export class LiveFrames {
     const still = stillFrame(p, m, srcT, () => {}, this.side(m));
     if (still !== undefined) return still;
     if (!a) return null;
-    const s = this.slots.find((x) => x.item === m.id), f: FrameIn = { key: 'v:' + m.id, w: a.w, h: a.h, ...(s?.light && s.el.videoWidth && { real: s.el.videoWidth / a.w }) };
+    const s = this.slots.find((x) => x.item === m.id), f: FrameIn = { key: 'v:' + m.id, w: a.w, h: a.h, hdr: s?.hdr, ...(s?.light && s.el.videoWidth && { real: s.el.videoWidth / a.w }) };
     if (m.steady || m.flicker) Object.assign(f, readings(m, srcT));
     if (m.cut) f.cut = cutAt(m, srcT, 0, true);
     if (m.smooth) { f.mix = 0.5; f.then = { key: '', src: null as unknown as TexImageSource, ver: 0 }; }
@@ -192,9 +195,9 @@ export class LiveFrames {
 
   private load(s: Slot) {
     const { el, asset } = s;
-    playUrl(asset).then(({ url, light }) => {
+    playUrl(asset).then(({ url, light, hdr }) => {
       if (s.asset !== asset || (s.light === light && el.src === url)) return;
-      s.light = light; s.seeking = false; s.fresh = true; s.broken = false;
+      s.light = light; s.hdr = hdr; s.seeking = false; s.fresh = true; s.broken = false;
       el.src = url; el.load();
       this.redraw();
     }, () => { s.broken = true; });

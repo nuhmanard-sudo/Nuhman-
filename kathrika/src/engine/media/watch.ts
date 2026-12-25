@@ -30,7 +30,7 @@ export async function look(id: Id, from: number, to: number, side: number, begin
     const v = await videoIn(openInput(await blobOf(id)));
     if (v && (await v.canDecode())) {
       const f = begin();
-      for await (const p of canvasesIn(v, { width: w, height: h, fit: 'fill', poolSize: 2 }).range(Math.max(await v.getFirstTimestamp(), from), to)) await see(p.canvas, p.timestamp, f);
+      for await (const p of canvasesIn(v, w, h, 2).range(Math.max(await v.getFirstTimestamp(), from), to)) await see(p.canvas, p.timestamp, f);
       return;
     }
   } catch (e) { if (e instanceof Cancelled || stop.aborted) throw e; }

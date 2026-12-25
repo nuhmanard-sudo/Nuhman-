@@ -90,7 +90,7 @@ export async function forOthers(x: OwnTemplate, stop?: AbortSignal): Promise<Gif
         continue;
       }
       const { file, w, h } = await plainCopy(a, b);
-      files.push({ a: { id, kind: a.kind, mime: file.type || a.mime, size: file.size, w, h, dur: a.dur, fps: a.fps, loop: a.loop, audio: a.audio, thumb: a.thumb, ...about }, b: file });
+      files.push({ a: { id, kind: a.kind, mime: file.type || a.mime, size: file.size, w, h, dur: a.dur, fps: a.fps, loop: a.loop, audio: a.audio, hdr: a.hdr, thumb: a.thumb, ...about }, b: file });
     } catch (e) { console.error(e); lost.push(about.name || '?'); }
   }
   const ready = mapItems(open, (i) => { const n = 'asset' in i && other.get(i.asset); return n ? { ...i, asset: n } : i; }), used = fontsOf(ready), mine = myFonts.peek().filter((f) => used.has(f.id));

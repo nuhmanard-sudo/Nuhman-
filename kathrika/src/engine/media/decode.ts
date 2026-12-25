@@ -3,8 +3,9 @@ import { EncodedPacketSink, VideoSampleSink, type InputVideoTrack, type VideoSam
 import { covers, every, inner, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
 import { cutAll, cutAt, cutClips, cutMoment } from '../cut/cut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
-import { assetOf, blobOf, ensureBitmap, ensureLut, held, LIVE_SIDE, openInput, seekTo, videoElement, videoIn } from './assets';
+import { assetOf, blobOf, ensureBitmap, ensureLut, hdrIn, held, LIVE_SIDE, openInput, seekTo, videoElement, videoIn } from './assets';
 import { stillFrame } from './live';
+import { hdrOf, untouched, type Hdr } from './hdr';
 import { route, Sides } from './sides';
 import { OWN, ownCan, type By } from './pictures';
 import { needsWatching, readings, watchClip, type Job } from './watch';
@@ -22,7 +23,7 @@ let serial = 0;
 interface Reader { next(srcT: number): Promise<void>; frame(): FrameIn | null; /** Time in the file of the picture on show. */ at(): number; close(): void; /** Reads with a player of the page, which stands still while the app is not on the screen. */ slow?: boolean; /** How the clip is read, for the report of a problem. */ how: string }
 
 /** What a clip is, for the report: its kind, its size and how many pictures a second it has. A clip of 60 a second has twice as many to decode as one of 30. */
-const called = (m: MediaItem, kind: string, w: number, h: number) => { const fps = assetOf(m.asset)?.fps; return `${kind} ${w}x${h}${fps ? ` of ${Math.round(fps)} a second` : ''}`; };
+const called = (m: MediaItem, kind: string, w: number, h: number, hdr?: Hdr | false) => { const fps = assetOf(m.asset)?.fps; return `${kind} ${w}x${h}${fps ? ` of ${Math.round(fps)} a second` : ''}${hdr ? ` in ${hdr.toUpperCase()}` : ''}`; };
 
 /** From when on a file has pictures. One that was cut out of a longer film without care begins with some that need an earlier one, which is not there: nobody can read those, whatever the file says about them. */
 const firstPicture = async (track: InputVideoTrack) => (await new EncodedPacketSink(track).getFirstKeyPacket({ verifyKeyPackets: true }).catch(() => null))?.timestamp ?? (await track.getFirstTimestamp());
@@ -35,11 +36,13 @@ async function trackFor(m: MediaItem, by: By): Promise<InputVideoTrack | null> {
   return track && (await (by ? ownCan(await track.getDecoderConfig()) : track.canDecode())) ? track : null;
 }
 const decodedBy = (by: By) => (by ? 'decoded by the program' : 'decoded');
+/** What there is to do with the numbers of a decoded picture. One that the library had to paint has gone through the browser's hands already. */
+const kindOf = async (track: InputVideoTrack) => { const hdr = await hdrOf(track), raw = !!hdr && (await untouched('decoder')); return { hdr, of: (pic: unknown) => (raw && pic instanceof VideoFrame ? { hdr } : {}) }; };
 
 async function sampleReader(m: MediaItem, times: number[], by: By): Promise<Reader | null> {
   const track = await trackFor(m, by);
   if (!track) return null;
-  const first = await firstPicture(track);
+  const first = await firstPicture(track), kind = await kindOf(track);
   const it = new VideoSampleSink(track, by).samplesAtTimestamps(times.map((t) => Math.max(first, t) + SLIP));
   let cur: VideoSample | null = null, pic: ReturnType<VideoSample['toCanvasImageSource']> | null = null, ver = 0;
   const drop = () => { if (pic instanceof VideoFrame) pic.close(); pic = null; cur?.close(); cur = null; };
@@ -52,11 +55,11 @@ async function sampleReader(m: MediaItem, times: number[], by: By): Promise<Read
     },
     frame() {
       if (!cur || !pic) return null;
-      return { key: 'x:' + m.id, w: cur.squarePixelWidth, h: cur.squarePixelHeight, src: pic as TexImageSource, ver, ...turned(cur) };
+      return { key: 'x:' + m.id, w: cur.squarePixelWidth, h: cur.squarePixelHeight, src: pic as TexImageSource, ver, ...turned(cur), ...kind.of(pic) };
     },
     at: () => cur?.timestamp ?? 0,
     close() { drop(); it.return().catch(() => {}); },
-    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, ${decodedBy(by)}`,
+    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight, kind.hdr)}, ${decodedBy(by)}`,
   };
 }
 
@@ -64,6 +67,7 @@ async function sampleReader(m: MediaItem, times: number[], by: By): Promise<Read
 async function pairReader(m: MediaItem, start: number, by: By): Promise<Reader | null> {
   const track = await trackFor(m, by);
   if (!track) return null;
+  const kind = await kindOf(track);
   type One = { s: VideoSample; pic: ReturnType<VideoSample['toCanvasImageSource']>; n: number; ver: number };
   const it = new VideoSampleSink(track, by).samples(Math.max(await firstPicture(track), start));
   let a: One | null = null, b: One | null = null, n = 0, now = start, over = false;
@@ -79,27 +83,27 @@ async function pairReader(m: MediaItem, start: number, by: By): Promise<Reader |
     frame() {
       if (!a) return null;
       // two names in turn, so that each frame is sent to the graphics chip only once
-      const f: FrameIn = { key: `x:${m.id}:${a.n % 2}`, w: a.s.squarePixelWidth, h: a.s.squarePixelHeight, src: a.pic as TexImageSource, ver: a.ver, ...turned(a.s) };
+      const f: FrameIn = { key: `x:${m.id}:${a.n % 2}`, w: a.s.squarePixelWidth, h: a.s.squarePixelHeight, src: a.pic as TexImageSource, ver: a.ver, ...turned(a.s), ...kind.of(a.pic) };
       if (b) { f.then = { key: `x:${m.id}:${b.n % 2}`, src: b.pic as TexImageSource, ver: b.ver }; f.mix = Math.max(0, Math.min(1, (now - a.s.timestamp) / Math.max(1e-4, b.s.timestamp - a.s.timestamp))); }
       return f;
     },
     at: () => a?.s.timestamp ?? 0,
     close() { drop(a); drop(b); a = b = null; it.return().catch(() => {}); },
-    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight)}, ${decodedBy(by)}, in pairs`,
+    how: `${called(m, track.codec ?? 'video', track.displayWidth, track.displayHeight, kind.hdr)}, ${decodedBy(by)}, in pairs`,
   };
 }
 
 async function elementReader(m: MediaItem): Promise<Reader> {
-  const el = await videoElement(m.asset);
+  const el = await videoElement(m.asset), hdr = await hdrIn(m.asset), raw = hdr && (await untouched('player')) ? { hdr } : {};
   let ver = 0;
   return {
     async next(t) { await seekTo(el, Math.min(t, Math.max(0, el.duration - 0.02)), true); ver = ++serial; },
-    frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver }),
+    frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver, ...raw }),
     at: () => el.currentTime,
     close() { el.removeAttribute('src'); el.load(); },
     slow: true,
     // picture by picture with the page's own player: many times slower than decoding, and all that is left where a phone cannot decode the file
-    how: `${called(m, 'video', el.videoWidth, el.videoHeight)}, sought with the phone's player (slow)`,
+    how: `${called(m, 'video', el.videoWidth, el.videoHeight, hdr)}, sought with the phone's player (slow)`,
   };
 }
 
