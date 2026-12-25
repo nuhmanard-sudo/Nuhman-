@@ -123,6 +123,10 @@ describe('what lies under the clips', () => {
     sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('recorded', sounding(10, SUNG, ...ALL));
     expect((await film({}, [['recorded', 10, { vol: 1 }]])).words).toEqual(['said', 'sung']);
     expect((await film({ vol: 0.2 }, [['mine']])).words).toEqual(['said', 'sung']);
+    // but not where the same is heard louder just then, because the clip lies over itself
+    const over = await film({ vol: 0.2 }, [['mine']], (p) => O.addLayer(p, newMedia('talk', 4.5, { start: 0.2, in: 0.2 })));
+    expect(over.words).toEqual(['said']); expect(over.cues).toEqual((await film({})).cues);
+    for (const [what, dur, at] of [['a pause of it', 0.9, { start: 1.8, in: 4.05 }], ['only its beginning', 0.5, { start: 0.2, in: 0.2 }]] as const) expect((await film({ vol: 0.2 }, [['mine']], (p) => O.addLayer(p, newMedia('talk', dur, at)))).words, what).toEqual(['said', 'sung']);
     // by its volume points as well, which count and not the volume beside them
     expect((await film({ kf: { vol: [{ t: 0, v: 0.2 }] } }, [['mine']])).words).toEqual(['said', 'sung']);
     // and it is a song again when points turn it down below the clips, or when it goes down by itself where somebody talks

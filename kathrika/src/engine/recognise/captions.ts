@@ -12,6 +12,8 @@ import type { Listener } from './listener';
 const STEP = 0.02;
 type Speaker = MediaItem | AudioItem;
 type Sound = Awaited<ReturnType<typeof ensurePcm>>;
+/** One to listen to. `twins` play the same recording, `found` is where something is to be heard in it, and `ps` what of that is written down for this one. */
+interface Job { i: Speaker; pcm: Sound; twins: Job[]; found: [number, number][]; ps: [number, number][] }
 /**
  * What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the
  * internet. Nor what the film has no words of: a clip that is too fast to have sound in it, and one that was turned round, which says them backwards.
@@ -49,7 +51,7 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
  * have nothing but noise, or it waits until they are through, it is the voice that tells what is to be seen.
  */
 export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal, all = false): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number; /** Sounds that were taken for the song to it and left out. */ left: string[] }> {
-  const film = filmEnd(p), jobs: { i: Speaker; pcm: Sound; /** Where something is to be heard in it, and what of that is written down for this one. */ found: [number, number][]; ps: [number, number][] }[] = [];
+  const film = filmEnd(p), jobs: Job[] = [];
   for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p) || +laid(a, p) * (b.vol - a.vol))) {
     if (i.start >= film) continue;
     const pcm = await ensurePcm(i.asset).catch(() => null);
@@ -62,22 +64,29 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     const known = ([a, b]: [number, number]) => twins.some((j) => j.found.some(([x, y]) => j.i.in + x < i.in + b && j.i.in + y > i.in + a));
     const whole = (q: [number, number]) => { if (!known(q)) return false; for (let s = q[0]; s < q[1]; s += 0.25) if (!again(i.in + s)) return false; return again(i.in + q[1]); };
     const found = pieces(loudest(pcm.ch, pcm.sr, i.in, srcTime(i, film - i.start), STEP), STEP);
-    jobs.push({ i, pcm, found, ps: found.filter((q) => !whole(q)) });
+    const j = { i, pcm, twins, found, ps: found.filter((q) => !whole(q)) };
+    for (const x of twins) x.twins = [...x.twins, j];
+    jobs.push(j);
   }
+  /** How loud a moment of the film has it: as loud as the loudest of those that play the same just then. One that lies over itself was listened to only once. */
+  const loud = (j: Job, t: number) => Math.max(...[j, ...j.twins.filter((x) => Math.abs(srcTime(x.i, t - x.i.start) - srcTime(j.i, t - j.i.start)) < 0.2)].map(({ i }) => kfValue(i.kf?.vol, t - i.start, i.vol)));
   const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), said: Word[][] = [];
   /** When somebody is sure to talk, and the few words that may have been made of a noise. */
-  const talk: { i: Speaker; from: number; to: number }[] = [], odd: { i: Speaker; l: Word[] }[] = [];
+  const talk: { j: Job; from: number; to: number }[] = [], odd: { i: Speaker; l: Word[] }[] = [];
   const left = new Set<string>();
   let sum = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0, lines = 0;
-  for (const { i, pcm, ps } of jobs) {
+  for (const j of jobs) {
+    const { i, pcm, ps } = j;
     // when in the film a moment of the recording is heard
     const at = (s: number) => heardAt(i, i.in + s);
     if (!all && laid(i, p)) {
       // how much of it is heard while somebody talks. Whoever is turned down below it then does not count: there it is the voice, and the clips are what lies under
       // it. Not so where it goes down by itself when somebody talks
       const own = ps.map(([a, b]): [number, number] => [at(a), at(b)]), over = own.reduce((n, [a, b]) => n + talk.reduce((m, x) => {
-        const from = Math.max(a, x.from), to = Math.min(b, x.to), vol = (y: Speaker) => kfValue(y.kf?.vol, (from + to) / 2 - y.start, y.vol);
-        return from >= to || (laid(x.i, p) && vol(x.i) <= vol(i)) || (vol(x.i) < vol(i) && !(i as AudioItem).duck) ? m : m + to - from;
+        const from = Math.max(a, x.from), to = Math.min(b, x.to);
+        if (from >= to) return m;
+        const own = loud(j, (from + to) / 2), his = loud(x.j, (from + to) / 2);
+        return (laid(x.j.i, p) && his <= own) || (his < own && !(i as AudioItem).duck) ? m : m + to - from;
       }, 0), 0);
       if (over > 0.1 * long(own)) { sum -= long(ps); left.add((i as AudioItem).name); continue; }
     }
@@ -92,14 +101,14 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
       words.push(...got);
       // A noise gives a word or two, or the same one again and again. Malayalam says in one word what takes English two or three, so a slow speaker needs
       // only one in two seconds; and asked for English, the small model makes whole sentences of a noise, but not many
-      if (n < 3) odd.push({ i, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a) || (n > 4 && got.length >= 1.5 * (b - a))) talk.push({ i, from: at(a), to: at(b) });
+      if (n < 3) odd.push({ i, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a) || (n > 4 && got.length >= 1.5 * (b - a))) talk.push({ j, from: at(a), to: at(b) });
       done += b - a;
       on(done / sum, lines + linesOf(words).length);
     }
     said.push(words); lines += linesOf(words).length;
   }
   // the odd word that was made of a noise does not cut into what somebody else says at that moment. In a dissolve, though, it may well be the first one of the next clip
-  const main = new Set<Speaker>(p.main), gone = new Set(odd.flatMap((o) => o.l.filter((w) => talk.some((x) => x.i !== o.i && !(main.has(x.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
+  const main = new Set<Speaker>(p.main), gone = new Set(odd.flatMap((o) => o.l.filter((w) => talk.some((x) => x.j.i !== o.i && !(main.has(x.j.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
   const cues = toTheEnd(said.flatMap((l) => linesOf(l.filter((w) => !gone.has(w)))), p).sort((x, y) => x.start - y.start);
   // where two speak at once, each line makes way for the next
   return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: sum, left: [...left] };
