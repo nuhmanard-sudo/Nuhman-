@@ -346,7 +346,7 @@ select.in{width:auto;padding-right:6px}
 .hold{position:absolute;inset:0;z-index:7}
 .ed:has(>.hold) .tp-c{position:relative;z-index:8}
 .sheet{position:absolute;inset:0;background:var(--s1);display:flex;flex-direction:column;z-index:8;border-top:1px solid var(--line);animation:up .17s ease-out}
-@keyframes up{from{transform:translateY(18px);opacity:.4}}
+@keyframes up{from{translate:0 18px;opacity:.4}}
 .sheet{container-type:inline-size;padding-right:var(--sar)}
 .sheet header{display:flex;align-items:center;gap:2px;flex:none;padding:0 6px 0 14px;min-height:48px;border-bottom:1px solid var(--line)}
 .sheet h2{font-size:15px;font-weight:650;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -750,7 +750,7 @@ body.kb .adr{display:none}
 .shr-l{list-style:none;margin:0;padding:0 0 0 32px}.shr-l li{display:flex;align-items:center;gap:10px;min-height:46px;font-size:14px}.shr-l i{width:38px;height:38px;flex:none;border-radius:8px;overflow:hidden;background:var(--s2);color:var(--tx2);display:grid;place-items:center}.shr-l img{width:100%;height:100%;object-fit:cover}.shr-l span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shr-l small{color:var(--tx3);font-size:12.5px;font-variant-numeric:tabular-nums}
 
 /* messages */
-.toast{position:absolute;left:50%;top:calc(var(--sat) + 62px);transform:translateX(-50%);background:var(--pri);color:var(--pri-t);padding:10px 16px;border-radius:13px;font-weight:600;z-index:60;max-width:min(92vw,460px);width:max-content;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px #000a;animation:up .16s ease-out}
+.toast{overflow-wrap:anywhere;position:absolute;left:50%;top:calc(var(--sat) + 62px);transform:translateX(-50%);background:var(--pri);color:var(--pri-t);padding:10px 16px;border-radius:13px;font-weight:600;z-index:60;max-width:min(92vw,460px);width:max-content;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px #000a;animation:up .16s ease-out}
 .toast button{color:#b32d15;font-weight:700;min-height:32px;white-space:nowrap}
 .veil{position:absolute;inset:0;background:#000a;z-index:50;display:grid;place-items:center;padding:20px}
 .box{background:var(--s2);border-radius:18px;padding:20px;width:min(340px,86vw);display:flex;flex-direction:column;gap:16px}

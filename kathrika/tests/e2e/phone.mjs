@@ -1246,7 +1246,7 @@ FLOWS.speech = async () => {
   await u.shot('little-memory');
   // Somebody has recorded what they say, and laid another voice under it: that is taken for a song. The app says so, and writes it down too when asked to, also with the panel closed.
   // The model is played: it hears three words a second
-  const bits = [['Voice 1', 300, 1.6], ['AUD-20261225-WA0001', 500, 0.9]].map(([name, f, on]) => { execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${f}:d=8:r=16000`, '-af', `volume='if(lt(mod(t,2),${on}),1,0.002)':eval=frame`, '-c:a', 'pcm_s16le', c.at(`${name}.wav`)]); return [name, c.b64(`${name}.wav`)]; });
+  const long = 'ElevenLabs_2026-12-25T10_11_12_Adam_pre_sp100_s50_sb75_se0_b_m2', bits = [['Voice 1', 300, 1.6], [long, 500, 0.9]].map(([name, f, on]) => { execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${f}:d=8:r=16000`, '-af', `volume='if(lt(mod(t,2),${on}),1,0.002)':eval=frame`, '-c:a', 'pcm_s16le', c.at(`${name}.wav`)]); return [name, c.b64(`${name}.wav`)]; });
   await page.evaluate(async (bits) => {
     const [A, S, O, M, { Listener }, { sha256Of }] = await Promise.all(['media/assets', '../ui/state', 'model', 'recognise/models', 'recognise/listener', '../lib/sha256'].map((f) => import(new URL(`/src/engine/${f}.ts`, location).pathname))), l = [], files = M.MODELS.shruti.files;
     for (const [name, b64] of bits) l.push(await A.importFile(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], `${name}.wav`, { type: 'audio/wav' }), name));
@@ -1255,9 +1255,11 @@ FLOWS.speech = async () => {
     let n = 0; Listener.prototype.start = async () => {}; Listener.prototype.hear = async (wav) => { await new Promise((ok) => setTimeout(ok, 150)); return Array.from({ length: Math.ceil(wav.length / 5333) }, (_, k) => ({ text: `word${++n}`, from: k / 3, to: k / 3 + 0.3, sure: 1 })); };
   }, bits);
   const lines = () => u.S(async (S) => (await import('/src/engine/captions.ts')).captionsOf(S.project.value).length), song = page.locator('.toast', { hasText: 'Left out as a song' });
-  await page.locator('.hear .li').nth(1).click(); await page.locator('.hear .btn.pri').click(); await song.waitFor({ timeout: 20000 }); const named = (await song.innerText()).replace(/\s+/g, ' '), had = await lines(); await u.shot('left-out');
+  await page.locator('.hear .li').nth(1).click(); await page.locator('.hear .btn.pri').click(); await song.waitFor({ timeout: 20000 }); const named = (await song.innerText()).replace(/\s+/g, ' '), had = await lines(), within = await song.evaluate((e) => { // from its first moment on, while it still comes in
+    e.style.animation = 'none'; e.getBoundingClientRect(); e.style.animation = ''; const a = e.getAnimations()[0]; a.pause(); a.currentTime = 0;
+    const b = e.querySelector('button').getBoundingClientRect(), x = e.getBoundingClientRect(); a.finish(); return b.right <= x.right + 1 && x.left >= 0 && x.right <= innerWidth && Math.abs(x.left + x.right - innerWidth) < 2; }); await u.shot('left-out');
   await u.done(); await song.locator('button').click(); await page.waitForSelector('.hear-n'); const more = await said();
-  check(named === `Lines added: ${had}. Left out as a song: AUD-20261225-WA0001 Write it too` && await lines() > had && more === `Lines added: ${await lines() - had}` && await page.locator('.cues textarea').count() === await lines(), 'a sound that was taken for a song is named, and written down as well when somebody wants it', `${named} | ${more}`);
+  check(within && named === `Lines added: ${had}. Left out as a song: ${long} Write it too` && await lines() > had && more === `Lines added: ${await lines() - had}` && await page.locator('.cues textarea').count() === await lines(), 'a sound that was taken for a song is named, and written down as well when somebody wants it, by a button that a long name does not push off the screen', `${named} | ${more} | ${within}`);
   await page.evaluate(async () => { const { db } = await import('/src/lib/db.ts'); for (const k of await db.keys('blobs')) if (k.startsWith('speech:')) await db.del('blobs', k); }); // it is not the real one
   u.errors.splice(0, u.errors.length, ...u.errors.filter((e) => !/the speech model that was tested|status of 404|no room|QuotaExceededError/.test(e))); // the refusals above
   if (!KIT) return u;
