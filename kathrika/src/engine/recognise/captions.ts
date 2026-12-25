@@ -2,7 +2,7 @@
 import { loudest } from '../audio/match';
 import { ensurePcm } from '../audio/pcm';
 import { assetOf } from '../media/assets';
-import { kfValue, QUIET, srcTime, type AudioItem, type MediaItem, type Project } from '../model';
+import { kfValue, QUIET, srcTime, type AudioItem, type Id, type MediaItem, type Project } from '../model';
 import { filmEnd, toTheEnd } from '../captions';
 import { Cancelled } from '../stop';
 import type { Cue } from '@/lib/cues';
@@ -50,11 +50,11 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
  * lines there are so far. Clips that play faster or slower are understood from their sound as it was recorded.
  *
  * Where somebody talks in the clips, a sound that was laid under them is the song to it, and nobody wants its words between what is said. Where the clips
- * have nothing but noise, or it waits until they are through, it is the voice that tells what is to be seen.
+ * have nothing but noise, or it waits until they are through, it is the voice that tells what is to be seen. With `only`, these are listened to and nothing else.
  */
-export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal, all = false): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number; /** Sounds that were taken for the song to it and left out. */ left: string[] }> {
+export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal, only?: readonly Id[]): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number; /** Sounds that were taken for the song to it and left out. */ left: AudioItem[] }> {
   const film = filmEnd(p), jobs: Job[] = [];
-  for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p) || +ducks(a) - +ducks(b) || +laid(a, p) * (b.vol - a.vol))) {
+  for (const i of speakers(p).filter((i) => !only || only.includes(i.id)).sort((a, b) => +laid(a, p) - +laid(b, p) || +ducks(a) - +ducks(b) || +laid(a, p) * (b.vol - a.vol))) {
     if (i.start >= film) continue;
     const pcm = await ensurePcm(i.asset).catch(() => null);
     if (stop.aborted) throw new Cancelled();
@@ -75,13 +75,13 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
   const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), said: Word[][] = [];
   /** When somebody is sure to talk, and the few words that may have been made of a noise. */
   const talk: { j: Job; from: number; to: number }[] = [], odd: { i: Speaker; l: Word[] }[] = [];
-  const left = new Set<string>();
+  const left: AudioItem[] = [];
   let sum = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0, lines = 0;
   for (const j of jobs) {
     const { i, pcm, ps } = j;
     // when in the film a moment of the recording is heard
     const at = (s: number) => heardAt(i, i.in + s);
-    if (!all && laid(i, p)) {
+    if (!only && laid(i, p)) {
       // how much of it is heard while somebody talks. Whoever is turned down below it then does not count: there it is the voice, and the clips are what lies under
       // it. Not so where it alone goes down by itself when somebody talks
       const own = ps.map(([a, b]): [number, number] => [at(a), at(b)]), over = own.reduce((n, [a, b]) => n + talk.reduce((m, x) => {
@@ -90,7 +90,7 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
         const own = loud(j, (from + to) / 2), his = loud(x.j, (from + to) / 2);
         return !(ducks(i) && !ducks(x.j.i)) && (his < own || (laid(x.j.i, p) && his <= own)) ? m : m + to - from;
       }, 0), 0);
-      if (over > 0.1 * long(own)) { sum -= long(ps); left.add((i as AudioItem).name); continue; }
+      if (over > 0.1 * long(own)) { sum -= long(ps); left.push(i as AudioItem); continue; }
     }
     const words: Word[] = [];
     for (const [a, b] of ps) {
@@ -113,5 +113,5 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
   const main = new Set<Speaker>(p.main), gone = new Set(odd.flatMap((o) => o.l.filter((w) => talk.some((x) => x.j.i !== o.i && !(main.has(x.j.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
   const cues = toTheEnd(said.flatMap((l) => linesOf(l.filter((w) => !gone.has(w)))), p).sort((x, y) => x.start - y.start);
   // where two speak at once, each line makes way for the next
-  return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: sum, left: [...left] };
+  return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: sum, left };
 }

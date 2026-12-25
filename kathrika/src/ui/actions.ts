@@ -425,6 +425,7 @@ export function muteMain() {
 
 /* ------------------------------------------------------------------ captions */
 
+/** Puts lines in as captions, with the look of those that are there: in their place, or with `keep` between them, where each one makes way for the next. */
 export function setCaptions(cues: Cue[], keep = false) {
   const p = project.peek();
   if (!p || !cues.length) return;
@@ -432,8 +433,8 @@ export function setCaptions(cues: Cue[], keep = false) {
   const look: Partial<TextItem> = old
     ? { style: structuredClone(old.style), tf: { ...old.tf }, anim: old.anim, karaoke: old.karaoke, blend: old.blend }
     : { style: { ...structuredClone(TEXT0), size: 6.4 }, tf: { x: 0, y: 0.3, scale: 1, rot: 0, opacity: 1 } };
-  const base = keep ? p : withoutCaptions(p);
-  edit(cues.reduce((q, c) => addLayer(q, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { ...structuredClone(look), id: uid('t'), cap: true })), base));
+  const q = cues.reduce((q, c) => addLayer(q, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { ...structuredClone(look), id: uid('t'), cap: true })), keep ? p : withoutCaptions(p)), all = captionsOf(q);
+  edit(keep ? all.reduce((r, c, k) => { const till = all[k + 1]?.start ?? Infinity; return c.start + c.dur > till ? patch<TextItem>(r, c.id, (x) => ({ ...x, dur: Math.max(0.3, till - x.start) })) : r; }, q) : q);
   say(`${t('cap_added')}: ${cues.length}`);
 }
 

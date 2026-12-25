@@ -137,9 +137,9 @@ describe('what lies under the clips', () => {
 describe('what is left out under the clips, or heard twice', () => {
   it('is said by its name, and written down as well when somebody wants it', async () => {
     sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('mine', sounding(10, SUNG, ...ALL));
-    const p = O.addAudio(O.insertMain(newProject(), [newMedia('talk', 10)], 0), newAudio('mine', 'AUD-20261224-WA0003', 0, 10, { vol: 0.6 })), run = (all: boolean) => hearProject(p, writer() as unknown as Listener, false, () => {}, new AbortController().signal, all), has = (f: { cues: { text: string }[] }) => f.cues.some((c) => /sung/.test(c.text));
-    const [one, all] = [await run(false), await run(true)];
-    expect([has(one), one.left, has(all), all.left]).toEqual([false, ['AUD-20261224-WA0003'], true, []]);
+    const p = O.addAudio(O.insertMain(newProject(), [newMedia('talk', 10)], 0), newAudio('mine', 'AUD-20261224-WA0003', 0, 10, { vol: 0.6 })), run = (only?: string[]) => hearProject(p, writer() as unknown as Listener, false, () => {}, new AbortController().signal, only), who = (f: { cues: { text: string }[] }) => [...new Set(f.cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))];
+    const one = await run(), more = await run(one.left.map((i) => i.id));
+    expect([who(one), one.left.map((i) => i.name), who(more), more.left]).toEqual([['said'], ['AUD-20261224-WA0003'], ['sung'], []]); // the rest is not listened to again
   });
   it('is the softer one of two in a film of photos: the voice that tells something, and the song under it', async () => {
     sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('under', sounding(10, SAID, ...ALL));
@@ -150,7 +150,7 @@ describe('what is left out under the clips, or heard twice', () => {
     sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('under', sounding(10, SAID, ...ALL));
     for (const vol of [1, 0.8, 0.4]) for (const turn of [false, true]) {
       const two = [newAudio('under', 'under', 0, 10, { vol }), newAudio('mine', 'mine', 0, 10, { duck: true })], p = (turn ? two.reverse() : two).reduce((q, a) => O.addAudio(q, a), O.insertMain(newProject(), [newMedia('color:#000000', 10)], 0)), { cues, left } = await hear(p, writer() as unknown as Listener);
-      expect([...new Set(cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))], `voice at ${vol}${turn ? ', added last' : ''}`).toEqual(['said']); expect(left).toEqual(['mine']);
+      expect([...new Set(cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))], `voice at ${vol}${turn ? ', added last' : ''}`).toEqual(['said']); expect(left.map((i) => i.name)).toEqual(['mine']);
     }
   });
   it('is the song to somebody who teaches English as well, and says the same few words again and again', async () => {

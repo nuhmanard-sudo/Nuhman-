@@ -1257,7 +1257,7 @@ FLOWS.speech = async () => {
   const lines = () => u.S(async (S) => (await import('/src/engine/captions.ts')).captionsOf(S.project.value).length), song = page.locator('.toast', { hasText: 'Left out as a song' });
   await page.locator('.hear .li').nth(1).click(); await page.locator('.hear .btn.pri').click(); await song.waitFor({ timeout: 20000 }); const named = (await song.innerText()).replace(/\s+/g, ' '), had = await lines(); await u.shot('left-out');
   await u.done(); await song.locator('button').click(); await page.waitForSelector('.hear-n'); const more = await said();
-  check(named === `Lines added: ${had}. Left out as a song: AUD-20261225-WA0001 Write it too` && more === `Lines added: ${await lines()}` && await lines() > had && await page.locator('.cues textarea').count() === await lines(), 'a sound that was taken for a song is named, and written down as well when somebody wants it', `${named} | ${more}`);
+  check(named === `Lines added: ${had}. Left out as a song: AUD-20261225-WA0001 Write it too` && await lines() > had && more === `Lines added: ${await lines() - had}` && await page.locator('.cues textarea').count() === await lines(), 'a sound that was taken for a song is named, and written down as well when somebody wants it', `${named} | ${more}`);
   await page.evaluate(async () => { const { db } = await import('/src/lib/db.ts'); for (const k of await db.keys('blobs')) if (k.startsWith('speech:')) await db.del('blobs', k); }); // it is not the real one
   u.errors.splice(0, u.errors.length, ...u.errors.filter((e) => !/the speech model that was tested|status of 404|no room|QuotaExceededError/.test(e))); // the refusals above
   if (!KIT) return u;

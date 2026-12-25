@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { collageOf, STILL, tidy } from '@/engine/collage';
 import { newMedia, newProject, newText, type Id, type Project, type TextItem } from '@/engine/model';
 import { addLayer, combine, copyOut, duplicateAll, insertMain, pasteIn, patch, remove, splitAll, uncombine } from '@/engine/ops';
-import { addTitle } from '@/ui/actions';
+import { addTitle, setCaptions } from '@/ui/actions';
 import { canRedo, canUndo, edit, project, redo, revert, seal, states, undo } from '@/ui/state';
 
 const texts = () => project.value!.layers.map((l) => (l as TextItem).text);
@@ -64,6 +64,13 @@ describe('going back and forward', () => {
     expect([project.value === was, canRedo.value]).toEqual([true, true]);
     redo();
     expect(texts()).toEqual([]);
+  });
+  it('takes lines that were put between the captions away in one step, with the room that was made for them', () => {
+    const caps = () => project.value!.layers.filter((l) => l.kind === 'text' && l.cap).sort((a, b) => a.start - b.start).map((l) => [(l as TextItem).text, +l.start.toFixed(2), +(l.start + l.dur).toFixed(2)]);
+    setCaptions([{ start: 0, end: 1, text: 'one' }, { start: 1, end: 2, text: 'two' }]); const one = project.value!.layers[0]; write(one.id, 'mended'); seal();
+    setCaptions([{ start: 0.6, end: 1.4, text: 'more' }, { start: 2.2, end: 2.8, text: 'end' }], true);
+    expect(caps()).toEqual([['mended', 0, 0.6], ['more', 0.6, 1], ['two', 1, 2], ['end', 2.2, 2.8]]);
+    undo(); expect(caps()).toEqual([['mended', 0, 1], ['two', 1, 2]]);
   });
   it('goes through everything else step by step', () => {
     const a = newText('A', 0, 1), b = newText('B', 1, 1);

@@ -1,5 +1,6 @@
 /** Captions from speech: fetching a model once, keeping it on the phone, and letting it listen to the open project. */
 import { signal } from '@preact/signals';
+import type { Id } from '@/engine/model';
 import { hearProject, speakers } from '@/engine/recognise/captions';
 import { Listener } from '@/engine/recognise/listener';
 import { bytesOf, modelFor, MODELS, placeOf, type ModelId, type Tongue } from '@/engine/recognise/models';
@@ -75,8 +76,8 @@ async function filesOf(m: ModelId, tell: (done: number) => void, s: AbortSignal)
   return out;
 }
 
-/** Writes the captions of the open project from what is said in it. Says so itself when that does not work. */
-export async function captionsFromSpeech(t: Tongue, all = false): Promise<boolean> {
+/** Writes the captions of the open project from what is said in it, or puts the lines of `only` these sounds beside those that are there. Says so itself when that does not work. */
+export async function captionsFromSpeech(t: Tongue, only?: readonly Id[]): Promise<boolean> {
   const p = project.peek();
   if (!p || hearing.peek()) return false;
   // photos, music and muted clips say nothing: nobody has to fetch 200 MB to be told so
@@ -107,12 +108,12 @@ export async function captionsFromSpeech(t: Tongue, all = false): Promise<boolea
     noteRun(`${m}: not ended. The app was closed, or the phone closed it, while the model listened`);
     const ready = (performance.now() - began) / 1000;
     began = performance.now();
-    const { cues, secs, left } = await hearProject(p, mine, t === 'en', (done, lines) => { hearing.value = { step: 'hear', done, lines }; }, s, all);
+    const { cues, secs, left } = await hearProject(p, mine, t === 'en', (done, lines) => { hearing.value = { step: 'hear', done, lines }; }, s, only);
     noteRun(`${m}${t === 'en' ? ', English' : ''}: ready in ${ready.toFixed(1)} s, ${secs.toFixed(0)} s of speech heard in ${((performance.now() - began) / 1000).toFixed(1)} s, ${cues.length} lines`);
     if (!cues.length) { say('cap_silent'); return false; }
-    setCaptions(cues);
+    setCaptions(cues, !!only);
     // nobody would find out alone why the voice laid over the clips is missing
-    if (left.length) say(`${words('cap_added')}: ${cues.length}. ${words('cap_left')}: ${left.join(', ')}`, { label: words('cap_left_too'), run: () => { if (project.peek()?.id === p.id) { panel.value = { id: 'captions' }; void captionsFromSpeech(t, true); } } }, 12000);
+    if (left.length) say(`${words('cap_added')}: ${cues.length}. ${words('cap_left')}: ${[...new Set(left.map((i) => i.name))].join(', ')}`, { label: words('cap_left_too'), run: () => { if (project.peek()?.id === p.id) { panel.value = { id: 'captions' }; void captionsFromSpeech(t, left.map((i) => i.id)); } } }, 12000);
     return true;
   } catch (e) {
     if (e instanceof Cancelled || s.aborted) { if (mine) noteRun(`${m}: stopped after ${since()} s while ${hearing.peek()?.step ?? '?'}`); return false; }
