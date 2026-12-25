@@ -107,6 +107,12 @@ describe('editing', () => {
     const corner = newMedia('v2', 4, { id: 'z', tf: { x: 0.33, y: -0.33, scale: 0.25, rot: 0, opacity: 1 }, kf: { x: [{ t: 0, v: 0.33 }, { t: 2, v: 0 }], y: [{ t: 0, v: -0.33 }, { t: 2, v: 0 }], scale: [{ t: 0, v: 0.25 }, { t: 2, v: 1 }] } });
     const grown = O.toMain(O.addLayer(base(), corner), 'z'); expect([at(grown, 'z', 0), at(grown, 'z', 2)]).toEqual([[0.33, -0.33, 0.25, 0, 1], [0, 0, 1, 0, 1]]); expect(get(grown, 'z').tf).toMatchObject({ x: 0, y: 0, scale: 1 });
     const far = O.patch<MediaItem>(base(), 'b', (i) => ({ ...i, kf: { scale: [{ t: 0, v: 1 }, { t: 4, v: 3 }] } })); expect(at(O.toMain(O.toOverlay(far, 'b'), 'b'), 'b', 4)).toEqual([0, 0, 3, 0, 1]);
+    // one that comes in from outside ends where it did, one that is moved a little fills the picture, and a fade that begins where the layer rests stays one
+    const ends = (tf: Partial<MediaItem['tf']>, kf: NonNullable<MediaItem['kf']>) => { const l = O.addLayer(base(), newMedia('v2', 4, { id: 'z', tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: 1, ...tf }, kf })), n = O.toMain(l, 'z'); return [at(l, 'z', 4), at(n, 'z', 0), at(n, 'z', 4)]; };
+    const [there, from, to] = ends({ x: -1 }, { x: [{ t: 0, v: -1 }, { t: 1, v: 0 }] }); expect([from, to]).toEqual([[-1, 0, 1, 0, 1], there]); expect(there).toEqual([0, 0, 1, 0, 1]);
+    expect(ends({ y: 0.8, scale: 0.4 }, { y: [{ t: 0, v: 0.8 }, { t: 1, v: 0.1 }] })[2]).toEqual([0, 0.1, 1, 0, 1]); expect(ends({ scale: 0.05 }, { scale: [{ t: 0, v: 0.05 }, { t: 1, v: 0.55 }] })[2]).toEqual([0, 0, 0.55, 0, 1]);
+    expect(ends({ x: 0.3, y: 0.3, scale: 0.3 }, { x: [{ t: 0, v: 0.3 }, { t: 4, v: 0.25 }], y: [{ t: 0, v: 0.3 }] }).slice(1)).toEqual([[0, 0, 1, 0, 1], [-0.05, 0, 1, 0, 1]]);
+    expect(ends({ opacity: 0.1 }, { opacity: [{ t: 0, v: 0.1 }, { t: 1, v: 1 }] }).slice(1)).toEqual([[0, 0, 1, 0, 0.1], [0, 0, 1, 0, 1]]);
   });
   test('a copy comes behind the first one, or lies on the last pictures of the film where that would be behind them', () => {
     const film = O.addLayer(O.addLayer(base(), text('t', 1, 3)), text('u', 5, 2)), end = duration(film), late = O.addLayer(base(), text('t', end - 3, 3));

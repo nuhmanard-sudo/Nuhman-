@@ -582,7 +582,8 @@ function restAt<T extends { tf: Transform; kf?: Keyframes }>(i: T, to: Partial<T
   const a = i.tf, b = { ...a, ...to }, kf = { ...i.kf }, each = (k: 'x' | 'y' | 'scale' | 'rot' | 'opacity', f: (v: number) => number) => { if (kf[k]) kf[k] = kf[k].map((x) => ({ ...x, v: f(x.v) })); };
   for (const k of ['x', 'y', 'rot'] as const) each(k, (v) => v - a[k] + b[k]);
   if (a.scale) each('scale', (v) => (v / a.scale) * b.scale);
-  if (a.opacity) each('opacity', (v) => clamp((v / a.opacity) * b.opacity, 0, 1));
+  // no further than its clearest moment allows, or a fade that begins where it rests would be gone
+  if (a.opacity && kf.opacity) { const f = Math.min(b.opacity / a.opacity, 1 / Math.max(a.opacity, ...kf.opacity.map((x) => x.v))); each('opacity', (v) => v * f); }
   return { ...i, tf: b, ...(i.kf && { kf }) };
 }
 /** So large is a clip as a layer that filled the picture before. */
@@ -593,13 +594,15 @@ export function toOverlay(p: Project, id: Id): Project {
   const left = settle(p, { ...p, main: p.main.filter((x) => x.id !== id) });
   return addLayer(left, { ...restAt(c, { scale: c.tf.scale * SMALLER }), trans: undefined, fit: 'fit', start: Math.min(c.start, Math.max(0, mainEnd(left) - MIN_DUR)) });
 }
+/** Whether a layer travels over the canvas, as one does that grows out of a corner to the whole picture or comes in from outside, and not only zooms or drifts a little where it lies. */
+const travels = (i: MediaItem): boolean => (['x', 'y'] as const).some((k) => i.kf?.[k]?.some((q) => Math.abs(q.v - i.tf[k]) > 0.2)) || !!i.kf?.scale?.some((q) => q.v > i.tf.scale * 2);
 export function toMain(p: Project, id: Id): Project {
   const c = p.layers.find((x): x is MediaItem => x.id === id && x.kind === 'media');
   if (!c) return p;
-  // A small picture that grows to the whole one comes to the right size by itself: as many times larger again, only a piece of it would be left.
-  // One that lies as it was put there from the main track is no small picture, and has its old movement back
-  const { x, y, scale } = c.tf, grows = Math.max(0, ...(c.kf?.scale ?? []).map((k) => k.v)) > scale * 2 && !(!x && !y && Math.abs(scale - SMALLER) < 1e-6);
-  return insertMain({ ...p, layers: p.layers.filter((x) => x.id !== id) }, [{ ...(grows ? { ...c, tf: { ...c.tf, ...TF0 } } : restAt(c, TF0)), lane: 0, blend: undefined }], insertIndex(p, c.start));
+  // One that travels comes to its place and size by itself. Moved and made larger along with the place where it rests, it would end as a piece of itself or outside the picture.
+  // One that lies as it was put there from the main track has its old movement back
+  const { x, y, scale } = c.tf, own = travels(c) && (x || y || Math.abs(scale - SMALLER) > 1e-6);
+  return insertMain({ ...p, layers: p.layers.filter((x) => x.id !== id) }, [{ ...(own ? { ...c, tf: { ...c.tf, ...TF0 } } : restAt(c, TF0)), lane: 0, blend: undefined }], insertIndex(p, c.start));
 }
 
 /* ------------------------------------------------------------------ clip tools */
