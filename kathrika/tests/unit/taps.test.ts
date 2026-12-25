@@ -149,6 +149,21 @@ describe('a thing that was tapped on', () => {
     for (let k = 0; k < 10; k++) { const m = clip([['A', 1]], { in: k * 6, dur: 4 }); if (await C.lacksCut(m)) await rest(m); expect(line(m)).toBe(times(8, 'A')); }
     expect(film.asked).toBeLessThan(610); // that many pictures there are
   });
+  it('is found in the next piece as well when it is out of sight just where the last one ended', async () => {
+    for (const [away, t, first, next] of [[[4.5, 4.9], 1, { dur: 4.2 }, { in: 6, dur: 4 }], [[5.3, 5.8], 8, { in: 6, dur: 4 }, { dur: 4 }]] as const) {
+      film.things.A.away = [...away]; film.kept.clear(); await start();
+      for (const more of [first, next]) { const m = clip([['A', t]], more); await rest(m); expect(line(m), `away from ${away[0]} s on`).toBe(times(8, 'A')); }
+    }
+  });
+  it('is found again when the work was stopped just while it was out of sight', async () => {
+    film.things.A.away = [4.5, 4.9];
+    for (const share of [0.35, 0.36, 0.37, 0.38, 0.39]) {
+      film.kept.clear(); await start();
+      const m = clip([['A', 1]]), stop = new AbortController();
+      await rest(m, (d) => { if (d > share - 1e-6) stop.abort(); }, stop.signal).catch(() => {}); await rest(m);
+      expect(line(m), `stopped at ${share}`).toBe(`${times(9, 'A')} . ${times(10, 'A')}`);
+    }
+  });
   it('is there in a single picture as well, together with what was tapped on at another moment', async () => {
     const m = clip([['A', 1], ['B', 6]]);
     await C.cutMoment(m, 6, never);

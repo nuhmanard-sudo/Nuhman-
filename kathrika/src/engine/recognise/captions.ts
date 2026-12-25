@@ -2,8 +2,8 @@
 import { loudest } from '../audio/match';
 import { ensurePcm } from '../audio/pcm';
 import { assetOf } from '../media/assets';
-import { duration, QUIET, srcTime, type AudioItem, type MediaItem, type Project } from '../model';
-import { toTheEnd, withoutCaptions } from '../captions';
+import { kfValue, QUIET, srcTime, type AudioItem, type MediaItem, type Project } from '../model';
+import { filmEnd, toTheEnd } from '../captions';
 import { Cancelled } from '../stop';
 import type { Cue } from '@/lib/cues';
 import { linesOf, pieces, to16k, type Word } from './hear';
@@ -39,10 +39,10 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
  * lines there are so far. Clips that play faster or slower are understood from their sound as it was recorded.
  *
  * Where somebody talks in the clips, a sound that was laid under them is the song to it, and nobody wants its words between what is said. Where the clips
- * have nothing but noise, it is the voice that tells what is to be seen.
+ * have nothing but noise, or it waits until they are through, it is the voice that tells what is to be seen.
  */
 export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number }> {
-  const film = duration(withoutCaptions(p)), jobs: { i: Speaker; pcm: Awaited<ReturnType<typeof ensurePcm>>; ps: [number, number][] }[] = [];
+  const film = filmEnd(p), jobs: { i: Speaker; pcm: Awaited<ReturnType<typeof ensurePcm>>; ps: [number, number][] }[] = [];
   for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p))) {
     if (i.start >= film) continue;
     const pcm = await ensurePcm(i.asset).catch(() => null);
@@ -51,18 +51,22 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     // the louder side of every moment: somebody whose microphone is on the right side alone is talking too. A recording may go on after the film, where nobody hears it
     jobs.push({ i, pcm, ps: pieces(loudest(pcm.ch, pcm.sr, i.in, srcTime(i, film - i.start), STEP), STEP) });
   }
-  const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), cues: (Cue & { i: Speaker })[] = [];
-  /** When somebody is sure to talk: so many words are not made of a noise. */
-  const talk: { i: Speaker; from: number; to: number }[] = [];
-  let all = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0;
+  const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), said: Word[][] = [];
+  /** When somebody is sure to talk, and the few words that may have been made of a noise. */
+  const talk: { i: Speaker; from: number; to: number }[] = [], odd: { i: Speaker; l: Word[] }[] = [];
+  let all = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0, lines = 0;
   for (const { i, pcm, ps } of jobs) {
-    if (laid(i, p)) {
-      // whoever was turned down below it does not count: there it is the voice, and the clips are what lies under it
-      const end = Math.min(i.start + i.dur, film), over = talk.reduce((n, x) => n + (laid(x.i, p) || x.i.vol < i.vol ? 0 : Math.max(0, Math.min(x.to, end) - Math.max(x.from, i.start))), 0);
-      if (over > 0.1 * (end - i.start)) { all -= long(ps); continue; }
-    }
     // when in the film a moment of the recording is heard
     const at = (s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) - i.in < s) a = m; else b = m; } return i.start + (a + b) / 2; };
+    if (laid(i, p)) {
+      // how much of it is heard while somebody talks. Whoever is turned down below it then does not count: there it is the voice, and the clips are what lies under
+      // it. Not so where it goes down by itself when somebody talks
+      const own = ps.map(([a, b]): [number, number] => [at(a), at(b)]), over = own.reduce((n, [a, b]) => n + talk.reduce((m, x) => {
+        const from = Math.max(a, x.from), to = Math.min(b, x.to), vol = (y: Speaker) => kfValue(y.kf?.vol, (from + to) / 2 - y.start, y.vol);
+        return from >= to || laid(x.i, p) || (vol(x.i) < vol(i) && !(i as AudioItem).duck) ? m : m + to - from;
+      }, 0), 0);
+      if (over > 0.1 * long(own)) { all -= long(ps); continue; }
+    }
     const words: Word[] = [];
     for (const [a, b] of ps) {
       const heard = await l.hear(to16k(sidesOf(pcm.ch, pcm.sr, i.in + a, i.in + b), pcm.sr, i.in + a, i.in + b, pcm.gain ?? 1), english).catch((e: unknown) => { throw stop.aborted ? new Cancelled() : e; });
@@ -70,16 +74,19 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
       // Koyal ends everything it hears with a full stop, also a piece that was cut in the middle of a sentence. A line of captions needs none at its end
       const last = heard.at(-1);
       if (last) last.text = last.text.replace(/[.।]$/, '');
-      for (const w of heard) if (w.text) words.push({ ...w, from: at(a + w.from), to: at(a + w.to) });
-      if (heard.length > 2 && heard.length >= b - a) talk.push({ i, from: at(a), to: at(b) });
+      const got = heard.filter((w) => w.text).map((w) => ({ ...w, from: at(a + w.from), to: at(a + w.to) })), n = new Set(got.map((w) => w.text)).size;
+      words.push(...got);
+      // A noise gives a word or two, or the same one again and again. Malayalam says in one word what takes English two or three, so a slow speaker needs
+      // only one in two seconds; and asked for English, the small model makes whole sentences of a noise, but not many
+      if (n < 3) odd.push({ i, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a)) talk.push({ i, from: at(a), to: at(b) });
       done += b - a;
-      on(done / all, cues.length + linesOf(words).length);
+      on(done / all, lines + linesOf(words).length);
     }
-    cues.push(...linesOf(words).map((c) => ({ ...c, i })));
+    said.push(words); lines += linesOf(words).length;
   }
-  // the odd word that was made of a noise does not cut into what somebody says at that moment
-  const said = cues.filter((c) => { const then = talk.filter((x) => c.start > x.from - 0.3 && c.start < x.to); return !then.length || then.some((x) => x.i === c.i); });
-  const lines = toTheEnd(said, p).sort((x, y) => x.start - y.start);
+  // the odd word that was made of a noise does not cut into what somebody else says at that moment. In a dissolve, though, it may well be the first one of the next clip
+  const main = new Set<Speaker>(p.main), gone = new Set(odd.flatMap((o) => o.l.filter((w) => talk.some((x) => x.i !== o.i && !(main.has(x.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
+  const cues = toTheEnd(said.flatMap((l) => linesOf(l.filter((w) => !gone.has(w)))), p).sort((x, y) => x.start - y.start);
   // where two speak at once, each line makes way for the next
-  return { cues: lines.map(({ start, end, text }, k) => ({ start, end: Math.max(start + 0.3, Math.min(end, lines[k + 1]?.start ?? Infinity)), text })), secs: all };
+  return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: all };
 }

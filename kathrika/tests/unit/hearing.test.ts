@@ -17,11 +17,11 @@ const SR = 16000;
 const voice = (secs: number, from: number, to: number) => Int16Array.from({ length: SR * secs }, (_, i) => (i >= from * SR && i < to * SR ? Math.round(Math.sin((2 * Math.PI * 180 * i) / SR) * (0.5 + 0.5 * Math.sin((2 * Math.PI * 4 * i) / SR)) * 0.3 * 32767) : 0));
 /** A model that hears one word in every piece it is given, and remembers how long the pieces were. */
 const ear = () => { const got: number[] = []; return { got, l: { hear: async (wav: Float32Array) => { got.push(wav.length / RATE); return [{ text: 'word', from: 0.2, to: 0.6, sure: 1 }]; } } as unknown as Listener }; };
-const hear = (p: Project, l: Listener) => hearProject(p, l, false, () => {}, new AbortController().signal);
+const hear = (p: Project, l: Listener, english = false) => hearProject(p, l, english, () => {}, new AbortController().signal);
 
 beforeAll(() => {
   const a = (id: string, kind: 'video' | 'audio', more: object = {}) => [id, { id, kind, name: id, mime: '', size: 0, w: 1920, h: 1080, dur: 6, audio: kind === 'video', created: 0, ...more }] as const;
-  assets.value = new Map([a('talk', 'video'), a('back', 'video', { rev: { of: 'talk', from: 0, to: 6 } }), a('voice', 'audio'), a('mine', 'audio', { name: 'AUD-20261224-WA0003' }), a('recorded', 'audio', { name: 'ശബ്ദം 2' }), a('song', 'audio', { credit: { name: 'Song', by: 'Somebody', lic: 'CC BY 4.0', src: 'https://example.org/song' } })]);
+  assets.value = new Map([a('talk', 'video'), a('back', 'video', { rev: { of: 'talk', from: 0, to: 6 } }), a('next', 'video'), a('voice', 'audio'), a('mine', 'audio', { name: 'AUD-20261224-WA0003' }), a('recorded', 'audio', { name: 'ശബ്ദം 2' }), a('song', 'audio', { credit: { name: 'Song', by: 'Somebody', lic: 'CC BY 4.0', src: 'https://example.org/song' } })]);
 });
 
 describe('what is listened to', () => {
@@ -69,17 +69,21 @@ describe('what is listened to', () => {
 /** Somebody talks or sings in every one of these stretches. How loud a file is tells the model below what it is. */
 const SAID = 1, SUNG = 0.4, NOISE = 0.1;
 const sounding = (secs: number, how: number, ...l: [number, number][]) => { const out = new Int16Array(SR * secs); for (const [a, b] of l) voice(secs, a, b).forEach((v, k) => { out[k] += Math.round(v * how); }); return finish([out], SR); };
-/** A model that writes two words for every second somebody talks or sings. Of a noise it makes one now and then. */
-const writer = () => ({ secs: 0, async hear(wav: Float32Array) {
-  const s = wav.length / RATE, loud = wav.reduce((m, x) => Math.max(m, Math.abs(x)), 0), text = loud > 0.2 ? 'said' : loud > 0.06 ? 'sung' : 'noise', n = text === 'noise' ? 1 : Math.ceil(s * 2);
-  this.secs += s;
-  return Array.from({ length: n }, (_, k) => ({ text, from: (k * s) / n, to: ((k + 1) * s) / n, sure: 1 }));
+/**
+ * A model that writes so many words for every second somebody talks or sings. Of a noise it makes one now and then, or the same one again and again. Asked
+ * for English it makes sentences of that, as the small model really does.
+ */
+const writer = (rate: { said?: number; sung?: number; noise?: number } = {}) => ({ secs: 0, all: 0, async hear(wav: Float32Array, english: boolean) {
+  const s = wav.length / RATE, loud = wav.reduce((m, x) => Math.max(m, Math.abs(x)), 0), what = loud > 0.2 ? 'said' : loud > 0.06 ? 'sung' : 'noise', n = Math.max(1, Math.ceil(s * (rate[what] ?? (what === 'noise' ? 0 : 2))));
+  this.secs += s; this.all += n;
+  return Array.from({ length: n }, (_, k) => ({ text: what === 'noise' && !english ? what : `${what}${k}`, from: (k * s) / n, to: ((k + 1) * s) / n, sure: 1 }));
 } });
 const TALK: [number, number][] = [[0.5, 4], [5, 9.8]], ALL: [number, number][] = [[0, 2.2], [2.8, 6], [6.5, 10]];
 /** A film of one clip of 10 s with something under it, and the lines that are written for it. */
-const film = async (clip: Partial<MediaItem>, under: [asset: string, dur?: number, over?: Partial<AudioItem>][] = [], change = (p: Project) => p) => {
-  const p = change(under.reduce((q, [id, dur = 10, over = {}]) => O.addAudio(q, newAudio(id, id, 0, dur, { vol: 0.6, ...over })), O.insertMain(newProject(), [newMedia('talk', 10, { id: 'c', ...clip })], 0))), l = writer(), { cues, secs } = await hear(p, l as unknown as Listener);
-  return { p, cues, secs, asked: l.secs, words: [...new Set(cues.flatMap((c) => c.text.split(' ')))].sort() };
+const film = async (clip: Partial<MediaItem>, under: [asset: string, dur?: number, over?: Partial<AudioItem>][] = [], change = (p: Project) => p, l = writer(), english = false) => {
+  const p = change(under.reduce((q, [id, dur = 10, over = {}]) => O.addAudio(q, newAudio(id, id, 0, dur, { vol: 0.6, ...over })), O.insertMain(newProject(), [newMedia('talk', 10, { id: 'c', ...clip })], 0))), { cues, secs } = await hear(p, l as unknown as Listener, english);
+  const words = cues.flatMap((c) => c.text.split(' '));
+  return { p, cues, secs, asked: l.secs, lost: l.all - words.length, words: [...new Set(words.map((w) => w.replace(/\d+/, '')))].sort() };
 };
 
 describe('what lies under the clips', () => {
@@ -88,6 +92,9 @@ describe('what lies under the clips', () => {
     const alone = await film({}), both = await film({}, [['mine']]);
     expect(alone.cues.length).toBeGreaterThan(3); expect(alone.words).toEqual(['said']);
     expect(both.cues).toEqual(alone.cues); expect([both.secs, both.asked]).toEqual([alone.secs, alone.asked]); // nor does it take any time
+    // people read Malayalam aloud with hardly a word a second, and somebody who takes his time says fewer
+    const slow = await film({}, [['mine']], (p) => p, writer({ said: 0.7 }));
+    expect([slow.words, slow.lost]).toEqual([['said'], 0]);
     // the same when the sound was taken out of the clip, or the talking is done in a recording of the app's own recorder
     expect((await film({}, [['mine']], (p) => O.detachAudio(p, 'c')!.p)).cues).toEqual(alone.cues);
     sound.set('recorded', sounding(10, SAID, ...TALK));
@@ -97,15 +104,45 @@ describe('what lies under the clips', () => {
     sound.set('mine', sounding(10, SAID, ...TALK)); sound.set('talk', sounding(10, NOISE, ...Array.from({ length: 6 }, (_, k): [number, number] => [k * 1.6 + 0.8, k * 1.6 + 1.4])));
     const quiet = await film({ muted: true }, [['mine']]), noisy = await film({}, [['mine']]);
     expect(quiet.cues.length).toBeGreaterThan(3); expect(quiet.words).toEqual(['said']);
-    expect(noisy.cues.filter((c) => c.text === 'said said said said').length).toBe(quiet.cues.filter((c) => c.text === 'said said said said').length);
-    for (const c of noisy.cues) if (/said said/.test(c.text)) expect(c.end - c.start, `at ${c.start}`).toBeGreaterThan(1);
+    const said = (f: typeof quiet) => f.cues.filter((c) => /said/.test(c.text));
+    expect(said(noisy).map((c) => [c.start, c.text])).toEqual(said(quiet).map((c) => [c.start, c.text]));
+    for (const c of said(noisy)) if (/ /.test(c.text)) expect(c.end - c.start, `at ${c.start}`).toBeGreaterThan(1);
     // the odd word of the clips stays where nobody talks
     for (const c of noisy.cues) if (c.text === 'noise') expect(TALK.some(([a, b]) => c.start > a && c.start < b), `at ${c.start}`).toBe(false);
+    // the wind that is the same word over and over, and the sentences that become of it when the small model is asked for English, are no talk either
+    sound.set('talk', sounding(10, NOISE, [0.2, 9.5]));
+    expect((await film({}, [['mine']], (p) => p, writer({ noise: 2 }))).words).toContain('said');
+    expect((await film({}, [['mine']], (p) => p, writer({ noise: 0.7 }), true)).words).toContain('said');
+  });
+  it('is listened to when it waits until they are through with their talk: a song does not do that', async () => {
+    sound.set('talk', sounding(10, SAID, [3.6, 6.4])); sound.set('mine', sounding(10, SUNG, [0.3, 3.2], [6.8, 9.7]));
+    const f = await film({}, [['mine']]);
+    expect([f.words, f.lost]).toEqual([['said', 'sung'], 0]);
   });
   it('is listened to as well when it was recorded here, or the clips were turned down below it', async () => {
     sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('recorded', sounding(10, SUNG, ...ALL));
     expect((await film({}, [['recorded', 10, { vol: 1 }]])).words).toEqual(['said', 'sung']);
     expect((await film({ vol: 0.2 }, [['mine']])).words).toEqual(['said', 'sung']);
+    // by its volume points as well, which count and not the volume beside them
+    expect((await film({ kf: { vol: [{ t: 0, v: 0.2 }] } }, [['mine']])).words).toEqual(['said', 'sung']);
+    // and it is a song again when points turn it down below the clips, or when it goes down by itself where somebody talks
+    for (const how of [{ kf: { vol: [{ t: 0, v: 0.2 }] } }, { duck: true }]) expect((await film({ vol: 0.5 }, [['mine', 10, { vol: 1, ...how }]])).words, Object.keys(how)[0]).toEqual(['said']);
+  });
+});
+
+describe('two who talk at once', () => {
+  it('lose nothing of what they say', async () => {
+    sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('recorded', sounding(10, SUNG, ...ALL));
+    const f = await film({}, [['recorded', 10, { vol: 1 }]], (p) => p, writer({ said: 0.7 }));
+    expect([f.words, f.lost]).toEqual([['said', 'sung'], 0]);
+  });
+  it('lose nothing either where one clip goes over into the next, which begins with a short word or a slow line', async () => {
+    sound.set('talk', sounding(10, SAID, [0.5, 10]));
+    for (const begin of [[0.1, 0.5], [0.1, 4]] as [number, number][]) {
+      sound.set('next', sounding(10, SUNG, begin, [5, 9]));
+      const f = await film({}, [], (p) => O.setTransAll(O.insertMain(p, [newMedia('next', 10)], 1), { id: 'dissolve', dur: 0.6 }), writer({ sung: 0.7 }));
+      expect(f.p.main[1].start).toBeCloseTo(9.4); expect(f.lost, `begins ${begin[0]} to ${begin[1]} s`).toBe(0);
+    }
   });
 });
 

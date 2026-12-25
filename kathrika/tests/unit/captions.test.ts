@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
 import { duration, newAudio, newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
-import { addLayer, insertMain } from '@/engine/ops';
+import { addAudio, addLayer, insertMain } from '@/engine/ops';
 
 const with3 = (): Project => [['one two three four', 1, 4], ['അഞ്ച് ആറ്', 5, 2], ['um', 8, 1]].reduce((p, [text, start, dur], n) => addLayer(p, newText(text as string, start as number, dur as number, { id: `t${n}`, cap: true })), newProject());
 const lines = (p: Project) => captionsOf(p).map((l) => [l.text, +l.start.toFixed(2), +l.dur.toFixed(2)]);
@@ -68,5 +68,11 @@ describe('caption lines', () => {
     expect([duration(song), duration(p)]).toEqual([30, 30]);
     // with pictures the song has nothing to say about it
     expect(duration(insertMain(p, [newMedia('color:#123456', 11)], 0))).toBe(12);
+  });
+  it('go on until the song is over in a film without a clip, and not only until its title is', () => {
+    const song = addAudio(newProject(), newAudio('song', 'song', 0, 30)), l = [[1, 6], [6, 28], [28, 33]].map(([start, end]) => ({ start, end, text: 'x' }));
+    for (const title of [newText('Title', 0, 4), newMedia('color:#123456', 4)]) expect(toTheEnd(l, addLayer(song, title)).map((c) => [c.start, c.end])).toEqual([[1, 6], [6, 28], [28, 30]]);
+    // with a clip, that is how long the film is
+    expect(toTheEnd(l, insertMain(song, [newMedia('color:#123456', 10)], 0)).at(-1)!.end).toBe(10);
   });
 });

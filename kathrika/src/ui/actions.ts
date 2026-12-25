@@ -360,10 +360,15 @@ export async function reverseSel() {
     const { of, from, to } = a.rev;
     return edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: of, in: clamp(to - (m.in + span), from, to), cut: turned(m.cut, to) })));
   }
-  const r = await working('reversing', 'err_codec', (job) => reverseClip(i.asset, i.in, Math.min(a.dur, i.in + span), job.on, job.stop));
-  if (!r) return;
-  const { from, to } = r.rev!, cut = turned(await partCut(i, from, to), to);
-  edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, cut, in: Math.max(0, to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
+  const r = await working('reversing', 'err_codec', async (job) => {
+    const f = await reverseClip(i.asset, i.in, Math.min(a.dur, i.in + span), job.on, job.stop), { from, to } = f.rev!;
+    // the cut-out as it is at the end: what was tapped on shortly before may be found only meanwhile
+    const here = () => { const p = project.peek(), m = p && find(p, i.id)?.item; return m?.kind === 'media' ? m : i; };
+    let cut: Cut | undefined, was: Cut | undefined | null = null;
+    while (was !== here().cut) { was = here().cut; cut = await partCut(here(), from, to, job); }
+    return { ...f, to, cut: turned(cut, to) };
+  });
+  if (r) edit((p) => patch<MediaItem>(p, i.id, (m) => ({ ...m, asset: r.id, cut: r.cut, in: Math.max(0, r.to - (i.in + span)), dur: Math.min(m.dur, m.curve ? m.dur : (r.dur || span) / m.speed) })));
 }
 
 export function replaceWith(a: Asset) {

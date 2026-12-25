@@ -120,7 +120,9 @@ async function work() {
 export function cutRules(f: typeof duty) {
   duty = f;
   lit(() => !!cutting.value);
-  needIs(() => { const p = whole(), l: string[] = []; if (p) every(p, (i) => { if (i.kind === 'media') l.push(...cutKeys(i)); }); return l; });
+  // the project that was just closed still counts: what is stopped by that is stored a moment later
+  let l: string[] = [];
+  needIs(() => { const p = whole(); if (p) { l = []; every(p, (i) => { if (i.kind === 'media') l.push(...cutKeys(i)); }); } return l; });
   const touch = (e: Event) => { if (e.type !== 'pointermove' || (e as PointerEvent).buttons) touched = performance.now(); };
   for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(e, touch, { capture: true, passive: true });
   effect(() => {

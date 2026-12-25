@@ -8,7 +8,7 @@ import { assetOf, bitmapOf, ensureBitmap, loopOf } from '../media/assets';
 import { picAt } from '../media/loops';
 import { look, type Job } from '../media/watch';
 import { trace } from '../gl/field';
-import { calm, deepest, lights, resize, shape } from './mask';
+import { calm, deepest, lights, resize, shape, share } from './mask';
 import type { About, Found, Shot, What, Wish } from './find';
 import type { Way } from './net';
 import type { Ask, Step } from './worker';
@@ -367,16 +367,16 @@ async function film(m: MediaItem, c: Cut, old: Stretch | undefined, job: CutJob,
   const what: What = old?.what ?? about?.what ?? (c.what as What), kind0 = about?.first ?? what, heavy = !!c.fine || what !== 'people' || kind0 !== 'people';
   const parts: { a: number; b: number; back?: boolean; near?: Near }[] = [];
   /** The mask at an end of what is known, to go on from there. When the thing was just away for a moment, that of the last time it was seen. */
-  const edge = (i: number): Near | undefined => {
-    if (!old || !(auto || what !== 'people')) return undefined;
+  const edge = (i: number, on: 1 | -1): Near | undefined => {
+    if (!old || (!auto && what === 'people')) return undefined;
     // with several helpers only every third picture is one that others go on from
-    const { w, h } = old, last = old.at.length - 2, step = i ? -1 : 1, each = way === 'cpu' ? 3 : 1;
-    for (let n = 0, k = i; n <= AWAY * each && k >= 0 && k <= last; n++, k += step) { const mask = single(old, k); if (mask.some((v) => v > 127)) return { mask, w, h, age: Math.floor(n / each) }; }
+    const { w, h } = old, last = old.at.length - 2, each = way === 'cpu' ? 3 : 1;
+    for (let n = 0, k = i; n <= AWAY * each && k >= 0 && k <= last; n++, k += on) { const mask = single(old, k); if (share(mask, 127) > NOTHING_THERE) return { mask, w, h, age: Math.floor(n / each) }; }
     return { mask: single(old, i), w, h, age: 0 };
   };
   // a stretch that gets longer goes on from its first and last picture, not from the times it was asked for
-  if (!old) parts.push({ a: from, b: hi }); else if (hi > old.to + 1e-3) parts.push({ a: old.t[old.t.length - 1], b: hi, near: edge(old.at.length - 2) });
-  if (lo < (old?.from ?? from) - 1e-3) parts.push({ a: lo, b: old?.t[0] ?? from, back: true, near: edge(0) });
+  if (!old) parts.push({ a: from, b: hi }); else if (hi > old.to + 1e-3) parts.push({ a: old.t[old.t.length - 1], b: hi, near: edge(old.at.length - 2, -1) });
+  if (lo < (old?.from ?? from) - 1e-3) parts.push({ a: lo, b: old?.t[0] ?? from, back: true, near: edge(0, 1) });
 
   const rows: Row[] = old ? rowsOf(old) : [], whole = parts.reduce((s, p) => s + p.b - p.a, 0) || 1, side = c.fine ? FINE : FILM, quiet: Job = { on: () => {}, stop, rest: job.rest };
   let done = 0, size = { w: old?.w ?? 0, h: old?.h ?? 0 }, team: Hand[] = [], start: Promise<Near | null> | undefined;
@@ -580,17 +580,21 @@ export async function stillCut(m: MediaItem, t: number, still: Id): Promise<Cut 
 
 /**
  * The cut-out of a clip when only `from` to `to` of its film goes into a new file. What was tapped on outside of that part cannot be followed from there any
- * more, so it is pointed at where most of it is seen in the clip.
+ * more, so it is pointed at where most of it is seen in the clip. Where nobody has seen it in there yet, it is looked for first.
  */
-export async function partCut(m: MediaItem, from: number, to: number): Promise<Cut | undefined> {
+export async function partCut(m: MediaItem, from: number, to: number, job: Job): Promise<Cut | undefined> {
   const c = m.cut, [a, b] = rangeOf(m), there = ([, , t]: readonly number[]) => t > from - 0.04 && t < to + 0.04;
   if (c?.what !== 'tap' || !c.at?.length) return c;
   const at = c.at.filter(there);
   for (const x of moments(m)) if (!there(x.cut!.at![0])) {
-    await load(cutKey(x));
-    let most = 0, best = 0;
-    for (let k = 0; k <= 20; k++) { const s = clamp(a + ((b - a) * k) / 20, a + 0.02, b - 0.04), n = plain(x, s)?.v.reduce((n, v) => n + (v >> 7), 0) ?? 0; if (n > most) { most = n; best = s; } }
-    if (most) at.push(...inside(plain(x, best)!, best));
+    const lacking = await lacks(x), seen = () => {
+      let most = 0, best = 0;
+      for (let k = 0; k <= 20; k++) { const s = clamp(a + ((b - a) * k) / 20, a + 0.02, b - 0.04), n = plain(x, s)?.v.reduce((n, v) => n + (v >> 7), 0) ?? 0; if (n > most) { most = n; best = s; } }
+      return most ? inside(plain(x, best)!, best) : [];
+    };
+    let l = seen();
+    if (!l.length && lacking) { await cutClip(x, job).catch((e) => { if (e instanceof Cancelled) throw e; console.error(e); }); l = seen(); }
+    at.push(...l);
   }
   return at.length ? { ...c, at } : cutAnew(c);
 }

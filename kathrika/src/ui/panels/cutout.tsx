@@ -124,7 +124,8 @@ export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: num
     const i = clipNow(id);
     if (!i || stop.signal.aborted) return;
     const share = await cutHere({ ...i, cut: taken(i.cut) }, s, i, stop.signal);
-    if (stop.signal.aborted) return;
+    // turned round or replaced meanwhile, the clip has another film, and that moment is not in it
+    if (stop.signal.aborted || clipNow(id)?.asset !== i.asset) return;
     if (share < 8e-4) return say('cut_none_tap', undefined, 3500);
     haptic(10);
     edit((p) => patch<MediaItem>(p, id, (m) => ({ ...m, cut: taken(m.cut) })));

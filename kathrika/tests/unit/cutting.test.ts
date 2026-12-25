@@ -86,6 +86,14 @@ describe('what somebody does while something is looked for', () => {
     go(); await soon(() => expect(W.spots.value).toEqual([]));
     expect([clip().cut?.at, clip(1).cut]).toEqual([[[0.5, 0.5, 1], [0.6, 0.5, 1.5]], undefined]);
   });
+  it('leaves a tap out that was meant for another film: the clip was turned round or replaced meanwhile', async () => {
+    open({});
+    const go = hold();
+    P.tapOn('c0', 0.5, 0.5, 1, 0, 0); await looking(0);
+    S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, asset: 'another' })));
+    go(); await soon(() => expect(W.spots.value).toEqual([]));
+    expect([clip().cut, play.said]).toEqual([undefined, []]);
+  });
   it('takes only one point away with two taps on it', async () => {
     open({ cut: { what: 'tap', at: [[0.2, 0.5, 1], [0.4, 0.5, 1], [0.6, 0.5, 1]] } });
     const [q] = clip().cut!.at!;
@@ -184,6 +192,15 @@ describe('what was worked out', () => {
     for (let k = 1; k < 13; k++) { set({ at: [[0.5, 0.5, 4], [k / 100, 0.5, 4]] }, 1); await done(); }
     await start(); S.project.value = pieces();
     expect(await C.lacksCut(clip(0))).toBe(false); expect(await C.lacksCut(clip(8))).toBe(false);
+  });
+  it('stays when the project is closed while the last of it is still being worked out', async () => {
+    const p = pieces();
+    S.project.value = { ...p, main: p.main.slice(0, 8) }; await done();
+    S.project.value = p; play.asked = 0;
+    for (let k = 0; k < 2000 && play.asked < 6; k++) await vi.advanceTimersByTimeAsync(5);
+    S.project.value = null; await done();
+    await start(); S.project.value = pieces();
+    expect(await lacking()).toBe(1);
   });
   it('goes when nobody needs it any more, the oldest first', async () => {
     S.project.value = M.newProject({ main: pieces().main.slice(0, 1) });
