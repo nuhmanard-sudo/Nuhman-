@@ -42,6 +42,12 @@ describe('naming the makers in the picture', () => {
     const one = showCredits(film, [a]), id = texts(one)[1].id, hidden = patch<TextItem>(one, id, (i) => ({ ...i, off: true })), p = showCredits(hidden, [a]);
     expect([creditsShown(hidden, [a]), creditsShown(p, [a]), texts(p).length, texts(p)[1].id]).toEqual([false, true, 2, id]);
   });
+  it('leaves alone what somebody has written with a name in it, and takes away the colours of words that are not there any more', () => {
+    const own = newText('"Carefree" Kevin MacLeod, CC BY 4.0\nThank you for watching', 0, 2), p = showCredits({ ...film, layers: [own] }, [a]);
+    expect(texts(p).map((i) => i.text)).toEqual([own.text, '"Carefree" Kevin MacLeod, CC BY 4.0']);
+    const mark = patch<TextItem>(p, texts(p)[1].id, (i) => ({ ...i, marks: [{ a: 1, b: 9, c: '#ff0000' }] }));
+    expect([texts(mark)[1].marks?.length, texts(showCredits(mark, [b]))[1].marks]).toEqual([1, undefined]);
+  });
   it('leaves one of several that an older version laid over each other', () => {
     const l = '"Carefree" Kevin MacLeod, CC BY 4.0', p = { ...film, layers: [newText(l, 6, 4), newText(l + '\n"Bell" Asha, CC BY 3.0', 6, 4)] };
     expect(texts(showCredits(p, [a, b])).map((i) => i.text)).toEqual([l + '\n"Bell" Asha, CC BY 3.0']);

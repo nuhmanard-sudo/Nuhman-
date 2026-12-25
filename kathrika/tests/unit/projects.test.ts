@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
 import { crc32, openZip, packZip } from '@/lib/zip';
 import { asTemplate, templateOf } from '@/ui/projects';
@@ -19,6 +19,11 @@ describe('zip', () => {
     const own = await openZip(z);
     expect(await own.get('kathrika.json')!.text()).toBe('{"a":1}'); expect(new Uint8Array(await own.get('files/പാട്ട്')!.arrayBuffer())).toEqual(bytes(70001)); expect(own.get('empty')!.size).toBe(0);
     expect(seen.at(-1)).toBeCloseTo(1);
+  });
+  it('count only the files that are in them when one could not be read', async () => {
+    const gone = { size: 5, slice: () => ({ arrayBuffer: () => Promise.reject(new Error('gone')) }) } as unknown as Blob, left: string[] = []; vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    const z = await packZip([{ name: 'a.txt', data: new Blob(['a']) }, { name: 'b.mp4', data: gone }, { name: 'c.txt', data: new Blob(['c']) }], undefined, (n) => left.push(n)), end = new DataView(await z.slice(-22).arrayBuffer());
+    expect([left, [...(await openZip(z)).keys()], end.getUint16(8, true), end.getUint16(10, true)]).toEqual([['b.mp4'], ['a.txt', 'c.txt'], 2, 2]);
   });
   it('also reads one that was packed again by the phone', async () => {
     const z = new Blob([zipSync({ 'a.txt': new TextEncoder().encode('hello '.repeat(200)) }) as Uint8Array<ArrayBuffer>]);
