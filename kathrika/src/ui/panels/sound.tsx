@@ -10,6 +10,7 @@ import { haptic } from '@/platform';
 import { Icon } from '../icons';
 import { lang, t } from '../i18n';
 import { edit, panel, project, say, selected, thePlayer } from '../state';
+import { repaint } from '../thumbs';
 import { Chips, Sheet, Slider, Strip } from '../widgets';
 
 type Sounding = MediaItem | AudioItem;
@@ -47,6 +48,7 @@ export function SilencePanel() {
     return l.map(([a, b]) => [at(a), at(b)] as [number, number]);
   }, [db, level.value, min.value, pad.value]);
   const lost = keep && i ? i.dur - keep.reduce((s, [a, b]) => s + b - a, 0) : 0, gaps = keep && i ? keep.length + 1 - +(keep[0]?.[0] < 0.05) - +(keep[keep.length - 1]?.[1] > i.dur - 0.05) : 0, can = !!keep?.length && lost > 0.05;
+  void repaint.value; // painted anew also when the chip was taken away
   useEffect(() => {
     const c = cv.current;
     if (!c || !db || !i) return;

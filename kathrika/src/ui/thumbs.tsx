@@ -1,10 +1,11 @@
 /** Small live pictures for libraries, drafts and templates. One hidden canvas renders them all in turn. */
+import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { Compositor, type FrameIn, type FrameProvider } from '@/engine/gl/compositor';
 import type { Target } from '@/engine/gl/gl';
 import { stillFrame } from '@/engine/media/live';
 import { cutAt, cutClips, cutVersion } from '@/engine/cut/cut';
-import { assetOf, lutOf, stripOf, stripVersion } from '@/engine/media/assets';
+import { assetOf, decodeAnew, keepStrips, lutOf, stripOf, stripVersion } from '@/engine/media/assets';
 import { moments } from '@/engine/ahead';
 import { coverShot } from '@/engine/cover';
 import { clamp, covers, duration, newMedia, seenAt, srcTime, type MediaItem, type Project } from '@/engine/model';
@@ -19,7 +20,7 @@ let snapNo = 0;
 const provider: FrameProvider = (m, srcT, p): FrameIn | null => {
   const s = snaps.get(m.asset);
   if (s) return { key: m.asset, w: s.width, h: s.height, src: s, ver: 1 };
-  const still = stillFrame(p, m, srcT, wake, 1024);
+  const still = stillFrame(p, m, srcT, () => { stripVersion.value++; }, 1024); // the timeline waits for it too, where it lies in a combined clip
   if (still !== undefined) return still;
   const a = assetOf(m.asset), st = stripOf(m.asset);
   if (!a) return null;
@@ -32,14 +33,24 @@ const provider: FrameProvider = (m, srcT, p): FrameIn | null => {
 
 const LOOK = { live: true, lut: lutOf };
 
+/**
+ * Goes up when the graphics chip was taken away and is back. What was painted on small canvases went with it, and what they were painted from. Chrome tells each of them, Safari only
+ * those that a drawer has, such as the preview. Whoever paints one and leaves it as it is reads this, and paints it once more.
+ */
+export const repaint = signal(0);
+let soon: ReturnType<typeof setTimeout>;
+/** They all hear of it at about the same time. */
+const chipBack = () => { clearTimeout(soon); soon = setTimeout(() => { keepStrips(new Set()); stripVersion.value++; repaint.value++; }, 60); };
+if (typeof window !== 'undefined') for (const e of ['contextrestored', 'webglcontextrestored']) window.addEventListener(e, chipBack, true);
+
 /** The hidden canvas. One that never belonged to the page can hand its pictures over instead of having them copied. Safari copies in any case. */
 function maker(): Compositor {
   if (comp) return comp;
-  let c: Compositor | null = null;
+  let c: Compositor | undefined;
   if (typeof OffscreenCanvas !== 'undefined' && !('GestureEvent' in window)) try { c = new Compositor(new OffscreenCanvas(2, 2)); } catch { /* it cannot draw this way */ }
   c ??= new Compositor(document.createElement('canvas'));
-  const { onRestore } = c.g;
-  c.g.onRestore = () => { onRestore?.(); round = null; for (const j of jobs) j.fresh = false; wake(); }; // pictures that were handed over are gone too
+  // Another one takes over then: in Chrome nobody gets a picture from this one any more (see `Gl`). What it was made from is gone too, and so are the pictures that were handed over
+  c.g.onRestore = () => { if (comp === c) dropThumbs(); decodeAnew(); keepStrips(new Set()); for (const j of jobs) j.fresh = false; wake(); chipBack(); };
   return (comp = c);
 }
 
@@ -47,9 +58,9 @@ function maker(): Compositor {
 export function drawThumb(p: Project, t: number, to: HTMLCanvasElement): boolean {
   let m: Compositor;
   try { m = maker(); } catch { return true; }
-  if (m.g.lost) return false;
   m.resize(to.width, to.height);
   const ok = m.render(p, t, provider, LOOK), c = to.getContext('2d')!;
+  if (m.g.gone) return false; // nothing was drawn
   c.clearRect(0, 0, to.width, to.height);
   c.drawImage(m.canvas, 0, 0, to.width, to.height);
   return ok;
@@ -98,7 +109,7 @@ function ready(j: Job, m: Compositor): boolean {
 /** Puts a finished picture on the page. */
 function hang(j: Job, pic: Target, m: Compositor) {
   m.put(pic);
-  if (m.g.lost || !jobs.has(j)) return;
+  if (m.g.gone || !jobs.has(j)) return;
   if (!(m.canvas instanceof HTMLCanvasElement)) return j.cv.getContext('bitmaprenderer')?.transferFromImageBitmap(m.canvas.transferToImageBitmap());
   const c = j.cv.getContext('2d')!;
   c.clearRect(0, 0, j.cv.width, j.cv.height);
@@ -128,7 +139,7 @@ function run(ms: number) {
   if (round || first.length || here.some((j) => j.live)) raf = requestAnimationFrame(run); else return;
   let m: Compositor;
   try { m = maker(); } catch { cancelAnimationFrame(raf); raf = 0; return; }
-  if (m.g.lost || !settle(m, now, end)) return;
+  if (m.g.gone || !settle(m, now, end)) return;
   // those without a picture come first. When all have one, those go on that have waited longest
   const again = !first.length, list = !again ? first : paused() || now < rest ? [] : here.filter((j) => j.live && ms - j.last > 70), pics: { j: Job; pic: Target }[] = [];
   const waiting = m.left().length;
@@ -196,7 +207,7 @@ export function StickerThumb({ id, s, text, color }: { id: string; s: number; te
     io.observe(cv);
     const off = fontVersion.subscribe(() => { if (!d.anim) draw(1); });
     return () => { on = false; cancelAnimationFrame(id2); io.disconnect(); off(); };
-  }, [id, s, text, color]);
+  }, [id, s, text, color, repaint.value]);
   const k = Math.min(2, window.devicePixelRatio || 1);
   return <canvas ref={ref} width={s * k} height={s * k} style={{ width: s, height: s }} />;
 }
@@ -215,6 +226,7 @@ export function snapOf(p: Project, m: MediaItem | null, plain = true): string {
     try { g = maker(); } catch { return m.asset; }
     g.resize(220, 220);
     g.render({ ...p, w: 220, h: 220, bg: { t: 'color', c: '#000000' }, main: [bare], layers: [] }, t, pl.frames.provider, { lut: lutOf });
+    if (g.g.gone) return m.asset;
     const c = document.createElement('canvas');
     c.width = c.height = 220;
     c.getContext('2d')!.drawImage(g.canvas, 0, 0);

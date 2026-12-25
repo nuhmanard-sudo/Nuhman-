@@ -16,7 +16,7 @@ import { demo } from './panels/library';
 import { Writer } from './panels/text';
 import { starred } from './shelf';
 import { confirmBox, say, thePlayer } from './state';
-import { keepSnap, Thumb } from './thumbs';
+import { keepSnap, repaint, Thumb } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider, Strip } from './widgets';
 
@@ -207,8 +207,8 @@ function Live({ video, look, w, h, mirror }: { video: HTMLVideoElement; look: Lo
 function LookStrip({ video, kind, look, set, turn }: { video: HTMLVideoElement | null; kind: 'filter' | 'fx'; look: Look; set(l: Look): void; turn(k: 'filter' | 'fx'): void }) {
   const list = useMemo(() => { const l = kind === 'filter' ? FILTERS : EFFECTS; return [...l].sort((a, b) => +starred(kind, b.id) - +starred(kind, a.id)); }, [kind]), at = kind === 'filter' ? look.filter?.id : look.fx?.[0].id;
   // previews show what the camera saw when the strip was opened
-  const snap = useMemo(() => { const c = document.createElement('canvas'), w = video?.videoWidth ?? 0, h = video?.videoHeight ?? 0, m = Math.min(w, h); if (!m) return 'scene:sunset'; c.width = c.height = 160; c.getContext('2d')!.drawImage(video!, (w - m) / 2, (h - m) / 2, m, m, 0, 0, 160, 160); return keepSnap(c); }, []);
-  const demos = useMemo(() => new Map(list.map((d) => [d.id, demo(snap, kind === 'filter' ? { filter: { id: d.id, amt: 1 } } : { fx: [{ id: d.id, amt: 0.8, speed: 1 }] })])), [list]);
+  const snap = useMemo(() => { const c = document.createElement('canvas'), w = video?.videoWidth ?? 0, h = video?.videoHeight ?? 0, m = Math.min(w, h); if (!m) return 'scene:sunset'; c.width = c.height = 160; c.getContext('2d')!.drawImage(video!, (w - m) / 2, (h - m) / 2, m, m, 0, 0, 160, 160); return keepSnap(c); }, [repaint.value]);
+  const demos = useMemo(() => new Map(list.map((d) => [d.id, demo(snap, kind === 'filter' ? { filter: { id: d.id, amt: 1 } } : { fx: [{ id: d.id, amt: 0.8, speed: 1 }] })])), [list, snap]);
   const amt = kind === 'filter' ? look.filter?.amt : look.fx?.[0].amt;
   const put = (id: string | undefined, a = amt ?? 0.8) => set(kind === 'filter' ? { ...look, filter: id ? { id, amt: a } : undefined } : { ...look, fx: id ? [{ id, amt: a, speed: 1 }] : undefined });
   return (

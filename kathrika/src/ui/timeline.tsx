@@ -10,7 +10,7 @@ import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
 import { adding, chooseMany, chooseNone, edit, follow, multi, now, openText, panel, pps, prefs, project, revert, say, seal, sel, thePlayer } from './state';
-import { drawThumb, StickerThumb } from './thumbs';
+import { drawThumb, repaint, StickerThumb } from './thumbs';
 import { addMediaFlow, addText, muteMain } from './actions';
 import { toggleChosen } from './arrange';
 import { clock } from './clock';
@@ -360,7 +360,7 @@ function useStrip(w: number, h: number, x: number, draw: (c: CanvasRenderingCont
     c.scale(cv.width / (to - from), r);
     c.translate(-from, 0);
     draw(c, from, to);
-  }, [from, to, h, w, ...deps]);
+  }, [from, to, h, w, repaint.value, ...deps]);
   return <canvas ref={ref} style={{ left: from, width: Math.max(0, to - from), height: h }} />;
 }
 
@@ -399,6 +399,7 @@ function subTile(m: MediaItem, at: number, v: number): HTMLCanvasElement | null 
   try { subs.set(key, { cv, ok: drawThumb(sub, Math.max(0, t0), cv), v }); } catch { return null; }
   return cv;
 }
+repaint.subscribe(() => { tiles.clear(); subs.clear(); });
 function sceneTile(asset: string): HTMLCanvasElement | null { if (!tiles.has(asset)) tiles.set(asset, tileMaker?.(asset) ?? null); return tiles.get(asset)!; }
 
 function Wave({ i, w, h, x }: { i: AudioItem; w: number; h: number; x: number }) {

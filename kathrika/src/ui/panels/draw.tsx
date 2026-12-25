@@ -9,6 +9,7 @@ import { spot } from '../actions';
 import { Icon } from '../icons';
 import { nameOf, t } from '../i18n';
 import { edit, now, project, sel, selected, thePlayer } from '../state';
+import { repaint } from '../thumbs';
 import { ColorRow, Sheet, Slider, Strip, Toggle } from '../widgets';
 
 const pen = signal({ id: 'pen', w: 1.6, c: '#ffd23f', c2: undefined as string | undefined, rub: false });
@@ -49,7 +50,7 @@ function Sample({ id, c, c2 }: { id: string; c: string; c2?: string }) {
     x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 112, 72); x.setTransform(k, 0, 0, k, 56, 36);
     const p = twoPoint(id) ? (id === 'line' ? [-13, 6, 13, -6] : [-12, -7, 12, 7]) : Array.from({ length: 25 }, (_, n) => { const u = n / 24; return [(u - 0.5) * 27, Math.sin(u * 6.6) * (id === 'arrow' ? 3 : 6)]; }).flat();
     drawStroke(x, { p, w: id === 'high' ? 3.4 : 2.6, c, c2, pen: id });
-  }, [id, c, c2]);
+  }, [id, c, c2, repaint.value]);
   return <canvas ref={ref} width={112} height={72} />;
 }
 

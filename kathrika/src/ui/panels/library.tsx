@@ -16,7 +16,7 @@ import { Icon } from '../icons';
 import { nameOf, t, type Str } from '../i18n';
 import { wordsIn } from '../malayalam';
 import { clipAtHead, confirmBox, edit, panel, project, say, seal, selected, thePlayer } from '../state';
-import { snapOf, StickerThumb, Thumb } from '../thumbs';
+import { repaint, snapOf, StickerThumb, Thumb } from '../thumbs';
 import { Item, starsFirst, useShelf } from '../shelf';
 import { addStickers, dropLook, dropSticker, keepLook, myLooks, myStickers, type ColorLook } from '../mine';
 import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, TileName, Toggle } from '../widgets';
@@ -28,7 +28,7 @@ export const demo = (asset: string, over: Partial<MediaItem> = {}, dur = 3): Pro
 /** Picture for previews, taken once when the panel opens. */
 export function useSnap(plain = true): string {
   const i = selected.peek(), p = project.peek()!, m = i?.kind === 'media' ? i : p.main.find((c) => c.id === clipAtHead()) ?? null;
-  return useMemo(() => snapOf(p, m, plain), [m?.id]);
+  return useMemo(() => snapOf(p, m, plain), [m?.id, repaint.value]);
 }
 
 /* ------------------------------------------------------------------ filters */
