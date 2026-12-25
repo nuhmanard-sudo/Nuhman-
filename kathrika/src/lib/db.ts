@@ -180,6 +180,8 @@ export const db = {
   /** Comes back when it is really stored, or has been replaced or deleted. */
   stored: async (s: Store, k: string): Promise<void> => { await waits.get(at(s, k))?.done; },
   waits: (s: Store, k: string) => waits.has(at(s, k)),
+  /** So much room the largest thing needs that waits. */
+  lacking: () => Math.max(0, ...[...waits.values()].map((w) => w.size + (w.size > BIG ? MUCH : LAST))),
   del: async (s: Store, k: string): Promise<void> => { const key = at(s, k), n = turn(key); away(key); await run<unknown>(s, 'readwrite', (o) => (newest(key, n) ? o.delete(k) : null), (m) => m.delete(k)); tell(); if (waits.size) soon(1500); },
   /** Everything. Fails when a single one cannot be read. */
   all: async <T>(s: Store): Promise<T[]> => {

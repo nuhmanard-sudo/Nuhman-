@@ -75,7 +75,7 @@ async function facts(): Promise<string> {
   await soon(seeRight(), 2000);
   const own = photosBridge() ? right.peek()?.access : undefined;
   // the projects too: when the storage itself is stuck, which is when somebody needs this report, it must come all the same
-  const [stored, kept, phone, writes, closed, found, bright] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), films(), soon(ends()), soon(db.all<Project>('projects')), soon(hdrFacts(), 7000)]), all = found ?? [];
+  const [stored, kept, phone, writes, closed, found, bright] = await Promise.all([soon(nav.storage?.estimate?.()), soon(nav.storage?.persisted?.()), soon(room()), films(), soon(ends()), soon(db.most<Project>('projects')), soon(hdrFacts(), 7000)]), all = found?.list ?? [];
   const p = whole() ?? [...all].sort((a, b) => b.updated - a.updated)[0], faults = notes('fault'), made = notes('film'), starts = notes('start');
   const out = [
     `Kathrika ${version}, ${native() ? `${native() === 'ios' ? 'iPhone' : 'Android'} app` : hosted() ? 'claude.ai page' : 'web page'}, ${when(Date.now())}`,
@@ -89,7 +89,7 @@ async function facts(): Promise<string> {
     ...(adFacts() ? [`Ads: ${adFacts()}`] : []),
     ...(speechFacts() ? [`Captions from speech: ${speechFacts()}`] : []),
     ...(from ? [`Photos and videos: ${prefs.peek().from === 'android' ? "Android's picker, as chosen in the settings; otherwise " : prefs.peek().from === 'app' && own && own !== 'none' ? `the app's own gallery, which ${{ all: 'may see all of them', some: 'sees those that were picked for it', no: 'may not see them' }[own]}; otherwise ` : ''}${from}`] : []),
-    `Projects: ${found ? all.length : 'no answer from the storage'}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
+    `Projects: ${found ? `${all.length}${found.lost.length ? `, and ${found.lost.length} that cannot be read` : ''}` : 'no answer from the storage'}${p ? `. The last one: ${shapeOf(p)}` : ''}`,
     ...(trial.peek() ? ['', `Test of this phone, ${when(trial.peek()!.at)}`, ...trialFacts()] : []),
     ...(made.length ? ['', 'Last films', ...lines(made)] : []),
     ...(starts.length ? ['', 'Starts after the app had been closed', ...lines(starts)] : []),

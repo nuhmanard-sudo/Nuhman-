@@ -1,7 +1,7 @@
 /** Works by other people: their list, bringing one into the app, and who has to be named in a finished video. */
 import { signal } from '@preact/signals';
 import { creditLine, creditText, mustName, parseMusic, type Credit, type Work } from '@/data/audio/online';
-import { assetOf, assets, importFile, type Asset } from '@/engine/media/assets';
+import { absent, assetOf, assets, importFile, putAsset, type Asset } from '@/engine/media/assets';
 import { duration, newText, TEXT0, TF0, type Project, type TextItem } from '@/engine/model';
 import { addLayer, patch, remove, shownIds } from '@/engine/ops';
 import { fetchFile, NetError } from '@/platform';
@@ -29,12 +29,13 @@ export const stuck = signal<{ work: Work; done(a: Asset | null): void } | null>(
 
 /** Brings a work into the app, with the name of its maker. Gives nothing when it was stopped or did not work; the person has been told then. */
 export async function take(w: Work): Promise<Asset | null> {
-  const old = have(w);
+  const like = [...assets.peek().values()].filter((a) => a.credit?.src === w.url), gone = like.length ? await absent(like.map((a) => a.id)).catch(() => []) : [], old = like.find((a) => !gone.includes(a.id));
   if (old) return old;
   const stop = new AbortController(), text = `${t('getting')}: ${w.name}`;
   busy.value = { text, stop: () => stop.abort() };
   try {
     const b = await fetchFile(w.url, (done) => { busy.value = { text, done, stop: () => stop.abort() }; }, stop.signal);
+    if (like.length) { await putAsset(like[0], named(b, w)[0]); return like[0]; } // its file was lost: it gets it back, and is heard again wherever it stands
     return await importFile(...named(b, w), { credit: w.credit });
   } catch (e) {
     if (stop.signal.aborted) return null;
@@ -52,10 +53,10 @@ const lineOf = (l: Credit[]) => l.map(creditLine).join('\n'), HEIGHT = 0.02; // 
 /** The texts in a project that name makers the way `showCredits` writes them. */
 const naming = (p: Project) => p.layers.filter((i): i is TextItem => i.kind === 'text' && i.text.split('\n').every((x) => /^".+" .+, cc[ -]by\b/i.test(x)));
 /** Whether the picture names all of them. */
-export const creditsShown = (p: Project, l: Credit[]) => naming(p).some((i) => i.text === lineOf(l));
+export const creditsShown = (p: Project, l: Credit[]) => naming(p).some((i) => !i.off && i.text === lineOf(l));
 /** The makers' names in the picture, at the end. A text that named others before gets the new words, and stays where and as the person has made it. */
 export function showCredits(p: Project, l: Credit[]): Project {
   const text = lineOf(l), [old, ...more] = naming(p), end = duration(p), dur = Math.min(4, end);
-  if (old) return patch<TextItem>(remove(p, more.map((i) => i.id)), old.id, (i) => ({ ...i, text, marks: undefined, tf: { ...i.tf, y: i.tf.y - HEIGHT * (l.length - i.text.split('\n').length) } }));
+  if (old) return patch<TextItem>(remove(p, more.map((i) => i.id)), old.id, (i) => ({ ...i, text, off: undefined, marks: undefined, tf: { ...i.tf, y: i.tf.y - HEIGHT * (l.length - i.text.split('\n').length) } }));
   return addLayer(p, newText(text, end - dur, dur, { style: { ...structuredClone(TEXT0), font: 'anek', weight: 500, size: 2.9, width: 0.9, line: 1.35, shadow: undefined, bg: { c: '#000000', a: 0.55, r: 0.4, px: 0.8, py: 0.5, shape: 'box' } }, tf: { ...TF0, y: 0.465 - HEIGHT * l.length } }));
 }

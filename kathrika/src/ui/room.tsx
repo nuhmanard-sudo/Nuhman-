@@ -1,6 +1,6 @@
 /** What somebody sees when there is no room left on their phone: a sign for as long as something is not stored, and what can be done about it. */
 import { effect, signal } from '@preact/signals';
-import { brim, goWithout, keepStorage, shut, waiting, writeWaiting } from '@/lib/db';
+import { brim, db, goWithout, keepStorage, shut, waiting, writeWaiting } from '@/lib/db';
 import { copying, type Asset } from '@/engine/media/assets';
 import { hosted, isIOS, native, room } from '@/platform';
 import { size } from './clock';
@@ -13,8 +13,9 @@ import { ask, say, screen } from './state';
 const own = signal(false);
 async function limit(): Promise<boolean> {
   if (!isIOS) return false;
-  const e = await navigator.storage?.estimate?.().catch(() => undefined);
-  return e?.quota ? e.quota - (e.usage ?? 0) < 200e6 : ((await room())?.free ?? 0) > 1e9; // before iOS 17 only the first answer is missing
+  const e = await navigator.storage?.estimate?.().catch(() => undefined), free = (await room())?.free;
+  // a large film may not fit into the app's part although some of that is left. Before iOS 17 only the first answer is missing
+  return e?.quota ? e.quota - (e.usage ?? 0) < Math.min(Math.max(db.lacking(), 200e6), free ?? Infinity) : (free ?? 0) > 1e9;
 }
 let was = false;
 effect(() => {

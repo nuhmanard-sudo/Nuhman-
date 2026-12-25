@@ -2,7 +2,7 @@
 import { BufferTarget, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
-import { assetOf, assets, blobOf, hdrIn, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
+import { absent, assetOf, assets, blobOf, hdrIn, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
 import { ordinary } from './hdr';
 import { bitrateFor } from '../export/export';
 import { letGo, sinkFor, twice } from '../export/filmFile';
@@ -37,7 +37,8 @@ export async function grabStill(id: Id, t: number): Promise<Asset> {
 
 /** Plays `from`..`to` of a video backwards, sound included, as a new library file. */
 export async function reverseClip(id: Id, from: number, to: number, on: (done: number) => void, stop: AbortSignal): Promise<Asset> {
-  const old = [...assets.peek().values()].find((x) => x.rev?.of === id && x.rev.from <= from + 0.01 && x.rev.to >= to - 0.01);
+  const like = [...assets.peek().values()].filter((x) => x.rev?.of === id && x.rev.from <= from + 0.01 && x.rev.to >= to - 0.01), gone = like.length ? await absent(like.map((x) => x.id)).catch(() => []) : [];
+  const old = like.find((x) => !gone.includes(x.id)); // one whose file was lost is no use
   if (old) return old;
   const between: Blob[] = [];
   try { return await twice(() => backwards(id, from, to, on, stop, between)); } finally { for (const b of between) void letGo(b); }

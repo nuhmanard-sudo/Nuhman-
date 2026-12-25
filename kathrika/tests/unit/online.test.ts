@@ -38,6 +38,10 @@ describe('naming the makers in the picture', () => {
     expect(l[1].tf.y).toBeCloseTo(-0.32);
     expect(showCredits(p, [b]).layers.length).toBe(2); // one song taken out again
   });
+  it('does not count a text that is hidden, and shows it again', () => {
+    const one = showCredits(film, [a]), id = texts(one)[1].id, hidden = patch<TextItem>(one, id, (i) => ({ ...i, off: true })), p = showCredits(hidden, [a]);
+    expect([creditsShown(hidden, [a]), creditsShown(p, [a]), texts(p).length, texts(p)[1].id]).toEqual([false, true, 2, id]);
+  });
   it('leaves one of several that an older version laid over each other', () => {
     const l = '"Carefree" Kevin MacLeod, CC BY 4.0', p = { ...film, layers: [newText(l, 6, 4), newText(l + '\n"Bell" Asha, CC BY 3.0', 6, 4)] };
     expect(texts(showCredits(p, [a, b])).map((i) => i.text)).toEqual([l + '\n"Bell" Asha, CC BY 3.0']);
