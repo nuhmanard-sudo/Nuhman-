@@ -22,12 +22,12 @@ const PATIENCE = process.env.CI ? 45000 : 15000;
 footage(c.dir);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const s = given ? { url: given, close() {} } : await serve(process.argv.length < 3 || process.argv.includes('cutout') ? NETS : []);
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+const how = { args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }, browser = await chromium.launch(how);
 const near = (a, b, d) => Math.abs(a - b) <= d;
 
 /** One phone with the app open. With `keep` it stores things in that folder, as a real one does. */
 async function phone(name, device = 'Pixel 7', lang = 'en', keep = '') {
-  const as = { ...devices[device], deviceScaleFactor: 1, permissions: ['microphone', 'camera'], acceptDownloads: true }, ctx = keep ? await chromium.launchPersistentContext(keep, as) : await browser.newContext(as), page = await ctx.newPage(), errors = [];
+  const as = { ...devices[device], deviceScaleFactor: 1, permissions: ['microphone', 'camera'], acceptDownloads: true }, ctx = keep ? await chromium.launchPersistentContext(keep, { ...how, ...as }) : await browser.newContext(as), page = await ctx.newPage(), errors = [];
   let n = 0;
   page.setDefaultTimeout(PATIENCE);
   page.on('pageerror', (e) => errors.push(String(e.stack || e)));
@@ -233,7 +233,7 @@ FLOWS.edit = async () => {
 
 /* ---- film, take a photo, use the teleprompter */
 FLOWS.camera = async () => {
-  const u = await phone('camera'), { page, check } = u;
+  let u = await phone('camera'), { page, check } = u;
   await u.home();
   await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])');
   await u.wait(500); await u.shot('open');
@@ -274,15 +274,16 @@ FLOWS.camera = async () => {
   await page.locator('.cam-ok').click(); await page.waitForSelector('.ed .it.m');
   const [short, long, cut] = (await u.project()).main, kinds = await page.evaluate(() => window.asked);
   check(kinds.length > 2 && short.dur > 0.9 && long.dur > 5.2 && cut.dur > 1.5, 'nothing is lost when a recorder writes nothing', `${[short, long, cut].map((m) => m.dur.toFixed(1)).join(' s, ')} s, ${kinds.join(' > ')}`);
-  // the phone closes the app while somebody is filming, once the recording is long enough to go into a file
-  await u.home(); const films = () => u.S(async () => (await import('/src/engine/media/assets.ts')).assets.value.filter((a) => a.kind === 'video').map((a) => ({ id: a.id, name: a.name, dur: a.dur }))), had = (await films()).map((a) => a.id);
+  // the phone closes the app while somebody is filming, once the recording is long enough to go into a file. A browser that forgets everything at its end makes no such files
+  const before = u.errors; await u.ctx.close(); rmSync(c.at('camera-data'), { recursive: true, force: true }); u = await phone('camera', 'Pixel 7', 'en', c.at('camera-data')); ({ page } = u);
+  await u.home(); const films = () => u.S(async () => [...(await import('/src/engine/media/assets.ts')).assets.value.values()].filter((a) => a.kind === 'video').map((a) => ({ id: a.id, name: a.name, dur: a.dur }))), had = (await films()).map((a) => a.id);
   await page.evaluate(async () => { (await import('/src/engine/export/filmFile.ts')).rules.from = 1000; });
   await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])'); await page.locator('.cam-go').click(); await u.wait(4600);
   await page.reload(); await page.waitForSelector('.hero'); const word = await u.until((S) => S.toast.value && String(S.toast.value.text ?? S.toast.value.key ?? S.toast.value), undefined, 20000);
   await u.wait(300); const back = (await films()).filter((a) => !had.includes(a.id)), left = () => u.S(async () => (await (await import('/src/lib/db.ts')).db.keys('kv')).filter((k) => k.startsWith('take:')).length);
   check(back.length === 1 && back[0].dur > 1.8 && back[0].dur < 6 && /closed while you were filming|cam_back/.test(word) && await left() === 0, 'a recording over which the phone closes the app is in the library after the next start', JSON.stringify([back, word, await left()]));
   await page.reload(); await page.waitForSelector('.hero'); await u.wait(1200); check((await films()).length === had.length + 1, 'once');
-  return u;
+  return { ...u, errors: [...before, ...u.errors] };
 };
 
 /* ---- everything a person made survives a move to another phone */
@@ -1685,7 +1686,7 @@ FLOWS.carry = async () => {
     await u.none(); await u.clip(0); await u.seek(at); await u.wait(150); const h = await box('.it.on .h.l'); await touch('touchStart', [[h.cx, h.cy]]); if (by) await touch('touchMove', [[h.cx + by, h.cy]]); await u.wait(70); await lift(400);
     const is = await u.S((S) => [S.panel.value?.id, S.project.value.main[0].muted && 'sound off', S.canUndo.value && 'something to undo', S.selected.value?.kind !== 'media' && 'let go'].filter(Boolean).join(', ')); if (is) pressed.push(`${at} s, ${by} px: ${is}`);
   }
-  check(!pressed.length && await page.locator('.mall').count() === 1, 'a finger that only touches the front of a clip presses nothing that slides under it', pressed.join(' | '));
+  check(!pressed.length && await page.locator('.mall').count() === 2, 'a finger that only touches the front of a clip presses nothing that slides under it', pressed.join(' | '));
 
   // a locked clip stays as it is under two fingers, and another one does not
   await open(5); const spread = async () => { const q = await box('.pv-c'); await touch('touchStart', [[q.cx - 30, q.cy], [q.cx + 30, q.cy]]); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[q.cx - 30 - k * 5, q.cy - k], [q.cx + 30 + k * 5, q.cy + k]]); await u.wait(20); } await lift(); return (await u.project()).main[0].tf.scale; };
