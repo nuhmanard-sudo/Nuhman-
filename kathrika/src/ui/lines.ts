@@ -32,10 +32,11 @@ export function mended(w: Written, list: Captions): Written {
   const by = w.by ?? [], l = linesOf(w.text), rows = rowsOf(list), there = new Set(idsOf(rows)), mine = new Set(by), left = by.filter((id) => there.has(id)).length;
   if (!left) return w;
   if (left * 2 < by.length) {
-    let at = 0, last = ''; // where a line would come back, and what the caption before it says: two may have been joined
+    let at = 0, more = ''; // where a line would come back, and what the caption before it says beside its own: two or three may have been joined. Each line of it is there once, a refrain comes back as often as it was sung
+    const less = (s: string, own: string) => ` ${s} `.replace(` ${own} `, () => ' ').trim(), long = (s: string) => s.split(/\s+/).length;
     by.forEach((id, k) => {
-      if (there.has(id)) { while (rows.slice(at).some((r) => r.id === id)) at++; last = rows[at - 1].text; return; }
-      if (` ${last} `.includes(` ${l[k]} `)) return;
+      if (there.has(id)) { while (rows.slice(at).some((r) => r.id === id)) at++; const s = rows[at - 1].text; more = long(s) > long(l[k]) ? less(s, l[k]) : ''; return; }
+      if (` ${more} `.includes(` ${l[k]} `)) { more = less(more, l[k]); return; }
       while (rows[at] && !mine.has(rows[at].id)) at++; // after what was cut off the one before it, or written behind it
       rows.splice(at++, 0, { id, text: l[k] });
     });

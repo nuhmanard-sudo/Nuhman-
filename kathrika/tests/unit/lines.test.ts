@@ -80,6 +80,12 @@ describe('what was written comes back', () => {
     expect(said(p.list)).toEqual(['Kaattu by Anu', 'mazha peyyum neram', 'puzhayil oru thoni ninte paattu kettu']);
     expect(lines(p.pencil())).toEqual(['Kaattu by Anu', 'mazha peyyum neram', 'puzhayil oru thoni ninte paattu kettu', ...SONG.slice(4)]);
   });
+  it('as often as it is sung, also behind two that were joined', () => {
+    const song = ['oru nalla naal', 'la la la', 'ente veedu', 'la la la', 'ninte veedu', 'la la la', 'veedu'], p = new Panel().type(...song).tap().drop(2, 3, 4, 5, 6);
+    expect(lines(p.pencil())).toEqual(song); expect(lines(p.back().open().clear())).toEqual(song);
+    p.tap().join(1).join(2).drop(2, 3, 4); expect(said(p.list)).toEqual(['oru nalla naal', 'la la la ente veedu']);
+    expect(lines(p.pencil())).toEqual(['oru nalla naal', 'la la la ente veedu', ...song.slice(3)]);
+  });
   it('as it was mended, when a file was opened by mistake, with Undo and without', () => {
     const p = new Panel().type(...SONG).tap().mend(1, 'mazha peyyunna neram').file('one', 'two'), want = all({ 1: 'mazha peyyunna neram' });
     expect(lines(p.clear())).toEqual(want);
@@ -114,9 +120,33 @@ describe('what was written comes back', () => {
   });
 });
 
+/** Numbers by chance, the same ones in every run of the tests. */
+const chance = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+it('whatever somebody does: a song in which lines repeat is kept like one in which all are different', () => {
+  for (let run = 1; run <= 3000; run++) {
+    const r = chance(run), pick = (n: number) => Math.floor(r() * n), bare = (s: string) => s.replace(/#\d+#/g, ''), did: string[] = []; let n = 0;
+    // two panels in which the same is done, each with its own memory
+    const two = [(s: string) => s, bare].map((as) => { store.clear(); return { as, p: new Panel(), kept: new Map<string, string>() }; }), [one] = two;
+    const both = (what: string, f: (p: Panel, as: (s: string) => string) => void) => { did.push(what); for (const x of two) { store.clear(); x.kept.forEach((v, k) => store.set(k, v)); f(x.p, x.as); x.kept = new Map(store); } };
+    const line = () => `#${++n}#${['aa', 'bb', 'cc', 'aa bb'][pick(4)]}`;
+    for (let step = 0; step < 10; step++) {
+      const x = r(), y = r(), k = pick(one.p.list.length), now = lines(one.p).length;
+      if (x < 0.12) both('undo', (p) => p.undo()); else if (x < 0.15) both('redo', (p) => p.redo()); else if (x < 0.2) both('close', (p) => p.open());
+      else if (one.p.page === 'write') {
+        if (!now || y < 0.1) { const l = Array.from({ length: 3 + pick(5) }, line); both(`paste ${l.join()}`, (p, as) => p.type(...l.map(as))); } else if (y < 0.3) { const l = line(); both(`type ${l}`, (p, as) => p.type(...lines(p), as(l))); }
+        else if (y < 0.65) both('spread', (p) => p.tap()); else if (y < 0.75) { const m = 1 + pick(now); both(`tap ${m}`, (p) => p.tap(m)); } else if (y < 0.85) both('file', (p) => p.file('f1', 'f2')); else if (one.p.list.length) both('back', (p) => p.back());
+      } else if (y < 0.15) both(`mend ${k}`, (p) => p.mend(k, `${p.list[k].text}y`)); else if (y < 0.3) both(`delete ${k}`, (p) => p.drop(k));
+      else if (y < 0.55) { const l = one.p.list.map((_, q) => q).filter(() => r() < 0.6); if (l.length < one.p.list.length) both(`cut off ${l.join()}`, (p) => p.drop(...l)); } else if (y < 0.65) { const l = line(); both(`add ${l} at ${k}`, (p, as) => p.add(k, as(l))); }
+      else if (y < 0.85) both('pencil', (p) => p.pencil()); else if (y < 0.95) both('clear', (p) => p.clear()); else both('file', (p) => p.file('g1', 'g2'));
+      expect(lines(two[1].p), `run ${run}: ${did.join('; ')}`).toEqual(lines(one.p).map(bare));
+    }
+  }
+});
+
 it('whatever somebody does: no line that was written is out of reach, unless it was taken out by hand', () => {
   for (let run = 1; run <= 3000; run++) {
-    store.clear(); let a = run; const r = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }, pick = (n: number) => Math.floor(r() * n);
+    store.clear(); const r = chance(run), pick = (n: number) => Math.floor(r() * n);
     const p = new Panel(), did: string[] = [], there = new Set<string>(), loose = new Set<string>(), over = new Set<string>(), names = (s: string): string[] => s.match(/w\d+/g) ?? []; let n = 0;
     const line = () => { const w = `w${++n} word${pick(3)}`; there.add(`w${n}`); return w; }, say = (s: string) => void did.push(s);
     for (let step = 0; step < 14; step++) {
