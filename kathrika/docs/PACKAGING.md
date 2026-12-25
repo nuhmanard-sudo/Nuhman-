@@ -158,7 +158,7 @@ app's ID belongs to the account that uses it first.
 | **App Privacy** | Without ads see [the privacy policy](#the-privacy-policy), with ads see [Ads](#ads) |
 | **Privacy policy**, **Support** | The addresses of two web pages: the policy, and a page on which people find out how to reach you. One page can do both |
 | **Category**, **Copyright** | *Photo & Video*; the year and your name |
-| **Pictures** | One to ten for the iPhone and as many for the iPad, because the app runs on both, as JPEG or PNG without see-through parts. Upright 1206 × 2622 or 1179 × 2556 for the iPhone, 2064 × 2752 or 2048 × 2732 for the iPad ([all sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)) |
+| **Pictures** | One to ten for the iPhone and as many for the iPad, because the app runs on both, as JPEG or PNG without see-through parts. Upright 1206 × 2622 or 1179 × 2556 for the iPhone (and 1320 × 2868 from a large one, if you are asked for it), 2064 × 2752 or 2048 × 2732 for the iPad ([all sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)) |
 | **Encryption** | Not asked: the answer is in `ios/App/App/Info.plist` (`ITSAppUsesNonExemptEncryption`) |
 
 ## Camera and microphone
