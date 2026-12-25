@@ -38,3 +38,12 @@ test('the phone is asked for a photo that the page can show, also when nobody ha
   const [film] = await readable([new File([new Uint8Array(3)], 'a.mkv', { type: 'video/x-matroska' })]);
   expect(await again(film)).toBeUndefined(); expect(shown).toHaveBeenCalledTimes(1);
 });
+
+test('a photo that was only just taken gets a new date, and the page can no longer read it: the app reads it, and the phone still makes it one that the page can show', async () => {
+  const shown = vi.fn(async () => ({ files: [{ url: 'content://made', name: 'leaf.jpg', type: 'image/jpeg' }] })), cut = (f: File) => { f.slice = () => ({ arrayBuffer: async () => { throw new Error('its date has changed'); } }) as unknown as Blob; };
+  phone(async () => named, shown);
+  const [f] = await readable([leaf()]); cut(f);
+  const same = await again(f); expect([same?.name, await same?.text()]).toEqual(['leaf.heic', 'made by the phone']); expect(shown).not.toHaveBeenCalled();
+  expect((await again(same!))?.name).toBe('leaf.jpg');
+  cut(same!); shown.mockResolvedValueOnce({ files: [] }); expect(await again(same!)).toBeUndefined(); // it is not read for ever
+});

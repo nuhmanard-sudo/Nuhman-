@@ -113,9 +113,9 @@ async function readGiven(at: string, { name, type }: Given): Promise<File> {
   return new File(parts, name || 'video', { type: type || parts[0].type });
 }
 const opens = (f: Blob) => f.slice(0, 1).arrayBuffer().then((b) => b.byteLength > 0, () => false);
-/** How the app itself reads what was chosen. */
-const byApp = new WeakMap<Blob, { url: string; get(): Promise<File> }>();
-const mark = (f: File, url: string, get: () => Promise<File>) => { byApp.set(f, { url, get }); return f; };
+/** How the app itself reads what was chosen. Without `get` for what it has read a second time already. */
+const byApp = new WeakMap<Blob, { url: string; get?(): Promise<File> }>();
+const mark = (f: File, url: string, get?: () => Promise<File>) => { byApp.set(f, { url, get }); return f; };
 /**
  * The files as the page can really read them. Some Android web views get files from the phone's photo picker that they cannot open; the app itself can. `slow` runs before that, and
  * when whoever has the files keeps the page waiting: a phone may have to fetch them from the internet first.
@@ -141,7 +141,7 @@ export async function again(f: Blob): Promise<File | undefined> {
   const c = cap(), way = byApp.get(f);
   if (!c || !way) return undefined;
   try {
-    if (!(await opens(f))) return await way.get();
+    if (way.get && !(await opens(f))) return mark(await way.get(), way.url); // and when the page cannot show that one either, this is asked once more
     // or it is a photo of a kind that no web view shows: the phone makes it a JPEG file (Shown.java)
     const [j] = /^(video|audio)\//.test(f.type) ? [] : ((await c.Plugins.Kathrika!.shown?.({ url: way.url })) as { files: Given[] } | undefined)?.files ?? [];
     return j && (await readGiven(c.convertFileSrc(j.url), j));
