@@ -33,12 +33,16 @@ describe('Manglish typing', () => {
   test('short forms, names and addresses stay as they are typed, and a title in capitals is read all the same', () => {
     const read = (w: string) => suggest(w, model, 1)[0];
     const write = (t: string) => t.replace(/[A-Za-z]+(?:['’][A-Za-z]+)*/g, (w, at: number) => (staysEnglish(w, t.slice(0, at), t.slice(at + w.length, at + w.length + 3), read) ? w : read(w)));
-    for (const s of ['5 kg 200 ml 12 km', 'Rs. 500', 'Dr. MBBS, MD', 'LED USB 10 AM - 5 pm', '10 am', 'A+ O- AB+ve o+ve C++ 4K 10A', 'K. J. M.A B.Tech Ph.D No. 1', 'A/C Q&A', 'Mob: 98 Tel: 04', 'SSLC CBSE KSRTC', '1st 2nd 3rd',
+    for (const s of ['5 kg 200 ml 12 km', 'Rs. 500', 'Dr. MBBS, MD', 'LED USB 10 AM - 5 pm', '10 am', 'A+ O- AB+ve o+ve C++ 4K 10A', 'K. J. M.A B.Tech Ph.D No. 1', 'A/C Q&A', 'O N V', 'Q & A', 'Mob: 98 Tel: 04', 'SSLC CBSE KSRTC', '1st 2nd 3rd',
       '#kerala_vibes @kerala.vibes me@onam.in www.onam.in https://onam.in/a?b=c', 'onam2025 @onam kerala_', "don't it’s", 'café']) expect(write(s)).toBe(s);
     expect(write('ente 2 kg ari, Rs 100')).toBe('എന്റെ 2 kg അരി, Rs 100');
     expect(write('Dr. Anil, A. R. Rahman')).toBe('Dr. അനിൽ, A. R. റഹ്മാൻ');
+    expect(write('A R Rahman, U A Khader, vitamin A, I puzha, nee E lokam')).toBe('A R റഹ്മാൻ, U A ഖാദർ, വിറ്റാമിൻ A, ഇ പുഴ, നീ എ ലോകം');
+    expect(write('e, E, u, U')).toBe('എ, E, ഉ, U');
     expect(write('sslc, mla Mla MLA, tv TV')).toBe('എസ്എസ്എൽസി, എംഎൽഎ എംഎൽഎ MLA, ടിവി TV');
     expect(write('ONAM ASHAMSAKAL, GRAND OPENING')).toBe('ഓണം ആശംസകൾ, ഗ്രാൻഡ് ഓപ്പണിംഗ്');
+    expect(write('ORU NALLA DIVASAM, EE MAZHA, HAPPY NEW YEAR, BUY ONE GET ONE FREE')).toBe('ഒരു നല്ല ദിവസം, ഈ മഴ, ഹാപ്പി ന്യൂ ഇയർ, ബൈ വൺ ഗെറ്റ് വൺ ഫ്രീ');
+    expect(write('LED TV, IT PARK, UP SCHOOL, KERALA PSC, oru LED veliccham, NEW!')).toBe('LED TV, IT പാർക്ക്, UP സ്കൂൾ, കേരള PSC, ഒരു LED വെളിച്ചം, ന്യൂ!');
     expect(write('nalla+veedu ente/keralam “nalla” njn')).toBe('നല്ല+വീട് എന്റെ/കേരളം “നല്ല” ഞാൻ');
     // what is offered for them first is how they are said
     expect(['kg', 'KSRTC', 'LED', 'upi', 'OMG', 'NEW'].map(read)).toEqual(['കെജി', 'കെഎസ്ആർടിസി', 'എൽഇഡി', 'യുപിഐ', 'ഒഎംജി', 'ന്യൂ']);

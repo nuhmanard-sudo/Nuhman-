@@ -211,6 +211,11 @@ pattu പാട്ട്/പട്ട്
 sangeetham സംഗീതം
 cinema സിനിമ
 katha കഥ
+evde എവിടെ
+aa ആ
+ee ഈ
+nine നിന്നെ
+manju മഞ്ഞ്
 kavitha കവിത
 video വീഡിയോ
 photo ഫോട്ടോ

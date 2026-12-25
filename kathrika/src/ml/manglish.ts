@@ -422,16 +422,27 @@ const GOES_ON = /^(?:[\p{Script=Latin}\p{M}\p{N}@_]|\+(?![a-z])|['’][a-z])/iu;
 const IN_NAME = /(?:(?:@|www\.|https?:)\S*|[_\p{Script=Latin}])$/iu;
 /** Short forms that have a vowel. */
 const SHORT = /^(?:mob|tel|nos|etc|govt|dept|approx)$/;
+/** Short forms in capitals that spell a word as well (IT: ഇത്). In a title in capitals only this list tells them from one. */
+const FORMS = /^(?:A[DIRV]|AMC|ANC|ASI|CA|CID|DA|ED|ENT|ESI|EV|FIR|ICC|IIT|INC|IS[IO]|IT[CI]?|IV|MES|NIT|O[PT]|TA|UP|VAT)$/;
+/**
+ * Whether a word in capitals is `read` letter by letter. One of two or three letters mostly is (LED, 10 AM). But where the next word is in capitals too, it is part of a whole title in them,
+ * and an ordinary word (ORU NALLA DIVASAM) like the longer ones; and some are said as a word wherever they stand (NEW).
+ */
+function inLetters(w: string, after: string, read: (w: string) => string | undefined): boolean {
+  const letters = spelt(w);
+  return FORMS.test(w) || read(w) === letters || (w.length < 4 && !/^\s[A-Z]{2}/.test(after) && (LOANS.get(w.toLowerCase()) ?? letters) === letters);
+}
 
 /**
  * Whether a word stays in English letters while Malayalam is being typed, by itself and by what is in front of it and behind it. Names and addresses do, and short forms:
- * they have no vowel, which every Malayalam word has (kg, Rs, Dr), or they are written in capitals (LED, MBA, SSLC, 10 AM). Longer words in capitals are short forms only when
- * they are `read` letter by letter: so somebody can type a whole title in capitals.
+ * they have no vowel, which every Malayalam word has (kg, Rs, Dr), or they are written in capitals (LED, MBA, SSLC, 10 AM).
  */
 export function staysEnglish(w: string, before: string, after: string, read: (w: string) => string | undefined): boolean {
   const low = w.toLowerCase(), n = w.length;
   return !/^[a-z]+$/.test(low) || GOES_ON.test(after) || IN_NAME.test(before) || SHORT.test(low)
-    || (NO_VOWEL.test(low) && !LOANS.has(low)) || (n > 1 && w === w.toUpperCase() && (n < 4 || read(w) === spelt(w)))
+    || (NO_VOWEL.test(low) && !LOANS.has(low)) || (n > 1 && w === w.toUpperCase() && inLetters(w, after, read))
+    // initials with blanks between them (A R Rahman, Q & A): a vowel is a word of its own only in front of one (E lokam)
+    || (n < 2 && w < 'a' && (!/^\s+[A-Za-z]{2}/.test(after) || /(?:^|[^A-Za-z])[A-Z]\s$/.test(before)))
     // marks, initials and numbers (A+, A. R. Rahman, M.A, A/C, No. 1, 10A), blood groups (O+ve), the hour (10 am), what somebody has studied (B.Tech)
     || ((n < 2 || w === 'No') && /^[+.:/&-]/.test(after)) || (n < 2 && /(?:\d|[a-z][./&])$/i.test(before)) || (low === 've' && /(?:^|[^a-z])(?:ab?|b|o)[+-]$/i.test(before))
     || (low === 'am' && /\d\s?$/.test(before)) || (/^(?:tech|com|ed|phil|pharm)$/.test(low) && /(?:^|[^a-z])[bdm]\.$/i.test(before));
