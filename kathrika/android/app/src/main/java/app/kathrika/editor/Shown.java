@@ -60,9 +60,10 @@ final class Shown {
 
     /** Such a photo as a JPEG file, or null for everything that the page can show by itself, and for what is no photo. Android 8 cannot read them either. */
     static Uri jpeg(Context context, Uri photo) throws IOException {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null;
         ContentResolver phone = context.getContentResolver();
         String type = phone.getType(photo);
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !strange(type) && !unsaid(type)) return null;
+        if (!strange(type) && !unsaid(type)) return null;
         Bitmap picture;
         try {
             picture = picture(phone, photo, MOST);
