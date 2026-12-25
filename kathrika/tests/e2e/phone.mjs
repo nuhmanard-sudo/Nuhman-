@@ -281,8 +281,12 @@ FLOWS.camera = async () => {
   // the phone closes the app while somebody is filming, once the recording is long enough to go into a file. A browser that forgets everything at its end makes no such files
   const before = u.errors; await u.ctx.close(); rmSync(c.at('camera-data'), { recursive: true, force: true }); u = await phone('camera', 'Pixel 7', 'en', c.at('camera-data')); ({ page } = u);
   await u.home(); const films = () => u.S(async () => [...(await import('/src/engine/media/assets.ts')).assets.value.values()].filter((a) => a.kind === 'video').map((a) => ({ id: a.id, name: a.name, dur: a.dur }))), had = (await films()).map((a) => a.id);
-  await page.evaluate(async () => { (await import('/src/engine/export/filmFile.ts')).rules.from = 1000; });
-  await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])'); await page.locator('.cam-go').click(); await u.wait(4600);
+  await page.evaluate(async () => {
+    (await import('/src/engine/export/filmFile.ts')).rules.from = 1000;
+    const Real = MediaRecorder; window.pieces = 0; window.MediaRecorder = class extends Real { constructor(...x) { super(...x); this.addEventListener('dataavailable', (e) => { if (e.data.size) window.pieces++; }); } };
+  });
+  await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])'); await page.locator('.cam-go').click();
+  await page.waitForFunction(() => window.pieces > 3, null, { timeout: 40000 }); await u.wait(400); // one a second, on a busy machine later
   await page.reload(); await page.waitForSelector('.hero'); const word = await u.until((S) => S.toast.value && String(S.toast.value.text ?? S.toast.value.key ?? S.toast.value), undefined, 20000);
   await u.wait(300); const back = (await films()).filter((a) => !had.includes(a.id)), left = () => u.S(async () => (await (await import('/src/lib/db.ts')).db.keys('kv')).filter((k) => k.startsWith('take:')).length);
   check(back.length === 1 && back[0].dur > 1.8 && back[0].dur < 6 && /closed while you were filming|cam_back/.test(word) && await left() === 0, 'a recording over which the phone closes the app is in the library after the next start', JSON.stringify([back, word, await left()]));
