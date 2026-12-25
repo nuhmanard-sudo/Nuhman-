@@ -39,7 +39,7 @@ const MAX = IOS ? 4 : 6;
 const LEAD = 1.4;
 /** A clip that comes next runs this long before it is seen, so that it is in full motion at the cut. */
 const RUN = 0.25; // rather a picture ahead than one behind: what comes before the cut may be another scene
-type VF = HTMLVideoElement & { requestVideoFrameCallback?(f: (now: number, meta: { mediaTime: number }) => void): number };
+type VF = HTMLVideoElement & { requestVideoFrameCallback?(f: (now: number, meta: { mediaTime: number }) => void): number; cancelVideoFrameCallback(n: number): void };
 
 let host: HTMLElement | null = null;
 /** Some phones only decode videos that are part of the page. */
@@ -214,15 +214,16 @@ export class LiveFrames {
     el.setAttribute('playsinline', ''); el.setAttribute('muted', '');
     el.style.cssText = 'width:2px;height:2px;position:absolute';
     const s: Slot = { el, asset: '', item: '', ver: 0, seeking: false, next: null, fresh: true, used: 0, broken: false };
+    let call = 0;
     const news = () => { s.ver++; if (el.paused) this.redraw(); };
     const loop = (_: number, meta?: { mediaTime: number }) => {
       const at = meta?.mediaTime, last = s.at;
       if (at !== last) { s.after = at !== undefined && last !== undefined && at > last && at < last + 8 / (assetOf(s.asset)?.fps ?? 30); s.at = at; }
       if (s.asked && !el.paused) { const d = (performance.now() - s.asked) / 1000; s.asked = 0; if (d < 0.6) this.lag += (clamp(d, 0.02, 0.3) - this.lag) * 0.3; }
       news();
-      el.requestVideoFrameCallback!(loop);
+      call = el.requestVideoFrameCallback!(loop);
     };
-    if (el.requestVideoFrameCallback) el.requestVideoFrameCallback(loop); else el.addEventListener('timeupdate', news);
+    if (el.requestVideoFrameCallback) call = el.requestVideoFrameCallback(loop); else el.addEventListener('timeupdate', news);
     el.addEventListener('seeked', () => {
       s.seeking = false;
       if (s.next != null) { const n = s.next; s.next = null; if (Math.abs(n - el.currentTime) > 0.012) return this.seek(s, n); }
@@ -231,7 +232,13 @@ export class LiveFrames {
       // Safari hands out the new picture a moment after it says the seek is done
       setTimeout(news, 60);
     });
-    el.addEventListener('loadeddata', () => { if (s.next != null) { const n = s.next; s.next = null; this.seek(s, n); } else this.redraw(); });
+    // a phone that has ended the process that plays loads its videos once more by itself. No word comes any more about a jump that was under way, the picture
+    // that was drawn is gone although the video stands where it stood, and whoever waits for the next one may have been forgotten
+    for (const k of ['emptied', 'loadstart']) el.addEventListener(k, () => { s.seeking = false; });
+    el.addEventListener('loadeddata', () => {
+      if (el.requestVideoFrameCallback) { el.cancelVideoFrameCallback(call); call = el.requestVideoFrameCallback(loop); }
+      if (s.next != null) { const n = s.next; s.next = null; this.seek(s, n); } else { s.ver++; this.redraw(); setTimeout(news, 60); }
+    });
     el.addEventListener('error', () => { if (el.src) { s.broken = true; s.seeking = false; this.redraw(); } });
     shelf().append(el);
     this.slots.push(s);
