@@ -130,6 +130,22 @@ describe('what lies under the clips', () => {
   });
 });
 
+describe('what is left out under the clips, or heard twice', () => {
+  it('is the song to somebody who teaches English as well, and says the same few words again and again', async () => {
+    sound.set('talk', sounding(10, SAID, [1, 8.8])); sound.set('mine', sounding(10, SUNG, ...ALL));
+    const l = writer({ said: 1.7 }), few = { ...l, hear: async (wav: Float32Array, en: boolean) => (await l.hear(wav, en)).map((w, k) => (/said/.test(w.text) ? { ...w, text: `said${k % 5}` } : w)) };
+    expect((await film({}, [['mine']], (p) => p, few, true)).words).toEqual(['said']);
+  });
+  it('is a clip that lies over itself, as for words behind somebody: written down once, but all that it alone says stays', async () => {
+    sound.set('talk', sounding(10, SAID, ...TALK));
+    const one = await film({}), two = await film({}, [], (p) => O.addLayer(p, newMedia('talk', 7, { start: 2, in: 2 }))), late = await film({}, [], (p) => O.addLayer(p, newMedia('talk', 7, { start: 3, in: 2 })));
+    expect(two.cues).toEqual(one.cues); expect(late.cues.length).toBeGreaterThan(one.cues.length);
+    // where a photo was put into the lower one, the words are the copy's alone
+    const gap = await film({}, [], (p) => { const a = O.split(O.addLayer({ ...p, link: false }, newMedia('talk', 10)), 'c', 6)!, b = O.split(a.p, a.right, 8)!; return O.replaceAsset(b.p, a.right, 'photo'); });
+    expect(gap.cues.some((c) => c.start > 6 && c.start < 8)).toBe(true);
+  });
+});
+
 describe('two who talk at once', () => {
   it('lose nothing of what they say', async () => {
     sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('recorded', sounding(10, SUNG, ...ALL));

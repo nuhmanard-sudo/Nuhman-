@@ -20,6 +20,9 @@ export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filte
 /** A sound from the phone that was laid under the film and may be a song. Not one that the app's own recorder has made, which goes by such a name, nor one that was taken out of a clip. */
 const laid = (i: Speaker, p: Project) => i.kind === 'audio' && !i.sub && !/^(Voice|ശബ്ദം) \d+$/.test(assetOf(i.asset)?.name ?? '') && ![...p.main, ...p.layers].some((m) => m.kind === 'media' && m.asset === i.asset);
 
+/** When in the film a moment of a recording is heard. */
+const heardAt = (i: Speaker, s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) < s) a = m; else b = m; } return i.start + (a + b) / 2; };
+
 /**
  * The sides to listen to: both as one, or the louder one alone where they take each other away. That is one voice whose two sides were recorded the wrong
  * way round to each other: as one it would be silence, although the film plays it.
@@ -49,7 +52,10 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     if (stop.aborted) throw new Cancelled();
     if (!pcm) continue;
     // the louder side of every moment: somebody whose microphone is on the right side alone is talking too. A recording may go on after the film, where nobody hears it
-    jobs.push({ i, pcm, ps: pieces(loudest(pcm.ch, pcm.sr, i.in, srcTime(i, film - i.start), STEP), STEP) });
+    // the same sound at the same moment, as when a clip lies over itself for words behind somebody, is one voice and written down once
+    const again = (s: number) => jobs.some((j) => j.i.asset === i.asset && s >= j.i.in - STEP && s <= srcTime(j.i, j.i.dur) + STEP && Math.abs(heardAt(j.i, s) - heardAt(i, s)) < 0.2);
+    const whole = ([a, b]: [number, number]) => { for (let s = a; s < b; s += 0.25) if (!again(i.in + s)) return false; return again(i.in + b); };
+    jobs.push({ i, pcm, ps: pieces(loudest(pcm.ch, pcm.sr, i.in, srcTime(i, film - i.start), STEP), STEP).filter((q) => !whole(q)) });
   }
   const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), said: Word[][] = [];
   /** When somebody is sure to talk, and the few words that may have been made of a noise. */
@@ -57,7 +63,7 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
   let all = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0, lines = 0;
   for (const { i, pcm, ps } of jobs) {
     // when in the film a moment of the recording is heard
-    const at = (s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) - i.in < s) a = m; else b = m; } return i.start + (a + b) / 2; };
+    const at = (s: number) => heardAt(i, i.in + s);
     if (laid(i, p)) {
       // how much of it is heard while somebody talks. Whoever is turned down below it then does not count: there it is the voice, and the clips are what lies under
       // it. Not so where it goes down by itself when somebody talks
@@ -78,7 +84,7 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
       words.push(...got);
       // A noise gives a word or two, or the same one again and again. Malayalam says in one word what takes English two or three, so a slow speaker needs
       // only one in two seconds; and asked for English, the small model makes whole sentences of a noise, but not many
-      if (n < 3) odd.push({ i, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a)) talk.push({ i, from: at(a), to: at(b) });
+      if (n < 3) odd.push({ i, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a) || (n > 4 && got.length >= 1.5 * (b - a))) talk.push({ i, from: at(a), to: at(b) });
       done += b - a;
       on(done / all, lines + linesOf(words).length);
     }
