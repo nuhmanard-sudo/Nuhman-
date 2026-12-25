@@ -24,7 +24,7 @@ mkdirSync(out, { recursive: true });
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 180000 }), sh = (c) => adb('shell', c).trim();
 
 /* ---- the page inside the app, through the web view's own debugging door */
-let ws, last = 0, shots = 0;
+let ws, last = 0, shots = 0, frozen = false;
 const waits = new Map(), errors = [];
 const send = (method, params = {}) => new Promise((ok, no) => { if (ws.readyState !== WebSocket.OPEN) return no(new Error('the page is gone')); const id = ++last; waits.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
 const connect = (url) => new Promise((ok, no) => {
@@ -127,7 +127,11 @@ const films = () => sh('content query --uri content://media/external/video/media
 
 const u = {
   run, until,
-  async shot(name) { writeFileSync(join(out, `${String(++shots).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 })); },
+  async shot(name) {
+    const look = () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28, timeout: 60000, killSignal: 'SIGKILL' });
+    let png; try { png = look(); } catch { try { png = look(); } catch (e) { frozen = e.code === 'ETIMEDOUT'; throw e; } }
+    writeFileSync(join(out, `${String(++shots).padStart(2, '0')}-${name}.png`), png);
+  },
   async tap(sel, text) {
     const look = () => run(FIND, sel, text ?? '', true);
     let at = null;
@@ -292,8 +296,8 @@ const u = {
   /** This phone remembers when and why it closed the app. */
   closings: true,
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
-  /** Whether the phone itself does not answer any more. */
-  gone() { try { return execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } },
+  /** Whether the phone itself does not answer any more. One whose screen stands still says that it is there, but gives no picture of it: the test once waited for one until GitHub ended it. */
+  gone() { try { return frozen || execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } },
   films: true,
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong, and how the page or the app came to its end if it did. */
   why() { const l = ended(3); return (l && `     how it ended last:\n${l}\n`) + sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
@@ -307,7 +311,7 @@ function ended(n) {
 async function stored() {
   try {
     const file = join(out, 'stored.db'), { DatabaseSync } = await import('node:sqlite');
-    writeFileSync(file, execFileSync('adb', ['exec-out', 'run-as', APP, 'cat', 'app_webview/Default/WebStorage/QuotaManager'], { maxBuffer: 1 << 26 }));
+    writeFileSync(file, execFileSync('adb', ['exec-out', 'run-as', APP, 'cat', 'app_webview/Default/WebStorage/QuotaManager'], { maxBuffer: 1 << 26, timeout: 60000 }));
     const db = new DatabaseSync(file, { readOnly: true }), [{ value }] = db.prepare("select value from meta where key = 'version'").all();
     return { version: value, pages: db.prepare('select storage_key, name, persistent from buckets').all().map((b) => `${b.storage_key} ${b.name}, ${b.persistent ? 'to be kept' : 'may be cleared'}`) };
   } catch (e) { return `cannot be read: ${String(e.message).slice(0, 200)}, there is ${sh(`run-as ${APP} find app_webview -name 'QuotaManager*' 2>&1 || true`).slice(0, 300)}`; }
@@ -436,7 +440,7 @@ try {
   if (process.env.FULL === '1' || sh('getprop ro.boot.qemu') === '1' || /^emulator-/.test(adb('get-serialno').trim())) await full().finally(tidy);
   else console.log('     (a real phone is not filled to the brim, so whether the projects stay then was not tried. FULL=1 does it all the same)');
 } catch (e) {
-  if (u.gone()) { check(false, 'the phone stays on', 'it went away in the middle of the test'); process.exit(1); } // nothing more can be asked
+  if (u.gone()) { check(false, 'the phone stays on', frozen ? 'its screen stands still' : 'it went away in the middle of the test'); process.exit(frozen ? 3 : 1); } // nothing more can be asked
   check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());
   // the pictures are not always at hand, so the page says in words what it shows
   console.log('     on the screen:', JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200))));

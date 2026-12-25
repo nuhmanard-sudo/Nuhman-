@@ -31,7 +31,7 @@ for (const apk of apks) {
     let says = '';
     for (let i = 0; i < 20 && !OLD.test(says); i++) { await sleep(2000); says = words(); }
     const lives = sh(`pidof ${APP} || true`), why = sh(`logcat -d -T '${from}' 2> /dev/null | grep -A 14 'FATAL EXCEPTION' | cut -c1-240 || true`), fell = why.includes(APP) ? why : '';
-    writeFileSync(join(out, `${name}-${time === 'and once more' ? 2 : 1}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }));
+    writeFileSync(join(out, `${name}-${time === 'and once more' ? 2 : 1}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28, timeout: 60000, killSignal: 'SIGKILL' }));
     check(lives && !fell, `${name}, ${time}: the app stays open`, fell || says.slice(0, 200));
     const right = OLD.test(says);
     check(right, 'and says what the phone needs for it', says.slice(0, 300) || 'nothing is on the screen');

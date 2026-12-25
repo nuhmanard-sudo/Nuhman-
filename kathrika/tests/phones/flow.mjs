@@ -273,6 +273,7 @@ export async function use(u) {
       check(false, what, e.message.slice(0, 300));
       if (u.gone?.()) throw e;
       await Promise.resolve(u.shot('stuck')).catch(() => {});
+      if (u.gone?.()) throw e; // it stands still as a whole
       if (u.why) console.log(u.why());
       if (/page is gone|cannot be reached/.test(e.message)) await u.restart().catch((x) => console.log('     and it does not start again:', x.message)); else await seen('on the screen'); // the rest can be tried all the same
     }

@@ -228,7 +228,7 @@ jobs:
     name: Use the ${{ matrix.what }} on a simulated phone
     needs: android
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # about 25 minutes, and twice that with a second phone when the first one's own program falls over
+    timeout-minutes: 110 # about 35 minutes, and twice that with a second phone when the first one's own program falls over
     strategy:
       # one app failing says nothing about the other
       fail-fast: false
@@ -288,12 +288,13 @@ jobs:
           # ones only so. No simulated phone has such a chip, and this way all of it but the chip is tried in a real web view
           side=; if [ "${{ matrix.apk }}" = Kathrika-store-ads-trial.apk ]; then side=1; fi
           try() { ADS=$ads VOICE=1 ACCURATE=$accurate PACE=$accurate SIDE=$side node tests/phones/android.mjs "app/${{ matrix.apk }}" phone app/gallery.apk; }
-          if try; then exit 0; fi
+          try && exit 0; how=$?
           # A check that fails is the app's or the test's, and stays failed. But GitHub's simulated phone also falls over by itself now and then, in the
-          # middle of heavy drawing ("bad color buffer handle", and its program is gone). Then, and only then, the whole test is run once more, on a
-          # phone as it comes from the factory. What the first one left is kept beside it
+          # middle of heavy drawing ("bad color buffer handle", and its program is gone), or its screen stands still for good, and not even a picture of it
+          # can be had (3). Then, and only then, the whole test is run once more, on a phone as it comes from the factory. What the first one left is kept beside it
+          if [ $how = 3 ]; then pkill -9 qemu || true; sleep 5; fi
           if pgrep qemu > /dev/null; then exit 1; fi
-          echo "::warning::The simulated phone's own program fell over in the middle of the test. The whole test is run once more on a fresh one."
+          echo "::warning::The simulated phone's own program fell over or stood still in the middle of the test. The whole test is run once more on a fresh one."
           tail -n 5 phone/emulator.txt | cut -c1-300 || true
           mkdir -p phone/first
           find phone -maxdepth 1 -type f -exec mv {} phone/first/ \;
