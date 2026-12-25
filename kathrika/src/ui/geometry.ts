@@ -73,14 +73,14 @@ export function fitTo(p: Project, i: MediaItem, fit: MediaItem['fit']): MediaIte
   return a && Math.abs((i.frame![1] * p.h) / most(p, i, a) - 1) < 1e-3 ? { ...n, frame: windowOf(p, a, most(p, n, a)) } : n;
 }
 /** The parts of ready-made titles, each with the middle of its title and how far that reaches to the left, right, top and bottom of it. A title is built on a square; one whose parts were pulled apart further than that has none. */
-function middles(p: Project): Map<Id, number[]> {
+function middles(p: Project, reach: boolean): Map<Id, number[]> {
   const all = new Map<Id, number[]>(), s = Math.min(p.w, p.h);
   for (const g of new Set(p.layers.flatMap((l) => (l.title && l.group) || []))) {
     const l = p.layers.filter((i) => i.group === g && i.title), f = l.flatMap((i) => ('tf' in i ? [i.tf] : [])), x = f.map((v) => v.x), y = f.map((v) => v.y);
     const [a, b, c, d] = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
     if ((b - a) * p.w > s || (d - c) * p.h > s) continue;
     const mx = (a + b) / 2, my = (c + d) / 2, r = [mx - a, b - mx, my - c, d - my];
-    for (const i of l) {
+    if (reach) for (const i of l) {
       const q = boxOf(p, i, i.start + i.dur / 2), t = q && (q.rot * Math.PI) / 180;
       if (!q || t === null) continue;
       const w = (Math.abs(q.w * Math.cos(t)) + Math.abs(q.h * Math.sin(t))) / 2 / p.w, h = (Math.abs(q.w * Math.sin(t)) + Math.abs(q.h * Math.cos(t))) / 2 / p.h, x = q.cx / p.w - 0.5 - mx, y = q.cy / p.h - 0.5 - my;
@@ -94,7 +94,8 @@ function middles(p: Project): Map<Id, number[]> {
  *  windows of a design lie side by side and are meant as shares of the canvas. `was` is the project before, if more than its canvas has changed. */
 export function onCanvas(p: Project, w: number, h: number, was = p): Project {
   if (was === p && p.w === w && p.h === h) return p;
-  const q = setCanvas(p, w, h), mid = middles(was), s = Math.min(w, h) / Math.min(was.w, was.h), kx = (s * was.w) / w, ky = (s * was.h) / h;
+  // while a photo is cropped its canvas changes with every step of the finger: a title that made room at each of them would not come back
+  const q = setCanvas(p, w, h), mid = middles(was, was === p), s = Math.min(w, h) / Math.min(was.w, was.h), kx = (s * was.w) / w, ky = (s * was.h) / h;
   // a title that was in the picture stays there with all of its words; what stuck out of it goes on doing so
   const stay = (v: number, a: number, b: number, k: number) => { const lo = a * k - 0.5 - Math.max(0, a - v - 0.5) * k, hi = 0.5 - b * k + Math.max(0, v + b - 0.5) * k; return lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi); };
   const inStep = <T extends LayerItem>(i: T, [x, y, l, r, o, u]: readonly number[]): T => {

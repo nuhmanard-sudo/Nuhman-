@@ -8,11 +8,11 @@ import { addAudio, addLayer, all, combine, compIdOf, find, hasKeys, insertMain, 
 import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
 import { boxOf, cutTo, onCanvas, SHAPES } from '@/ui/geometry';
-import { Opacity, PlacePanel } from '@/ui/panels/clip';
+import { Opacity, PlacePanel, turnTo } from '@/ui/panels/clip';
 import { add, redrawn } from '@/ui/panels/draw';
 import { shapeFor, wordsFor } from '@/ui/panels/mask';
 import { asTemplate, templateOf } from '@/ui/projects';
-import { chooseMany, chooseNone, project, sel, undo } from '@/ui/state';
+import { chooseMany, chooseNone, edit, project, sel, undo } from '@/ui/state';
 import { fillTemplate } from '@/ui/templates';
 
 /** Where the line stands: there is no player here. `ruler` measures words, where a test needs their size. */
@@ -192,17 +192,18 @@ describe('the parts of a title', () => {
     const low = { ...p, layers: p.layers.map((l) => ('tf' in l ? { ...l, tf: { ...l.tf, y: l.tf.y + 0.44 } } : l)) };
     for (const i of parts(onCanvas(low, 1920, 1080))) expect(i.tf.y).toBeLessThanOrEqual(0.5);
   });
+  /** How far a title reaches to the left, right, top and bottom, in shares of the canvas from its middle. */
+  const reach = (p: Project) => {
+    const b = parts(p).map((i) => boxOf(p, i, i.start + i.dur / 2)!), side = (f: (x: (typeof b)[number], w: number, h: number) => number) => b.map((x) => { const a = (x.rot * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)); return f(x, (x.w * c + x.h * s) / 2, (x.w * s + x.h * c) / 2); });
+    return [Math.min(...side((x, w) => x.cx - w)) / p.w - 0.5, Math.max(...side((x, w) => x.cx + w)) / p.w - 0.5, Math.min(...side((x, _, h) => x.cy - h)) / p.h - 0.5, Math.max(...side((x, _, h) => x.cy + h)) / p.h - 0.5];
+  };
+  const shift = (p: Project, x: number, y: number): Project => ({ ...p, layers: p.layers.map((i) => ('tf' in i ? { ...i, tf: { ...i.tf, x: i.tf.x + x, y: i.tf.y + y } } : i)) });
   it('stay in the picture with all of their words, wherever they were put before', () => {
-    /** How far a title reaches to the left, right, top and bottom, in shares of the canvas from its middle. */
-    const reach = (p: Project) => {
-      const b = parts(p).map((i) => boxOf(p, i, i.start + i.dur / 2)!), side = (f: (x: (typeof b)[number], w: number, h: number) => number) => b.map((x) => { const a = (x.rot * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)); return f(x, (x.w * c + x.h * s) / 2, (x.w * s + x.h * c) / 2); });
-      return [Math.min(...side((x, w) => x.cx - w)) / p.w - 0.5, Math.max(...side((x, w) => x.cx + w)) / p.w - 0.5, Math.min(...side((x, _, h) => x.cy - h)) / p.h - 0.5, Math.max(...side((x, _, h) => x.cy + h)) / p.h - 0.5];
-    };
     const wide = new Set<string>();
     for (const d of TITLES) for (const [w, h, W, H] of [[1920, 1080, 1080, 1920], [1920, 1080, 1080, 1080], [1080, 1920, 1920, 1080]]) {
       line.ruler = false; const p = titled(d.id, film({}, w, h)); line.ruler = true; const [l, r, o, u] = reach(p);
       for (const [x, y] of [[-0.48 - l, 0], [0.48 - r, 0], [-0.48 - l, 0.48 - u], [0.48 - r, -0.48 - o]]) {
-        const moved = { ...p, layers: p.layers.map((i) => ('tf' in i ? { ...i, tf: { ...i.tf, x: i.tf.x + x, y: i.tf.y + y } } : i)) }, was = reach(moved), q = onCanvas(moved, W, H), a = reach(q), what = `${d.id} ${w}x${h} to ${W}x${H}, ${a.map((v) => v.toFixed(2))}`;
+        const moved = shift(p, x, y), was = reach(moved), q = onCanvas(moved, W, H), a = reach(q), what = `${d.id} ${w}x${h} to ${W}x${H}, ${a.map((v) => v.toFixed(2))}`;
         expect(same(built(q), built(p)), what).toBe(true);
         // the paper of one sticks out by a hair where it belongs, and goes on doing so; one that is larger than the picture sticks out on both sides alike
         for (const [n, m, k] of [[0, 1, (Math.min(W, H) * w) / W], [2, 3, (Math.min(W, H) * h) / H]]) {
@@ -212,6 +213,21 @@ describe('the parts of a title', () => {
       }
     }
     expect([...wide]).toEqual([]);
+  });
+  it('come back to their corner when shapes are tried one after the other, and when a cropped photo is opened again', () => {
+    const at = (p: Project) => parts(p).flatMap((i) => [i.tf.x, i.tf.y]), corner = (id: string, on: Project) => { line.ruler = false; const p = titled(id, on); line.ruler = true; const [l, , , u] = reach(p); return shift(p, -0.46 - l, 0.46 - u); }, now = () => project.peek()!;
+    let moved = 0;
+    for (const d of TITLES) {
+      const p = corner(d.id, film({}, 1920, 1080)), back = () => { turnTo(1920, 1080); expect(same(at(now()), at(p)), d.id).toBe(true); };
+      project.value = p; turnTo(1080, 1920); turnTo(1080, 1080); if (!same(at(onCanvas(now(), 1920, 1080)), at(p))) moved++; back();
+      turnTo(1080, 1920); turnTo(1080, 1080); undo(); expect(now().h).toBe(1920); back();
+      // something else that was done meanwhile stays
+      turnTo(1080, 1920); edit((q) => ({ ...q, bg: { t: 'color', c: '#123456' } })); turnTo(1080, 1080); expect(now()).toMatchObject({ w: 1080, h: 1080, bg: { c: '#123456' } });
+      let q = corner(d.id, { ...film({}, 1600, 1200), photo: true }); const first = at(q);
+      for (const w of [0.8, 0.6, 0.4, 0.6, 0.8, 1]) q = onCanvas(patch<MediaItem>(q, 'c', (i) => ({ ...i, crop: { x: 0, y: 0, w, h: 1, turn: 0 } })), 1600 * w, 1200, q);
+      at(q).forEach((v, n) => expect(Math.abs(v - first[n]), d.id).toBeLessThan(0.011));
+    }
+    expect(moved).toBeGreaterThan(20); // they do have to make room
   });
   it('are shares of the canvas once somebody has pulled them far apart', () => {
     const p = titled('big-two'), [a, b] = parts(p), far = { ...p, layers: p.layers.map((l) => (l.id === a.id ? { ...a, tf: { ...a.tf, y: -0.42 } } : l.id === b.id ? { ...b, tf: { ...b.tf, y: 0.42 } } : l)) };

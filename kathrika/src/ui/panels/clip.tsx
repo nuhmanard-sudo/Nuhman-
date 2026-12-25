@@ -380,6 +380,9 @@ export const setBg = (b: Background | undefined, tag = '') => {
   // for the whole video: no clip keeps a background of its own
   else if (b) edit((q) => ({ ...q, bg: b, main: q.main.some((m) => m.bg) ? q.main.map((m) => (m.bg ? { ...m, bg: undefined } : m)) : q.main }), tag);
 };
+const began = new WeakMap<Project, Project>();
+/** Shapes are tried one after the other. Each begins with the film as it was before the first one, or a title that had to make room would not come back to its corner. */
+export const turnTo = (w: number, h: number) => { const p = project.peek()!, from = began.get(p) ?? p; edit(onCanvas(from, w, h)); began.set(project.peek()!, from); };
 export function CanvasPanel() {
   const p = project.value!, tab = useSignal<'ratio' | 'bg'>(panel.value?.tab === 'bg' ? 'bg' : 'ratio'), clip = p.main.find((m) => m.id === (sel.value ?? clipAtHead())), first = useRef(true);
   if (first.current) { first.current = false; bgOwn.value = !!clip?.bg || (bgOwn.peek() && panel.peek()?.tab === 'bg' && !!clip) || (tab.peek() === 'bg' && sel.peek() === clip?.id && p.main.length > 1); }
@@ -390,7 +393,7 @@ export function CanvasPanel() {
     if (!w || !h) return;
     if (Math.max(w, h) < 100) { const k = 1080 / Math.min(w, h); w *= k; h *= k; } // a ratio such as 5:7
     const k = Math.min(1, 4096 / Math.max(w, h)), even = (n: number) => Math.max(64, Math.round((n * k) / 2) * 2);
-    edit((q) => onCanvas(q, even(w), even(h)));
+    turnTo(even(w), even(h));
   };
   const shape = src && shapeFor(src, true);
   const c0 = bg.t === 'color' ? bg.c : bg.t === 'pattern' ? bg.c[0] : '#1f3a36', c1 = bg.t === 'pattern' ? bg.c[1] : '#f3ece0';
@@ -398,8 +401,8 @@ export function CanvasPanel() {
     <Sheet title={t('canvas')} tabs={<Seg opts={[['ratio', t('ratio')], ['bg', t('background')]]} value={tab.value} onPick={(v) => { tab.value = v; }} />}>
       {tab.value === 'ratio' ? (
         <Strip class="ratios">
-          {shape && <button type="button" class={!RATIOS.some((r) => r.id === ratioOf(p)) && Math.abs(shape.w / shape.h - p.w / p.h) < 0.01 ? 'on' : ''} onClick={() => edit((q) => onCanvas(q, shape.w, shape.h))}><span class="rb"><Icon n="video" s={26} /></span><b>{t('original')}</b><small>{shape.w}×{shape.h}</small></button>}
-          {RATIOS.map((r) => { const k = 40 / Math.max(r.w, r.h); return <button type="button" key={r.id} class={ratioOf(p) === r.id ? 'on' : ''} onClick={() => edit((q) => onCanvas(q, r.w, r.h))}><span class="rb"><i style={{ width: r.w * k, height: r.h * k }} /></span><b>{r.id}</b><small>{r.hint}</small></button>; })}
+          {shape && <button type="button" class={!RATIOS.some((r) => r.id === ratioOf(p)) && Math.abs(shape.w / shape.h - p.w / p.h) < 0.01 ? 'on' : ''} onClick={() => turnTo(shape.w, shape.h)}><span class="rb"><Icon n="video" s={26} /></span><b>{t('original')}</b><small>{shape.w}×{shape.h}</small></button>}
+          {RATIOS.map((r) => { const k = 40 / Math.max(r.w, r.h); return <button type="button" key={r.id} class={ratioOf(p) === r.id ? 'on' : ''} onClick={() => turnTo(r.w, r.h)}><span class="rb"><i style={{ width: r.w * k, height: r.h * k }} /></span><b>{r.id}</b><small>{r.hint}</small></button>; })}
           <button type="button" onClick={() => void own()}><span class="rb"><Icon n="edit" s={24} /></span><b>{t('cv_custom')}</b><small>{p.w}×{p.h}</small></button>
         </Strip>
       ) : (
