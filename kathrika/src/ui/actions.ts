@@ -41,7 +41,7 @@ export function importAll(files: File[]): Promise<Asset[]> {
         try { out.push(await importFile(files[i])); }
         catch (e) {
           bad = e instanceof NoRoom ? t(ofRoom('no_space')) : `${files[i].name}: ${t(`err_${e instanceof ImportError ? e.code : 'unreadable'}`)}`;
-          console.warn('a file was not taken in:', files[i].type || 'of no kind', files[i].size, e); // for "Report a problem". Its name is nobody's business
+          console.warn('a file was not taken in:', files[i].type || 'of no kind', `${Math.ceil(files[i].size / 1e6)} MB`, e); // for "Report a problem": many of a kind take one line there. Its name is nobody's business
         }
       }
       if (over) return out.forEach((a) => void deleteAsset(a.id));
