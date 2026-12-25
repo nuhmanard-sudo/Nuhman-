@@ -4,7 +4,7 @@ import {
   type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, filmOnly, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, filmOnly, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, patchAll, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
@@ -434,7 +434,9 @@ export function setCaptions(cues: Cue[], keep = false) {
     ? { style: structuredClone(old.style), tf: { ...old.tf }, anim: old.anim, karaoke: old.karaoke, blend: old.blend }
     : { style: { ...structuredClone(TEXT0), size: 6.4 }, tf: { x: 0, y: 0.3, scale: 1, rot: 0, opacity: 1 } };
   const q = cues.reduce((q, c) => addLayer(q, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { ...structuredClone(look), id: uid('t'), cap: true })), keep ? p : withoutCaptions(p)), all = captionsOf(q);
-  edit(keep ? all.reduce((r, c, k) => { const till = all[k + 1]?.start ?? Infinity; return c.start + c.dur > till ? patch<TextItem>(r, c.id, (x) => ({ ...x, dur: Math.max(0.3, till - x.start) })) : r; }, q) : q);
+  // each line makes way for the next, all at once: in a film of an hour there are thousands
+  const dur = new Map(all.flatMap((c, k) => { const n = all[k + 1]; return keep && n && c.start + c.dur > n.start ? [[c.id, Math.max(0.3, n.start - c.start)] as const] : []; }));
+  edit(dur.size ? patchAll(q, [...dur.keys()], (x) => ({ ...x, dur: dur.get(x.id)! })) : q);
   say(`${t('cap_added')}: ${cues.length}`);
 }
 

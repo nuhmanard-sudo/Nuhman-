@@ -71,6 +71,11 @@ describe('going back and forward', () => {
     setCaptions([{ start: 0.6, end: 1.4, text: 'more' }, { start: 2.2, end: 2.8, text: 'end' }], true);
     expect(caps()).toEqual([['mended', 0, 0.6], ['more', 0.6, 1], ['two', 1, 2], ['end', 2.2, 2.8]]);
     undo(); expect(caps()).toEqual([['mended', 0, 1], ['two', 1, 2]]);
+    // the song under an hour of talk: as long as it takes to put in the lines alone, and not a thousand times over
+    const many = (at: number, what: string) => Array.from({ length: 1000 }, (_, k) => ({ start: k * 2.4 + at, end: (k + 1) * 2.4 + at, text: `${what} ${k}` })); let t = performance.now();
+    setCaptions(many(0, 'said')); seal(); const alone = performance.now() - t; t = performance.now();
+    setCaptions(many(1, 'sung'), true); expect(performance.now() - t).toBeLessThan(800 + 20 * alone);
+    expect([caps().length, ...caps().slice(0, 3)]).toEqual([2000, ['said 0', 0, 1], ['sung 0', 1, 2.4], ['said 1', 2.4, 3.4]]);
   });
   it('goes through everything else step by step', () => {
     const a = newText('A', 0, 1), b = newText('B', 1, 1);
