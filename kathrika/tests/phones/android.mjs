@@ -93,13 +93,15 @@ async function patience() {
   // told to wait once and is closed then: Android opens it anew when it is wanted
   const who = l.find((n) => /responding/i.test(n.says))?.says ?? '', shut = /launcher/i.test(who) && patience.told.has(who) && box('close');
   patience.told.add(who); patience.n++;
+  // Of its own core only a phone that is broken says so: three of them went on like that for a whole run, from the first start of the app on, and hardly a step could be taken
+  if (/^process system\b/i.test(who) && ++patience.own >= 8) { check(false, 'the phone works', `it has said ${patience.own} times that its own system does not respond`); process.exit(3); }
   const why = sh("dumpsys activity lastanr 2> /dev/null | grep -E 'Reason|ANR in|Load:' | head -5; dumpsys activity lastanr-traces 2> /dev/null | grep -A 24 -m1 '^\"main\"' || true");
   console.log(`     the phone says: ${l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200)}. It is told to ${shut ? 'close it' : 'wait'}.`);
   if (why && why !== patience.why) console.log(why.replace(/^/gm, '       ').slice(0, 3000)); // it only ever remembers the first one
   patience.why = why;
   touch((shut || wait).x, (shut || wait).y); await sleep(2500);
 }
-patience.told = new Set(); patience.n = 0;
+patience.told = new Set(); patience.n = patience.own = 0;
 /** A phone that was only just switched on, or got a new app, has a lot to do behind the scenes. Its own screens then take so long that it complains about itself. */
 async function calm(ms = 150000) {
   const read = () => { const n = sh('head -1 /proc/stat').split(/\s+/).slice(1, 9).map(Number); return [n[3] + n[4], n.reduce((a, b) => a + b, 0)]; }, t0 = Date.now();
@@ -299,8 +301,12 @@ const u = {
   /** Whether the phone itself does not answer any more. One whose screen stands still says that it is there, but gives no picture of it: the test once waited for one until GitHub ended it. */
   gone() { try { return frozen || execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } },
   films: true,
+  /** How much memory the app and its page take. A phone closes the page that takes too much. */
+  weight() {
+    try { return sh(`ps -A -o RSS,NAME | grep -E '${APP}|sandboxed_process' || true`).split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => l[1]).map(([kb, name]) => `${name.startsWith(APP) ? 'the app' : 'its page'} ${Math.round(kb / 1024)} MB`).join(', '); } catch { return ''; }
+  },
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong, and how the page or the app came to its end if it did. */
-  why() { const l = ended(3); return (l && `     how it ended last:\n${l}\n`) + sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
+  why() { const l = ended(3); return (l && `     how it ended last:\n${l}\n`) + sh("logcat -d -v brief | grep -iE 'ContentUri|ContentResolver|ImageDecoder|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
 };
 /** How the programs of the app came to their end, the last one first, as Android remembers it. What this test closes itself is left out, and helpers that were not needed any more. */
 function ended(n) {

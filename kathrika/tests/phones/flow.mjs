@@ -279,7 +279,8 @@ export async function use(u) {
     }
     const l = await warned();
     if (l.length) console.log(`     ${failed > was ? 'the app noted' : 'made good by the app'}:`, l.slice(-8).join(' | '));
-    console.log(`     (${what}: ${Math.round((Date.now() - t) / 1000)} s)`);
+    const weight = u.weight?.();
+    console.log(`     (${what}: ${Math.round((Date.now() - t) / 1000)} s${weight ? `, ${weight}` : ''})`);
   };
   /** Taps until the next thing is there, as people do, and says so when once was not enough. */
   const open = async (next, sel, text) => {
@@ -389,9 +390,20 @@ export async function use(u) {
     }
     return u.until(there, '.gal .gt img', 20000).catch(() => false);
   };
+  /** Before something is chosen outside the app: what was chosen and said until then is forgotten. */
+  const ready = async () => { await u.run(WATCH); await u.run(LISTEN); await u.run(() => { window.picked = null; }); };
+  /** What was chosen there opens in the editor. If not, the report says what the phone gave to the page, and what the app said about it. */
+  const opened = async (what, more = async () => {}) => {
+    const came = Date.now(), here = await u.until(there, '.ed .it.m', 60000).catch(() => false);
+    if (check(here, what, `${((Date.now() - came) / 1000).toFixed(1)} s`)) { await more(); return true; }
+    await u.shot('not-opened');
+    console.log('     the phone gave:', JSON.stringify(await u.run(PICKED).catch((e) => e.message)), 'and the app said:', JSON.stringify(await u.run(() => window.said).catch((e) => e.message)));
+    await seen('on the screen'); if (u.why) console.log(u.why());
+    return false;
+  };
   /** "New project" with a clip: out of the app's own gallery where it has one, or out of the phone's own picker. */
   const picked = async () => {
-    await u.run(WATCH);
+    await ready();
     let chosen = false;
     if (own) {
       if (check(await inside(), "the app's own gallery shows the photos and videos of the phone", await u.run(() => (document.querySelector('.gal') ? `${document.querySelectorAll('.gt').length} of them` : 'it is not there')))) {
@@ -407,11 +419,7 @@ export async function use(u) {
       if (!chosen && !u.late) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
       check(chosen, "a clip can be chosen in the phone's own picker");
     }
-    const came = Date.now(), here = await u.until(there, '.ed .it.m', 60000).catch(() => false);
-    if (check(here, 'a clip from the phone opens in the editor', `${((Date.now() - came) / 1000).toFixed(1)} s`)) { console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message))); return true; }
-    await u.shot('not-opened');
-    console.log('     the phone gave:', JSON.stringify(await u.run(PICKED))); if (u.why) console.log(u.why());
-    return false;
+    return opened('a clip from the phone opens in the editor', async () => console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message))));
   };
   /** A clip that another app hands over. */
   const handed = async () => {
@@ -737,21 +745,22 @@ export async function use(u) {
   // who likes the phone's own gallery better says so in the settings. It is asked in the way galleries know best: for files, several at once, photos and videos
   if (u.ownGallery) await part("the phone's own gallery", home, async () => {
     if (own) await from('Gallery');
+    await ready();
     let chosen = await u.pick('.hero', 'clip.mp4');
     if (!chosen) { console.log('     that did not get anywhere, so it is opened once more'); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
     check(chosen, "a clip can be chosen in the phone's gallery");
     check(/^android\.intent\.action\.GET_CONTENT, kind \*\/\*, several true, kinds \[image\/\*, video\/\*\]$/.test(u.asked()), 'the app finds the gallery that came with the phone, and asks it for several photos and videos', u.asked() || 'the gallery was not asked');
-    check(await u.until(count, '.ed .it.m', 60000).catch(() => 0) > 0, 'and a clip from it opens in the editor');
+    await opened('and a clip from it opens in the editor');
   });
 
   // and who likes Android's own picker better gets that
   if (u.ownGallery) await part("Android's own picker, for whoever chooses it", home, async () => {
-    await from("Android's picker");
+    await from("Android's picker"); await ready();
     let where = '';
     const seen = setInterval(() => { const f = u.front(); if (f && !f.startsWith('app.kathrika.editor/')) where = f; }, 700);
     const chosen = await u.pick('.hero', 'clip.mp4').finally(() => clearInterval(seen));
     check(chosen && !where.startsWith(u.ownGallery) && /picker|documentsui/i.test(where), "then Android's picker opens, and not the gallery", where || 'nothing came to the front');
-    check(await u.until(count, '.ed .it', 30000).catch(() => 0) > 0, 'and a clip from it opens in the editor');
+    await opened('and what was chosen there opens in the editor');
   });
 
   // From Android 14 on people can show an app only the photos and videos that they pick for it, and can change that later
