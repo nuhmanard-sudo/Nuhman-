@@ -186,6 +186,11 @@ describe('what was worked out', () => {
       await done(); expect(play.asked, `pictures looked at again on day ${day}`).toBe(0);
     }
   });
+  it('is there for a still taken from the clip right after the next start', async () => {
+    open({ cut: { what: 'people', soft: 10 } }); await done(); const m = clip(); await start(); // nobody has drawn the clip yet
+    const cut = await C.stillCut(m, 0.5, 'still'); expect(cut).toEqual({ what: 'people', soft: 10 });
+    expect(await C.lacksCut({ ...M.newMedia('still', 3), cut })).toBe(false);
+  });
   it('stays while something else is tried out again and again, also for a clip that is hidden', async () => {
     S.project.value = pieces(); await done();
     S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, off: true })));
@@ -206,5 +211,14 @@ describe('what was worked out', () => {
     S.project.value = M.newProject({ main: pieces().main.slice(0, 1) });
     for (let k = 1; k < 13; k++) { set({ at: [[k / 100, 0.5, 1]] }); await done(); }
     expect([...play.kept.keys()]).toEqual(Array.from({ length: 8 }, (_, k) => `cut:film:tap:${(k + 5) / 100},0.5,1`));
+  });
+});
+
+// at the end: it starts the app anew, and what is still going on in the old one would disturb the tests above
+describe('what is asked for with a tap', () => {
+  it('begins at once, and does not wait for more changes as the rest does', async () => {
+    S.project.value = null; await start();
+    open({}, { in: 5, cut: { what: 'people' } }); const t0 = performance.now(); W.askCut(clip(), 'thing'); await looking(0);
+    expect(play.kinds[0]).toBe('thing'); expect(performance.now() - t0).toBeLessThan(500);
   });
 });
