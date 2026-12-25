@@ -5,7 +5,7 @@
 import { effect, signal } from '@preact/signals';
 import { cutClip, cutClips, cutKey, cutKeys, lacksCut, needIs, NOTHING_THERE } from '@/engine/cut/cut';
 import { covers, every, seenAt, srcTime, type Cut, type Id, type MediaItem, type Project } from '@/engine/model';
-import { madeOf, mapItems } from '@/engine/ops';
+import { madeOf, madeSoFar, mapItems } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { t } from './i18n';
 import { edit, keepSoon, levels, lit, now, panel, project, say, sel, whole } from './state';
@@ -13,10 +13,10 @@ import { edit, keepSoon, levels, lit, now, panel, project, say, sel, whole } fro
 /** The clip whose turn it is, how much of it is done, and the seconds it will still take. */
 export const cutting = signal<{ id: Id; share: number; left?: number } | null>(null);
 /**
- * Where something is looked for: in the clip `id`, and in all that is made of it before the answer is there, as the parts it is cut into. `not` in what was there before, nor where
- * something else was chosen since. `twins`: it was there more than once, in copies of a combined clip.
+ * Where something is looked for: in the clip `id`, and in all that is made of it before the answer is there, as the parts it is cut into. That is `since` it was asked for: what was made of it
+ * before is something else. `not` where something else was chosen by then, nor in what is made of that afterwards. `twins`: it was there more than once, in copies of a combined clip.
  */
-export interface Aim { id: Id; not: Set<Id>; twins: boolean }
+export interface Aim { id: Id; since: number; not: Map<Id, number>; twins: boolean }
 /** `none`: parts of the clip that were gone through already, and nothing was there. */
 export interface Wish extends Aim { what: 'auto' | 'people' | 'thing'; none: Set<Id> }
 /** What was just chosen for clips and is still being looked for, in the order it was asked for. */
@@ -39,8 +39,8 @@ const hopeless = new Set<string>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** All clips, also those in combined ones. */
 const clipsIn = (p: Project | null): MediaItem[] => [...(p?.main ?? []), ...(p?.layers ?? [])].flatMap((i) => (i.kind !== 'media' ? [] : i.sub ? [i, ...clipsIn(i.sub)] : [i]));
-export const aimAt = (id: Id): Aim => { const p = whole(), not = new Set<Id>(); let n = 0; if (p) every(p, (i) => { if (i.id === id) n++; else not.add(i.id); }); return { id, not, twins: n > 1 }; };
-export const meant = (a: Aim, id: Id) => !a.not.has(id) && madeOf(id, a.id);
+export const aimAt = (id: Id): Aim => { const p = whole(); let n = 0; if (p) every(p, (i) => { if (i.id === id) n++; }); return { id, since: madeSoFar(), not: new Map(), twins: n > 1 }; };
+export const meant = (a: Aim, id: Id) => madeOf(id, a.id, a.since, a.not);
 /**
  * What it is for among the clips that can be changed: while a combined clip is open, what lies outside of it cannot. Nor can one of several twins, once the combined clip that it was in is
  * closed: nobody knows which one is meant.
@@ -54,7 +54,7 @@ export const waits = (a: Aim, but?: ReadonlySet<Id>) => clipsIn(whole()).some((i
 export function give(a: Aim, f: (i: MediaItem) => Cut | undefined): boolean {
   const all = reach(a), ids = new Set(aimed(a).map((i) => i.id));
   if (ids.size) edit((p) => mapItems(p, (i, heard) => (i.kind === 'media' && !heard && ids.has(i.id) ? { ...i, cut: f(i) } : i)));
-  for (const i of all) a.not.add(i.id);
+  for (const i of all) a.not.set(i.id, madeSoFar());
   return waits(a);
 }
 /** Nobody has chosen something else meanwhile. */
@@ -62,6 +62,8 @@ const wished = (w?: Wish): w is Wish => !!w && !!asked.peek()?.includes(w);
 const end = (w: Wish) => { const l = asked.peek()?.filter((x) => x !== w); asked.value = l?.length ? l : null; };
 /** The clip in which it is looked for next. */
 const turn = (w: Wish) => aimed(w).find((i) => !w.none.has(i.id));
+/** Whether there is something that is only out of reach for now. What is within reach is looked at in its turn, or not at all when it was given another kind of cut-out from somewhere else. */
+const later = (w: Wish) => waits(w, new Set([...w.none, ...reach(w).map((i) => i.id)]));
 const pressing = () => !!asked.peek()?.some(turn);
 /** What was just asked for comes first. What is done of the other work by then is kept, and it goes on afterwards. */
 const wanted = () => !!run && (wished(run.wish) || (!pressing() && !!whole() && cutClips(whole()!).some((m) => cutKey(m) === run!.key)));
@@ -77,10 +79,16 @@ export function askCut(i: MediaItem, what: Wish['what']) {
 const cutAs = (i: MediaItem, what: Wish['what']): Cut => ({ ...i.cut, what, at: undefined });
 /** Something else was chosen for a clip: what is still being looked for in it is not wanted there any more. It may be in the parts that were cut off it. */
 export function takeBack(id: Id) {
-  const over = (a: Aim) => { if (!meant(a, id)) return false; a.not.add(id); return !waits(a); };
+  const over = (a: Aim) => { if (!meant(a, id)) return false; a.not.set(id, madeSoFar()); return !waits(a); };
   dropSpots(spots.peek().filter(over));
   const l = asked.peek()?.filter((w) => !over(w));
   asked.value = l?.length ? l : null;
+}
+/** For a change that can hand the cut-out of a clip on to others, as "Apply to all" and a pasted look do: what is still being looked for in those was chosen before it. */
+export function editCuts(q: Project) {
+  const cuts = new Map(clipsIn(project.peek()).map((i) => [i.id, i.cut]));
+  for (const i of clipsIn(q)) if (i.cut !== cuts.get(i.id)) takeBack(i.id);
+  edit(() => q);
 }
 export function goOn(i: MediaItem) { const k = cutKey(i); hopeless.delete(k); if (paused.peek().has(k)) paused.value = new Set([...paused.peek()].filter((x) => x !== k)); }
 export function stopCutting() {
@@ -93,7 +101,7 @@ async function next(): Promise<{ m: MediaItem; wish?: Wish } | null> {
   for (const wish of asked.peek() ?? []) {
     const m = turn(wish);
     if (m) return { m: { ...m, cut: cutAs(m, wish.what) }, wish };
-    if (!waits(wish, wish.none)) end(wish); // it was deleted
+    if (!later(wish)) end(wish); // it was deleted
   }
   const p = whole(), l = p ? cutClips(p) : [], at = l.findIndex((m) => m.id === sel.peek());
   if (at > 0) l.unshift(...l.splice(at, 1));
@@ -117,7 +125,7 @@ async function one({ m, wish }: { m: MediaItem; wish?: Wish }) {
     const r = await cutClip(m, { on, stop: stop.signal, rest, first: covers(m, at) ? srcTime(m, at - m.start) : undefined, seen: (s) => { if (s > 0.004) found(); } });
     if (wished(wish)) {
       if (r.share > NOTHING_THERE) found();
-      else if (!waits(wish, wish.none.add(m.id))) { end(wish); say(wish.what === 'people' ? 'cut_none_p' : 'cut_none', panel.peek()?.id === 'cutout' && wish.none.has(sel.peek()!) ? { label: t('cut_tap_go'), run: () => { tapping.value = true; } } : undefined, 6000); }
+      else if (wish.none.add(m.id), !turn(wish) && !later(wish)) { end(wish); say(wish.what === 'people' ? 'cut_none_p' : 'cut_none', panel.peek()?.id === 'cutout' && wish.none.has(sel.peek()!) ? { label: t('cut_tap_go'), run: () => { tapping.value = true; } } : undefined, 6000); }
     }
     keepSoon(); // its picture on the home screen has the background still
   } catch (e) {

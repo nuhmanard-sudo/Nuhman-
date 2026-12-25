@@ -248,6 +248,26 @@ describe('what is made of a clip while something is looked for in it', () => {
       S.edit((p) => O.patch<MediaItem>(p, p.main[1].id, (i) => ({ ...i, cut: { what: 'people' } }))); S.edit((p) => O.insertMain(p, [M.newMedia(clip().asset, 1)], 9)); go(); await calm();
       expect(all()).toEqual([`0 ${is}`, '1 people', `2 ${is}`, '2.5 -', '0 -']);
     });
+    it('is not given to what is made of a neighbour that was one with it before, to that one when Undo brings it back, or to a new part of one that got something else', async () => {
+      const again = (id: string) => S.edit((p) => O.duplicate(p, id)!.p);
+      open({ dur: 3 }); split('c0', 1); const b = clip(1).id; let go = hold();
+      ask('c0'); await looking(0); split(b, 2); again(b); go(); await calm();
+      expect(all()).toEqual([`0 ${is}`, '1 -', '1 -', '2 -']);
+      open({ dur: 3 }); split('c0', 1); const before = S.project.peek()!; S.edit((p) => O.remove(p, [clip(1).id])); let n = play.asked; go = hold();
+      ask('c0'); await looking(n); S.project.value = before; go(); await calm();
+      expect(all()).toEqual([`0 ${is}`, '1 -']);
+      open({ dur: 3 }); n = play.asked; go = hold();
+      ask('c0'); await looking(n); split('c0', 1); again('c0'); W.takeBack('c0'); split('c0', 0.5); go(); await calm(); // the copy was made before that
+      expect(all()).toEqual(['0 -', '0.5 -', `0 ${is}`, `1 ${is}`]);
+    });
+    it('does not take the place of a cut-out that was handed on to the clip meanwhile, while any other pasted look does not stop it', async () => {
+      const PEOPLE = { what: 'people' as const }, on = (what: 'all' | 'look', part: 'blend' | 'color' = 'blend') => W.editCuts(what === 'all' ? O.applyAll(S.project.peek()!, 'c1', ['cut']) : O.pasteLook(S.project.peek()!, item('c1'), ['c0'], [part]));
+      for (const [what, part, cut, wanted] of [['all', 'blend', PEOPLE, 'people'], ['look', 'blend', PEOPLE, 'people'], ['look', 'blend', undefined, is], ['look', 'color', PEOPLE, is]] as const) {
+        open({ dur: 3 }, { cut }); await still(); const n = play.asked, go = hold();
+        ask('c0'); await looking(n); on(what, part); go(); await calm();
+        expect(all()[0], `${what} ${part}`).toBe(`0 ${wanted}`);
+      }
+    });
     it('is found for its copies, and in a clip that is taken apart', async () => {
       open({ dur: 3 }); const go = hold();
       ask('c0'); await looking(0); S.edit((p) => O.duplicate(p, 'c0')!.p); S.edit((p) => O.pasteIn(p, O.copyOut(p, ['c0']), 9).p);
@@ -299,6 +319,15 @@ describe('what is made of a clip while something is looked for in it', () => {
     open({ dur: 6 }); play.empty = [0, 9]; const n = play.asked; go = hold();
     THING('c0'); await looking(n); split('c0', 2); go(); await calm();
     expect([all(), play.said]).toEqual([['0 -', '2 -'], ['cut_none']]);
+  });
+  it('comes to an end where there is nothing to find, also when one of the parts was given another kind by then, or its neighbour was cut that has one', async () => {
+    const people = (id: string) => S.edit((p) => O.patch<MediaItem>(p, id, (i) => ({ ...i, cut: { what: 'people' } })));
+    open({ dur: 6 }); play.empty = [0, 9]; let go = hold();
+    THING('c0'); await looking(0); split('c0', 2); people(clip(1).id); go(); await calm();
+    expect([all(), play.said]).toEqual([['0 -', '2 people'], ['cut_none']]);
+    open({ dur: 6 }); split('c0', 2); people(clip(1).id); await still(); play.empty = [0, 9]; const n = play.asked; go = hold();
+    THING('c0'); await looking(n); split(clip(1).id, 4); go(); await calm();
+    expect([all(), play.said]).toEqual([['0 -', '2 people', '4 people'], ['cut_none', 'cut_none']]);
   });
 });
 

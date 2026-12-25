@@ -8,6 +8,7 @@ import { find, MARKER_COLORS, markerAt, pasteLook, sharedLooks, type LookPart } 
 import { haptic } from '@/platform';
 import { goToTime, jump, markHere, startChoosing } from '../arrange';
 import { clock } from '../clock';
+import { editCuts } from '../cutting';
 import { Icon } from '../icons';
 import { t, type Str } from '../i18n';
 import { openCover } from '../jobs';
@@ -94,7 +95,7 @@ export function LookPanel() {
       {can.length ? <>
         <p class="hint">{t('look_what')}</p>
         {can.map((k) => <Toggle key={k} label={t(PARTS[k])} on={!out.value.includes(k)} onSet={(on) => { out.value = on ? out.value.filter((x) => x !== k) : [...out.value, k]; }} />)}
-        <button type="button" class="btn pri big float" disabled={!use.length} onClick={() => { haptic(12); edit(pasteLook(project.peek()!, from, ids, use)); panel.value = null; }}>{t('paste_look')}</button>
+        <button type="button" class="btn pri big float" disabled={!use.length} onClick={() => { haptic(12); editCuts(pasteLook(project.peek()!, from, ids, use)); panel.value = null; }}>{t('paste_look')}</button>
       </> : <p class="hint">{t('look_none')}</p>}
     </Sheet>
   );

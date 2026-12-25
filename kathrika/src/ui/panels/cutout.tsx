@@ -8,7 +8,7 @@ import { covers, seenAt, srcTime, type Cut, type CutStroke, type Id, type MediaI
 import { applyAll, find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { haptic } from '@/platform';
-import { aimAt, aimed, asked, askCut, cutting, dropSpots, give, goOn, meant, paused, spots, stopCutting, takeBack, tapping, waits, type Spot } from '../cutting';
+import { aimAt, aimed, asked, askCut, cutting, dropSpots, editCuts, give, goOn, meant, paused, spots, stopCutting, takeBack, tapping, waits, type Spot } from '../cutting';
 import { fileWay, sourceSize } from '../geometry';
 import { Icon, type IconName } from '../icons';
 import { t, type Str } from '../i18n';
@@ -44,7 +44,7 @@ export function CutoutPanel() {
   const drop = () => { takeBack(m.id); tapping.value = false; if (c) edit((p) => patch<MediaItem>(p, m.id, (x) => ({ ...x, cut: undefined }))); };
   const pick = (k: 'auto' | 'people' | 'thing') => { haptic(6); tapping.value = false; askCut(m, k); };
   const undoLast = () => { const q = spots.peek().findLast((x) => meant(x, m.id)); if (q) dropSpots([q]); else set(m.id, { at: pts.slice(0, -1) }); };
-  const all = main && c && project.value!.main.length > 1 ? () => { edit((p) => applyAll(p, m.id, ['cut'])); say('applied_all'); } : undefined;
+  const all = main && c && project.value!.main.length > 1 ? () => { editCuts(applyAll(project.peek()!, m.id, ['cut'])); say('applied_all'); } : undefined;
   const info = cutInfo(m), held = !!c && !info && paused.value.has(cutKey(m)), pts = c?.what === 'tap' ? (c.at ?? []) : [];
   return (
     <Sheet title={t('cutout')} onReset={c || wish ? drop : undefined} onAll={all} own

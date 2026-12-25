@@ -19,11 +19,16 @@ export function find(p: Project, id: Id | null | undefined): Found | null {
 export const isMain = (p: Project, id: Id) => p.main.some((m) => m.id === id);
 export const all = (p: Project) => [...p.main, ...p.layers, ...p.audio] as AnyItem[];
 
-/** What an item was cut off, copied from or taken out of, for as long as the app runs. */
-const source = new Map<Id, Id>();
-const idFrom = (of: Id): Id => { const id = uid(of[0]); source.set(id, of); return id; };
-/** Whether this is the item `of`, or was made of it. */
-export const madeOf = (id: Id | undefined, of: Id): boolean => { while (id && id !== of) id = source.get(id); return !!id; };
+/** What an item was cut off, copied from or taken out of, for as long as the app runs, and how many had been made by then: that tells what was made before a moment, and what after it. */
+const source = new Map<Id, { of: Id; n: number }>();
+export const madeSoFar = () => source.size;
+const idFrom = (of: Id): Id => { const id = uid(of[0]); source.set(id, { of, n: source.size }); return id; };
+/** Whether this is the item `of`, or was made of it later than `since`. `not` leaves items out, and what was made of them after the moment that stands with them. */
+export const madeOf = (id: Id, of: Id, since = 0, not?: ReadonlyMap<Id, number>): boolean => {
+  if (not?.has(id)) return false;
+  for (let i = id; i !== of;) { const m = source.get(i); if (!m || m.n < since || m.n >= (not?.get(m.of) ?? Infinity)) return false; i = m.of; }
+  return true;
+};
 
 const put = (p: Project, f: Found, ...items: AnyItem[]): Project => {
   const list = [...(p[f.where] as AnyItem[])];
