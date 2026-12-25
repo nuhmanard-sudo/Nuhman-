@@ -69,6 +69,11 @@ describe('Manglish typing', () => {
   test('titles of films of children, feasts and families', () => {
     reads('muthumani മുത്തുമണി|ponnonam പൊന്നോണം|tharattu താരാട്ട്|chakkarakutty ചക്കരക്കുട്ടി|unnikannan ഉണ്ണിക്കണ്ണൻ|valyachan വല്യച്ഛൻ|ettante ഏട്ടന്റെ|ilayamma ഇളയമ്മ|yathramangalam യാത്രാമംഗളം|ayurarogyam ആയുരാരോഗ്യം|mylanchi മൈലാഞ്ചി');
   });
+  test('names as people type them', () => {
+    reads('Nisha നിഷ|Rashida റഷീദ|Minu മിനു|Anila അനില|Mithila മിഥില|Raju രാജു|Deepu ദീപു|Chandu ചന്തു|Rizwan റിസ്വാൻ|Shihab ഷിഹാബ്|Bhavya ഭവ്യ|Niranjana നിരഞ്ജന');
+    // but five and the mist stay what they are
+    reads('anju അഞ്ച്|manju മഞ്ഞ്');
+  });
   test('the words of such titles do not teach how others are spelt', () => {
     // a few of a kind would win over many: endings like ഇരുപത്തെട്ട്, beginnings like നാട്ടുവഴി, കണിക്കൊന്ന and കലിപ്പ്
     reads('moshtikkappettu മോഷ്ടിക്കപ്പെട്ടു|chathikkappettu ചതിക്കപ്പെട്ടു|marakkappettu മറക്കപ്പെട്ടു|snehikkappettu സ്നേഹിക്കപ്പെട്ടു|nattupidippichu നട്ടുപിടിപ്പിച്ചു|nattuchaykku നട്ടുച്ചയ്ക്ക്|kalippikkunnu കളിപ്പിക്കുന്നു|kalippattangalude കളിപ്പാട്ടങ്ങളുടെ');

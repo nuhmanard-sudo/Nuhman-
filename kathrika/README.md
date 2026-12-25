@@ -107,7 +107,7 @@ what you see is what you get.
 | `node tools/licenses.mjs` | Collects the licences of everything others made. Run it after changing packages |
 | `python3 -I tools/build-fonts.py <Kalkandam>/fonts/unicode <folder>` | Fetches the fonts named in it, compresses them, checks their licences and finds out what each can write. `<folder>` keeps the downloads |
 | `python3 tools/check-fonts.py` | Finds Malayalam letters that a bundled font draws wrongly |
-| `python3 -I tools/build-words.py` | Makes the word list for Manglish, `public/data/ml-words.txt`. The words people use every day are in `tools/everyday-words.txt`, those of titles (feasts, dishes, pet names) in `tools/title-words.txt`: run it after changing them |
+| `python3 -I tools/build-words.py` | Makes the word list for Manglish, `public/data/ml-words.txt`. The words and names people use every day are in `tools/everyday-words.txt`; those that the source does not have (feasts, dishes, pet names, many names of people) are in `tools/title-words.txt`: run it after changing them |
 
 The Python tools say at their top which packages they need.
 

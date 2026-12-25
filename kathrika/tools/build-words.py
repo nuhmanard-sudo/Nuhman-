@@ -61,7 +61,7 @@ PAST = " ോ ോളൂ ോട്ടെ ില്ല ില്ലേ ില്ല
 # than the endings of every noun.
 MADE = 4.9
 
-# The same for the words of tools/title-words.txt: names of dishes and festivals, pet names, what stands on a wedding film. They
+# The same for the words of tools/title-words.txt: names of dishes, festivals and people, pet names, what stands on a wedding film. They
 # are found like the everyday ones. But if the app learned as much from them, a few of a kind would win over many others:
 # "moshtikkappettu" ended like ഇരുപത്തെട്ട്, and "nattupidippichu" began like നാട്ടുവഴി.
 TITLE = 6.9

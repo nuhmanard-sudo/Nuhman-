@@ -99,7 +99,7 @@ facial ഫേഷ്യൽ|spa സ്പാ|salon സലൂൺ|saloon സലൂ�
 series സീരീസ്|serial സീരിയൽ|character ക്യാരക്ടർ|role റോൾ|documentary ഡോക്യുമെന്ററി|artist ആർട്ടിസ്റ്റ്|art ആർട്ട്|arts ആർട്സ്|drawing ഡ്രോയിംഗ്|craft ക്രാഫ്റ്റ്
 band ബാൻഡ്|guitar ഗിറ്റാർ|mike മൈക്ക്|mic മൈക്ക്|drama ഡ്രാമ|fight ഫൈറ്റ്|dancer ഡാൻസർ|decoration ഡെക്കറേഷൻ|memorial മെമ്മോറിയൽ|thomas തോമസ്|james ജെയിംസ്|jose ജോസ്
 antony ആന്റണി|sebastian സെബാസ്റ്റ്യൻ|francis ഫ്രാൻസിസ്|xavier സേവ്യർ|philip ഫിലിപ്പ്|abraham എബ്രഹാം|jacob ജേക്കബ്|simon സൈമൺ|stephen സ്റ്റീഫൻ|daniel ഡാനിയൽ|samuel സാമുവൽ
-johnson ജോൺസൺ|wilson വിൽസൺ|elizabeth എലിസബത്ത്|michael മൈക്കിൾ|charles ചാൾസ്|robert റോബർട്ട്|jackson ജാക്സൺ|martin മാർട്ടിൻ|alex അലക്സ്|albert ആൽബർട്ട്|ashraf അഷ്റഫ്
+johnson ജോൺസൺ|wilson വിൽസൺ|elizabeth എലിസബത്ത്|michael മൈക്കിൾ|charles ചാൾസ്|robert റോബർട്ട്|jackson ജാക്സൺ|martin മാർട്ടിൻ|alex അലക്സ്|albert ആൽബർട്ട്|ashraf അഷ്റഫ്|raju രാജു|chandu ചന്തു|annie ആനി|molly മോളി|johny ജോണി|kishore കിഷോർ|thresia ത്രേസ്യ|kuriakose കുര്യാക്കോസ്|varkey വർക്കി|paulose പൗലോസ്|pathrose പത്രോസ്|zachariah സക്കറിയ|moideen മൊയ്തീൻ|kader ഖാദർ|nasser നാസർ|mansoor മൻസൂർ|hyder ഹൈദർ|ismayil ഇസ്മായിൽ|webinar വെബിനാർ
 ibrahim ഇബ്രാഹിം|abdul അബ്ദുൽ|abdulla അബ്ദുല്ല|abdullah അബ്ദുല്ല|khan ഖാൻ|khader ഖാദർ|fathima ഫാത്തിമ|ayisha ആയിഷ|aisha ആയിഷ|yusuf യൂസഫ്|salman സൽമാൻ|mammootty മമ്മൂട്ടി
 mohanlal മോഹൻലാൽ|prithviraj പൃഥ്വിരാജ്|fahad ഫഹദ്|nivin നിവിൻ|tovino ടൊവിനോ|vijay വിജയ്|ajith അജിത്|suriya സൂര്യ|rajinikanth രജനീകാന്ത്|dileep ദിലീപ്|jayaram ജയറാം
 parvathy പാർവതി|kavya കാവ്യ|yesudas യേശുദാസ്|chithra ചിത്ര|russia റഷ്യ|russian റഷ്യൻ|japanese ജാപ്പനീസ്|asia ഏഷ്യ|asian ഏഷ്യൻ|european യൂറോപ്യൻ|german ജർമൻ|french ഫ്രഞ്ച്

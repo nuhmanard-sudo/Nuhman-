@@ -463,6 +463,7 @@ shramikkenda ശ്രമിക്കേണ്ട
 kaanikkanam കാണിക്കണം
 enganeyaano എങ്ങനെയാണോ
 vangiyilla വാങ്ങിയില്ല
+jayeshu ജയേഷ്
 # Words of news and of the encyclopaedia that are not in the list
 ammuvinte അമ്മുവിന്റെ
 azhimathikkum അഴിമതിക്കും
@@ -650,7 +651,6 @@ sipiaikkum സിപിഐക്കും
 padhathirekha പദ്ധതിരേഖ
 nadakkal നടക്കൽ
 musaphar മുസാഫർ
-jayeshu ജയേഷ്
 themmaaditham തെമ്മാടിത്തം
 adyanoval ആദ്യനോവൽ
 lamborttu ലാമ്പോർട്ട്
