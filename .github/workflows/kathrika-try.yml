@@ -1,0 +1,96 @@
+name: Kathrika try-out
+
+# For a while only: why does the simulated phone stop answering in the middle of the stickers, and only in the store build without ads?
+# The same app is used on several phones at once: as it is (plain), and with every flat drawing made by the processor instead of the graphics chip (soft).
+# long: the whole test up to "Test this phone", as the store job does it. short: "Test this phone" at once, up to four times.
+on:
+  push:
+    paths:
+      - '.github/workflows/kathrika-try.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: kathrika-try-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: kathrika
+
+jobs:
+  phone:
+    name: ${{ matrix.way }} ${{ matrix.len }} ${{ matrix.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [plain, soft]
+        len: [long, short]
+        n: [1, 2, 3]
+        exclude:
+          - { len: short, n: 3 }
+    env:
+      IMAGE: 'system-images;android-36;google_apis;x86_64'
+      ANDROID_AVD_HOME: /home/runner/phones
+      WAY: ${{ matrix.way }}
+      LEN: ${{ matrix.len }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: Kathrika-store-trial.apk
+          path: kathrika/app
+          run-id: 51791557292
+          github-token: ${{ github.token }}
+      - run: sh tests/phones/gallery/build.sh "$PWD/app/gallery.apk"
+      - name: Get a simulated phone
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q ffmpeg espeak-ng > /dev/null
+          bash tests/phones/get.sh
+      - name: Switch it on
+        timeout-minutes: 12
+        run: bash tests/phones/emulator.sh
+      - name: Change the test for this try-out
+        run: |
+          cat > "$RUNNER_TEMP/change.mjs" <<'EOF'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const put = (f, l) => { let t = readFileSync(f, 'utf8'); for (const [a, b] of l) { if (t.split(a).length !== 2) throw new Error(`${f}: ${a}`); t = t.replace(a, () => b); } writeFileSync(f, t); };
+          put('tests/phones/flow.mjs', [
+            ['  const part = async (what, from, f) => {\n', "  const part = async (what, from, f) => {\n    if (process.env.LEN === 'short' && what !== 'a test of the phone by the app itself') return;\n"],
+            ['  // The accurate model for Malayalam is four times as large as the small one', '  process.exit(failed ? 1 : 0);\n  // The accurate model for Malayalam is four times as large as the small one'],
+          ]);
+          const soft = `(() => { const g = HTMLCanvasElement.prototype.getContext; if (g.soft) return 'already'; const f = function (k, o) { return g.call(this, k, k === '2d' ? { ...o, willReadFrequently: true } : o); }; f.soft = true; HTMLCanvasElement.prototype.getContext = f; return 'soft'; })()`;
+          put('tests/phones/android.mjs', [["await send('Runtime.enable'); return;", `await send('Runtime.enable'); if (process.env.WAY === 'soft') console.log('     flat drawings:', (await send('Runtime.evaluate', { expression: ${JSON.stringify(soft)}, returnByValue: true })).result.value); return;`]]);
+          EOF
+          node "$RUNNER_TEMP/change.mjs"
+          node --check tests/phones/flow.mjs && node --check tests/phones/android.mjs
+      - name: Use it
+        run: |
+          nohup adb logcat -v time > phone/all.txt 2>&1 &
+          n=1; if [ "$LEN" = short ]; then n=4; fi
+          for i in $(seq $n); do
+            echo "=== $i of $n"
+            ADS=none VOICE=1 node tests/phones/android.mjs app/Kathrika-store-trial.apk phone app/gallery.apk || { echo "=== it ended badly in round $i"; exit 1; }
+          done
+      - name: What the simulated phone itself says
+        if: failure()
+        run: |
+          if pgrep qemu > /dev/null; then echo 'It is still running.'; else echo 'It is no longer running.'; fi
+          grep -v 'no frame!' phone/emulator.txt | tail -n 40 | cut -c1-400
+          echo '--- memory (KB), work (%), what is free here (MB)'
+          tail -n 45 phone/memory.txt
+          echo '--- what the phone wrote last'
+          tail -n 260 phone/all.txt | cut -c1-260
