@@ -3,9 +3,11 @@
  *
  * People spell loosely: "a" may be അ or ആ, "n" may be ന or ണ, doubling is often dropped. Fixed letter rules
  * cannot recover that, so this is a small noisy-channel decoder: every plausible reading of each letter group has
- * a cost, a character 4-gram model built from a Malayalam word list says which sequences look like Malayalam,
- * and known words get a bonus by frequency.
+ * a cost, a letter model learnt from a Malayalam word list says how much a word looks like Malayalam, and a word of
+ * that list counts by how common it is. English words that are written as they sound have a table (loans.ts).
  */
+
+import { LOANS } from './loans';
 
 const V = '\u0D4D';
 
@@ -30,10 +32,10 @@ function table(src: string): Options {
 const CONSONANTS = table(`
 k ക ക്ക:1.5 ഖ:3
 kk ക്ക
-kh ഖ ക:2.4
+kh ഖ ക:2.4 ഃഖ:1.2
 g ഗ ഗ്ഗ:2.4
 gg ഗ്ഗ
-gh ഘ ഗ:1.6
+gh ഘ ഗ:1.6 ഖ:1.4
 ng ങ്ങ ംഗ:0.8 ങ:2 ങ്ക:2.2 ൻഗ:2
 nng ങ്ങ
 nk ങ്ക ൻക:1.5 ണ്ക:3
@@ -57,12 +59,12 @@ t ട:0.1 റ്റ:1.1 ട്ട:1.3 ത:1.6 ത്ത:2.4
 tt ട്ട:0.1 റ്റ:0.2 ത്ത:1.4
 T ട ട്ട:1.2
 TT ട്ട
-th ത ത്ത:0.7 ഥ:1.8 ദ:2 ഠ:3 ത്:4
+th ത ത്ത:0.7 ത്ഥ:1.6 ഥ:1.8 ദ:2 ഠ:3
 tth ത്ത
 thth ത്ത
 thh ഥ:0.4 ത്ത:0.8
 Th ഠ ഥ:1
-d ദ:0.3 ഡ:0.3 ട:0.9 ദ്ദ:2 ഡ്ഡ:2.4 ത:2.6
+d ദ:0.3 ഡ:0.3 ട:0.9 ഠ:1.7 ദ്ദ:2 ഡ്ഡ:2.4 ത:2.6
 dd ദ്ദ:0.2 ഡ്ഡ:0.4 ട്ട:2
 D ഡ ട:1.2
 dh ധ ദ:0.7 ദ്ധ:1.4 ത:2.4 ഢ:3
@@ -99,6 +101,11 @@ R റ
 tr ട്ര ത്ര:0.5
 l ല ള:0.6 ല്ല:1.2 ള്ള:1.6
 ll ല്ല ള്ള:0.3
+ls ത്സ:0.4
+lgh ദ്ഘ:0.5
+lm ത്മ:1.2
+ts ത്സ:0.2
+ths ത്സ:0.2
 L ള ള്ള:1.1
 LL ള്ള
 zh ഴ
@@ -112,6 +119,8 @@ sh ഷ:0.2 ശ:0.2 ശ്ശ:1.8 ഷ്ഷ:3
 ssh ശ്ശ:0.3 ഷ്ഷ:1
 st സ്റ്റ സ്ത:1 ഷ്ട:1.4
 sht ഷ്ട
+shtt ഷ്ട
+stt സ്റ്റ
 sth സ്ത സ്ഥ:0.3
 h ഹ
 x ക്സ:0.2 ക്ഷ:0.4
@@ -191,15 +200,47 @@ const MAX_V = maxKey(SIGNS);
 
 /* ------------------------------------------------------------------ language model */
 
-const ORDER = 4;
-const SIZE = 1 << 20;
-const slot = (n: number, key: number) => (Math.imul(key * 4 + n, 2654435761) >>> 12) & (SIZE - 1);
+/** The next letter is guessed from so many before it. */
+const PAST = 4;
+/** The letters before the next one as a number, 7 bits each, when one more has come. A word begins with 0. */
+const after = (past: number, code: number): number => ((past & 0x1fffff) << 7) | (code & 0x7f);
+/** Two signs that stand in no word: its end, and what tells how many different letters follow. */
+const END = 1, KINDS = 4;
+
+/** How often a letter came after the last `n` of the `past` ones. In plain arrays, as a Map of that many numbers takes ten times the room. */
+class Tally {
+  private pasts = new Int32Array(1 << 19); private codes = new Uint8Array(1 << 19); private sums = new Float32Array(1 << 19); private size = 0;
+  private at(key: number, code: number): number {
+    const { pasts, codes } = this, all = codes.length - 1;
+    let k = Math.imul(key, 0xcc9e2d51) ^ Math.imul(code, 0x1b873593);
+    k = Math.imul(k ^ (k >>> 15), 0x85ebca6b); k = (k ^ (k >>> 13)) & all;
+    while (codes[k] && (pasts[k] !== key || codes[k] !== code)) k = (k + 1) & all;
+    return k;
+  }
+  get(past: number, n: number, code: number): number { return this.sums[this.at((past & ((1 << (7 * n)) - 1)) | (n << 28), code)]; }
+  /** Says whether it had not come there before. */
+  add(past: number, n: number, code: number, w: number): boolean {
+    if (this.size > this.codes.length * 0.6) this.grow();
+    const key = (past & ((1 << (7 * n)) - 1)) | (n << 28), k = this.at(key, code), first = !this.codes[k];
+    if (first) { this.pasts[k] = key; this.codes[k] = code; this.size++; }
+    this.sums[k] += w;
+    return first;
+  }
+  private grow() {
+    const { pasts, codes, sums } = this, size = codes.length * 2;
+    this.pasts = new Int32Array(size); this.codes = new Uint8Array(size); this.sums = new Float32Array(size);
+    codes.forEach((code, i) => { if (code) { const k = this.at(pasts[i], code); this.pasts[k] = pasts[i]; this.codes[k] = code; this.sums[k] = sums[i]; } });
+  }
+}
 
 export class MalayalamModel {
   /** word -> ln(frequency) */
   readonly words = new Map<string, number>();
-  private counts = [1, 2, 3, 4].map(() => new Float32Array(SIZE));
-  private total = 0;
+  private seen = new Tally();
+  /** All letters and all words, each as much as it is worth. */
+  private letters = 0; private many = 0;
+  /** The words whose letters have not been looked at yet. */
+  private left: Iterator<[string, number]> | null = this.words.entries();
 
   /** Lines of "*<ln frequency>" followed by space-separated words, most frequent group first. */
   static parse(data: string): MalayalamModel {
@@ -207,82 +248,70 @@ export class MalayalamModel {
     let lf = 0;
     for (const line of data.split('\n')) {
       if (line[0] === '*') { lf = +line.slice(1); continue; }
-      if (line) for (const w of line.split(' ')) m.add(w, lf);
+      if (line) for (const w of line.split(' ')) m.words.set(w, lf);
     }
     return m;
   }
 
-  add(word: string, lnFreq: number) {
-    const had = this.words.get(word);
-    if (had !== undefined && had >= lnFreq) return;
-    this.words.set(word, lnFreq);
-    if (had !== undefined) return;
-    const w = 1 + lnFreq * 0.5;
-    let h = 0; // up to three previous letters, 7 bits each
-    for (let i = 0; i <= word.length; i++) {
-      const c = i < word.length ? word.charCodeAt(i) & 0x7f : 1;
-      for (let n = 1; n <= ORDER; n++) {
-        const hist = n === 1 ? 0 : h & ((1 << (7 * (n - 1))) - 1);
-        this.counts[n - 1][slot(n, hist * 128 + c)] += w;
+  /** Learns from the words how Malayalam is spelt, for about so many milliseconds. Says whether there is more to learn. It takes a moment on a slow phone, so it is done in pieces. */
+  learn(ms = Infinity): boolean {
+    for (const end = performance.now() + ms; this.left; ) {
+      for (let k = 0; k < 100; k++) {
+        const x = this.left.next();
+        if (x.done) { this.left = null; return false; }
+        const [word, f] = x.value, w = 1 + f * 0.5;
+        this.letters += w * (word.length + 1); this.many += w;
+        for (let i = 0, past = 0; i <= word.length; i++) {
+          const code = i < word.length ? word.charCodeAt(i) & 0x7f : END;
+          for (let n = 0; n <= PAST && n < i + 2; n++) if (this.seen.add(past, n, code, w) && n) this.seen.add(past, n, KINDS, 3 * w);
+          past = after(past, code);
+        }
       }
-      this.total += w;
-      h = ((h << 7) | c) & 0x1fffff;
+      if (performance.now() > end) return true;
     }
+    return false;
   }
 
-  /** Context counts are derived by summing, so they are cached per history. */
-  private ctx = new Map<number, number>();
-  private context(n: number, hist: number): number {
-    const k = hist * 8 + n;
-    let v = this.ctx.get(k);
-    if (v === undefined) {
-      v = 0;
-      const t = this.counts[n - 1];
-      for (let c = 1; c < 128; c++) v += t[slot(n, hist * 128 + c)];
-      this.ctx.set(k, v);
+  /** -ln of how likely a letter is after the `past` ones: what is known about long pieces, filled up with what is known about shorter ones. */
+  cost(past: number, code: number): number {
+    if (this.left) this.learn();
+    let p = (this.seen.get(0, 0, code) + 1) / (this.letters + 90);
+    for (let n = 1; n <= PAST; n++) {
+      const all = n > 1 || past & 0x7f ? this.seen.get(past >> 7, n - 1, past & 0x7f) : this.many; // how often these letters came at all
+      if (!all) break;
+      const kinds = this.seen.get(past, n, KINDS);
+      p = (this.seen.get(past, n, code) + kinds * p) / (all + kinds);
     }
-    return v;
+    return -Math.log(p);
   }
 
-  /** -ln P(next | history) with stupid backoff. */
-  cost(h: number, c: number): number {
-    let penalty = 0;
-    for (let n = ORDER; n > 1; n--) {
-      const hist = h & ((1 << (7 * (n - 1))) - 1);
-      const hit = this.counts[n - 1][slot(n, hist * 128 + c)];
-      if (hit > 0) return penalty - Math.log(hit / this.context(n, hist));
-      penalty += 1.1;
-    }
-    const hit = this.counts[0][slot(1, c)];
-    return penalty - Math.log((hit + 0.1) / (this.total + 10));
+  /** The same for a whole word and its end. */
+  odd(word: string): number {
+    let sum = 0, past = 0;
+    for (let i = 0; i <= word.length; i++) { const code = i < word.length ? word.charCodeAt(i) & 0x7f : END; sum += this.cost(past, code); past = after(past, code); }
+    return sum;
   }
 }
 
 /* ------------------------------------------------------------------ decoder */
 
-interface State {
+/** How unlike Malayalam the letters so far are, and what the next one is guessed from. */
+interface Look { past: number; odd: number }
+interface State extends Look {
   out: string;
-  h: number;
+  /** How far it is from what was typed. */
   cost: number;
+  /** The look before the last letter, which may still become a chillu or an anusvara. */
+  back: Look;
   /** last consonant unit still waiting for its vowel, or '' */
   open: string;
   /** a closed syllable that may not be followed by a vowel (chillu, anusvara) */
   shut: boolean;
 }
 
-/** English words that Malayalam speakers write in Malayalam letters, where spelling gives no clue to the sound. */
-const LOANS: Record<string, string> = Object.fromEntries(`
-video വീഡിയോ|videos വീഡിയോസ്|audio ഓഡിയോ|photo ഫോട്ടോ|photos ഫോട്ടോസ്|like ലൈക്ക്|share ഷെയർ|subscribe സബ്സ്ക്രൈബ്|comment കമന്റ്|channel ചാനൽ
-status സ്റ്റാറ്റസ്|story സ്റ്റോറി|reel റീൽ|reels റീൽസ്|viral വൈറൽ|trending ട്രെൻഡിംഗ്|super സൂപ്പർ|love ലവ്|happy ഹാപ്പി|birthday ബർത്ത്ഡേ|morning മോർണിംഗ്
-good ഗുഡ്|night നൈറ്റ്|friends ഫ്രണ്ട്സ്|friend ഫ്രണ്ട്|family ഫാമിലി|travel ട്രാവൽ|vlog വ്ലോഗ്|food ഫുഡ്|recipe റെസിപ്പി|offer ഓഫർ|sale സെയിൽ|free ഫ്രീ|new ന്യൂ
-music മ്യൂസിക്|song സോങ്ങ്|dance ഡാൻസ്|movie മൂവി|trailer ട്രെയിലർ|teaser ടീസർ|teacher ടീച്ചർ|school സ്കൂൾ|college കോളേജ്|office ഓഫീസ്|phone ഫോൺ|mobile മൊബൈൽ
-camera ക്യാമറ|bike ബൈക്ക്|car കാർ|bus ബസ്|train ട്രെയിൻ|police പോലീസ്|doctor ഡോക്ടർ|hospital ഹോസ്പിറ്റൽ|shop ഷോപ്പ്|hotel ഹോട്ടൽ|coffee കോഫി|cake കേക്ക്
-time ടൈം|please പ്ലീസ്|thanks താങ്ക്സ്|sorry സോറി|hello ഹലോ|hi ഹായ്|bye ബൈ|ok ഓക്കെ|cinema സിനിമ|team ടീം|goal ഗോൾ|cricket ക്രിക്കറ്റ്|football ഫുട്ബോൾ
-eid ഈദ്|mubarak മുബാറക്|christmas ക്രിസ്മസ്|ramadan റമദാൻ|whatsapp വാട്സ്ആപ്പ്|youtube യൂട്യൂബ്|instagram ഇൻസ്റ്റഗ്രാം|facebook ഫേസ്ബുക്ക്|live ലൈവ്|news ന്യൂസ്
-`.trim().split(/[|\n]/).map((e) => e.trim().split(' ') as [string, string]));
-
 const LM_WEIGHT = 0.62;
 const BEAM = 40;
+const look = (model: MalayalamModel, l: Look, code: number): Look => ({ past: after(l.past, code), odd: l.odd + LM_WEIGHT * model.cost(l.past, code) });
 
 /** Phones capitalise the first letter; full capitals are never meant phonetically. */
 function tidy(word: string): string {
@@ -298,44 +327,37 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
   const beams: Map<string, State>[] = Array.from({ length: n + 1 }, () => new Map());
 
   const push = (pos: number, s: State, add: string, cost: number, open: string, shut: boolean) => {
-    let h = s.h;
-    let c = s.cost + cost;
-    for (let i = 0; i < add.length; i++) {
-      const code = add.charCodeAt(i) & 0x7f;
-      c += LM_WEIGHT * model.cost(h, code);
-      h = ((h << 7) | code) & 0x1fffff;
-    }
-    const out = s.out + add;
+    let now: Look = s, { back } = s;
+    for (let i = 0; i < add.length; i++) { back = now; now = look(model, now, add.charCodeAt(i) & 0x7f); }
+    const out = s.out + add, c = s.cost + cost, { past, odd } = now;
     const key = out + (open ? '+' : '');
     const old = beams[pos].get(key);
-    if (!old || old.cost > c) beams[pos].set(key, { out, h, cost: c, open, shut });
+    if (!old || old.cost + old.odd > c + odd) beams[pos].set(key, { out, past, odd, cost: c, back, open, shut });
   };
 
-  beams[0].set('', { out: '', h: 0, cost: 0, open: '', shut: false });
+  const none: Look = { past: 0, odd: 0 };
+  beams[0].set('', { ...none, out: '', cost: 0, back: none, open: '', shut: false });
   const done = new Map<string, number>();
 
   for (let i = 0; i <= n; i++) {
-    const states = [...beams[i].values()].sort((a, b) => a.cost - b.cost).slice(0, BEAM);
+    const states = [...beams[i].values()].sort((a, b) => a.cost + a.odd - b.cost - b.odd).slice(0, BEAM);
     for (const s of states) {
       if (i === n) {
-        const finals: [string, number][] = [];
-        if (s.open) {
-          const lone = s.open.length === 1;
-          if (lone && CHILLU[s.open]) finals.push([s.out.slice(0, -1) + CHILLU[s.open], s.open === 'റ' ? 0.8 : 0]);
-          if (s.open === 'മ') finals.push([s.out.slice(0, -1) + 'ം', 0]);
-          finals.push([s.out + V, lone && (CHILLU[s.open] || s.open === 'മ') ? 1.6 : 0]);
-          finals.push([s.out, 3]);
-        } else finals.push([s.out, 0]);
-        for (const [out, extra] of finals) {
-          // the last letters may have been swapped for a chillu, so score the ending from the text itself
-          let h = 0;
-          for (const ch of out.slice(-3)) h = ((h << 7) | (ch.charCodeAt(0) & 0x7f)) & 0x1fffff;
-          let c = s.cost + extra + LM_WEIGHT * model.cost(h, 1);
-          const f = model.words.get(out);
-          if (f !== undefined) c -= 2.2 + f * 0.55;
-          const old = done.get(out);
+        const end = (out: string, extra: number, l: Look) => {
+          const { odd } = look(model, l, END), f = model.words.get(out), old = done.get(out);
+          // a word that is known need not look like one: there it counts how common it is
+          const c = s.cost + extra + (f === undefined ? odd : 6 - f * 0.8 + odd * 0.3);
           if (old === undefined || old > c) done.set(out, c);
+        };
+        /** The last consonant as a letter of its own that closes the word. */
+        const shut = (as: string, extra: number) => end(s.out.slice(0, -1) + as, extra, look(model, s.back, as.charCodeAt(0) & 0x7f));
+        if (s.open) {
+          const chillu = s.open.length === 1 && CHILLU[s.open];
+          if (chillu) shut(chillu, s.open === 'റ' ? 0.8 : 0);
+          if (s.open === 'മ') shut('ം', 0);
+          end(s.out + V, chillu || s.open === 'മ' ? 1.6 : 0, look(model, s, V.charCodeAt(0) & 0x7f));
         }
+        end(s.out, s.open ? 3 : 0, s);
         continue;
       }
 
@@ -356,9 +378,9 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
       // final or pre-consonant y as a vowel: kutty, baby
       if (src[i] === 'y' && s.open && (i + 1 === n)) push(i + 1, s, 'ി', 0.3, '', false);
       // word-final u is usually the half-vowel: "athu" അത്
-      if (src[i] === 'u' && s.open && i + 1 === n) push(i + 1, s, V, 0.2, '', false);
+      if (src[i] === 'u' && s.open && i + 1 === n) push(i + 1, s, V, 0.05, '', false);
       // silent e in English spellings of places and loan words: Kozhikode, cake
-      if (src[i] === 'e' && s.open && i + 1 === n) push(i + 1, s, V, 1.3, '', false);
+      if (src[i] === 'e' && s.open && i + 1 === n) push(i + 1, s, V, 2.4, '', false);
       if (src[i] === 'c' && 'iey'.includes(src[i + 1] ?? '-') && !s.open) push(i + 1, s, 'സ', 0.2, 'സ', false);
 
       // consonants
@@ -372,14 +394,14 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
             // close the previous consonant: as a chillu or anusvara, or join with virama
             const lone = s.open.length === 1;
             if (lone && CHILLU[s.open]) {
-              const t = { ...s, out: s.out.slice(0, -1), h: histOf(s.out.slice(0, -1)) };
+              const t = { ...s, ...s.back, out: s.out.slice(0, -1) };
               push(i + len, t, CHILLU[s.open] + o, c + (s.open === 'ര' || s.open === 'റ' ? 0 : 0.35), unit, false);
             }
             if (s.open === 'മ') {
-              const t = { ...s, out: s.out.slice(0, -1), h: histOf(s.out.slice(0, -1)) };
+              const t = { ...s, ...s.back, out: s.out.slice(0, -1) };
               push(i + len, t, 'ം' + o, c, unit, false);
             }
-            if (o[0] !== 'ം' && o[0] !== 'ൻ') push(i + len, s, V + o, c + (s.open === 'ര' && o !== 'യ' ? 1.4 : 0.1), unit, false);
+            if (!'ംഃൻ'.includes(o[0])) push(i + len, s, V + o, c + (s.open === 'ര' && o !== 'യ' ? 1.4 : 0.1), unit, false);
           } else push(i + len, s, o, c, unit, false);
         }
       }
@@ -387,14 +409,8 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
   }
 
   const ranked = [...done].sort((a, b) => a[1] - b[1]).map(([w]) => w);
-  const loan = LOANS[src.toLowerCase()];
+  const loan = LOANS.get(src.toLowerCase());
   return (loan ? [loan, ...ranked.filter((w) => w !== loan)] : ranked).slice(0, limit);
-}
-
-function histOf(out: string): number {
-  let h = 0;
-  for (const ch of out.slice(-3)) h = ((h << 7) | (ch.charCodeAt(0) & 0x7f)) & 0x1fffff;
-  return h;
 }
 
 /** Stretches of a text that stay in English letters: what was there before, and what was pasted. Only words typed now become Malayalam. */

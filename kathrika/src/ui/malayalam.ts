@@ -1,5 +1,6 @@
 /** Word list for Manglish, completion and recognising FML code. Loaded the first time it is needed. */
 import { signal } from '@preact/signals';
+import { breathe } from '@/engine/stop';
 import { changed, MalayalamModel, suggest } from '@/ml/manglish';
 import { fromLegacyText, looksLikeLegacyText, readLegacyText } from '@/ml/legacy';
 import { isMalayalam } from '@/ml/script';
@@ -11,9 +12,11 @@ let job: Promise<MalayalamModel | null> | null = null;
 let sorted: string[] = [];
 
 export function loadWords(): Promise<MalayalamModel | null> {
-  return (job ??= fetch(new URL('data/ml-words.txt', document.baseURI)).then((r) => { if (!r.ok) throw new Error('words'); return r.text(); }).then((s) => {
+  return (job ??= fetch(new URL('data/ml-words.txt', document.baseURI)).then((r) => { if (!r.ok) throw new Error('words'); return r.text(); }).then(async (s) => {
     const m = MalayalamModel.parse(s);
+    await breathe();
     sorted = [...m.words.keys()].sort();
+    while (m.learn(8)) await breathe(); // a slow phone takes a second or two for it, and somebody may be typing meanwhile
     words.value = m;
     return m;
   }).catch(() => { job = null; return null; }));

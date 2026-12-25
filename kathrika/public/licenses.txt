@@ -1049,7 +1049,7 @@ https://creativecommons.org/publicdomain/zero/1.0/
 ==============================================================================
 Malayalam word list
 https://gitlab.com/smc/corpus
-For typing Malayalam with English letters. Derived from the text corpus of Swathanthra Malayalam Computing: the 45,000 most frequent words, regrouped, a few dozen added.
+For typing Malayalam with English letters. Derived from the text corpus of Swathanthra Malayalam Computing: the 45,000 most frequent words, regrouped, some 300 everyday words added.
 ==============================================================================
 
 Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
