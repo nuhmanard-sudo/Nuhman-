@@ -34,6 +34,8 @@ export function chooseNone() { sel.value = null; multi.value = null; adding.valu
 /** Open panel, with an optional starting tab. With `all` it is there for the look of all captions, and what is done to one of them is done to the others as well. */
 export const panel = signal<{ id: string; tab?: string; all?: boolean } | null>(null);
 export const alike = (p: Project, id: Id): Project => (panel.peek()?.all ? lookAlike(p, id) : p);
+/** A tap on words that are chosen already opens their panel. One that is open stays as it is: it may be the one for all lines. */
+export const openText = () => { if (panel.peek()?.id !== 'text') panel.value = { id: 'text' }; };
 /** Pixels per second on the timeline. */
 export const pps = signal(60);
 /** Colour picker waiting for a touch on the picture. */

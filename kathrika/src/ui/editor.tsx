@@ -110,7 +110,7 @@ export function Editor() {
       <section class="low" ref={low}>
         {p.photo ? <Layers /> : <Timeline />}
         <Toolbar />
-        {Panel && <Panel key={pan!.id} />}
+        {Panel && <Panel key={`${pan!.id} ${!!pan!.all}`} />}
       </section>
       <Hold />
       {exporting.value && <ExportScreen />}

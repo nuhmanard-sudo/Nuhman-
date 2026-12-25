@@ -9,7 +9,7 @@ import { filterById, fxById, sceneById, stickerById } from '@/data';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
-import { adding, chooseMany, chooseNone, edit, follow, multi, now, panel, pps, prefs, project, revert, say, seal, sel, thePlayer } from './state';
+import { adding, chooseMany, chooseNone, edit, follow, multi, now, openText, panel, pps, prefs, project, revert, say, seal, sel, thePlayer } from './state';
 import { drawThumb, StickerThumb } from './thumbs';
 import { addMediaFlow, addText, muteMain } from './actions';
 import { toggleChosen } from './arrange';
@@ -208,7 +208,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
     e.stopPropagation();
     if (held.current) { held.current = false; return; }
     if (adding.peek()) return toggleChosen(i.id);
-    if (on) { if (i.kind === 'text' && !i.lock) panel.value = { id: 'text' }; else if (!panel.peek()) sel.value = null; return; }
+    if (on) { if (i.kind === 'text' && !i.lock) openText(); else if (!panel.peek()) sel.value = null; return; }
     // the first tap takes the whole group, the next one the item itself
     const g = i.group && !many ? members(project.peek()!, [i.id]) : [];
     if (g.length > 1) chooseMany(g); else sel.value = i.id;

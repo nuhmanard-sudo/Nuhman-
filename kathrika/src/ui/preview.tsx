@@ -14,7 +14,7 @@ import { CropBox } from './panels/clip';
 import { CutPad, CutPill } from './panels/cutout';
 import { DrawPad } from './panels/draw';
 import { canMask, MaskHandles, setMask, type Masked } from './panels/mask';
-import { alike, edit, full, now, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
+import { alike, edit, full, now, openText, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
 
 const guides = signal<{ x?: boolean; y?: boolean; r?: boolean }>({});
 const size = signal({ w: 0, h: 0 });
@@ -155,7 +155,7 @@ function Touch({ k }: { k: number }) {
     if (pt && e.type === 'pointerup' && !s?.moved && Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 6) {
       const q = at(e), found = hit(p, seen(), q.x, q.y, 10 / k), cur = sel.peek(), other = swapping.peek();
       if (other) { swapping.value = null; if (found && isCell(found) && found.id !== other) { haptic(14); edit((x) => swapCells(x, other, found.id)); } g.current = null; return; }
-      if (found && found.id === cur) { if (found.kind === 'text') panel.value = { id: 'text' }; else if (p.main.includes(found as MediaItem) && !panel.peek()) sel.value = null; }
+      if (found && found.id === cur) { if (found.kind === 'text') openText(); else if (p.main.includes(found as MediaItem) && !panel.peek()) sel.value = null; }
       else if (found) { sel.value = found.id; if (panel.peek() && !['filter', 'adjust', 'fx', 'anim'].includes(panel.peek()!.id)) panel.value = null; }
     }
     g.current = null;
