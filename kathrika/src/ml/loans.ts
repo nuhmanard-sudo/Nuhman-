@@ -263,12 +263,13 @@ const NAMES = 'എ ബി സി ഡി ഇ എഫ് ജി എച്ച് ഐ
 /** A word by the names of its letters. */
 export const spelt = (w: string): string => [...w.toLowerCase()].map((c) => NAMES[c.charCodeAt(0) - 97]).join('');
 const pairs = (s: string) => s.trim().split(/[|\n]/).map((e) => e.trim().split(' ') as [string, string]), words = pairs(table);
-/** The plural of an English word: ബുക്ക് becomes ബുക്സ്, സർവീസ് സർവീസസ്, എഡിറ്റർ എഡിറ്റേഴ്സ്, സ്റ്റാർ സ്റ്റാർസ്, സ്റ്റോറി സ്റ്റോറീസ്, ഹോളിഡേ ഹോളിഡേയ്സ്. */
+/** The plural of an English word: ബുക്ക് becomes ബുക്സ്, സർവീസ് സർവീസസ്, എഡിറ്റർ എഡിറ്റേഴ്സ്, സ്റ്റാർ സ്റ്റാർസ്, സ്റ്റോറി സ്റ്റോറീസ്, മൂവി മൂവീസ്, ഹോളിഡേ ഹോളിഡേയ്സ്. */
 const plural = ([w, m]: [string, string]): [string, string] => {
   if (/[^aeiou]y$/.test(w)) return [w.slice(0, -1) + 'ies', m.replace(/ി$/, 'ീ') + 'സ്'];
   if (/[സജചഷശ]്$/.test(m)) return [w + (/(?:s|x|ch|sh)$/.test(w) ? 'es' : 's'), m.slice(0, -1) + 'സ്'];
   if (/[ക-ഹ]ർ$/.test(m) && /(?:[^o][eo]r|[uy]re|[eo][au]r)$/.test(w)) return [w + 's', m.slice(0, -1) + 'േഴ്സ്'];
   if (/ay$/.test(w) && m.endsWith('േ')) return [w + 's', m + 'യ്സ്'];
+  if (/(?:[ei]e|ey)$/.test(w) && m.endsWith('ി')) return [w + 's', m.slice(0, -1) + 'ീസ്'];
   return [w + 's', m.replace(/([ക-ഹ])്\1്$/, (d, c) => ('ടറ'.includes(c) ? d : c + '്')) + 'സ്'];
 };
 // what stands in the lists themselves goes before what the rule makes of them

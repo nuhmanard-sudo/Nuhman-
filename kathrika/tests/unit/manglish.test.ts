@@ -52,7 +52,7 @@ describe('Manglish typing', () => {
   });
   test('an English word takes a Malayalam ending, and is found in the plural', () => {
     reads('schoolil സ്കൂളിൽ|busil ബസിൽ|phoneil ഫോണിൽ|caril കാറിൽ|filmil ഫിലിമിൽ|videoyil വീഡിയോയിൽ|videoil വീഡിയോയിൽ|likeum ലൈക്കും|shareum ഷെയറും|collegil കോളേജിൽ|collegeil കോളേജിൽ|officeil ഓഫീസിൽ|indiayude ഇന്ത്യയുടെ|editorude എഡിറ്ററുടെ|messageukal മെസേജുകൾ|googleil ഗൂഗിളിൽ');
-    reads('videos വീഡിയോസ്|books ബുക്സ്|classes ക്ലാസസ്|services സർവീസസ്|editors എഡിറ്റേഴ്സ്|pictures പിക്ചേഴ്സ്|stories സ്റ്റോറീസ്|holidays ഹോളിഡേയ്സ്|bikes ബൈക്ക്സ്|storiesil സ്റ്റോറീസിൽ|friendsinte ഫ്രണ്ട്സിന്റെ|videosinu വീഡിയോസിന്');
+    reads('videos വീഡിയോസ്|books ബുക്സ്|classes ക്ലാസസ്|services സർവീസസ്|editors എഡിറ്റേഴ്സ്|pictures പിക്ചേഴ്സ്|stories സ്റ്റോറീസ്|movies മൂവീസ്|employees എംപ്ലോയീസ്|journeys ജേർണീസ്|holidays ഹോളിഡേയ്സ്|bikes ബൈക്ക്സ്|storiesil സ്റ്റോറീസിൽ|friendsinte ഫ്രണ്ട്സിന്റെ|videosinu വീഡിയോസിന്');
   });
   test('English words and names are written as they sound', () => {
     const all = [...LOANS], some = all.filter((_, i) => i % 7 === 0);
@@ -68,6 +68,14 @@ describe('Manglish typing', () => {
   });
   test('titles of films of children, feasts and families', () => {
     reads('muthumani മുത്തുമണി|ponnonam പൊന്നോണം|tharattu താരാട്ട്|chakkarakutty ചക്കരക്കുട്ടി|unnikannan ഉണ്ണിക്കണ്ണൻ|valyachan വല്യച്ഛൻ|ettante ഏട്ടന്റെ|ilayamma ഇളയമ്മ|yathramangalam യാത്രാമംഗളം|ayurarogyam ആയുരാരോഗ്യം|mylanchi മൈലാഞ്ചി');
+  });
+  test('the words of such titles do not teach how others are spelt', () => {
+    // a few of a kind would win over many: endings like ഇരുപത്തെട്ട്, beginnings like നാട്ടുവഴി, കണിക്കൊന്ന and കലിപ്പ്
+    reads('moshtikkappettu മോഷ്ടിക്കപ്പെട്ടു|chathikkappettu ചതിക്കപ്പെട്ടു|marakkappettu മറക്കപ്പെട്ടു|snehikkappettu സ്നേഹിക്കപ്പെട്ടു|nattupidippichu നട്ടുപിടിപ്പിച്ചു|nattuchaykku നട്ടുച്ചയ്ക്ക്|kalippikkunnu കളിപ്പിക്കുന്നു|kalippattangalude കളിപ്പാട്ടങ്ങളുടെ');
+    reads('kanikkunnathaanu കാണിക്കുന്നതാണ്|kanikkukayanu കാണിക്കുകയാണ്|kanikkananu കാണിക്കാനാണ്|koottukari കൂട്ടുകാരി|maran മാറാൻ|maaran മാറാൻ|thiruthananu തിരുത്താനാണ്|ulppeduthananu ഉൾപ്പെടുത്താനാണ്|parichayappeduthanundu പരിചയപ്പെടുത്താനുണ്ട്');
+    // so the list says of them that nobody has counted them. What the everyday words are, it says as of any other
+    const own = (f: string) => readFileSync(new URL(`../../tools/${f}-words.txt`, import.meta.url), 'utf8').trim().split(/\s+/), at = (f: string) => new Set(own(f).map((w) => model.words.get(w)! * 10 % 10));
+    expect([own('title').length > 400, [...at('title')], [...at('everyday')].sort()]).toEqual([true, [9], [0, 5]]);
   });
   test('any word can be typed, also one that has a meaning for the program', () => {
     for (const w of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'proto']) expect(suggest(w, model, 5)[0], w).toMatch(/^[\u0D00-\u0D7F]+$/);

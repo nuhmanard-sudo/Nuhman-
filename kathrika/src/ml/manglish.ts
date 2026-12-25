@@ -241,8 +241,8 @@ class Tally {
   }
 }
 
-/** What the list says of the forms that tools/build-words.py has made of common verbs and things. They are words like others, but nobody counted them: little is to be learned from their endings. */
-const MADE = 4.9;
+/** Whether the list says of words that nobody counted them, by a number that ends in 9: the forms that tools/build-words.py has made of common verbs and things, and those of tools/title-words.txt. They are words like others, but little is to be learned from how they are spelt. */
+const uncounted = (f: number) => Math.round(f * 10) % 10 === 9;
 
 export class MalayalamModel {
   /** word -> ln(frequency) */
@@ -270,7 +270,7 @@ export class MalayalamModel {
       for (let k = 0; k < 100; k++) {
         const x = this.left.next();
         if (x.done) { this.left = null; return false; }
-        const [word, f] = x.value, w = f === MADE ? 0.4 : 1 + f * 0.5;
+        const [word, f] = x.value, w = uncounted(f) ? 0.4 : 1 + f * 0.5;
         this.letters += w * (word.length + 1); this.many += w;
         for (let i = 0, past = 0; i <= word.length; i++) {
           const code = i < word.length ? word.charCodeAt(i) & 0x7f : END;

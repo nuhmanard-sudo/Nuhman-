@@ -5,7 +5,8 @@ Usage: python3 -I tools/build-words.py [<ml-words.txt> [count]]
 
 The source is a frequency list ("word<TAB>count" per line) derived from the Swathanthra Malayalam Computing corpus,
 CC BY-SA 4.0. The output is a trimmed, regrouped version under the same licence (see public/data/LICENSE-words.md).
-Without a source it starts from the list that is there: enough after words were added here or in tools/everyday-words.txt.
+Without a source it starts from the list that is there: enough after words were added here, in tools/everyday-words.txt or in
+tools/title-words.txt.
 """
 import math
 import sys
@@ -55,9 +56,15 @@ PRESENT = "ുന്നു ുന്നത് ുന്നുണ്ട് ുന
 PAST = " ോ ോളൂ ോട്ടെ ില്ല ില്ലേ ില്ലല്ലോ ല്ലോ ിട്ടുണ്ട് ിട്ടുണ്ടോ ിട്ടില്ല ിരുന്നു പ്പോൾ ാൽ ത്".split(" ")
 
 
-# Nobody has counted how often these forms are used. The number they get tells the app so (src/ml/manglish.ts), and it learns
-# little from them of how words are spelt: with all their endings 170 verbs would say more than the endings of every noun.
+# Nobody has counted how often these forms are used. The number they get tells the app so, as every number does that ends in 9
+# (src/ml/manglish.ts), and it learns little from them of how words are spelt: with all their endings 170 verbs would say more
+# than the endings of every noun.
 MADE = 4.9
+
+# The same for the words of tools/title-words.txt: names of dishes and festivals, pet names, what stands on a wedding film. They
+# are found like the everyday ones. But if the app learned as much from them, a few of a kind would win over many others:
+# "moshtikkappettu" ended like ഇരുപത്തെട്ട്, and "nattupidippichu" began like നാട്ടുവഴി.
+TITLE = 6.9
 
 
 def spoken() -> list[str]:
@@ -102,11 +109,13 @@ def main() -> None:
     for words, least in ((SPOKEN, 8.5), ((here / "everyday-words.txt").read_text(encoding="utf8").split(), 7)):
         for word in words:
             freq[word] = max(freq.get(word, 0), least)
+    for word in (here / "title-words.txt").read_text(encoding="utf8").split():
+        freq[word] = max(freq[word], 7) if freq.get(word, TITLE) not in (TITLE, MADE) else TITLE
     for word in spoken():
         freq[word] = max(freq[word], 5) if freq.get(word, MADE) != MADE else MADE
     groups: dict[str, list[str]] = {}
     for word, f in sorted(freq.items(), key=lambda kv: -kv[1]):
-        groups.setdefault(f"{f if f == MADE else round(f * 2) / 2:g}", []).append(word)
+        groups.setdefault(f"{f if f in (MADE, TITLE) else round(f * 2) / 2:g}", []).append(word)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(f"*{f}\n{' '.join(ws)}" for f, ws in groups.items()) + "\n", encoding="utf8")
     print(f"{len(freq)} words, {out.stat().st_size / 1024:.0f} KB -> {out}")

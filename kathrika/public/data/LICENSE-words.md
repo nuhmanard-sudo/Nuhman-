@@ -1,7 +1,7 @@
 # Licence for `ml-words.txt` (Kathrika)
 
 The word list used for Manglish typing is a trimmed and regrouped version of the list described below: the 45,000 most
-frequent words, initials removed, frequencies rounded, some 1,000 everyday words added (`tools/everyday-words.txt`) and others
+frequent words, initials removed, frequencies rounded, some 1,000 everyday words and words of titles added (`tools/everyday-words.txt`, `tools/title-words.txt`) and others
 of them made more common, and some 7,000 spoken forms of common verbs and of what is said of a thing (made by `tools/build-words.py`). It is distributed under the same licence, **CC BY-SA 4.0**. It was adapted from the Kalkandam project's `data/words/ml-words.txt`; the original notice follows.
 
 ---
