@@ -302,7 +302,7 @@ export function PlacePanel() {
   return (
     <Sheet title={t('position')} onReset={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...dropKeys(x, 'place'), tf: { x: 0, y: 0, scale: 1, rot: 0, opacity: tfAt(x, clamp(now() - x.start, 0, x.dur)).opacity } })))}>
       <Strip class="row acts">
-        {i.kind === 'media' && <Seg small opts={[['fit', t('fit')], ['fill', t('fill')]]} value={i.fit} onPick={(v) => { edit((p) => patch<MediaItem>(p, i.id, (x) => fitTo(p, x, v))); setTf(i, { x: 0, y: 0, scale: 1 }); }} />}
+        {i.kind === 'media' && <Seg small opts={[['fit', t('fit')], ['fill', t('fill')]]} value={i.fit} onPick={(v) => edit((p) => patch<MediaItem>(p, i.id, (x) => place(fitTo(p, x, v), clamp(now() - x.start, 0, x.dur), { x: 0, y: 0, scale: 1 })))} />}
         <button type="button" class="pill" aria-label={t('mirror')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX || undefined } })))}><Icon n="flipx" s={18} /></button>
         <button type="button" class="pill" aria-label={t('head_down')} onClick={() => edit((p) => patch<Placed>(p, i.id, (x) => ({ ...x, tf: { ...x.tf, flipY: !x.tf.flipY || undefined } })))}><Icon n="flipy" s={18} /></button>
         <button type="button" class="pill" onClick={() => setTf(i, { rot: ((f.rot + 90 + 180) % 360) - 180 })}><Icon n="rotate" s={18} />90°</button>

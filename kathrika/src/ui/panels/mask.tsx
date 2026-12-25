@@ -39,12 +39,14 @@ const boxFor = (i: Masked, ar: number, w = 0.62) => { const b = maskBox(project.
 /** For words it stays as wide as asked, also where they get no higher: they are not stretched to their box, and the next letter must not begin with less. */
 export const wordsFor = (i: Masked, m: Pick<Mask, 'text' | 'font' | 'weight'>, w: number) => ({ ...boxFor(i, maskTextShape(m), w), w });
 /** As wide as shapes are meant to be. One that would be higher than the picture gets less, and the shape after it must not begin with that. */
-let wide = BLANK.w;
+let wide = BLANK.w, given = NaN;
 const shapeAr = (id: string | undefined) => MASK_SHAPES.find((s) => s.id === id)?.ar ?? 1;
 /** The box of a ready shape. It takes the width of the one that is there. */
 export function shapeFor(i: Masked, id: string, was: Mask | null): { w: number; h: number } {
-  if (!was) wide = BLANK.w; else if (!was.id || Math.abs(boxFor(i, shapeAr(was.id), wide).w - was.w) > 1e-6) wide = was.w;
-  return boxFor(i, shapeAr(id), wide);
+  if (!was) wide = BLANK.w; else if (was.id ? Math.abs(boxFor(i, shapeAr(was.id), wide).w - was.w) > 1e-6 : was.w !== given) wide = was.w;
+  const box = boxFor(i, shapeAr(id), wide);
+  given = box.w; // a plain shape after it keeps this
+  return box;
 }
 
 /** The clip and its mask as they are now, also for words that come a moment after they were asked for. */

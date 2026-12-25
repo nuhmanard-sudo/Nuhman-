@@ -1616,6 +1616,9 @@ FLOWS.carry = async () => {
   await u.clip(0); await u.seek(7); await spread(); let sizes = (await u.project()).main.map((m) => m.tf.scale); const far = sizes[0] === grown && sizes[2] > 1.5;
   await u.S((S) => { S.edit((p) => ({ ...p, layers: p.layers.map((l, k) => (k ? { ...l, lock: true } : l)) })); S.sel.value = S.project.value.layers[1].id; }); await u.seek(4); const sure = sizes.join(); await spread(); sizes = (await u.project()).main.map((m) => m.tf.scale);
   check(far && sizes.join() === sure, 'two fingers change only what is seen, and nothing under a locked title', sizes.map((x) => x.toFixed(1)).join());
+  // colour and songs lie at no place in the picture: a chosen one that is locked keeps nothing from growing
+  await page.evaluate(async () => { const S = await import('/src/ui/state.ts'), { newAdjust } = await import('/src/engine/model.ts'); S.edit((p) => ({ ...p, main: p.main.map((m) => ({ ...m, lock: undefined })), layers: [{ ...newAdjust(0, 20), id: 'tint', lock: true }] })); S.sel.value = 'tint'; });
+  const shown = async () => (await u.project()).main.map((m) => m.tf.scale).join(), plain = await shown(); await spread(); check((await shown()) !== plain, 'and a locked colour layer keeps no clip from growing', `${plain} to ${await shown()}`);
 
   // where the end of a title sticks to a cut, the phone ticks once
   await open(3); await u.seek(2.5); await page.evaluate(() => { window.ticks = []; navigator.vibrate = (ms) => { window.ticks.push(ms); return true; }; });

@@ -12,7 +12,7 @@ import { Opacity, PlacePanel } from '@/ui/panels/clip';
 import { add, redrawn } from '@/ui/panels/draw';
 import { shapeFor, wordsFor } from '@/ui/panels/mask';
 import { asTemplate, templateOf } from '@/ui/projects';
-import { chooseMany, chooseNone, project, sel } from '@/ui/state';
+import { chooseMany, chooseNone, project, sel, undo } from '@/ui/state';
 import { fillTemplate } from '@/ui/templates';
 
 /** Where the line stands: there is no player here. `ruler` measures words, where a test needs their size. */
@@ -140,6 +140,8 @@ describe('a picture that is cut to a shape', () => {
       expect(px(tap('fill'), id)).toEqual([1080, 1080]); expect(px(onCanvas(project.peek()!, 1920, 1080), id)).toEqual([1080, 1080]); expect(px(tap('fit'), id)).toEqual([608, 608]);
     }
     for (const p of both('wed-gold')) { const { id, frame } = windows(p)[0]; project.value = p; sel.value = id; for (const v of ['fit', 'fill'] as const) expect(get(tap(v), id)).toMatchObject({ fit: v, frame }); }
+    // one tap is one step for Undo, also when the clip lay somewhere else
+    for (const tf of [{}, { x: 0.2, scale: 2 }]) { const p = patch<MediaItem>(film(), 'c', (i) => ({ ...i, tf: { ...i.tf, ...tf } })); project.value = p; sel.value = 'c'; expect(get(tap('fill'), 'c')).toMatchObject({ fit: 'fill', tf: { x: 0, y: 0, scale: 1 } }); undo(); expect(project.peek()).toBe(p); }
   });
   it('keeps the plates of a title in step with its words', () => {
     for (const f of [film(), ...both('biz-product')]) { const [p, id] = titled(f); expect(px(p, id)).toEqual([140, 140]); expect(px(onCanvas(p, 1920, 1080), id)).toEqual([140, 140]); }
@@ -276,6 +278,10 @@ describe('a mask of a ready shape', () => {
       const small = { ...M0, id: 'star8', w: 0.2, h: 0.2 };
       expect(try_(['lamp', 'star8'], small)[1][0]).toBeCloseTo(0.2);
       expect(try_(['star8'])).toEqual([l[0]]);
+      // a plain shape keeps the size of the one before it, and that is not one given by hand
+      const [star, lamp] = [try_(['star8'])[0], try_(['star8', 'lamp'])[1]]; try_(['star8', 'lamp']);
+      expect(try_(['star8'], { ...M0, type: 'circle', id: undefined, w: lamp[0], h: lamp[1] })).toEqual([star]);
+      expect(try_(['star8'], { ...M0, type: 'circle', id: undefined, w: 0.25, h: 0.25 })[0][0]).toBeCloseTo(0.25);
     }
   });
 });
