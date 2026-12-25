@@ -572,6 +572,20 @@ FLOWS.sound = async () => {
   await u.press('Find and replace'); await page.locator('.cue-f input').first().fill('വരി'); await page.locator('.cue-f input').last().fill('പാദം'); await page.locator('.cue-f button').click(); await u.wait(200);
   check((await lines()).every((l) => l.text.endsWith('പാദം')), 'words are replaced in every line');
   await u.press('Undo');
+  // what was typed is never lost with the captions: when only some lines were tapped, when words were mended or lines joined in the list, when a file or Undo came between, and each film has its own
+  const six = ['one line', 'two lines', 'three lines', 'four lines', 'five lines', 'six lines'], pad = page.locator('.sheet textarea.tallta'), there = (n) => page.locator('.sheet').getByRole('button', { name: n, exact: true }), pen = there('Edit'), back = there('Back'), came = {};
+  const typeIn = async (l) => { if (await page.locator('.cues').count()) await u.press('Clear'); await pad.fill(l.join('\n')); }, now = async () => (await pad.inputValue()).split('\n').map((l) => l.split(' ')[0]).join(' '), all = six.map((l) => l.split(' ')[0]).join(' ');
+  const two = async () => { await typeIn(six); await u.seek(0); await u.press('Tap in time'); await page.waitForSelector('.tapbig'); for (let k = 0; k < 2; k++) { await u.wait(400); await page.locator('.tapbig').dispatchEvent('pointerdown'); } await u.wait(400); await u.press('Done', page.locator('.tap')); await page.waitForSelector('.cues'); };
+  await two(); await pen.click(); came.pencil = await now(); await back.click(); await u.press('Clear'); came.part = await now();
+  await two(); await u.press('Undo'); await page.waitForSelector('.tallta'); came.undo = await now();
+  await u.press('Spread evenly'); await page.waitForSelector('.cues'); await page.locator('.cues textarea').nth(1).click(); await u.press('Join with next'); await page.locator('.cues textarea').first().fill('ONE line'); await u.press('Clear'); came.mended = await now();
+  await u.press('Spread evenly'); await page.waitForSelector('.cues'); writeFileSync(c.at('other.srt'), '1\n00:00:00,500 --> 00:00:01,500\nfrom the file\n'); await u.files(['other.srt'], () => u.press('Open caption file')); await u.until((S) => S.project.value.layers.filter((l) => l.cap).length === 1); await u.press('Clear'); came.file = await now();
+  check(came.pencil === all && came.part === all && came.undo === all && came.mended === 'ONE two four five six' && came.file === came.mended, 'lines that were typed come back when the captions made of them go, also those that were not tapped', JSON.stringify(came));
+  // a letter that is typed and taken away again beside the captions, and then a word mended in the list: the field has the mended word, also after the panel was closed
+  await pad.fill('first lyne\nsecond lyne'); await u.press('Spread evenly'); await page.waitForSelector('.cues'); await pen.click(); await pad.focus(); await page.keyboard.press('Control+End'); await page.keyboard.type('x'); await page.keyboard.press('Backspace'); await back.click();
+  await page.locator('.cues textarea').nth(1).fill('second line'); await pen.click(); const right = [await pad.inputValue()]; await page.keyboard.press('Control+End'); await pad.fill(`${right[0]}\nthird line`); await back.click(); await page.locator('.cues textarea').first().fill('first line'); await u.done(); await u.tool('Captions'); right.push(await pad.inputValue());
+  check(right[0] === 'first lyne\nsecond line' && right[1] === 'first line\nsecond line\nthird line', 'and the field has the words as they were mended in the list, with what was written since', JSON.stringify(right));
+  await back.click(); await u.press('Clear'); await pad.fill('ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി'); await u.press('Spread evenly'); await page.waitForSelector('.cues');
   const srt = await u.saved(() => u.press('Save SRT'), 'out.srt'), txt = readFileSync(srt.file, 'utf8');
   check((txt.match(/-->/g) ?? []).length === 3 && txt.includes('രണ്ടാം വരി'), 'are saved as SRT', srt.name);
   writeFileSync(c.at('in.srt'), '1\n00:00:00,500 --> 00:00:01,500\nഹലോ\n\n2\n00:00:02,000 --> 00:00:03,000\nവീണ്ടും\nകാണാം\n');
