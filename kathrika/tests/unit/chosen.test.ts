@@ -53,6 +53,9 @@ test('a photo that was only just taken gets a new date, and the page can no long
 test('a file that cannot be used is written down for the report with its kind and size, and without its name, which the person is told', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.stubGlobal('window', { setTimeout: () => 0 }); vi.stubGlobal('document', { hidden: true });
   expect(await importAll([new File([new Uint8Array(1.2e6)], 'Ammu.xyz', { type: 'text/x-odd' }), new File(['x'], 'secret')])).toEqual([]);
-  expect(warn.mock.calls.map((x) => x.slice(0, 3))).toEqual([['a file was not taken in:', 'text/x-odd', '2 MB'], ['a file was not taken in:', 'of no kind', '1 MB']]);
+  expect(warn.mock.calls.map((x) => x.slice(0, 3))).toEqual([['a file was not taken in:', 'text/x-odd', 'up to 10 MB'], ['a file was not taken in:', 'of no kind', 'up to 10 MB']]);
   expect(String(warn.mock.calls)).not.toMatch(/Ammu|secret/); expect(toast.value?.text).toMatch(/^secret: /);
+  // the report keeps few lines: a day's videos of all sizes must not push out what else went wrong
+  warn.mockClear(); await importAll(Array.from({ length: 20 }, (_, k) => Object.defineProperty(new File(['x'], `${k}`), 'size', { value: 2e6 * 1.4 ** k })));
+  expect([...new Set(warn.mock.calls.map((x) => x[2]))]).toEqual(['up to 10 MB', 'up to 100 MB', 'up to 1000 MB', 'up to 10000 MB']);
 });
