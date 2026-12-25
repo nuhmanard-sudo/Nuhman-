@@ -217,6 +217,8 @@ for (const [how, says] of [['black', 'empty pictures'], ['standing', 'standing p
 }
 const none = await wrongly('none', 'black', '.');
 check(!none.error && none.n === 180 && /look wrong/.test(none.way), 'when all of them seem to be wrong there is a film nevertheless', `${none.error ?? none.way}`);
+const turns = (none.way?.match(/empty pictures/g) ?? []).length, others = (none.way?.match(/vp\d[^:;]*: empty/g) ?? []).map((x) => x.slice(0, 3));
+check(turns > 2 && others.length > 1 && new Set(others).size === others.length, 'and once two kinds of film looked wrong, each other kind gets one turn', `${turns} turns: ${others}`);
 
 /* ---- templates from other people that are damaged, or made to do harm: the same ones each time */
 const hurt = await page.evaluate(async () => {

@@ -181,7 +181,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     }
 
     let why: unknown = new Error('no-encoder'), doubted: Way | null = null, mute: Way | null = null;
-    const silent = new Map<string, number>();
+    const silent = new Map<string, number>(), wrong = new Set<Way['codec']>();
     // The chip, the chip with pictures on their side, and the program are three encoders, and the silence of one says nothing about the others: the way
     // that the program takes is the one that made this phone's films until now, and it has to get its turn when the chip does not answer
     const who = (x: Way) => `${x.codec}${x.side ? ' on its side' : x.soft ? ' by the program' : ''}`, spare = new Set(ways.filter((x) => x.soft).map((x) => x.codec));
@@ -189,13 +189,16 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
       // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance, unless the program stands
       // ready to write that kind: then nobody waits for the chip twice
       if ((silent.get(who(way)) ?? 0) > (way.codec === ways[0].codec && !(spare.has(way.codec) && !way.soft) ? 1 : 0)) continue;
+      // Where two kinds of film did not look right, it is hardly the wording. The kinds that are left get their turn, and none gets another one: a phone that
+      // cannot read its own films back would else make this one a dozen times before anybody sees it
+      if (wrong.size > 1 && wrong.has(way.codec)) continue;
       for (let k = 0; k < 3; k++) try { return await write(way); } catch (e) {
         if (e instanceof Cancelled || e instanceof Dead || e instanceof NoRoom || stop.aborted || gone()) throw e; // without the graphics chip no other encoder gets any further
         console.warn('this encoder did not finish the film', JSON.stringify(way), String(e));
         if (e instanceof Mute) { mute ??= way; failed.push(`${named(way)}: ${e.message}`); break; }
         why = e;
         // of those whose film did not look right, an upright one is trusted before one that lies on its side
-        if (e instanceof Wrong && (!doubted || (doubted.side && !way.side))) doubted = way;
+        if (e instanceof Wrong) { wrong.add(way.codec); if (!doubted || (doubted.side && !way.side)) doubted = way; }
         failed.push(`${named(way)}: ${e instanceof Error ? e.message : e}`);
         frames.rewind(); front?.rewind();
         if (e instanceof NoAnswer) silent.set(who(way), (silent.get(who(way)) ?? 0) + 1);

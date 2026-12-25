@@ -334,7 +334,8 @@ export class Gl {
   /** A texture is about to get another picture: whatever still needs the one it has goes first. */
   private renew(old: Tex | undefined): WebGLTexture {
     if (old && this.steps.some(({ u }) => { for (const k in u) if (u[k] === old.tex) return true; return false; })) { this.torn = true; this.run(); }
-    const tex = old?.tex ?? this.gl.createTexture()!;
+    const tex = old?.tex ?? this.gl.createTexture();
+    if (!tex) throw new Error('gpu'); // the chip has just been taken away, as iPhones do behind another app, and nobody was told yet
     this.stamps.set(tex, ++this.stamp);
     return tex;
   }
