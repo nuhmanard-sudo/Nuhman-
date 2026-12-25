@@ -157,7 +157,7 @@ FLOWS.edit = async () => {
   // letters that are already waiting while the page is still busy with the one before
   await wipe(); await Promise.all([...'ente keralam '].map((k) => page.keyboard.press(k === ' ' ? 'Space' : k))); await u.wait(500);
   check((await words())?.trim() === 'എന്റെ കേരളം', 'also when somebody types faster than the phone can draw', await words());
-  const paste = async (t, typed) => { await field.evaluate((el, [t, typed]) => { const d = new DataTransfer(); d.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); if (typed) { el.setRangeText(typed, el.selectionStart, el.selectionEnd, 'end'); el.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true })); } }, [t, typed]); await u.wait(500); };
+  const paste = async (t, typed, at = -1) => { await field.evaluate((el, [t, typed, at]) => { if (at >= 0) el.setSelectionRange(at, at); const d = new DataTransfer(); d.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); if (typed) { el.setRangeText(typed, el.selectionStart, el.selectionEnd, 'end'); el.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true })); } }, [t, typed, at]); await u.wait(500); };
   await wipe(); await paste('www.youtube.com');
   check(await words() === 'www.youtube.com', 'but not those that are pasted', await words());
   await wipe(); await page.keyboard.type("don't oru me@gmail ", { delay: 25 }); await u.wait(200); const mixed = await words(); await wipe(); await page.keyboard.type('ente', { delay: 25 }); await page.keyboard.press('Home'); await page.keyboard.type('oru ', { delay: 25 }); await u.wait(200);
@@ -172,7 +172,7 @@ FLOWS.edit = async () => {
   check(wrote.join('|') === should.join('|'), 'words in front of an emoji are finished; addresses, short forms, words that were chosen in English and mended ones stay whole', wrote.join(' | '));
   await wipe(); await page.keyboard.type('5 kg', { delay: 25 }); await u.wait(150); const kg = [await page.locator('.kb-s .best').textContent(), await page.locator('.kb-s button').first().textContent()];
   await wipe(); await page.keyboard.type('onm', { delay: 25 }); await page.keyboard.press('ArrowLeft'); await page.keyboard.type('a'); await u.wait(150); const inside = await words();
-  await wipe(); await page.keyboard.type('keralam', { delay: 25 }); await page.keyboard.press('Home'); await paste('Happy');
+  await wipe(); await page.keyboard.type('keralam', { delay: 25 }); await paste('Happy', '', 0); // at once, before the page has heard that the caret is in front of the word now
   check(kg.join() === 'kg,കെജി' && inside === 'ഓണം' && await words() === 'Happyകേരളം', 'a short form can still be had in Malayalam, and a word is whole on the film while its middle is mended or something is pasted in front of it', [...kg, inside, await words()].join(' | '));
   const helps = async () => field.getAttribute('autocorrect'), sure = [await helps()]; await u.tab('Phone keyboard'); sure.push(await helps()); await u.tab('Manglish'); check(sure.join() === 'off,on', 'the phone is told not to make English words of them', sure.join());
   await wipe(); await paste('tIcfw FsâtIcfw', ' ente');

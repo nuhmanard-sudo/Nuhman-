@@ -143,8 +143,8 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
     push(raw.peek(), caret.peek());
     void takePiece(e, piece, here, given);
   };
-  // the words around what is pasted are done, but not one that the caret stands in
-  const paste = (e: ClipboardEvent) => { const el = ta.current!, c = el.selectionStart; if (m === 'manglish' && c === el.selectionEnd) finish(!/[A-Za-z]{2}/.test(el.value.slice(Math.max(0, c - 1), c + 1))); void takePaste(e, here, given); };
+  // the words around what is pasted are done, but not one that the caret stands in. The page may not have heard yet that the caret has moved
+  const paste = (e: ClipboardEvent) => { const el = ta.current!, c = el.selectionStart; chosen(el); if (m === 'manglish' && c === el.selectionEnd) finish(!/[A-Za-z]{2}/.test(el.value.slice(Math.max(0, c - 1), c + 1))); void takePaste(e, here, given); };
   const settle = () => {
     const typing = mode.peek() === 'manglish', done = () => { if (typing) { finish(true); if (raw.peek() !== sent.current) push(raw.peek(), caret.peek()); } rest(sent.current); seal(); };
     if (!typing || words.peek()) return done();
