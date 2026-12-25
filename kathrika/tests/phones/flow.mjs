@@ -141,12 +141,12 @@ const DECODES = async (frame) => {
   }
   return out;
 };
-/** In the page: remembers the file that the phone hands over, and what was touched, for a tap that does nothing. */
+/** In the page: remembers the file that the phone hands over, and what was touched, for a tap that does nothing. A busy phone tells the page of a finger later than it came: that is kept too. */
 export const WATCH = () => {
   if (window.touched) return;
   window.touched = [];
   document.addEventListener('change', (e) => { const l = [...(e.target.files ?? [])]; window.picked = l[0] ?? window.picked; }, true);
-  for (const what of ['pointerdown', 'pointercancel', 'click']) document.addEventListener(what, (e) => window.touched.push([what, String(e.target.closest('[class]')?.className).slice(0, 40), Math.round(performance.now())]), true);
+  for (const what of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'click']) document.addEventListener(what, (e) => window.touched.push([what, String(e.target.closest('[class]')?.className).slice(0, 40), Math.round(performance.now()), Math.round(performance.now() - e.timeStamp)]), true);
 };
 /** In the page: what it was, how long reading and showing it takes, and what the app says about it. */
 const PICKED = async () => {
@@ -242,7 +242,7 @@ const there = (sel) => !!document.querySelector(sel);
 export const SEEN = async () => {
   const words = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().height).map((e) => (e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300), v = visualViewport, t = performance.now();
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
-  return { drawn: `${Math.round(performance.now() - t)} ms`, page: document.querySelector('.hero') ? 'home' : document.querySelector('.ed') ? 'editor' : document.body.innerText.slice(0, 80), clips: document.querySelectorAll('.it').length, tools: words('.tool'), sheet: words('.sheet'), over: words('.veil, .xp, .cam, .toast'), touched: window.touched?.slice(-6).map(([what, on, at]) => `${what} on ${on}, ${((performance.now() - at) / 1000).toFixed(1)} s ago`), field: document.activeElement?.tagName, room: [innerHeight, Math.round(v.height), Math.round(v.offsetTop)] };
+  return { drawn: `${Math.round(performance.now() - t)} ms`, page: document.querySelector('.hero') ? 'home' : document.querySelector('.ed') ? 'editor' : document.body.innerText.slice(0, 80), clips: document.querySelectorAll('.it').length, tools: words('.tool'), sheet: words('.sheet'), over: words('.veil, .xp, .cam, .toast'), touched: window.touched?.slice(-6).map(([what, on, at, late]) => `${what} on ${on}, ${((performance.now() - at) / 1000).toFixed(1)} s ago${late > 100 ? `, ${(late / 1000).toFixed(1)} s late` : ''}`), field: document.activeElement?.tagName, room: [innerHeight, Math.round(v.height), Math.round(v.offsetTop)] };
 };
 
 /** In the page: how many seconds the app found in a work from the internet, once it has stored it. */
@@ -674,11 +674,19 @@ export async function use(u) {
 
   // everything that moves in it has to be drawn
   await part('a ready template', home, async () => {
-    await u.tap('.tstrip .tcard');
+    await u.run(WATCH); await u.tap('.tstrip .tcard');
     const opened = check(await u.until(there, '.tview', 10000).catch(() => false), 'a ready template opens');
     await sleep(4000); await u.shot('template'); await seen('the template');
     // the line under its picture shows how far it has played
     if (opened) check(await u.until(() => parseFloat(document.querySelector('.tview .tbar i')?.style.width) > 0, undefined, 15000).catch(() => false), 'and plays');
+  });
+
+  // the phones themselves tell a tap from a finger that stays, each in its own way
+  if (u.hold) await part('press and hold', home, async () => {
+    const kept = (yes) => u.until((yes) => !!document.querySelector('.tstrip .tcard .cell-s') === yes, yes, 8000).catch(() => false);
+    await u.run(WATCH); await u.hold('.tstrip .tcard'); const on = await kept(true); await u.shot('favourite'); if (!on) await seen('after a finger that stayed');
+    check(on && !await u.run(there, '.tview'), 'a finger that stays on a template makes it a favourite, and does not open it');
+    await u.hold('.tstrip .tcard'); check(await kept(false) && !await u.run(there, '.tview'), 'and the same once more takes that back');
   });
 
   if (u.give && !u.late) await part('"Share" in the gallery, with this app chosen', home, handed);

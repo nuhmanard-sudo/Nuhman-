@@ -134,7 +134,11 @@ const u = {
     let png; try { png = look(); } catch { try { png = look(); } catch (e) { frozen = e.code === 'ETIMEDOUT'; throw e; } }
     writeFileSync(join(out, `${String(++shots).padStart(2, '0')}-${name}.png`), png);
   },
-  async tap(sel, text) {
+  async tap(sel, text) { touch(...await u.spot(sel, text)); await sleep(600); },
+  /** A finger that stays for as long as people hold something. */
+  async hold(sel, text) { const [x, y] = (await u.spot(sel, text)).map(Math.round); sh(`input swipe ${x} ${y} ${x} ${y} 900`); await sleep(600); },
+  /** Where that is on the screen, once it can be touched. */
+  async spot(sel, text) {
     const look = () => run(FIND, sel, text ?? '', true);
     let at = null;
     for (let i = 0; i < 40 && !at; i++) { at = await look(); if (!at) await sleep(250); }
@@ -142,7 +146,7 @@ const u = {
     if (asks()) await patience();
     // It may be on its way still: scrolled into view, or pushed up by the phone's keyboard. Nobody taps what moves
     for (let i = 0; i < 20; i++) { await sleep(150); const now = await look(), still = now && Math.hypot(now[0] - at[0], now[1] - at[1]) < 3; at = now ?? at; if (still) break; }
-    touch(at[0] + corner[0], at[1] + corner[1]); await sleep(600);
+    return [at[0] + corner[0], at[1] + corner[1]];
   },
   async type(words) { if (asks()) await patience(); sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(500); },
   /** How often the phone has said that something does not respond. What was typed just then went into that box and not into the app. */

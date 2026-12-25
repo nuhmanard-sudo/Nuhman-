@@ -111,13 +111,16 @@ const u = {
   async shot(name) {
     try { execFileSync('xcrun', ['simctl', 'io', phone.udid, 'screenshot', join(out, `${String(++shots).padStart(2, '0')}-${name}.png`)], { timeout: 60000, killSignal: 'SIGKILL' }); } catch (e) { log(`no picture of the screen this time (${name}):`, String(e.message).split('\n')[0].slice(0, 200)); }
   },
-  async tap(sel, text) {
+  async tap(sel, text) { const [x, y] = await u.spot(sel, text); await mobile('tap', { x, y }); await sleep(700); },
+  /** A finger that stays for as long as people hold something. */
+  async hold(sel, text) { const [x, y] = await u.spot(sel, text); await mobile('touchAndHold', { x, y, duration: 0.9 }); await sleep(700); },
+  /** Where that is on the screen, once it can be touched. */
+  async spot(sel, text) {
     let at = null;
     for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? ''); if (!at) await sleep(250); }
     if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
     await sleep(250); // it may have scrolled into view
-    at = await run(FIND, sel, text ?? '') ?? at;
-    await mobile('tap', { x: Math.round(at[0]), y: Math.round(at[1]) }); await sleep(700);
+    return (await run(FIND, sel, text ?? '') ?? at).slice(0, 2).map(Math.round);
   },
   async type(words) {
     const [field] = await native("type IN {'XCUIElementTypeTextView', 'XCUIElementTypeTextField'} AND visible == 1");
