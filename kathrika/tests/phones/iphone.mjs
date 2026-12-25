@@ -80,7 +80,7 @@ async function run(f, ...a) {
   answers = false;
   if (!view) await attach(); // it could not be reached a moment ago
   // every call sees to it that the page keeps what goes wrong, and brings along what came since the last one: so no way of getting a new page is missed
-  const s = await ask('POST', '/execute/async', { args: [JSON.stringify(a)], script: `const done = arguments[arguments.length - 1], a = JSON.parse(arguments[0]), fresh = (${HEED})(), end = (o) => done(JSON.stringify({ ...o, fresh, wrong: window.wrong.splice(0) })); Promise.resolve().then(() => (${f})(...a)).then((v) => end({ v }), (e) => end({ e: String(e && e.stack || e) }));` });
+  const s = await ask('POST', '/execute/async', { args: [JSON.stringify(a)], script: `const done = arguments[arguments.length - 1], a = JSON.parse(arguments[0]), fresh = (${HEED})(), end = (o) => done(JSON.stringify({ ...o, fresh, wrong: window.wrong.splice(0) })); Promise.resolve().then(() => (${f})(...a)).then((v) => end({ v }), (e) => end({ e: e && e.stack ? (String(e.stack).includes(e.message) ? e.stack : e + '\\n' + e.stack) : String(e) }));` });
   const r = JSON.parse(s);
   answers = true; errors.push(...r.wrong);
   // A page that did not keep its list yet is a new one. Unless the test has just opened the app, the phone has loaded the page anew by itself, which it does when the page's own process has ended
@@ -248,7 +248,15 @@ check(!errors.length, 'the page reported no errors', errors.slice(0, 6).join(' |
 // The page runs in processes of its own beside the app's, and when one of those ends badly the app lives on and loads the page anew. The Mac names each report after its process
 const reports = join(homedir(), 'Library/Logs/DiagnosticReports'), ended = existsSync(reports) ? readdirSync(reports).filter((f) => f.endsWith('.ips') && statSync(join(reports, f)).mtimeMs > began) : [], crash = ended.filter((f) => /^(App-|com\.apple\.WebKit\.)/.test(f));
 if (ended.length) log('programs on this Mac that ended badly meanwhile:', ended.join(', ').slice(0, 1500));
-check(!crash.length && !anew, 'the app never crashed', [anew && `its page was loaded anew ${anew} time(s) without the app having been closed`, crash.join(', '), crash.length && readFileSync(join(reports, crash[0]), 'utf8').slice(0, 1500)].filter(Boolean).join('; '));
+/** Why a program ended, by the Mac's own report: a line about the report, then the report itself. Its beginning only says which program it was, and where it was started from. */
+const why = (f) => {
+  const s = readFileSync(join(reports, f), 'utf8');
+  try {
+    const x = JSON.parse(s.slice(s.indexOf('\n') + 1)), at = x.threads?.[x.faultingThread]?.frames ?? [];
+    return `${f}, at ${x.captureTime}: ${JSON.stringify(x.exception)} ${JSON.stringify(x.termination)} ${JSON.stringify(x.asi ?? '')}, in ${at.slice(0, 14).map((a) => `${x.usedImages?.[a.imageIndex]?.name ?? ''} ${a.symbol ?? a.imageOffset}`).join(' < ')}`.slice(0, 2500);
+  } catch { return `${f}: ${s.slice(0, 1500)}`; }
+};
+check(!crash.length && !anew, 'the app never crashed', [anew && `its page was loaded anew ${anew} time(s) without the app having been closed`, ...crash.slice(0, 4).map(why)].filter(Boolean).join('; '));
 await ask('DELETE', '').catch(() => {});
 console.log(failures() ? `${failures()} step(s) went wrong` : 'All good on the iPhone');
 process.exit(failures() ? 1 : 0);
