@@ -66,6 +66,9 @@ describe('what is listened to', () => {
   });
 });
 
+/** Numbers by chance, the same ones in every run of the tests. */
+const chance = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
 /** Somebody talks or sings in every one of these stretches. How loud a file is tells the model below what it is. */
 const SAID = 1, SUNG = 0.4, NOISE = 0.1;
 const sounding = (secs: number, how: number, ...l: [number, number][]) => { const out = new Int16Array(SR * secs); for (const [a, b] of l) voice(secs, a, b).forEach((v, k) => { out[k] += Math.round(v * how); }); return finish([out], SR); };
@@ -166,10 +169,50 @@ describe('what is left out under the clips, or heard twice', () => {
     sound.set('talk', sounding(10, SAID, ...TALK));
     const one = await film({}), two = await film({}, [], (p) => O.addLayer(p, newMedia('talk', 7, { start: 2, in: 2 }))), late = await film({}, [], (p) => O.addLayer(p, newMedia('talk', 7, { start: 3, in: 2 })));
     expect(two.cues).toEqual(one.cues); expect(late.cues.length).toBeGreaterThan(one.cues.length);
-    // where a photo was put into the lower one, the words are the copy's alone
+    // where a photo was put into the lower one, the words are the copy's alone, and at its edges they are not there twice. Nor does a split cut one in two
+    const lines = (f: typeof one) => f.cues.map((c) => [+c.start.toFixed(2), +c.end.toFixed(2), c.text]);
     const gap = await film({}, [], (p) => { const a = O.split(O.addLayer({ ...p, link: false }, newMedia('talk', 10)), 'c', 6)!, b = O.split(a.p, a.right, 8)!; return O.replaceAsset(b.p, a.right, 'photo'); });
-    expect(gap.cues.some((c) => c.start > 6 && c.start < 8)).toBe(true);
+    expect(lines(gap)).toEqual(lines(one)); expect(lines(await film({}, [], (p) => O.split(p, 'c', 2.1)!.p))).toEqual(lines(one));
   });
+  it('is no word that is heard, and no word is there twice, whatever lies over whatever', async () => {
+    // words of 0.36 s with pauses between them, each with a pitch by which the model knows it again, also when the end of a clip cuts it off
+    const LEN = 0.36, SECS = 18, record = (seed: number, first: number) => {
+      const r = chance(seed), out = new Int16Array(SR * SECS), l: { name: string; from: number; group: number }[] = []; let t = 0.4, left = 5, k = first, group = 0; // now and then somebody talks on for longer than a piece may be
+      while (t < SECS - 1) { const f = 200 + 24 * k; for (let i = Math.round(t * SR); i < (t + LEN) * SR; i++) out[i] = Math.round(Math.sin((2 * Math.PI * f * i) / SR) * Math.sin(Math.PI * Math.min(1, (i / SR - t) / LEN)) ** 0.5 * 9000); l.push({ name: `w${k++}`, from: t, group }); const pause = --left <= 0; t += LEN + (pause ? 0.7 + r() * 0.8 : 0.12 + r() * 0.1); if (pause) { group++; left = r() < 0.5 ? 18 : 5 + Math.floor(r() * 4); } }
+      return { pcm: finish([out], SR), l };
+    };
+    const l = { hear: async (wav: Float32Array) => {
+      const got: { text: string; from: number; to: number; sure: number }[] = []; let a = -1, quiet = 0;
+      const end = (b: number) => { const n = (b - a) / RATE; if (n > 0.1) { let z = 0; const x = a + Math.floor((b - a) * 0.2), y = a + Math.floor((b - a) * 0.8); for (let i = x + 1; i < y; i++) if (wav[i] >= 0 !== wav[i - 1] >= 0) z++; got.push({ text: `w${Math.round(((z / 2 / (y - x)) * RATE - 200) / 24)}${n < LEN - 0.04 ? '~' : ''}`, from: a / RATE, to: b / RATE, sure: 1 }); } a = -1; };
+      wav.forEach((v, i) => { if (Math.abs(v) > 0.01) { if (a < 0) a = i; quiet = 0; } else if (a >= 0 && ++quiet > 0.03 * RATE) end(i - quiet); }); if (a >= 0) end(wav.length - quiet);
+      return got;
+    } } as unknown as Listener;
+    const files = { talk: record(1, 0), next: record(2, 50) }; for (const [id, f] of Object.entries(files)) sound.set(id, f.pcm); sound.set('voice', { ...files.talk.pcm, ch: files.talk.pcm.ch.map((c) => c.slice()) });
+    // of a thousand that were played, those that need every part of it
+    for (const run of [1, 2, 17, 20, 22, 29, 41, 103, 139, 332, 340, 423, 661, 762]) {
+      const r = chance(run * 7919), pick = (n: number) => Math.floor(r() * n), q = (x: number) => Math.round(x * 20) / 20, whose = (id: string) => files[id === 'next' ? 'next' : 'talk'].l;
+      let p = O.insertMain(newProject(), Array.from({ length: 1 + pick(3) }, () => { const id = ['talk', 'talk', 'next', 'color:#000000'][pick(4)]; return newMedia(id, q(3 + r() * 5), { in: id.length > 4 ? 0 : q(r() * 9) }); }), 0);
+      const film = duration(p), cuts = [film * r(), film * r()];
+      // over them the same ones at the same time, longer or shorter than these, and others
+      for (let n = 1 + pick(2); n; n--) {
+        const m = p.main[pick(p.main.length)], own = !/color/.test(m.asset) && r() < 0.8, start = q(r() * film * 0.6), at = own ? m.in + start - m.start : r() * 6, dur = q(Math.min(film - start, SECS - at, 2 + r() * 8));
+        if (at >= 0 && dur > 1) p = O.addLayer(p, newMedia(own ? m.asset : ['talk', 'next'][pick(2)], dur, { in: at, start }));
+      }
+      const due: [string, number][] = [], seen: [string, number][] = [], once = (l: [string, number][], name: string, at: number) => { if (!l.some(([n, t]) => n === name && Math.abs(t - at) < 0.2)) l.push([name, at]); };
+      for (const i of [...p.main, ...p.layers] as MediaItem[]) if (!/color/.test(i.asset)) {
+        const l = whose(i.asset).map((w) => ({ ...w, at: i.start + w.from - i.in })), whole = l.filter((w) => w.at > i.start + 0.05 && w.at + LEN < Math.min(film, i.start + i.dur) - 0.05);
+        for (const w of l) if (w.at + LEN > i.start && w.at < i.start + i.dur) once(seen, w.name, w.at);
+        // one or two that stand alone may be taken for a noise
+        for (const w of whole) if (whole.filter((x) => x.group === w.group).length > 2) once(due, w.name, w.at);
+      }
+      // and some that were split since, wherever that was
+      const { cues } = await hear(cuts.reduce((q, t) => { const m = q.main.find((x) => t > x.start + 0.2 && t < x.start + x.dur - 0.2); return m ? O.split(q, m.id, t)!.p : q; }, p), l), got = cues.flatMap((c) => c.text.split(' ')), say = `film ${run}: ${JSON.stringify([...p.main, ...p.layers].map((i) => [(i as MediaItem).asset, i.start, i.dur, (i as MediaItem).in].map((x) => (typeof x === 'number' ? +x.toFixed(2) : x))))}`;
+      const often = (l: string[], n: string) => l.filter((w) => w === n).length;
+      for (const [n] of due) expect(often(got, n), `${n} in ${say}`).toBeGreaterThanOrEqual(often(due.map((x) => x[0]), n));
+      // two halves of a word are one, where one clip ends in the middle of it and the next one begins there
+      for (const [n] of seen) expect(often(got, n) + Math.min(1, often(got, `${n}~`)), `${n} in ${say}`).toBeLessThanOrEqual(often(seen.map((x) => x[0]), n));
+    }
+  }, 30000);
   it('is the same file that was chosen from the phone a second time, but not another one of the same length', async () => {
     sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('next', sounding(10, SAID, ...TALK));
     const one = await film({}), over = (f = 'next') => film({}, [], (p) => O.addLayer(p, newMedia(f, 10)));

@@ -12,8 +12,8 @@ import type { Listener } from './listener';
 const STEP = 0.02;
 type Speaker = MediaItem | AudioItem;
 type Sound = Awaited<ReturnType<typeof ensurePcm>>;
-/** One to listen to. `twins` play the same recording, `found` is where something is to be heard in it, and `ps` what of that is written down for this one. */
-interface Job { i: Speaker; pcm: Sound; twins: Job[]; found: [number, number][]; ps: [number, number][] }
+/** One to listen to. `twins` play the same recording, `found` is where something is to be heard in it, `ps` what of that is listened to for this one, and `words` what is written down of it. */
+interface Job { i: Speaker; pcm: Sound; twins: Job[]; found: [number, number][]; ps: [number, number][]; words: Word[] }
 /**
  * What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the
  * internet. Nor what the film has no words of: a clip that is too fast to have sound in it, and one that was turned round, which says them backwards.
@@ -30,6 +30,19 @@ const same = (a: Sound, b: Sound) => a === b || (a.sr === b.sr && a.ch.length ==
 
 /** When in the film a moment of a recording is heard. */
 const heardAt = (i: Speaker, s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) < s) a = m; else b = m; } return i.start + (a + b) / 2; };
+/** Whether two of the same recording have the same moment of it at `t` in the film. */
+const asOne = (a: Speaker, b: Speaker, t: number) => Math.abs(srcTime(a, t - a.start) - srcTime(b, t - b.start)) < 0.2;
+/** Whether a word lies on an edge of its clip, which may have cut it off. */
+const cut = (w: Word, i: Speaker) => w.from < i.start + 0.1 || w.to > i.start + i.dur - 0.1;
+/** A clip that was only split is one again, or a word on the split would be heard as two halves. */
+function unsplit(l: readonly Speaker[], p: Project): Speaker[] {
+  const main = new Set(p.main.map((m) => m.id)), plain = (i: Speaker) => !i.curve?.length && !i.kf?.vol?.length && !ducks(i) && !laid(i, p), out: Speaker[] = [];
+  for (const i of [...l].sort((a, b) => a.start - b.start)) {
+    const k = out.findIndex((x) => x.asset === i.asset && x.kind === i.kind && main.has(x.id) === main.has(i.id) && x.speed === i.speed && x.vol === i.vol && plain(x) && plain(i) && Math.abs(x.start + x.dur - i.start) < STEP && Math.abs(x.in + x.dur * x.speed - i.in) < STEP);
+    if (k < 0) out.push(i); else out[k] = { ...out[k], dur: i.start + i.dur - out[k].start };
+  }
+  return out;
+}
 
 /**
  * The sides to listen to: both as one, or the louder one alone where they take each other away. That is one voice whose two sides were recorded the wrong
@@ -54,7 +67,7 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
  */
 export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal, only?: readonly Id[]): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number; /** Sounds that were taken for the song to it and left out. */ left: AudioItem[] }> {
   const film = filmEnd(p), jobs: Job[] = [];
-  for (const i of speakers(p).filter((i) => !only || only.includes(i.id)).sort((a, b) => +laid(a, p) - +laid(b, p) || +ducks(a) - +ducks(b) || +laid(a, p) * (b.vol - a.vol))) {
+  for (const i of unsplit(speakers(p).filter((i) => !only || only.includes(i.id)), p).sort((a, b) => +laid(a, p) - +laid(b, p) || +ducks(a) - +ducks(b) || +laid(a, p) * (b.vol - a.vol))) {
     if (i.start >= film) continue;
     const pcm = await ensurePcm(i.asset).catch(() => null);
     if (stop.aborted) throw new Cancelled();
@@ -66,15 +79,15 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     const known = ([a, b]: [number, number]) => twins.some((j) => j.found.some(([x, y]) => j.i.in + x < i.in + b && j.i.in + y > i.in + a));
     const whole = (q: [number, number]) => { if (!known(q)) return false; for (let s = q[0]; s < q[1]; s += 0.25) if (!again(i.in + s)) return false; return again(i.in + q[1]); };
     const found = pieces(loudest(pcm.ch, pcm.sr, i.in, srcTime(i, film - i.start), STEP), STEP);
-    const j = { i, pcm, twins, found, ps: found.filter((q) => !whole(q)) };
+    const j: Job = { i, pcm, twins, found, ps: found.filter((q) => !whole(q)), words: [] };
     for (const x of twins) x.twins = [...x.twins, j];
     jobs.push(j);
   }
   /** How loud a moment of the film has it: as loud as the loudest of those that play the same just then. One that lies over itself was listened to only once. */
-  const loud = (j: Job, t: number) => Math.max(...[j, ...j.twins.filter((x) => Math.abs(srcTime(x.i, t - x.i.start) - srcTime(j.i, t - j.i.start)) < 0.2)].map(({ i }) => kfValue(i.kf?.vol, t - i.start, i.vol)));
-  const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), said: Word[][] = [];
+  const loud = (j: Job, t: number) => Math.max(...[j, ...j.twins.filter((x) => asOne(x.i, j.i, t))].map(({ i }) => kfValue(i.kf?.vol, t - i.start, i.vol)));
+  const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0);
   /** When somebody is sure to talk, and the few words that may have been made of a noise. */
-  const talk: { j: Job; from: number; to: number }[] = [], odd: { i: Speaker; l: Word[] }[] = [];
+  const talk: { j: Job; from: number; to: number }[] = [], odd: { j: Job; l: Word[] }[] = [];
   const left: AudioItem[] = [];
   let sum = jobs.reduce((n, j) => n + long(j.ps), 0), done = 0, lines = 0;
   for (const j of jobs) {
@@ -92,7 +105,6 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
       }, 0), 0);
       if (over > 0.1 * long(own)) { sum -= long(ps); left.push(i as AudioItem); continue; }
     }
-    const words: Word[] = [];
     for (const [a, b] of ps) {
       const heard = await l.hear(to16k(sidesOf(pcm.ch, pcm.sr, i.in + a, i.in + b), pcm.sr, i.in + a, i.in + b, pcm.gain ?? 1), english).catch((e: unknown) => { throw stop.aborted ? new Cancelled() : e; });
       if (stop.aborted) throw new Cancelled();
@@ -100,20 +112,28 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
       const last = heard.at(-1);
       if (last) last.text = last.text.replace(/[.।]$/, '');
       const got = heard.filter((w) => w.text).map((w) => ({ ...w, from: at(a + w.from), to: at(a + w.to) })), n = new Set(got.map((w) => w.text)).size;
-      words.push(...got);
+      // Another one of the same recording may begin or end in the middle of this. What both have is written down once, as it is heard here, but a word on the edge of this one as the other has it, if that has more of it
+      const mid = (w: Word) => (w.from + w.to) / 2, twice = (x: Job, v: Word) => asOne(x.i, i, mid(v)), long = (w: Word) => w.to - w.from;
+      const mine = got.filter((w) => !cut(w, i) || !j.twins.some((x) => x.words.some((v) => long(v) > long(w) && 2 * (Math.min(v.to, w.to) - Math.max(v.from, w.from)) > long(w) && twice(x, v))));
+      if (mine.length) for (const x of j.twins) x.words = x.words.filter((v) => !twice(x, v) || mid(v) < mine[0].from || mid(v) > mine[mine.length - 1].to);
+      j.words.push(...mine);
       // A noise gives a word or two, or the same one again and again. Malayalam says in one word what takes English two or three, so a slow speaker needs
       // only one in two seconds; and asked for English, the small model makes whole sentences of a noise, but not many
-      if (n < 3) odd.push({ i, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a) || (n > 4 && got.length >= 1.5 * (b - a))) talk.push({ j, from: at(a), to: at(b) });
+      if (n < 3) odd.push({ j, l: got }); else if (n >= (english ? 1.2 : 0.5) * (b - a) || (n > 4 && got.length >= 1.5 * (b - a))) talk.push({ j, from: at(a), to: at(b) });
       done += b - a;
-      on(done / sum, lines + linesOf(words).length);
+      on(done / sum, lines + linesOf(j.words).length);
     }
-    said.push(words); lines += linesOf(words).length;
+    lines += linesOf(j.words).length;
   }
-  // the odd word that was made of a noise does not cut into what somebody else says at that moment. In a dissolve, though, it may well be the first one of the next clip.
-  // Where only some are listened to, the captions that are there tell when somebody talks: a song has minutes in which nobody sings
-  const main = new Set<Speaker>(p.main), there = only ? captionsOf(p) : [], gone = new Set(odd.flatMap((o) => o.l.filter((w) => there.some((c) => w.from >= c.start && w.from < c.start + c.dur)
-    || talk.some((x) => x.j.i !== o.i && !(main.has(x.j.i) && main.has(o.i)) && w.from >= x.from && w.from < x.to))));
-  const cues = toTheEnd(said.flatMap((l) => linesOf(l.filter((w) => !gone.has(w)))), p).sort((x, y) => x.start - y.start);
+  // the odd word that was made of a noise does not cut into what somebody else says at that moment. In a dissolve, though, it may well be the first one of the next clip,
+  // and where the same recording was heard with more of it around, it is a word. Where only some are listened to, the captions that are there tell when somebody
+  // talks: a song has minutes in which nobody sings
+  const main = new Set(p.main.map((m) => m.id)), there = only ? captionsOf(p) : [], gone = new Set(odd.flatMap((o) => o.l.filter((w) => {
+    const at = talk.filter((x) => x.j !== o.j && w.from >= x.from && w.from < x.to);
+    if (at.some((x) => x.j.twins.includes(o.j) && asOne(x.j.i, o.j.i, w.from))) return false;
+    return at.some((x) => !(main.has(x.j.i.id) && main.has(o.j.i.id))) || there.some((c) => w.from >= c.start && w.from < c.start + c.dur);
+  })));
+  const cues = toTheEnd(jobs.flatMap((j) => linesOf(j.words.filter((w) => !gone.has(w)))), p).sort((x, y) => x.start - y.start);
   // where two speak at once, each line makes way for the next
   return { cues: cues.map((c, k) => ({ ...c, end: Math.max(c.start + 0.3, Math.min(c.end, cues[k + 1]?.start ?? Infinity)) })), secs: sum, left };
 }
