@@ -113,12 +113,18 @@ export function Toggle({ label, on, onSet, hint }: { label: string; on: boolean;
 }
 
 const HOLD = 480;
-/** Press and hold, also where the browser has no such event of its own. The tap that ends it does nothing. */
+/** Press and hold, also where the browser has no such event of its own. The tap that ends it does nothing, neither here nor to what has opened under the finger. */
 export function useHold(hold: (() => void) | undefined, tap: () => void) {
   const timer = useRef(0), held = useRef(false), from = useRef({ x: 0, y: 0, t: Infinity });
-  const end = () => { clearTimeout(timer.current); from.current.t = Infinity; }, fire = () => { end(); if (held.current) return; held.current = true; hold!(); };
+  const end = () => { clearTimeout(timer.current); from.current.t = Infinity; }, fire = () => {
+    end(); if (held.current) return;
+    // for a phone that takes longer to call it a long press, the finger is still a tap when it is lifted: on "Delete", if that is where it was. A key and a screen reader tap without a finger
+    const last = (e: MouseEvent) => { done(); if (e.detail) { e.stopPropagation(); e.preventDefault(); } }, done = () => { removeEventListener('click', last, true); removeEventListener('pointerdown', done, true); };
+    addEventListener('click', last, true); addEventListener('pointerdown', done, true);
+    held.current = true; hold!();
+  };
   useEffect(() => end, []);
-  const onClick = () => { if (held.current) { held.current = false; return; } tap(); };
+  const onClick = () => tap();
   if (!hold) return { onClick };
   return {
     onClick,

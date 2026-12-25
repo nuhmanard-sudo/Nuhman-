@@ -342,8 +342,15 @@ FLOWS.backup = async () => {
   const after = await v.project();
   check(after.layers.length === before.layers.length && after.main[0].asset === before.main[0].asset && after.layers.find((l) => l.kind === 'text').style.font === before.layers.find((l) => l.kind === 'text').style.font, 'the project is the same');
   await v.back(); await q.locator('section h2 .tx').first().click(); await v.wait(500); await q.locator('.chips button', { hasText: 'My templates' }).click(); await v.wait(600); await v.shot('own-template');
-  await v.hold(q.locator('.tcard').first()); await q.waitForSelector('.box'); await v.press('Delete', q.locator('.box')); await v.wait(400);
-  check(await v.S(async () => (await import('/src/ui/projects.ts')).ownTemplates.value.length) === 0, 'an own template can be deleted');
+  { // a finger that is lifted before the phone itself calls it a long press is a tap for it, on what has opened under it: here on "Delete"
+    const own = () => v.S(async () => (await import('/src/ui/projects.ts')).ownTemplates.value.length), box = q.locator('.box'), cdp = await v.ctx.newCDPSession(q), touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await v.S(async () => { await (await import('/src/ui/projects.ts')).changeTemplates(([d]) => [1, 2, 3, 4].map((n) => ({ ...d, id: `${d.id}${n}`, name: `Trip ${n}` }))); }); await v.wait(600);
+    await v.hold(q.locator('.tcard').first()); const b = await box.getByRole('button', { name: 'Delete' }).boundingBox(), at = { x: b.x + b.width / 2, y: b.y + 8 }; await v.press('Cancel', box); await v.wait(300);
+    const card = await q.evaluate(({ x, y }) => !!document.elementFromPoint(x, y).closest('.tcard'), at); await touch('touchStart', at); await v.wait(650); const asked = await box.count(); await touch('touchEnd'); await v.wait(400);
+    check(card && asked === 1 && await box.count() === 1 && await own() === 4, 'a question that opens under a finger waits for an answer when that one is lifted', `${card} ${asked} ${await box.count()}, ${await own()} of 4`);
+    if (await box.count()) await v.press('Delete', box); await v.wait(400); check(await own() === 3, 'an own template can be deleted', `${await own()} of 4`);
+    await v.S(async () => { await (await import('/src/ui/projects.ts')).changeTemplates(() => []); });
+  }
   await v.press('Back'); await v.wait(300);
   await q.locator('.draft .ib').first().click(); await v.press('Delete', q.locator('.menu')); await q.locator('.draft .ib').first().click(); await v.press('Delete', q.locator('.menu'));
   await q.locator('.bin > .tx').click(); await v.wait(200);
