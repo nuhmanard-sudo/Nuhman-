@@ -7,7 +7,7 @@ import { cutFacts } from '@/engine/cut/cut';
 import { assetOf, assets } from '@/engine/media/assets';
 import { hdrFacts } from '@/engine/media/hdr';
 import { bitrateFor, sizeFor } from '@/engine/export/export';
-import { waysFor } from '@/engine/export/ways';
+import { bestWay } from '@/engine/export/ways';
 import { db, durable, waiting } from '@/lib/db';
 import { notes, type Note } from '@/lib/notes';
 import { canShare, copyText, ends, hosted, native, photosBridge, pickedFrom, room, saveFile, shareFile } from '@/platform';
@@ -63,7 +63,7 @@ async function facts(): Promise<string> {
     let all = false;
     await soon((async () => {
       for (const [s, fps] of [[1080, 30], [1080, 60], [1440, 30], [2160, 30], [2160, 60]]) {
-        const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), [way] = await waysFor(w, h, fps, bitrateFor(w, h, fps, 'normal'), false, 'chip');
+        const [w, h] = sizeFor({ w: 1080, h: 1920 }, s), way = await bestWay(w, h, fps, bitrateFor(w, h, fps, 'normal'), false, 'chip');
         l.push(`${s}p ${fps} ${way ? `${way.codec}${way.untold ? ' (slowly)' : ''}${way.side ? ' on its side for the chip' : way.soft ? ' by the program' : ''}` : 'no'}`);
       }
       all = true;

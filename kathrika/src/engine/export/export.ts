@@ -18,7 +18,7 @@ import { GifWriter } from './gif';
 import { soundIn, writeSound, type Song } from './sound';
 import { Wrong } from './proof';
 import { Reel, Unlike } from './reel';
-import { inMp4, named, onChip, track, waysFor, type Way } from './ways';
+import { bestWay, inMp4, named, onChip, track, waysFor, waysOf, type Way } from './ways';
 
 export type Quality = 'small' | 'normal' | 'high';
 export interface ExportOpts { kind: 'video' | 'gif' | 'audio'; short: number; fps: number; quality: Quality; from?: number; to?: number; /** Own bitrate in megabits a second. */ mbps?: number; hevc?: boolean; /** Show the cover for the first moment. */ cover?: boolean; /** For trying it out: the film's pictures lie on their side in the file (see `Way.side`) although no chip asked for it. */ side?: boolean }
@@ -61,9 +61,9 @@ export function fontsIn(p: Project): { id: string; weight: number; text?: string
   return out;
 }
 
-export const canHevc = async (p: { w: number; h: number }): Promise<boolean> => { const [w, h] = sizeFor(p, 1080); return (await waysFor(w, h, 30, 6e6, true))[0]?.codec === 'hevc'; };
+export const canHevc = async (p: { w: number; h: number }): Promise<boolean> => { const [w, h] = sizeFor(p, 1080); return (await waysOf('hevc', w, h, 30, 6e6)).length > 0; };
 /** How this phone will write a film, for the export menu. Null when it can only be recorded while it plays. */
-export async function wayOf(p: { w: number; h: number }, o: ExportOpts): Promise<Way | null> { const [w, h] = sizeFor(p, o.short); return (await waysFor(w, h, o.fps, rateOf(w, h, o), o.hevc, o.side ? 'always' : 'chip'))[0] ?? null; }
+export async function wayOf(p: { w: number; h: number }, o: ExportOpts): Promise<Way | null> { const [w, h] = sizeFor(p, o.short); return bestWay(w, h, o.fps, rateOf(w, h, o), o.hevc, o.side ? 'always' : 'chip'); }
 
 export async function exportProject(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal): Promise<Result> {
   const me = {}, quit = new AbortController(), end = () => quit.abort();
@@ -99,8 +99,10 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
 
   const [w, h] = sizeFor(p, o.short);
   const bitrate = rateOf(w, h, o);
-  const ways = o.kind === 'gif' ? [] : await waysFor(w, h, o.fps, bitrate, o.hevc, o.side ? 'always' : 'chip');
-  if (o.kind === 'video' && !ways.length) return record(p, o, w, h, bitrate, from, to, on, stop);
+  // the next kind of film is asked for when no encoder has written the one before it. An iPhone may answer wrongly while it is not on the screen
+  const kinds = waysFor(w, h, o.fps, bitrate, o.hevc, o.side ? 'always' : 'chip'), ways: Way[] = [], more = async () => { await onScreen(); check(); const l = (await kinds.next()).value ?? []; ways.push(...l); return l; };
+  let kind = o.kind === 'gif' ? [] : await more();
+  if (o.kind === 'video' && !kind.length) return record(p, o, w, h, bitrate, from, to, on, stop);
 
   const shot = o.cover && o.kind === 'video' && !from ? coverShot(p) : null, front = shot && new ExportFrames(shot.p, o.fps, shot.at, shot.at + 1 / o.fps, [w, h]);
   await within(30000, loadFonts([...fontsIn(p), ...(shot ? fontsIn(shot.p) : [])]), 'the fonts');
@@ -184,11 +186,11 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
     const silent = new Map<string, number>(), wrong = new Set<Way['codec']>();
     // The chip, the chip with pictures on their side, and the program are three encoders, and the silence of one says nothing about the others: the way
     // that the program takes is the one that made this phone's films until now, and it has to get its turn when the chip does not answer
-    const who = (x: Way) => `${x.codec}${x.side ? ' on its side' : x.soft ? ' by the program' : ''}`, spare = new Set(ways.filter((x) => x.soft).map((x) => x.codec));
-    for (const way of ways) {
+    const who = (x: Way) => `${x.codec}${x.side ? ' on its side' : x.soft ? ' by the program' : ''}`;
+    for (; kind.length; kind = await more()) for (const way of kind) {
       // where a chip does not answer, asking it in other words will not help. The best kind of film gets a second chance, unless the program stands
       // ready to write that kind: then nobody waits for the chip twice
-      if ((silent.get(who(way)) ?? 0) > (way.codec === ways[0].codec && !(spare.has(way.codec) && !way.soft) ? 1 : 0)) continue;
+      if ((silent.get(who(way)) ?? 0) > (way.codec === ways[0].codec && (way.soft || !kind.some((x) => x.soft)) ? 1 : 0)) continue;
       // Where two kinds of film did not look right, it is hardly the wording. The kinds that are left get their turn, and none gets another one: a phone that
       // cannot read its own films back would else make this one a dozen times before anybody sees it
       if (wrong.size > 1 && wrong.has(way.codec)) continue;

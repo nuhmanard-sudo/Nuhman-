@@ -2,7 +2,7 @@
 import { Mp4OutputFormat, Output, VideoSampleSource, WebMOutputFormat } from 'mediabunny';
 import { blobTarget } from '../export/blobTarget';
 import { sinkFor, twice } from '../export/filmFile';
-import { asked, inMp4, waysFor } from '../export/ways';
+import { asked, bestWay, inMp4 } from '../export/ways';
 import { breathe, Cancelled, within } from '../stop';
 import { openInput, videoIn } from './assets';
 import { samplesIn } from './pictures';
@@ -22,7 +22,7 @@ export interface Wish {
 /** A long one lies in a file of its own: `letGo` has to be called when it is stored elsewhere or not needed any more. */
 export const remake = (file: Blob, x: Wish, on: (share: number) => void, stop: AbortSignal): Promise<Blob> => twice(() => make(file, x, on, stop));
 async function make(file: Blob, x: Wish, on: (share: number) => void, stop: AbortSignal): Promise<Blob> {
-  const v = await videoIn(openInput(file)), [way] = await waysFor(x.w, x.h, x.fps, x.bitrate);
+  const v = await videoIn(openInput(file)), way = await bestWay(x.w, x.h, x.fps, x.bitrate);
   if (!v || !way || !(await v.canDecode())) throw new Error('cannot-remake');
   const from = Math.max(await v.getFirstTimestamp(), x.from ?? -Infinity), to = Math.min(await v.computeDuration(), x.to ?? Infinity);
   const sink = (await sinkFor(((to - from) * x.bitrate) / 8)) ?? blobTarget(), out = new Output({ format: inMp4(way) ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat(), target: sink.target });

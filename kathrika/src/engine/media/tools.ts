@@ -7,7 +7,7 @@ import { ordinary } from './hdr';
 import { bitrateFor } from '../export/export';
 import { letGo, sinkFor, twice } from '../export/filmFile';
 import { soundIn, writeSound } from '../export/sound';
-import { asked, inMp4, waysFor } from '../export/ways';
+import { asked, bestWay, inMp4 } from '../export/ways';
 import { canvasesIn } from './pictures';
 import { remake } from './remake';
 import { breathe, Cancelled, within } from '../stop';
@@ -47,7 +47,7 @@ export async function reverseClip(id: Id, from: number, to: number, on: (done: n
 async function backwards(id: Id, from: number, to: number, on: (done: number) => void, stop: AbortSignal, between: Blob[]): Promise<Asset> {
   const check = () => { if (stop.aborted) throw new Cancelled(); };
   const a = assetOf(id)!, k = Math.min(1, 1080 / Math.min(a.w, a.h)), w = even(a.w * k), h = even(a.h * k), fps = clamp(a.fps ?? 30, 12, 60);
-  const bitrate = bitrateFor(w, h, fps, 'high'), [way] = await waysFor(w, h, fps, bitrate);
+  const bitrate = bitrateFor(w, h, fps, 'high'), way = await bestWay(w, h, fps, bitrate);
   let file = await blobOf(id), at0 = from, share = 0;
   let v = await videoIn(openInput(file));
   if (!v || !way || !(await v.canDecode())) throw new Error('cannot-reverse');
