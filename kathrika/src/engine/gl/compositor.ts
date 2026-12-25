@@ -418,7 +418,7 @@ export class Compositor {
       calm = g.target(w, h);
       g.draw(prep((big ? 'b' : '') + own.replace(/[gk]/g, '')), calm, base);
       // brightness and key colour come after, together with what lies behind a cut-out; and it has the size of the layer only, so it is still to be made larger as finely
-      base = { ...base, uTex: calm.tex, uMap: ID, uPoints: [w, h] }; own = own.replace(/[mn]/g, '');
+      base = { ...base, uTex: calm.tex, uMap: ID, uPoints: [calm.w, calm.h] }; own = own.replace(/[mn]/g, '');
     }
     if (wide) {
       const small = g.target(w / 2, h / 2);
