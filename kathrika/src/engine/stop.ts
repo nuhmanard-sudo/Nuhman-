@@ -32,8 +32,12 @@ export function within<T>(ms: number, job: Promise<T>, who = ''): Promise<T> {
   let t: ReturnType<typeof setTimeout>;
   limited++;
   const late = new Promise<never>((_, no) => {
-    // a phone that puts the whole app to sleep stops this clock as well: what was asked gets its time once more when it wakes up
-    const wait = (once: boolean) => { const t0 = performance.now(); t = setTimeout(() => (once && performance.now() - t0 > ms + 5000 ? wait(false) : no(new NoAnswer(who))), ms); };
+    // A phone that puts the whole app to sleep stops this clock as well: what was asked gets its time once more when it wakes up. An iPhone may do nothing at all while the app is not on
+    // the screen (`onScreen`): there only a time counts in which it was there from the beginning to the end
+    const wait = (once: boolean) => {
+      const t0 = performance.now(), off = screenOnly && document.hidden, n = away;
+      t = setTimeout(() => (screenOnly && (off || document.hidden || n !== away) ? wait(true) : once && performance.now() - t0 > ms + 5000 ? wait(false) : no(new NoAnswer(who))), ms);
+    };
     wait(true);
   });
   return Promise.race([job, late]).finally(() => { clearTimeout(t); limited--; alive(); });

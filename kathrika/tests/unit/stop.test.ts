@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { lent, NoAnswer } from '../../src/engine/stop';
+import { lent, needsScreen, NoAnswer, within } from '../../src/engine/stop';
 
 describe('what the phone lends for a moment', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); });
@@ -25,4 +25,18 @@ describe('what the phone lends for a moment', () => {
     expect(String(why.mock.calls[0][0])).toContain('the file ends here');
     expect(back).not.toHaveBeenCalled();
   });
+});
+
+test('on an iPhone nothing is given up while the app is not on the screen, and after that it has its full time', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const page = { hidden: true }, good = vi.fn(), late = vi.fn();
+  vi.stubGlobal('document', page); needsScreen(true);
+  try {
+    void within(5000, new Promise((r) => { setTimeout(() => r('a picture'), 51500); })).then(good); void within(5000, new Promise(() => {}), 'the decoder').catch(late);
+    await vi.advanceTimersByTimeAsync(47000); page.hidden = false; await vi.advanceTimersByTimeAsync(4600);
+    expect([good.mock.calls, late.mock.calls.length]).toEqual([[['a picture']], 0]);
+    await vi.advanceTimersByTimeAsync(4000); expect(String(late.mock.calls[0]?.[0])).toContain('no answer from the decoder');
+    needsScreen(false); page.hidden = true; void within(5000, new Promise(() => {}), 'an Android decoder').catch(late); // there an app goes on behind others, and so does the clock
+    await vi.advanceTimersByTimeAsync(5100); expect(late).toHaveBeenCalledTimes(2);
+  } finally { needsScreen(false); vi.unstubAllGlobals(); vi.useRealTimers(); }
 });
