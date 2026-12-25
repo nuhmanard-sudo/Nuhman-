@@ -43,7 +43,7 @@ export class Reel {
     if (!at.length) return;
     const drawn = at.map((i) => this.stamps.get(i)!);
     for (const i of at) this.stamps.delete(i);
-    const read = this.config && (await readBack(l, this.config, at, fps, seen.w, seen.h).catch((e) => void console.warn('what was written cannot be read back now', String(e))));
+    const read = this.config && (await readBack(l, this.config, at, fps, seen.w, seen.h).catch((e) => void console.warn('what was written cannot be read back now', this.config?.codec, String(e))));
     if (!read) { this.due = Infinity; return; }
     const says = wrong(drawn, read);
     if (says) throw new Wrong(says);
