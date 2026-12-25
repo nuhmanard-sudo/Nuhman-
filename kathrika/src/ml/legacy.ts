@@ -355,9 +355,9 @@ const speaks = (word: string, list: Weights) => Math.max(-2.5, weight(word, list
 const plain = (word: string) => !/[\u00A1-\u00FE[\]\\^_`{|}]|[a-z][A-Z]/.test(word);
 /** English words of which the weight knows too little, because they are so short. The first ones spell nothing in Malayalam, the others do: those are English beside another English word. */
 const LITTLE = /^\W*(?:adv|and|bank|by|can|case|date|day|end|even|have|how|join|key|love|low|name|no|now|on|only|sale|same|say|than|them|these|they|time|use)\W*$/i;
-const BESIDE = /^\W*(?:a|am|an|be|do|he|i|if|in|new|so|the|then|up|[a-z]\.|\d+k)\W*$/i;
-/** An amount with its unit: 4K, 3D, 5G, 10km. The unit may stand by itself behind its number. */
-const AMOUNT = /^\W*\d+(?:[.,]\d+)?(?:[KDG]|km|cm|hr|am|hp)\W*$/, UNIT = /^(?:km|cm|hr|am|hp)\W*$/i;
+const BESIDE = /^\W*(?:a|am|an|be|do|he|i|if|in|new|so|the|then|up|[a-z]\.)\W*$/i;
+/** An amount with its unit: 4K, 3D, 5G, 1080p, 10km. The unit may stand by itself behind its number. F is not one of them: behind a number it is എ. */
+const AMOUNT = /^\W*\d[\d.,]*(?:[dgkp]|km|cm|hr|am|hp)\W*$/i, UNIT = /^(?:km|cm|hr|am|hp)\W*$/i;
 /** ഇ, എ, ഏ and ഒ are one letter in the code as well. Before a word of the code such an initial belongs to a Malayalam name, also behind an English word: "Music: A. R. Rahman". */
 const INITIAL = /^\W*[cfgh]\.\W*$/i;
 /** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are. */
