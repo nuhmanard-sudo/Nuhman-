@@ -1154,9 +1154,6 @@ FLOWS.trial = async () => {
   await page.addInitScript(() => {
     const none = async () => ({}); let asked = 0;
     window.told = [];
-    // whatever draws with the graphics chip, so that the chip can be taken away from it
-    const get = HTMLCanvasElement.prototype.getContext; window.chips = [];
-    HTMLCanvasElement.prototype.getContext = function (kind, ...a) { const c = get.call(this, kind, ...a); if (c && String(kind).startsWith('webgl') && !window.chips.includes(c)) window.chips.push(c); return c; };
     window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', convertFileSrc: (x) => x, Plugins: { Kathrika: {
       tick: none, awake: none, leave: none, given: async () => ({ files: [] }), addListener: () => {}, messages: none, ends: async () => ({ ends: [] }), working: async (o) => { window.told.push(o); return {}; },
       condition: async () => ({ battery: 31 + Math.min(6, asked++ * 2), heat: asked > 3 ? 1 : 0, level: 80 - Math.min(3, asked), plugged: false, free: 2.1e9, memory: 6e9 }),
@@ -1175,7 +1172,8 @@ FLOWS.trial = async () => {
   const t0 = Date.now();
   await page.locator('.trl-b .btn').first().click(); await page.waitForSelector('.trl-n');
   await page.waitForFunction(() => /every effect\s*([5-9]|\d\d)%/.test(document.querySelector('.trl-n')?.innerText ?? ''), undefined, { timeout: 120000 });
-  await page.evaluate(() => { for (const c of window.chips) c.getExtension('WEBGL_lose_context')?.loseContext(); });
+  // the browser's graphics process ends, as it can on a phone: all that was painted is gone with it, and the page hears of it a moment later
+  await (await u.ctx.browser().newBrowserCDPSession()).send('Browser.crashGpuProcess').catch(() => {});
   await page.waitForSelector('.trl-n >> text=Making the test video', { timeout: 300000 });
   check(await page.evaluate(() => window.told.some((o) => o.on && o.title === 'Making the test video')), 'the phone is told that a film is being made, so that it lets the app go on', JSON.stringify(await page.evaluate(() => window.told.slice(0, 2))));
   await page.waitForSelector('.trl-r', { timeout: 420000 }); await u.shot('after');

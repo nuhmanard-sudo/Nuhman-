@@ -40,13 +40,13 @@ const secs1 = (ms: number) => (ms / 1000).toFixed(1);
 /** Every look beside how it should be. Chips reckon in their own ways, and every phone draws letters in its own way, so only what is far off counts as wrong. */
 async function looks(on: (done: number) => void, stop: AbortSignal): Promise<Part> {
   const [{ names, draw, end, GAVE_UP }, want] = await Promise.all([import('./looks'), import('./looks.json')]), got: Record<string, string> = {}, all = names(), t0 = performance.now(), AT = 12;
-  const some = async (i: number) => { await onScreen(); if (stop.aborted) throw new Cancelled(); return within(120000, draw(i, AT), 'the graphics chip'); };
+  const next = async (i: number) => { await onScreen(); if (stop.aborted) throw new Cancelled(); return within(120000, draw(i, AT), 'the graphics chip'); };
   let gone = 0;
   try {
     for (let i = 0; i < all.length && performance.now() - t0 < 900e3; i += AT) {
-      let l = await some(i);
+      let l = await next(i);
       // a graphics chip that gives up takes with it all that it was drawing. The editor gets it back and draws that anew, and so does the test. What makes it give up every time stays wrong
-      for (let again = 1; again <= 3 && Object.values(l).includes(GAVE_UP); again++) { gone++; await new Promise((r) => setTimeout(r, again * 1000)); l = await some(i); }
+      for (let again = 1; again <= 3 && Object.values(l).includes(GAVE_UP); again++) { gone++; await new Promise((r) => setTimeout(r, again * 1000)); l = await next(i); }
       Object.assign(got, l);
       on(Math.min(1, (i + AT) / all.length));
       await breathe();

@@ -104,7 +104,7 @@ function all(): Look[] {
   for (const d of D.TRANSITIONS) { add(`transition ${d.id}`, () => change({ id: d.id, dur: 1 }), 1.3); add(`transition ${d.id}, later`, () => change({ id: d.id, dur: 1 }), 1.7); }
   for (const how of HOWS) add(`transition of one's own, ${how}`, () => change({ id: 'own', dur: 1, own: { ...OWN0, how, move: 0, blur: 0, soft: 0.2 } }), 1.45);
   add(`transition of one's own, everything`, () => change({ id: 'own', dur: 1, own: { ...OWN0, how: 'line', dir: 30, move: 0.6, zoom: 0.4, turn: 40, blur: 0.6, soft: 0.4, flash: 0.3, color: '#ffcc66', shake: 0.4, split: 0.6 } }), 1.45);
-  const when = (a: { kind: string; dur?: number }, d: number) => (a.kind === 'in' ? d * 0.4 : a.kind === 'out' ? 4 - d * 0.5 : d * 0.7);
+  const when = (a: { kind: string; dur?: number }, d: number) => (a.kind === 'in' ? d * 0.4 : a.kind === 'out' ? 4 - d * 0.5 : Math.min(3.5, d * 0.7));
   for (const a of D.CLIP_ANIMS) add(`moving clip ${a.id}`, () => film({ anim: { [a.kind]: { id: a.id, dur: a.dur ?? 0.6 } } }), when(a, a.dur ?? 0.6));
 
   for (const s of D.SCENES) add(`scene ${s.id}`, () => newProject({ w: 1080, h: 1920, main: [newMedia('scene:' + s.id, 8, { fit: 'fill' })] }), 2.3);
@@ -127,6 +127,14 @@ let list: Look[] | undefined, comp: Compositor | undefined;
 
 /** What `draw` says of all it was asked for when the graphics chip was taken away meanwhile. */
 export const GAVE_UP = '!the graphics chip gave up';
+/** What lay on the graphics chip is gone with it: the drawer, and in Chrome also what was painted on canvases. */
+const forget = () => { comp = undefined; painted = undefined; grounds.clear(); };
+function drawer(): Compositor {
+  comp?.dispose();
+  const c = new Compositor(document.createElement('canvas'));
+  c.g.gl.canvas.addEventListener('webglcontextlost', () => { if (comp === c) forget(); });
+  return c;
+}
 /** The names of all looks, in their order. */
 export const names = () => (list ??= all()).map((l) => l[0]);
 
@@ -135,12 +143,12 @@ export async function draw(from: number, n: number): Promise<Record<string, stri
   const out: Record<string, string> = {}, some = (list ??= all()).slice(from, from + n).map(([id, make, t, o]) => ({ id, p: make(), t, o })), need = [...STICKER_FONTS];
   for (const { p } of some) for (const x of [p, ...p.main.flatMap((m) => m.sub ?? [])]) for (const l of x.layers) if (l.kind === 'text') need.push({ id: l.style.font, weight: l.style.weight }, ...(l.marks ?? []).map((m) => ({ id: m.font ?? l.style.font, weight: m.weight ?? l.style.weight })));
   await loadFonts(need.map((f) => ({ ...f, text: WORDS + 'كيرالا' })));
-  if (from === 0 || !comp) { comp?.dispose(); comp = new Compositor(document.createElement('canvas')); }
-  const { g } = comp;
+  if (from === 0 || !comp) comp = drawer();
+  const mine = comp, { g } = mine;
   for (const { id, p, t, o } of some) {
     try {
-      comp.size(W, H);
-      const made = comp.start(p, t, frames, { fine: true, ...o });
+      mine.size(W, H);
+      const made = mine.start(p, t, frames, { fine: true, ...o });
       if (!made) { out[id] = '!nothing was drawn'; continue; }
       const little = g.target(X * 16, Y * 16);
       g.copy(made.pic, little);
@@ -150,8 +158,9 @@ export async function draw(from: number, n: number): Promise<Record<string, stri
       out[id] = made.ok ? btoa(String.fromCharCode(...mean.map(Math.round))) : '!something was not ready';
     } catch (e) { out[id] = '!' + String((e as Error).message ?? e).slice(0, 300); }
   }
-  const lost = g.gl.isContextLost();
-  if (lost) { comp = undefined; for (const { id } of some) out[id] = GAVE_UP; }
+  // Chrome tells a page only a moment later that its graphics process has ended: until then nothing is drawn, and all that is read is black
+  if (Object.values(out).some((x) => x[0] === '!' || /^A+$/.test(x))) for (let k = 0; k < 10 && comp === mine; k++) await new Promise((r) => setTimeout(r, 50));
+  if (comp !== mine || g.gl.isContextLost()) { forget(); for (const { id } of some) out[id] = GAVE_UP; }
   return out;
 }
 /** Lets the memory go. */
