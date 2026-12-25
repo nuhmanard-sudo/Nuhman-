@@ -1,10 +1,10 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
 import {
   areaMask, clamp, covers, duration, mainEnd, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, seenAt, srcSpan, srcTime, TEXT0, timeOf, uid,
-  type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type StickerItem, type TextItem,
+  type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, move, patch, placeTitle, remove, reorder, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';

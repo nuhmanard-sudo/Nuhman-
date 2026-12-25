@@ -18,7 +18,7 @@ import { Icon, type IconName } from './icons';
 import { ofRoom, t } from './i18n';
 import { cutShort, making } from './left';
 import { reporting } from './report';
-import { confirmBox, coverOf, hush, mayStop, now, project, say, sayKept, saveNow, thePlayer } from './state';
+import { confirmBox, coverOf, hush, mayStop, now, project, sayKept, saveNow, thePlayer } from './state';
 import { dropThumbs } from './thumbs';
 import { clock } from './timeline';
 import { Seg, Slider, Toggle } from './widgets';

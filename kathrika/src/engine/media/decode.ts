@@ -1,6 +1,6 @@
 /** Exact frames for export, decoded in order. Falls back to seeking a <video> when the browser cannot decode the file directly. */
 import { EncodedPacketSink, VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
-import { covers, every, inner, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
+import { covers, every, shown, srcTime, TF0, type Background, type Id, type MediaItem, type Project } from '../model';
 import { cutAll, cutAt, cutClips, cutMoment } from '../cut/cut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, blobOf, ensureBitmap, ensureLut, hdrIn, held, LIVE_SIDE, openInput, seekTo, videoElement, videoIn } from './assets';

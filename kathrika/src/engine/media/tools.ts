@@ -7,10 +7,10 @@ import { ordinary } from './hdr';
 import { bitrateFor } from '../export/export';
 import { letGo, sinkFor, twice } from '../export/filmFile';
 import { soundIn, writeSound } from '../export/sound';
-import { asked, inMp4, track, waysFor } from '../export/ways';
+import { asked, inMp4, waysFor } from '../export/ways';
 import { canvasesIn } from './pictures';
 import { remake } from './remake';
-import { breathe, Cancelled, steadily, within } from '../stop';
+import { breathe, Cancelled, within } from '../stop';
 
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 const jpeg = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('image'))), 'image/jpeg', 0.95));

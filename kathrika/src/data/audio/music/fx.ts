@@ -1,6 +1,6 @@
 /** What happens between the notes: risers, swells, crashes, drops, and the dust or rain behind a quiet track. */
 import type { Stereo } from '../types';
-import { add, amp, bp, burst, coarse, cycle, drive, each, env, glide, hp, lp, perc, points, reverse, SAW, stereo, tone, unison, wander, wide } from '../synth';
+import { add, amp, bp, burst, coarse, cycle, each, env, glide, hp, lp, perc, points, reverse, SAW, stereo, unison, wander, wide } from '../synth';
 import { cymbal, thump, warDrum } from '../drums';
 import { bed, pool, scatter, shout, VOWEL } from '../sfx/kit';
 

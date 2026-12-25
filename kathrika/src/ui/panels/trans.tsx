@@ -6,7 +6,7 @@ import { HOWS, OWN0, ownRandom, TRANSITION_CATS } from '@/data/transitions';
 import { newProject, transDur, type MediaItem, type OwnTrans, type Project, type TransRef } from '@/engine/model';
 import { patch, setTransAll } from '@/engine/ops';
 import { Icon } from '../icons';
-import { nameOf, t, type Str } from '../i18n';
+import { t, type Str } from '../i18n';
 import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, useShelf } from '../shelf';
 import { chooseNone, edit, panel, project, say, seal, sel, thePlayer } from '../state';

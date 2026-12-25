@@ -13,7 +13,7 @@ import { Icon } from '../icons';
 import { t } from '../i18n';
 import { inUse } from '../projects';
 import { confirmBox, edit, now, panel, project, say, selected, thePlayer } from '../state';
-import { Item, used, useShelf } from '../shelf';
+import { Item, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
 import { clock } from '../timeline';
 import { Cell, chooseFiles, Seg, Sheet, Strip, SWATCHES } from '../widgets';

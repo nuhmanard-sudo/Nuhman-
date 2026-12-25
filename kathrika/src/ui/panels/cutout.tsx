@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { canCut, cutHere, cutInfo, cutKey, cutVersion, NOTHING_THERE } from '@/engine/cut/cut';
 import { trace } from '@/engine/gl/field';
 import { assetOf, isLoop } from '@/engine/media/assets';
-import { clamp, covers, seenAt, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
+import { covers, seenAt, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
 import { applyAll, find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { haptic } from '@/platform';

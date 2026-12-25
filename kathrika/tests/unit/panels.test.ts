@@ -4,7 +4,7 @@ import { TITLES } from '@/data/titles';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
 import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
-import { addAudio, addLayer, all, combine, compIdOf, find, hasKeys, insertMain, patch, place, placeTitle, setCanvas, toggleKey, uncombine } from '@/engine/ops';
+import { addAudio, addLayer, all, combine, compIdOf, find, hasKeys, insertMain, patch, place, setCanvas, toggleKey, uncombine } from '@/engine/ops';
 import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
 import { cutTo, onCanvas, SHAPES } from '@/ui/geometry';

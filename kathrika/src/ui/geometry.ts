@@ -5,7 +5,6 @@ import { inverse, pictureMap, through } from '@/engine/gl/map';
 import { assetOf } from '@/engine/media/assets';
 import { find, isMain, setCanvas } from '@/engine/ops';
 import { readings } from '@/engine/media/watch';
-import { stickerById } from '@/data';
 import { thePlayer } from './state';
 
 /** Centre and size in project pixels, rotation in degrees. */

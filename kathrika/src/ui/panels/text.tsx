@@ -17,7 +17,7 @@ import { copyText } from '@/platform';
 import { captionsOf } from '@/engine/captions';
 import { addFontFiles, myFonts } from '../fontstore';
 import { Icon } from '../icons';
-import { catOf, lang, nameOf, t } from '../i18n';
+import { catOf, lang, t } from '../i18n';
 import { MalayalamKeys } from '../keyboard';
 import { addLang, fontsFor, langOf, missing, tabs, writtenIn, type Tab } from '../langs';
 import { Languages } from '../languages';
@@ -26,7 +26,7 @@ import { busy, edit, panel, prefs, project, say, seal, sel, selected } from '../
 import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, star, starred, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
-import { cats, Cell, Chips, chooseFiles, ColorRow, IconBtn, Seg, Sheet, Slider, Strip, TileName, Toggle, useHold } from '../widgets';
+import { Cell, Chips, chooseFiles, ColorRow, IconBtn, Seg, Sheet, Slider, Strip, TileName, Toggle, useHold } from '../widgets';
 import { Opacity } from './clip';
 
 type Mode = 'phone' | 'ml' | 'manglish';

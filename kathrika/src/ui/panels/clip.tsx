@@ -7,7 +7,7 @@ import { assetOf, isStill } from '@/engine/media/assets';
 import { bezier, clamp, FASTEST, meanSpeed, newMedia, newProject, QUIET, ratioOf, RATIOS, tfAt, type AnyItem, type AudioItem, type Background, type Blend, type Crop, type Ease, type Edge, type MediaItem, type NamedEase, type Project, type SoundProps, type StickerItem, type TextItem, type Transform } from '@/engine/model';
 import { applyAll, dropKeys, easeAt, find, hasKeys, keyTimes, patch, place, setEase, setProps, setSpeed, valueAt, type KeySet } from '@/engine/ops';
 import { cutTo, fitTo, onCanvas, SHAPES, sourceSize } from '../geometry';
-import { keySet, musicOver, rampToBeats, shapeFor } from '../actions';
+import { musicOver, rampToBeats, shapeFor } from '../actions';
 import { toSource, toView, type Part } from '@/engine/gl/map';
 import { Icon, VoiceArt } from '../icons';
 import { lang, t, type Str } from '../i18n';

@@ -1,5 +1,4 @@
 /** The editing screen: top bar, picture, transport, and the timeline with its tools or an open panel. */
-import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { covers, duration, seenAt, type AnyItem } from '@/engine/model';
 import { keyAt, type KeySet } from '@/engine/ops';

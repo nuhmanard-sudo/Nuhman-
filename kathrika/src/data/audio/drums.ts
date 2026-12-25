@@ -2,7 +2,7 @@
  * Struck instruments shared by the effects and the music: Kerala drums and cymbals, a drum kit, bells and small percussion.
  * Every hit takes a strength and a seed, so a roll never repeats the same sound twice. All return mono, starting at the hit.
  */
-import { bp, burst, clamp, cycle, drive, eq, env, fm, gain, hp, lp, modes, noise, perc, put, rng, skin, sum, tail, tone, type Buf, type Mode } from './synth';
+import { bp, burst, clamp, drive, eq, env, fm, gain, hp, lp, modes, noise, perc, put, rng, skin, sum, tail, tone, type Buf, type Mode } from './synth';
 
 export type Hit = (sr: number, v?: number, seed?: number) => Buf;
 
