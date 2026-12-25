@@ -568,6 +568,13 @@ FLOWS.sound = async () => {
   check(cues.length === 3 && cues[1].start - cues[0].start > 0.4 && cues[2].start > cues[1].start && cues[2].text === 'മൂന്നാം വരി', 'captions tapped in time', cues.map((x) => x.start.toFixed(2)).join(' '));
   check(cues.every((x) => x.start + x.dur < p.main[0].dur + 0.01), 'and none of them goes on after the film', `${(cues[2].start + cues[2].dur).toFixed(2)} of ${p.main[0].dur.toFixed(2)}`);
   await u.shot('captions');
+  // the style for all lines is one for all of them, also when one of them is moved on the picture meanwhile, and each of it is one step of Undo
+  const styled = async () => (await u.project()).layers.filter((l) => l.cap), kinds = (l) => new Set(l.map((x) => JSON.stringify([x.style, x.blend, x.tf]))).size, plain = await styled();
+  await u.press('Style for all lines'); await u.tab('Cinema'); await page.locator('.sheet .cell', { hasText: 'Burnt' }).click(); await u.wait(300); await u.shot('style'); const burnt = await styled(), sheet = await page.locator('.sheet header').innerText();
+  const hold = await page.locator('.touch .hd').boundingBox(), [hx, hy] = [hold.x + hold.width / 2, hold.y + hold.height / 2]; await page.mouse.move(hx, hy); await page.mouse.down(); await page.mouse.move(hx, hy - 60, { steps: 6 }); await page.mouse.up(); await u.wait(200);
+  const moved = await styled(), before = []; for (let k = 0; k < 2; k++) { await u.S((S) => { S.undo(); }); before.push(JSON.stringify(await styled())); }
+  check(sheet.startsWith('Style for all lines') && !/Edit|Words|Apply/.test(sheet) && [burnt, moved].every((l) => l.length === 3 && kinds(l) === 1 && l.every((x, k) => x.blend === 'screen' && x.text === plain[k].text)) && moved[0].tf.y < burnt[0].tf.y - 0.05 && before.join() === [burnt, plain].map((l) => JSON.stringify(l)).join(), 'one style for all lines, and one place', `${kinds(burnt)} ${kinds(moved)} ${sheet.replace(/\s+/g, ' ')}`);
+  await u.none(); await u.tool('Captions');
   // the list: a line is cut at the cursor, joined again, all lines move together, words change everywhere
   const lines = async () => (await u.project()).layers.filter((l) => l.cap).sort((a, b) => a.start - b.start), last = page.locator('.cues textarea').last();
   await last.click(); await last.evaluate((e) => e.setSelectionRange(8, 8)); await u.press('Split here');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionsOf, countWords, joinLines, lineAfter, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
+import { captionsOf, countWords, joinLines, lineAfter, lookAlike, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
 import { duration, newAudio, newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
 import { addAudio, addLayer, insertMain } from '@/engine/ops';
 
@@ -50,6 +50,15 @@ describe('caption lines', () => {
     expect(lines(replaceWords(p, ids, 'TWO', '$& 2')).map((l) => l[0])).toEqual(['one $& 2 three four', 'അഞ്ച് ആറ്', 'um']);
     expect(lines(replaceWords(p, ids, 'um', '')).map((l) => l[0])).toEqual(['one two three four', 'അഞ്ച് ആറ്']);
     expect(replaceWords(p, ids, '', 'x')).toBe(p);
+  });
+  it('all get the look, the movement and the place of one of them, and nothing else', () => {
+    const p0 = addLayer(with3(), newText('a title', 0, 2, { id: 'title' })), marks = [{ a: 0, b: 1, c: '#00ff00' }];
+    const now = { style: { ...captionsOf(p0)[1].style, font: 'chilanka' }, blend: 'screen' as const, karaoke: { c: '#ffd23f', mode: 'box' as const }, anim: { in: { id: 'fade', dur: 0.4 } }, tf: { x: 0.1, y: -0.2, scale: 1.5, rot: 8, opacity: 0.9 } };
+    const p = { ...p0, layers: p0.layers.map((l) => (l.id === 't1' ? ({ ...l, ...now } as TextItem) : l.id === 't0' ? ({ ...l, marks } as TextItem) : l)) }, q = lookAlike(p, 't1');
+    expect(captionsOf(q).map(({ style, blend, karaoke, anim, tf }) => ({ style, blend, karaoke, anim, tf }))).toEqual([now, now, now]);
+    expect([lines(q), captionsOf(q).map((l) => l.marks), q.layers.find((l) => l.id === 'title')]).toEqual([lines(p), [marks, undefined, undefined], p.layers.find((l) => l.id === 'title')]);
+    // from a title, or from something that is not there, nothing is handed on
+    expect([lookAlike(p, 'title'), lookAlike(p, 'gone')]).toEqual([p, p]);
   });
   it('end with the film when they are new, which they do not make longer', () => {
     const p = insertMain(newProject(), [newMedia('color:#123456', 10)], 0), new5 = [[0, 5], [5, 10], [7, 14], [9.9, 12], [11, 13]].map(([start, end]) => ({ start, end, text: 'x' })), put = (q: Project, l: typeof new5) => l.reduce((r, c) => addLayer(r, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { cap: true })), q);

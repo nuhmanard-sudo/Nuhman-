@@ -55,6 +55,12 @@ export function CaptionsPanel() {
     made('lines');
   };
   const clear = () => { keep(mended(kept.is, list)); edit((q) => remove(q, list.map((c) => c.id))); page.value = 'write'; };
+  /** The look of all lines, shown on the one that stands in the picture now, or else on the first one that has words. */
+  const style = () => {
+    const t = now(), seen = (l: TextItem) => t >= l.start && t < l.start + l.dur, full = list.filter((l) => l.text.trim()), c = full.find(seen) ?? full[0] ?? list[0];
+    if (!seen(c)) thePlayer()?.seek(c.start + 0.05);
+    sel.value = c.id; panel.value = { id: 'text', tab: 'look', all: true };
+  };
   const save = async () => { sayKept(await saveFile(new Blob([toSrt(list)], { type: 'text/plain' }), `${p.name || 'captions'}.srt${hosted() ? '.txt' : ''}`)); };
   return (
     <Sheet title={t('captions')} tall extra={at === 'list' ? <Act n="edit" label={t('edit')} onClick={look} /> : at === 'hear' ? <Act n="back" label={t('back')} onClick={async () => { if (await mayLeave()) { stopHearing(); page.value = list.length ? 'list' : 'write'; } }} /> : at === 'write' && list.length ? <Act n="back" label={t('back')} onClick={back} /> : undefined}>
@@ -74,7 +80,7 @@ export function CaptionsPanel() {
       {at === 'list' && (
         <>
           <Strip class="row acts">
-            <button type="button" class="pill" onClick={() => { const c = list[0]; if (c) { sel.value = c.id; thePlayer()?.seek(c.start + 0.05); panel.value = { id: 'text', tab: 'look' }; } }}><Icon n="style" s={18} />{t('cap_style')}</button>
+            <button type="button" class="pill" onClick={style}><Icon n="style" s={18} />{t('cap_style')}</button>
             <button type="button" class="pill" onClick={() => { page.value = 'hear'; }}><Icon n="mic" s={17} />{t('cap_hear')}</button>
             <button type="button" class="pill" onClick={save}><Icon n="download" s={17} />{t('cap_save')}</button>
             <button type="button" class="pill" onClick={open}><Icon n="file" s={17} />{t('cap_open')}</button>

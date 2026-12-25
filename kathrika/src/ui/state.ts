@@ -2,6 +2,7 @@
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { db } from '@/lib/db';
 import { covers, duration, every, seenAt, uid, type AnyItem, type Id, type Project } from '@/engine/model';
+import { lookAlike } from '@/engine/captions';
 import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
 import { Player, type Quality } from '@/engine/player';
@@ -30,8 +31,9 @@ export function chooseMany(ids: Iterable<Id> | null) {
 }
 /** Nothing chosen any more. */
 export function chooseNone() { sel.value = null; multi.value = null; adding.value = false; }
-/** Open panel, with an optional starting tab. */
-export const panel = signal<{ id: string; tab?: string } | null>(null);
+/** Open panel, with an optional starting tab. With `all` it is there for the look of all captions, and what is done to one of them is done to the others as well. */
+export const panel = signal<{ id: string; tab?: string; all?: boolean } | null>(null);
+export const alike = (p: Project, id: Id): Project => (panel.peek()?.all ? lookAlike(p, id) : p);
 /** Pixels per second on the timeline. */
 export const pps = signal(60);
 /** Colour picker waiting for a touch on the picture. */

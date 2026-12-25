@@ -14,7 +14,7 @@ import { CropBox } from './panels/clip';
 import { CutPad, CutPill } from './panels/cutout';
 import { DrawPad } from './panels/draw';
 import { canMask, MaskHandles, setMask, type Masked } from './panels/mask';
-import { edit, full, now, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
+import { alike, edit, full, now, panel, pick, prefs, project, seal, sel, selected, thePlayer, view } from './state';
 
 const guides = signal<{ x?: boolean; y?: boolean; r?: boolean }>({});
 const size = signal({ w: 0, h: 0 });
@@ -29,7 +29,7 @@ const isArea = (i: AnyItem | null): i is FxItem | AdjustItem => !!i && (i.kind =
 const onArea = (p: { w: number; h: number }, m: Mask, x: number, y: number, pad: number) => m.type === 'line' || m.type === 'band' || inside({ cx: p.w * (0.5 + m.x), cy: p.h * (0.5 + m.y), w: p.w * m.w, h: p.h * m.h, rot: m.rot }, x, y, pad);
 /** The moment whose picture a finger touches. */
 const seen = () => seenAt(project.peek()!, now());
-const setTf = (id: string, d: Partial<Transform>) => edit((p) => patch<Placed>(p, id, (i) => place(i, now() - i.start, d)), 'tf:' + id);
+const setTf = (id: string, d: Partial<Transform>) => edit((p) => alike(patch<Placed>(p, id, (i) => place(i, now() - i.start, d)), id), 'tf:' + id);
 
 export function Preview() {
   const box = useRef<HTMLDivElement>(null), hold = useRef<HTMLDivElement>(null);
@@ -221,7 +221,7 @@ function Handles({ k, mask }: { k: number; mask: boolean }) {
     const el = e.currentTarget as HTMLElement, x0 = e.clientX, y0 = e.clientY, w0 = (i as TextItem).style.width, a = (b.rot * Math.PI) / 180, sc = tfAt(i, now() - i.start).scale;
     const from = Math.min(w0, b.w / sc / p.w + 0.02);
     el.setPointerCapture(e.pointerId);
-    el.onpointermove = (m) => { const d = (m.clientX - x0) * Math.cos(a) + (m.clientY - y0) * Math.sin(a); edit((q) => patch<TextItem>(q, i.id, (x) => ({ ...x, style: { ...x.style, width: Math.max(0.12, Math.min(1.6, from + (2 * d) / k / sc / p.w)) } })), 'tw:' + i.id); };
+    el.onpointermove = (m) => { const d = (m.clientX - x0) * Math.cos(a) + (m.clientY - y0) * Math.sin(a); edit((q) => alike(patch<TextItem>(q, i.id, (x) => ({ ...x, style: { ...x.style, width: Math.max(0.12, Math.min(1.6, from + (2 * d) / k / sc / p.w)) } })), i.id), 'tw:' + i.id); };
     el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; seal(); };
   };
   const cell = isCell(i);

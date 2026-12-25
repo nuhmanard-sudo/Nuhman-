@@ -43,6 +43,12 @@ export function joinLines(p: Project, a: Id, b: Id): Project {
   return move(q, a, x.start); // another text may stand where it is longer now
 }
 
+/** Gives all captions the look, the movement and the place of one of them. The words stay with their line, and so do the colours of single words. */
+export function lookAlike(p: Project, id: Id): Project {
+  const i = find(p, id)?.item;
+  return i?.kind !== 'text' || !i.cap ? p : { ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.cap && l.id !== id ? { ...l, style: i.style, blend: i.blend, karaoke: i.karaoke, anim: i.anim, tf: i.tf } : l)) };
+}
+
 /** An empty line with the same look after another one: in the pause that follows, or, where there is none, in the second half of its time. */
 export function lineAfter(p: Project, id: Id): { p: Project; id: Id } | null {
   const i = find(p, id)?.item;

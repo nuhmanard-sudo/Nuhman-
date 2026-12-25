@@ -14,7 +14,7 @@ import { toLegacyText } from '@/ml/legacy';
 import { keptIn, staysEnglish, type Kept } from '@/ml/manglish';
 import { isMalayalam, lastUnits } from '@/ml/script';
 import { copyText } from '@/platform';
-import { captionsOf } from '@/engine/captions';
+import { captionsOf, lookAlike } from '@/engine/captions';
 import { addFontFiles, myFonts } from '../fontstore';
 import { Icon } from '../icons';
 import { catOf, lang, t } from '../i18n';
@@ -22,7 +22,7 @@ import { MalayalamKeys } from '../keyboard';
 import { addLang, fontsFor, langOf, missing, tabs, writtenIn, type Tab } from '../langs';
 import { Languages } from '../languages';
 import { isCode, loadWords, manglish, mayBeCode, pieceOf, readCode, takePaste, takePiece, words, wordsIn } from '../malayalam';
-import { busy, edit, panel, prefs, project, say, seal, sel, selected } from '../state';
+import { alike, busy, edit, panel, prefs, project, say, seal, sel, selected } from '../state';
 import { dropLook, keepLook, myLooks } from '../mine';
 import { Item, star, starred, used, useShelf } from '../shelf';
 import { Thumb } from '../thumbs';
@@ -31,7 +31,7 @@ import { Opacity } from './clip';
 
 type Mode = 'phone' | 'ml' | 'manglish';
 const keep = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.' + k, v); return localStorage.getItem('kathrika.' + k); } catch { return null; } };
-const setText = (id: string, f: (i: TextItem) => TextItem, tag = '') => edit((p) => patch<TextItem>(p, id, f), tag && tag + id);
+const setText = (id: string, f: (i: TextItem) => TextItem, tag = '') => edit((p) => alike(patch<TextItem>(p, id, f), id), tag && tag + id);
 const textOf = (id: string) => (project.peek()?.layers.find((l) => l.id === id) as TextItem | undefined)?.text;
 export const FONT_FILES = '.ttf,.otf,.ttc,.woff,.zip,font/ttf,font/otf,application/x-font-ttf,application/zip,application/octet-stream';
 
@@ -39,9 +39,10 @@ export function TextPanel() {
   const i = selected.value as TextItem | null, tab = useSignal(panel.value?.tab ?? 'kb'), id = useRef(i?.id);
   useEffect(() => () => { const p = project.peek(), l = p?.layers.find((x) => x.id === id.current) as TextItem | undefined; if (l && !l.text.trim()) { edit((q) => remove(q, [l.id])); if (sel.peek() === l.id) sel.value = null; } }, []);
   if (i?.kind !== 'text') return null;
-  const all = i.cap && captionsOf(project.value!).length > 1 ? () => { edit((p) => ({ ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.cap ? { ...l, style: i.style, karaoke: i.karaoke, anim: i.anim, tf: { ...l.tf, x: i.tf.x, y: i.tf.y, scale: i.tf.scale } } : l)) })); say('applied_all'); } : undefined;
+  // the look of all captions: there is no line to write in then, and nothing left to be handed on
+  const every = !!i.cap && !!panel.value?.all, all = i.cap && !every && captionsOf(project.value!).length > 1 ? () => { edit((p) => lookAlike(p, i.id)); say('applied_all'); } : undefined;
   return (
-    <Sheet title={t('text')} tall onAll={all} tabs={<Chips opts={[['kb', t('edit')], ['look', t('presets')], ['font', t('font')], ['style', t('style')], ['words', t('words')], ['hi', t('karaoke')]]} value={tab.value} onPick={(v) => { (document.activeElement as HTMLElement | null)?.blur(); tab.value = v; }} />}>
+    <Sheet title={t(every ? 'cap_style' : 'text')} own={every} tall onAll={all} tabs={<Chips opts={([['kb', t('edit')], ['look', t('presets')], ['font', t('font')], ['style', t('style')], ['words', t('words')], ['hi', t('karaoke')]] as const).filter(([k]) => !every || (k !== 'kb' && k !== 'words'))} value={tab.value} onPick={(v) => { (document.activeElement as HTMLElement | null)?.blur(); tab.value = v; }} />}>
       {tab.value === 'kb' && <Writer key={i.id} text={i.text} now={() => textOf(i.id)} set={(v) => setText(i.id, (x) => ({ ...x, text: v, marks: keepMarks(x.text, v, x.marks) }), 'write')} />}
       {tab.value === 'look' && <Looks i={i} />}
       {tab.value === 'font' && <FontList value={i.style.font} sample={i.text} onPick={(f) => setText(i.id, (x) => ({ ...x, style: { ...x.style, font: f.id, weight: nearest(f, x.style.weight) } }))} />}
