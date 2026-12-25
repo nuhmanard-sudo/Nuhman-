@@ -1,7 +1,7 @@
 /** Shared by the browser tests: dev server, browser, synthetic clips. */
 import { createServer } from 'vite';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -71,6 +71,9 @@ export function odd(dir) {
     ff('-display_rotation', '90', '-display_hflip', '-i', at('halves.mp4'), '-c', 'copy', at('selfie.mov'));
     ff(...film(640, 360, 30, 3), '-vf', number(640, 360), ...x264, '-g', '30', '-keyint_min', '30', '-sc_threshold', '0', '-bf', '0', at('whole.mp4'));
     ff('-i', at('whole.mp4'), '-c', 'copy', '-bsf:v', "noise=drop='lt(n,1)'", at('headless.mp4'));
+    // the flags of its kind the wrong way round in its description, as Chrome writes them on some Android phones
+    ff(...film(640, 360, 30, 1), '-vf', number(640, 360), ...x264, '-profile:v', 'baseline', '-movflags', '+faststart', at('flags.mp4'));
+    const flags = readFileSync(at('flags.mp4')), k = flags.indexOf('avcC') + 6; if (flags[k] !== 0xc0) throw new Error('another description than expected'); flags[k] = 3; writeFileSync(at('flags.mp4'), flags);
     ff(...film(540, 960, 240, 1), '-vf', number(540, 960), ...x264, '-g', '240', at('fast.mp4'));
     ff('-itsoffset', '1', ...film(640, 360, 30, 5), ...beeps(6), '-map', '0:v', '-map', '1:a', '-vf', number(640, 360), ...x264, '-g', '999', '-keyint_min', '999', '-sc_threshold', '0', '-c:a', 'aac', at('latepic.mp4'));
     ff(...film(640, 360, 30, 30), '-vf', `${number(640, 360)},select='if(lt(n,750),not(mod(n,6)),1)'`, '-fps_mode', 'vfr', ...x264, '-g', '60', '-preset', 'veryfast', at('calm.mp4'));

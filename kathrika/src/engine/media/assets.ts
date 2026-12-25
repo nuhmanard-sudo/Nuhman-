@@ -8,6 +8,7 @@ import { onDuty, within } from '../stop';
 import { parseCube, resample, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
+import { righted } from './avc';
 import { readLoop, type Loop } from './loops';
 import { hdrOf, ordinary, plainly, untouched, type Hdr } from './hdr';
 import { canvasesIn } from './pictures';
@@ -333,10 +334,11 @@ export async function videoIn(input: Input) {
   const v = await input.getPrimaryVideoTrack();
   if (v) { const can = v.canDecode.bind(v); v.canDecode = () => within(8000, can()).catch(() => false); } // where the phone never answers, its own player is asked
   if (v && (await hdrOf(v)) && (await untouched())) return plainly(v);
-  const c = GUESSES && v ? await v.getDecoderConfig().catch(() => null) : null, s = c?.colorSpace;
-  if (!v || !c || (s?.primaries && s.transfer && s.matrix)) return v;
-  const colorSpace = { ...(/^(vp09|av01)/.test(c.codec) || (c.codedHeight ?? 0) < 720 ? OLD : HD), fullRange: s?.fullRange ?? false };
-  v.getDecoderConfig = async () => ({ ...c, colorSpace });
+  const has = await v?.getDecoderConfig().catch(() => null), c = has && righted(has), s = c?.colorSpace;
+  if (!v || !c) return v;
+  const colorSpace = GUESSES && !(s?.primaries && s.transfer && s.matrix) ? { ...(/^(vp09|av01)/.test(c.codec) || (c.codedHeight ?? 0) < 720 ? OLD : HD), fullRange: s?.fullRange ?? false } : s;
+  if (c !== has || colorSpace !== s) v.getDecoderConfig = async () => ({ ...c, colorSpace });
+  if (c !== has) v.canDecode = async () => within(8000, VideoDecoder.isConfigSupported(c)).then((x) => !!x.supported, () => false); // the track asks with what the file says
   return v;
 }
 

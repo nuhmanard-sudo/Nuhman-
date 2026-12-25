@@ -3,6 +3,7 @@
  * finished second is kept here, so a new encoder goes on from there and the film does not have to start again.
  */
 import { EncodedVideoPacketSource, NullTarget, Output, VideoSampleSource, type EncodedPacket, type OutputFormat, type VideoSample } from 'mediabunny';
+import { righted } from '../media/avc';
 import { timesAway, within } from '../stop';
 import { readBack, stampOf, wrong, Wrong, type Stamp } from './proof';
 import { asked, track, type Way } from './ways';
@@ -52,7 +53,7 @@ export class Reel {
 
   private async open() {
     const { held } = this, out = new Output({ format: this.format(), target: new NullTarget() });
-    const src = new VideoSampleSource({ ...asked(this.way, this.bitrate, this.fps), onEncodedPacket: (p, m) => { held.push([p, m]); } });
+    const src = new VideoSampleSource({ ...asked(this.way, this.bitrate, this.fps), onEncodedPacket: (p, m) => { held.push([p, m?.decoderConfig ? { ...m, decoderConfig: righted(m.decoderConfig) } : m]); } });
     out.addVideoTrack(src, track(this.way, this.fps));
     await out.start();
     return { out, src };

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Files as other apps and cameras write them, files that are gone, and exports that are stopped or cannot be written in the usual way. Run: node tests/e2e/odd.mjs */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { check, chromium, clips, finish, odd, probe, rgb, serve } from './lib.mjs';
 
 const c = clips(), s = await serve();
@@ -58,6 +58,19 @@ const clipsAsTheyCome = async () => {
     const want = look(rgb(c.at(n), 0.1, w, h), 3), got = [look(r.live, 4), look(rgb(save(r.film, 'mirrored'), 0.1, w, h), 3), look(rgb(save(r.slow, 'mirrored-slow'), 0.1, w, h), 3)];
     check(got.every((g) => g === want), `${n}: the preview and the film show it the right way round`, `${r.size}: ${want}${got.every((g) => g === want) ? '' : ` but ${got.join(' | ')}`}`);
   }
+
+  /* ---- a film whose description has the flags of its kind the wrong way round, and a phone whose encoder writes such ones */
+  const flags = await page.evaluate(async (b) => {
+    const { model: m } = K, file = K.file(b, 'flags.mp4', 'video/mp4'), plain = await K.assets.openInput(file).getPrimaryVideoTrack(), v = await K.assets.videoIn(K.assets.openInput(file)), a = await add(b, 'flags.mp4'), said = [], warn = console.warn, Real = VideoEncoder;
+    let turned = 0;
+    window.VideoEncoder = class extends Real { constructor(i) { super({ ...i, output: (p, x) => { const d = x?.decoderConfig?.description; if (d) { const b = new Uint8Array(d).slice(); b[2] = 3; turned++; x = { ...x, decoderConfig: { ...x.decoderConfig, description: b } }; } i.output(p, x); } }); } };
+    console.warn = (...l) => { said.push(l.join(' ')); warn(...l); };
+    const film2 = await film(m.newProject({ w: 640, h: 360, main: [m.newMedia(a.id, 1)] })); window.VideoEncoder = Real; console.warn = warn;
+    return { as: (await plain.getDecoderConfig()).codec, was: await plain.canDecode(), now: (await v.getDecoderConfig()).codec, can: await v.canDecode(), turned, said, ...film2 };
+  }, c.b64('flags.mp4'));
+  const flagged = flags.error ? '' : save(flags, 'flags-film'), body = flagged && readFileSync(flagged), box = flagged ? body.indexOf('avcC') + 4 : 0;
+  check(!flags.was && flags.can && /^avc1\.42c0/.test(flags.now), 'a film whose flags stand the wrong way round is read by the decoder', `${flags.as} ${flags.now}`);
+  check(!!flagged && flags.turned > 0 && !(body[box + 2] & 3) && body[box + 2] === (body[box + 10] & 0xfc) && !flags.said.some((x) => /cannot be read back/.test(x)) && number(flagged, 0.5) === 15, 'and a phone that writes them so gets a right film, which can be checked', JSON.stringify([flags.error ?? body.subarray(box, box + 12).toString('hex'), flags.turned, flags.said]));
 
   /* ---- a file that begins between two key pictures */
   const head = await page.evaluate(async (b) => { const { model: m } = K, a = await add(b, 'headless.mp4'); return { dur: a.dur, ...(await film(m.newProject({ w: 640, h: 360, main: [m.newMedia(a.id, 2)] }))) }; }, c.b64('headless.mp4'));
