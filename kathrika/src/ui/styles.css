@@ -10,7 +10,7 @@ body{color:var(--tx);font:500 14px/1.35 "Anek Malayalam",system-ui,-apple-system
 button,input,textarea,select{font:inherit;color:inherit;margin:0}
 button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
 button:disabled{opacity:.35;cursor:default}
-:focus{outline:none}:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+:focus{outline:none}:focus-visible{outline:2px solid var(--pri);outline-offset:2px}[role=alertdialog]:focus-visible{outline:none}
 h1,h2,h3,p{margin:0;font-weight:inherit}
 svg{display:block;flex:none}
 canvas,img{display:block}

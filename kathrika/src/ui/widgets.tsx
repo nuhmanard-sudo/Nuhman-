@@ -241,9 +241,13 @@ function Picker({ value, onPick }: { value: string; onPick(c: string): void }) {
 
 export function Overlays() {
   const a = ask.value, b = busy.value, to = toast.value;
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => { field.current?.select(); }, [a]);
-  const end = (v: string | null) => { ask.value = null; a!.done(v); };
+  const field = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), end = (v: string | null) => { ask.value = null; a!.done(v); };
+  useLayoutEffect(() => {
+    if (!a) return;
+    if (field.current) field.current.select(); else box.current!.focus({ preventScroll: true }); // a screen reader reads it out, and the Tab key goes on from here
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } };
+    window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true);
+  }, [a]);
   return (
     <>
       {to && <div class="toast" role="status">{to.text}{to.action && <button type="button" onClick={() => { toast.value = null; to.action!.run(); }}>{to.action.label}</button>}</div>}
@@ -255,7 +259,7 @@ export function Overlays() {
         </div></div>
       )}
       {a && (
-        <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) end(null); }}><div role="alertdialog" aria-label={a.title}><form class="box" onSubmit={(e) => { e.preventDefault(); end(a.input ? field.current!.value : ''); }}>
+        <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) end(null); }}><div role="alertdialog" aria-label={a.title} tabIndex={-1} ref={box}><form class="box" onSubmit={(e) => { e.preventDefault(); end(a.input ? field.current!.value : ''); }}>
           <p>{a.title}{a.text && <small>{a.text}</small>}</p>
           {a.input && <input class="in" ref={field} defaultValue={a.input.value} />}
           <div class="box-b">{!a.only && <button type="button" class="btn" onClick={() => end(null)}>{a.no ?? t('cancel')}</button>}<button type="submit" class={`btn ${a.danger ? 'bad' : 'pri'}`}>{a.ok}</button></div>
