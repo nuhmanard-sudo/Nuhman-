@@ -123,10 +123,19 @@ describe('detecting pasted FML code', () => {
     expect(code.filter((s) => looksLikeLegacyText(s, list)).length / code.length).toBeGreaterThan(0.95);
     expect(code.filter((s, i) => !looksLikeLegacyText(`${s} ${code[(i * 7 + 1) % code.length]}`, list))).toEqual([]);
   });
+  test('is done at once with long texts that have no blanks', () => {
+    for (const s of ['a', 'a.', 'a@', 'A-', '[', '1']) { const long = s.repeat(60000 / s.length); expect(looksLikeLegacyText(long, list), s).toBe(false); expect(readLegacyText(long, list).length, s).toBeGreaterThan(9999); }
+  });
   test('is not misled by links and English words among it, and leaves them as they are', () => {
     for (const [code, ml] of [
       ['Fsâ YouTube Nm\\Â k_vkvss{I_v sN¿pI', 'എന്റെ YouTube ചാനൽ സബ്സ്ക്രൈബ് ചെയ്യുക'], ['Fsâ hoSv onam.programme@example.org', 'എന്റെ വീട് onam.programme@example.org'], ['Fsâ Nm\\Â @kerala_vlogs @amma', 'എന്റെ ചാനൽ @kerala_vlogs @amma'],
       ['IqSpXÂ hnhc§Ä¡v www.example.org', 'കൂടുതൽ വിവരങ്ങൾക്ക് www.example.org'], ['Fsâ Nm\\Â https://example.org/onam/2026 ImWpI', 'എന്റെ ചാനൽ https://example.org/onam/2026 കാണുക'],
+      ['tIcfw #kerala #reels', 'കേരളം #kerala #reels'], ['Fsâ Nm\\Â youtube.com/keralam', 'എന്റെ ചാനൽ youtube.com/keralam'], ['[Verse 2] Fsâ tIcfw', '[Verse 2] എന്റെ കേരളം'], ['Fsâ hoSv Up to 50% off: Buy 1 Get 1 Free', 'എന്റെ വീട് Up to 50% off: Buy 1 Get 1 Free'],
+      ['\\½psS \\mSv Happy New Year and love to all in Kerala', 'നമ്മുടെ നാട് Happy New Year and love to all in Kerala'], ['IqSpXÂ hnhc§Ä¡v Date: 14.09.2026 10th standard', 'കൂടുതൽ വിവരങ്ങൾക്ക് Date: 14.09.2026 10th standard'],
+      // short words of the code are none of them
+      ['Cu IY tI«t¸mÄ Cu a\\kv \\ndªp', 'ഈ കഥ കേട്ടപ്പോൾ ഈ മനസ് നിറഞ്ഞു'], ['B hoSv Hcp In.ao. AIse 10mw \\nebnÂ', 'ആ വീട് ഒരു കി.മീ. അകലെ 10ാം നിലയിൽ'],
+      // the dash that only says where a word may be divided goes, others stay
+      ['km-ln-Xyw 2020-21 - 5000/- (0495-271234)', 'സാഹിത്യം 2020-21 - 5000/- (0495-271234)'],
     ]) { expect(looksLikeLegacyText(code, list), code).toBe(true); expect(readLegacyText(code, list)).toBe(ml); }
     // but no word of the code itself is taken for one of them
     const words = [...list.words.keys()].filter((w, i) => w.length > 2 && i % 23 === 0).map((w) => [toLegacyText(w), w]).filter(([s]) => !/[\u0D00-\u0D7F]/.test(s) && fromLegacyText(s) !== s);

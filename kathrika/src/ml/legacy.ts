@@ -305,7 +305,8 @@ export function fromLegacyText(text: string, enc: LegacyEnc = 'ml'): string {
     if (base === 'ഉ' && next === 'ൗ') { out += 'ഊ'; i += 2; continue; }
     if (base === 'ഒ' && next === 'ാ') { out += 'ഓ'; i += 2; continue; }
     if (base === 'ഒ' && next === 'ൗ') { out += 'ഔ'; i += 2; continue; }
-    out += base ?? text[i];
+    // among letters the dash only says where a word may be divided, and the fonts do not show it. By itself and between numbers it is one
+    out += base === '' && !piece(i - 1) && !next ? '-' : base ?? text[i];
     i++;
   }
   return out.normalize('NFC');
@@ -315,31 +316,44 @@ export function fromLegacyText(text: string, enc: LegacyEnc = 'ml'): string {
 
 /**
  * Is this pasted text FML/ML-TT code rather than English? English is code for something as well ("the" is വേല), so it is weighed what the
- * text would spell: how well every letter follows the ones before it, going by the Malayalam word list. Words of that list speak for code
- * too, and so do signs and capitals inside of words. Without the list there are only these, and it takes many of them.
- * The numbers: of 219,000 pieces of English, Manglish and 24 other languages 4 pass for code, of 60,000 pieces of code 99 %.
+ * text would spell. An English word among code speaks against it, but only so much. Without the word list there are only signs and capitals
+ * inside of words, and it takes many of them.
+ * The numbers: of 219,000 pieces of English, Manglish and 24 other languages 3 pass for code, of 60,000 pieces of code 99 %, also with an English word or two in them.
  */
 export function looksLikeLegacyText(text: string, list?: Weights | null): boolean {
   if (/[\u0D00-\u0D7F]/.test(text)) return false;
-  text = text.replace(/(^|\s)\[([\w .,'-]*)\](?=$|[\s.,!?:;])/g, '$1$2').replace(LINK, ''); // [an English aside] is not FML
+  text = text.replace(ASIDE, (w) => w.slice(1, -1)).replace(LINK, '');
   let sum = 0, marks = 0, words = 0;
   for (const word of text.split(/\s+/)) {
-    if (!/[A-Za-z\u00C0-\u00FE]/.test(word) || /^\W*(?:then?|hey)\W*$/.test(word)) continue; // വേല, വേലി and വല്യ, but far more often English
+    if (!LETTER.test(word) || /^\W*(?:then?|hey)\W*$/.test(word)) continue; // വേല, വേലി and വല്യ, but far more often English
     words++;
     marks += marksIn(word);
-    if (list) sum += spells(word, list);
+    if (list) sum += Math.max(-2.5, weight(word, list));
   }
-  return list ? sum + 3 * marks > 6 : marks > Math.max(4, words);
+  return list ? sum > 5.5 : marks > Math.max(4, words);
 }
 type Weights = Pick<MalayalamModel, 'words' | 'odd'>;
-/** Links, addresses and names with an @ are never code. */
-const LINK = /(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+|(?<!\S)@\w[\w.]*/gi;
-const marksIn = (word: string) => (word.match(/[\u00A1-\u00AC\u00AE-\u00BF[\]\\^_`{]/g) ?? []).length + (/[a-z\u00C0-\u00FE].*[A-Z]/.test(word) ? 1 : 0);
-/** How well what `word` would spell looks like Malayalam. */
-function spells(word: string, list: Weights): number {
-  let sum = 0;
-  for (const w of fromLegacyText(word).match(/[\u0D00-\u0D7F]+/g) ?? []) sum += (w.length > 2 && list.words.has(w) ? 4 : 0) + 3 * (w.length + 1) - list.odd(w);
+const LETTER = /[A-Za-z\u00C0-\u00FE]/;
+/** Links, addresses, names with an @, tags and "10th" are never code, and neither is an [English aside]. Each part begins where a word does: looked for at every letter of a long text without blanks, they would keep the phone busy for minutes. */
+const LINK = /(?:https?:\/\/|www\.)\S+|(?<![^\s@])[^\s@]+@[^\s@.]+\.\S+|(?<!\S)[@#]\w[\w.]*|(?<![\w-]|[\w-]\.)[\w-]+(?:\.[\w-]+)*(?:\.(?:com|org|net|in)\b|\.[a-z]{2,}\/)\S*|\b\d+th\b/gi;
+const ASIDE = /(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])/g;
+const marksIn = (word: string) => (word.match(/[\u00A1-\u00AC\u00AE-\u00BF[\]\\^_`{]/g) ?? []).length + (/^[^a-z\u00C0-\u00FE]*[a-z\u00C0-\u00FE][^A-Z]*[A-Z]/.test(word) ? 1 : 0);
+/** What no word of code is like: a sign that is typed before its letter has none after it ("this", "at"), one that is typed after it has none before it ("new"), or a vowel has a second one ("An"). Of three English words two are. */
+const broken = (word: string, ml: string) => /[st](?![A-Za-z\u00A1-\u00FE[\]\\^_`{|}])/.test(word) || /(?:^|[^\u0D00-\u0D7F\d-])[\u0D02\u0D3E-\u0D57]|[\u0D05-\u0D14][\u0D3E-\u0D57]|[\u0D3E-\u0D4C\u0D57][\u0D3E-\u0D4C\u0D57]/.test(ml);
+/** What speaks for `word` being code: how well every letter of what it would spell follows the ones before it, whether that is a known word, its signs, and its build. */
+function weight(word: string, list: Weights): number {
+  const ml = fromLegacyText(word);
+  let sum = 3 * marksIn(word) - (broken(word, ml) ? 5 : 0);
+  for (const w of ml.match(/[\u0D00-\u0D7F]+/g) ?? []) sum += (w.length > 2 && list.words.has(w) ? 4 : 0) + 3 * (w.length + 1) - list.odd(w);
   return sum;
 }
-/** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are: of 20,000 common words of code none weighs less than -5, of 14,000 English words 98 % do. */
-export const readLegacyText = (text: string, list: Weights): string => text.replace(/\S+/g, (w) => (w.search(LINK) >= 0 || spells(w, list) + 3 * marksIn(w) < -5 ? w : fromLegacyText(w)));
+/** English words of which the weight knows too little, because they are so short. The first ones spell nothing in Malayalam, the others do: those are English beside another English word. */
+const LITTLE = /^\W*(?:adv|and|bank|by|can|case|date|day|do|end|even|have|how|join|key|love|low|name|no|now|on|only|sale|same|say|than|them|these|they|time|use)\W*$/i;
+const BESIDE = /^\W*(?:a|am|an|be|he|i|if|in|new|so|the|then|up|[a-z]\.|\d+k)\W*$/i;
+/** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are. */
+export function readLegacyText(text: string, list: Weights): string {
+  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w) => w.search(ASIDE) === 0 || w.search(LINK) >= 0 || LITTLE.test(w) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
+  const words = parts.map((w, i) => i).filter((i) => LETTER.test(parts[i]));
+  for (const l of [words, [...words].reverse()]) l.forEach((i, k) => { if (k && stays[l[k - 1]] && BESIDE.test(parts[i])) stays[i] = true; });
+  return parts.map((w, i) => (stays[i] ? w : fromLegacyText(w))).join('');
+}
