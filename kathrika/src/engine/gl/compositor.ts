@@ -416,8 +416,9 @@ export class Compositor {
     if (detail[0] && own.includes('n')) {
       // sharpness looks at a point's neighbours, and would bring their noise back if they had not been calmed first
       calm = g.target(w, h);
-      g.draw(prep((big ? 'b' : '') + own), calm, base);
-      base = { ...base, uTex: calm.tex, uMap: ID }; own = ''; big = false;
+      g.draw(prep((big ? 'b' : '') + own.replace(/[gk]/g, '')), calm, base);
+      // brightness and key colour come after, together with what lies behind a cut-out; and it has the size of the layer only, so it is still to be made larger as finely
+      base = { ...base, uTex: calm.tex, uMap: ID, uPoints: [w, h] }; own = own.replace(/[mn]/g, '');
     }
     if (wide) {
       const small = g.target(w / 2, h / 2);

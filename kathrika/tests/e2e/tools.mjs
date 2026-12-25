@@ -189,6 +189,10 @@ const holes = await page.evaluate(async () => {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5, sand = await paint(400, 400, (x) => { const d = x.createImageData(400, 400); for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 128 + rnd() * 36; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); });
   const grain = async (adj) => { const k = await see(film(sand, { adj })); let a = 0, b = 0, n = 0; for (let i = 0; i < k.px.length; i += 4) { a += k.px[i]; b += k.px[i] ** 2; n++; } return +Math.sqrt(b / n - (a / n) ** 2).toFixed(2); };
   out.grain = [await grain({ nr: 80 }), await grain({ nr: 80, sharp: 60 }), await grain({ sharp: 60 })];
+  // hair before a green cloth in a file smaller than the film: at the export every point of the film gets an edge of its own, also with noise reduction and sharpness together
+  const hair = await paint(480, 270, (x) => { x.fillStyle = '#18a848'; x.fillRect(0, 0, 480, 270); x.strokeStyle = '#403038'; x.lineWidth = 1.4; for (let k = 0; k < 60; k++) { x.beginPath(); x.moveTo(40 + k * 7, 270); x.lineTo(20 + k * 7.6, 0); x.stroke(); } });
+  const fine = async (adj, over = {}) => { const p = film(hair, { fit: 'fill', adj, ...over }, 1280, 720, '#ffffff'), k = (await shots(p, [0.5], 1280, { fine: true }))[0]; let d = 0, n = 0; for (let y = 100; y < 620; y += 20) for (let x = 200; x < 1080; x++, n++) d += Math.abs(k.px[(y * k.w + x) * 4 + 1] - k.px[(y * k.w + x + 1) * 4 + 1]); return +(d / n).toFixed(2); };
+  const green = { chroma: { color: '#18a848', sim: 0.32, smooth: 0.12, spill: 0.5 } }; out.fine = []; for (const o of [{}, green]) for (const adj of [{ nr: 20 }, { nr: 20, sharp: 20 }]) out.fine.push(await fine(adj, o));
   const four = await paint(400, 400, (x) => ['#c53030', '#00b140', '#2a211c', '#e0c060'].forEach((c, i) => { x.fillStyle = c; x.fillRect((i % 2) * 200, i > 1 ? 200 : 0, 200, 200); })), over = { crop: { x: 0.1, y: 0, w: 0.8, h: 0.8, turn: 1 } };
   out.stays = diff(await see(film(four, { ...over, adj: { nr: 10, sharp: 10 } })), await see(film(four, over))); out.turns = diff(await see(film(four, over)), await see(film(four, { crop: { ...over.crop, turn: 3 } }))).mean;
   const sub = film(await disc('#ffffff', 90, 640, 360), {}, 640, 360, '#204030');
@@ -197,6 +201,7 @@ const holes = await page.evaluate(async () => {
   out.dark = []; for (const t of [2, 5.5]) { const k = await see(lamp, t); out.dark.push([[0.004, 0.01], [0.996, 0.01], [0.004, 0.99], [0.996, 0.99]].map(([x, y]) => at(k, x, y)[0])); }
   return out;
 });
+check(holes.fine[1] > holes.fine[0] * 1.2 && holes.fine[3] > holes.fine[2] * 0.97, 'a small file is made larger as finely with noise reduction and sharpness together, and so is the edge of its key colour', holes.fine.join(' '));
 const INK = [[255, 255, 255], [42, 33, 28], [128, 128, 128], [197, 48, 48], [0, 177, 64]], keyed = (k, gone) => k.every((v, i) => near(v, gone.includes(i) ? [0, 0, 255] : INK[i], 6));
 check(holes.rim.every((d) => d <= 3), 'sharpness and clarity draw no line around a see-through picture', holes.rim.join(' '));
 check(near(holes.shadow[0], [221, 221, 221], 6) && holes.shadow[1][0] < 150, 'and its shadow has its shape', JSON.stringify(holes.shadow));
