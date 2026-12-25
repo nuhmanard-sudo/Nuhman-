@@ -22,6 +22,8 @@ const [apk, out, gallery] = process.argv.slice(2), APP = 'app.kathrika.editor', 
 if (!apk || !out) { console.error('node tests/phones/android.mjs <app.apk> <folder> [gallery.apk, made by tests/phones/gallery/build.sh]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 180000 }), sh = (c) => adb('shell', c).trim();
+/** Those lines of what a command of the phone says that are like this. They are looked for here: on one simulated phone its own grep fell over again and again, and then a box that asks something was not seen. */
+const lines = (c, like) => sh(`${c} 2> /dev/null || true`).split('\n').filter((l) => like.test(l)).map((l) => l.trim());
 
 /* ---- the page inside the app, through the web view's own debugging door */
 let ws, last = 0, shots = 0, frozen = false;
@@ -95,9 +97,10 @@ async function patience() {
   patience.told.add(who); patience.n++;
   // Of its own core only a phone that is broken says so: three of them went on like that for a whole run, from the first start of the app on, and hardly a step could be taken
   if (/^process system\b/i.test(who) && ++patience.own >= 8) { check(false, 'the phone works', `it has said ${patience.own} times that its own system does not respond`); process.exit(3); }
-  const why = sh("dumpsys activity lastanr 2> /dev/null | grep -E 'Reason|ANR in|Load:' | head -5; dumpsys activity lastanr-traces 2> /dev/null | grep -A 24 -m1 '^\"main\"' || true");
+  const traces = sh('dumpsys activity lastanr-traces 2> /dev/null || true').split('\n'), at = traces.findIndex((l) => l.startsWith('"main"'));
+  const why = [...lines('dumpsys activity lastanr', /Reason|ANR in|Load:/).slice(0, 5), ...(at < 0 ? [] : traces.slice(at, at + 70).join('\n').split(/\n\s*\n/)[0].split('\n'))].join('\n');
   console.log(`     the phone says: ${l.map((n) => n.says).filter(Boolean).join(' | ').slice(0, 200)}. It is told to ${shut ? 'close it' : 'wait'}.`);
-  if (why && why !== patience.why) console.log(why.replace(/^/gm, '       ').slice(0, 3000)); // it only ever remembers the first one
+  if (why && why !== patience.why) console.log(why.replace(/^/gm, '       ').slice(0, 6000)); // it only ever remembers the first one
   patience.why = why;
   touch((shut || wait).x, (shut || wait).y); await sleep(2500);
 }
@@ -109,7 +112,7 @@ async function calm(ms = 150000) {
   for (let good = 0; good < 2 && Date.now() - t0 < ms;) { const [a, b] = read(); await sleep(3000); const [c, d] = read(); free = (c - a) / Math.max(1, d - b); good = free > 0.5 ? good + 1 : 0; }
   console.log(`     the phone is ${Math.round(free * 100)} % idle after ${Math.round((Date.now() - t0) / 1000)} s`);
 }
-const asks = () => sh('dumpsys window 2> /dev/null | grep mCurrentFocus || true').includes('Not Responding');
+const asks = () => lines('dumpsys window', /mCurrentFocus/).some((l) => l.includes('Not Responding'));
 /** Where the page starts on the screen: with older web views it is below the clock and not behind it. */
 let corner = [0, 0];
 async function aim() {
@@ -123,7 +126,7 @@ async function aim() {
 /** The pages that this app shows, the largest first: its own, and then those of ads. */
 const pages = () => screen().filter((x) => x.class === 'android.webkit.WebView' && x.package === APP && x.w > 0 && x.h > 0).sort((a, b) => b.w * b.h - a.w * a.h);
 /** What is in front. */
-const front = () => sh("dumpsys activity activities 2> /dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' || true");
+const front = () => lines('dumpsys activity activities', /topResumedActivity|mResumedActivity/)[0] ?? '';
 /** The films that the app has put into the gallery, the newest first. */
 const films = () => sh('content query --uri content://media/external/video/media --projection _id:_display_name:_size:duration:width:height:relative_path --sort "_id DESC"').split('\n').filter((x) => /Kathrika/.test(x) && !/clip\.mp4/.test(x)).map((x) => x.replace(/^Row: \d+ /, ''));
 
@@ -157,7 +160,7 @@ const u = {
   /** Whether the app is meant to have a gallery of its own. */
   meant: /^kathrika\.gallery=(?!false)/m.test(readFileSync(new URL('../../android/gradle.properties', import.meta.url), 'utf8')),
   /** How that gallery was asked the last time. */
-  asked: () => sh("logcat -d -s KathrikaGallery:I | grep 'asked with' | tail -n 1 || true").replace(/^.*?asked with /, ''),
+  asked: () => (lines('logcat -d -s KathrikaGallery:I', /asked with/).pop() ?? '').replace(/^.*?asked with /, ''),
   /** Which app is in front. */
   front: () => / u\d+ (\S+)/.exec(front())?.[1] ?? '',
   /** What comes to the front when a tap leads out of the app, and back into the app again. */
@@ -307,10 +310,10 @@ const u = {
   films: true,
   /** How much memory the app and its page take. A phone closes the page that takes too much. */
   weight() {
-    try { return sh(`ps -A -o RSS,NAME | grep -E '${APP}|sandboxed_process' || true`).split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => l[1]).map(([kb, name]) => `${name.startsWith(APP) ? 'the app' : 'its page'} ${Math.round(kb / 1024)} MB`).join(', '); } catch { return ''; }
+    try { return lines('ps -A -o RSS,NAME', new RegExp(`${APP}|sandboxed_process`)).map((l) => l.split(/\s+/)).map(([kb, name]) => `${name.startsWith(APP) ? 'the app' : 'its page'} ${Math.round(kb / 1024)} MB`).join(', '); } catch { return ''; }
   },
   /** What Android itself wrote down last about files, the camera and films, for a step that went wrong, and how the page or the app came to its end if it did. */
-  why() { const l = ended(3); return (l && `     how it ended last:\n${l}\n`) + sh("logcat -d -v brief | grep -iE 'ContentUri|ContentResolver|ImageDecoder|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
+  why() { const l = ended(3); return (l && `     how it ended last:\n${l}\n`) + lines('logcat -d -v brief', /ContentUri|ContentResolver|ImageDecoder|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died/i).filter((l) => !/VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet/i.test(l)).slice(-40).join('\n'); },
 };
 /** How the programs of the app came to their end, the last one first, as Android remembers it. What this test closes itself is left out, and helpers that were not needed any more. */
 function ended(n) {
@@ -436,11 +439,11 @@ sh('content call --uri content://media/external/file --method scan_volume --arg 
 // a file that is still being catalogued can be picked, but not read afterwards: its date is no longer the one that was handed over
 const listed = () => sh('content query --uri content://media/external/video/media --projection _id:_display_name:_size:date_modified:duration:is_pending 2>&1 || true').split('\n').filter((x) => x.includes('clip.mp4')).join();
 for (let i = 0, was = ''; i < 40; i++) { const now = listed(); if (now && now === was && !/duration=NULL|is_pending=1/.test(now)) { console.log('     the phone lists', now); break; } was = now; await sleep(1500); }
-console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.version.release')} (${sh('getprop ro.build.version.sdk')}), web view ${sh("dumpsys webviewupdate | grep -m1 'Current WebView package' || true").replace(/.*: /, '')}, app ${(statSync(apk).size / 1e6).toFixed(1)} MB`);
+console.log(`${sh('getprop ro.product.model')}, Android ${sh('getprop ro.build.version.release')} (${sh('getprop ro.build.version.sdk')}), web view ${(lines('dumpsys webviewupdate', /Current WebView package/)[0] ?? '').replace(/.*: /, '')}, app ${(statSync(apk).size / 1e6).toFixed(1)} MB`);
 // A simulated phone has no gallery of a phone maker, so the test brings one of its own. The app is to find it and ask it, as it would Samsung's or Xiaomi's
 if (gallery) { adb('install', '-r', gallery); for (const p of ['READ_MEDIA_VIDEO', 'READ_MEDIA_IMAGES']) sh(`pm grant ${GALLERY} android.permission.${p}`); }
 // which apps the phone has to pick a photo or a video from. The app asks the gallery that came with the phone when it finds one (Gallery.java)
-console.log(`     photos can be picked from: ${sh("cmd package query-activities --brief -a android.intent.action.PICK -t 'image/*' 2> /dev/null | grep / || true").split('\n').map((x) => x.trim()).filter(Boolean).join(', ') || 'no app'}`);
+console.log(`     photos can be picked from: ${lines("cmd package query-activities --brief -a android.intent.action.PICK -t 'image/*'", /\//).join(', ') || 'no app'}`);
 adb('install', '-r', apk);
 sh('logcat -c');
 await calm();
