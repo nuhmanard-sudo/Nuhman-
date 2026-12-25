@@ -442,6 +442,7 @@ select.in{width:auto;padding-right:6px}
 .pens .on{box-shadow:inset 0 0 0 2px var(--pri);color:var(--tx)}
 .cov>canvas{display:block;max-width:100%;max-height:150px;border-radius:8px;margin:0 auto 6px}
 .cov .acts{flex-wrap:wrap}
+.cov .sl{grid-template-columns:auto 1fr auto;gap:16px}
 .title.lv{display:flex;align-items:center;gap:6px;color:var(--tx)}
 .btn.acc{background:var(--acc);color:#fff}
 .words .pill{position:relative}
