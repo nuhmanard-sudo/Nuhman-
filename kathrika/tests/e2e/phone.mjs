@@ -1984,6 +1984,15 @@ FLOWS.fits = async () => {
         // a word in a button of a row has no box of its own: that is what it looks like when it shares its name with something else
         for (const e of sheet.querySelectorAll('.seg button *, .chips button *')) if (!/, 0\)$|^transparent$/.test(getComputedStyle(e).backgroundColor) && e.getBoundingClientRect().width > 12) { out.push('a box in a button: ' + name(e.closest('button'))); break; }
         for (const k of sheet.querySelectorAll('.kbd .k')) { const q = k.getBoundingClientRect(); if (q.bottom > H || q.right > W + 1 || q.left < -1) { out.push('a key is cut off: ' + name(k)); break; } }
+        // the letters on the keys: at the start, after a consonant, then the other two pages of keys
+        const press = async (q) => { const e = [...sheet.querySelectorAll('.kbd .k')].find((e) => (q[0] === '.' ? e.matches(q) : e.textContent === q)); e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })); e.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); await new Promise((r) => setTimeout(r, 90)); };
+        const places = new Set(), cut = new Set();
+        if (tab === 'kb' && sheet.querySelector('.kbd')) for (const q of ['', 'ക', '.bk', '.fn:not(.bk, .w2)', '.fn:not(.bk, .w2)', '.w2', '.w2']) {
+          if (q) await press(q);
+          for (const k of sheet.querySelectorAll('.kbd .k')) { const r = document.createRange(); r.selectNodeContents(k); if (r.getBoundingClientRect().width > k.clientWidth + 0.6) cut.add(k.textContent); }
+          const v = [...sheet.querySelectorAll('.kbd .k.v')]; if (v.length === 11) places.add(v.map((k) => Math.round(k.getBoundingClientRect().left)).join());
+        }
+        if (cut.size) out.push('letters cut off on their keys: ' + [...cut].join(' ')); if (places.size > 1) out.push('keys move while somebody types');
         const field = sheet.querySelector('.wr .ta'); if (field && field.clientWidth < 120) out.push(`only ${field.clientWidth} px to write in`);
         const under = document.querySelector('.ed .tp')?.getBoundingClientRect(); if (under?.width) for (const e of document.querySelectorAll('.ed .tp button')) { const q = e.getBoundingClientRect(); if (q.width && (q.right > under.right + 1 || q.left < under.left - 1)) { out.push('under the picture, cut off: ' + name(e)); break; } }
         // words that are cut off inside a button or label

@@ -533,12 +533,12 @@ select.in{width:auto;padding-right:6px}
 .kbd{margin:0 -10px;display:flex;flex-direction:column;gap:6px;touch-action:none}
 .kbd .kb-s{touch-action:pan-x;padding:0 2px}
 .kr{display:flex;gap:4px}
-.k{flex:1;min-width:0;height:clamp(35px,calc(var(--vh,100dvh)*.064),44px);border-radius:7px;background:var(--s3);font-size:20px;line-height:1;display:grid;place-items:center;box-shadow:0 1px 0 #0008;overflow:hidden;touch-action:none}
+.k{flex:1;min-width:0;height:clamp(35px,calc(var(--vh,100dvh)*.064),44px);border-radius:7px;background:var(--s3);--s:20px;font-size:calc(var(--s)*var(--f,1));line-height:1;display:grid;place-items:center;box-shadow:0 1px 0 #0008;overflow:hidden;touch-action:none}
 .k:active{background:var(--pri);color:var(--pri-t)}
-.k.v{background:#3a4442;font-size:17px;letter-spacing:-.04em}
-.k.fn{background:var(--s2);font-size:14px;flex:1.250}
+.k.v{background:#3a4442;--s:17px;letter-spacing:-.04em}
+.k.fn{background:var(--s2);--s:14px;flex:1.250}
 .k.fn.on{background:var(--pri);color:var(--pri-t)}
-.k.w2{flex:1.600}.k.sp{flex:4}.k.vi{background:#4a3a37;font-size:24px}
+.k.w2{flex:1.600}.k.sp{flex:4}.k.vi{background:#4a3a37;--s:24px}
 body.kb .ed .low{height:auto;padding-bottom:0}
 /* the built-in keyboard is never cut off: it takes the room it needs from the picture */
 @media (max-width:819px) and (min-height:521px){

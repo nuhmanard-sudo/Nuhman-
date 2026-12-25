@@ -1,6 +1,6 @@
 /** Malayalam keyboard. Vowel keys turn into signs after a consonant, and common conjuncts are one tap away. */
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { isConsonant, VIRAMA } from '@/ml/script';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
@@ -20,7 +20,7 @@ const SIGN = /[\u0D3E-\u0D44\u0D46-\u0D48\u0D4A-\u0D4C\u0D57]$/;
 
 /** `type` replaces the last `cut` characters before the caret with `s`, `word` does so with a whole word and a space, `back` deletes the last one. */
 export function MalayalamKeys({ before, type, word: take, back, enter }: { before: string; type(s: string, cut?: number): void; word(s: string, cut: number): void; back(): void; enter(): void }) {
-  const page = useSignal<'main' | 'more' | 'num'>('main'), rep = useRef(() => {});
+  const page = useSignal<'main' | 'more' | 'num'>('main'), rep = useRef(() => {}), box = useRef<HTMLDivElement>(null);
   useEffect(() => { void loadWords(); return () => rep.current(); }, []);
   void words.value;
   const last = before.slice(-1), after = isConsonant(last), sign = SIGN.test(before);
@@ -32,9 +32,18 @@ export function MalayalamKeys({ before, type, word: take, back, enter }: { befor
   const free = () => rep.current();
   const key = (s: string, cls = '') => <button type="button" key={s} class={`k ${cls}`} onPointerDown={hit(() => letter(s))}>{s}</button>;
   const v = (x: [string, string]) => <button type="button" key={x[0]} class="k v" onPointerDown={hit(() => vowel(x))}>{x[1] && (after || sign) ? '◌' + x[1] : x[0]}</button>;
+  // a letter wider than its key is drawn smaller: ഐ and ജ്ഞ on most phones, more of them on a narrow one or where all letters are set large
+  useLayoutEffect(() => {
+    const keys = [...box.current!.querySelectorAll<HTMLElement>('.k')], fit = () => {
+      for (const e of keys) e.style.removeProperty('--f');
+      const wide = keys.filter((e) => e.scrollWidth > e.clientWidth).map((e) => [e, (e.clientWidth - 1) / e.scrollWidth] as const);
+      for (const [e, f] of wide) e.style.setProperty('--f', `${f}`);
+    }, size = new ResizeObserver(fit); // this calls it at once, and again when the phone is turned
+    size.observe(box.current!); return () => size.disconnect();
+  }, [page.value, after || sign]);
   const joins = after ? (JOIN[last] ?? '').split(' ').filter(Boolean) : [], list = complete(word, 6), rows = page.value === 'num' ? NUM : page.value === 'more' ? MORE : MAIN;
   return (
-    <div class="kbd" onContextMenu={(e) => e.preventDefault()}>
+    <div class="kbd" ref={box} onContextMenu={(e) => e.preventDefault()}>
       <Strip class="kb-s">
         {joins.map((j) => <button type="button" key={'j' + j} class="j" onPointerDown={(e) => e.preventDefault()} onClick={() => { haptic(5); type(j, 1); }}>{j}</button>)}
         {list.map((w) => <button type="button" key={w} onPointerDown={(e) => e.preventDefault()} onClick={() => { haptic(5); take(w, word.length); }}>{w}</button>)}
