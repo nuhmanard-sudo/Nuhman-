@@ -347,9 +347,9 @@ async function full() {
   while (Date.now() - t0 < 400000 && !cleared) { await sleep(10000); if (room().free > free + 100) cleared = since(); }
   const says = await run(async () => (await window.Capacitor.Plugins.Kathrika.room?.()) ?? null), left = await drafts(), how = `${had} projects before, ${was} on the full phone, ${left} after ${since()}, ${cleared ? `cleared after ${cleared}` : 'nothing was cleared'}${says ? `, the app says ${JSON.stringify(says)}` : ''}`;
   console.log('     stored are now', await stored()); await u.shot('full');
-  if (says) await brim(drafts);
+  // A web view does not always get round to clearing within this time. Whether it may is what the app says, and that has to be no
+  if (says) { check(had > 0 && was === had && left === had && !cleared && says.kept === true, 'a nearly full phone keeps the projects', how); await brim(drafts); } else console.log(`     a nearly full phone: ${how}`);
   sh('rm -f /data/local/tmp/full'); await run(() => void indexedDB.deleteDatabase('ballast'));
-  if (says) check(had > 0 && was === had && left === had && !cleared, 'a nearly full phone keeps the projects', how); else console.log(`     a nearly full phone: ${how}`);
 }
 /** And then without any room at all. What the app put aside while there was plenty takes the last changes. After that they wait until there is room again, and nothing breaks. */
 async function brim(drafts) {
