@@ -64,7 +64,7 @@ export function Timeline() {
   useLayoutEffect(() => { if (follow.peek()) go(now() * k); else see(); }, [k, total, width.value]);
   useEffect(() => pl?.time.subscribe((time) => { const el = sc.current; if (!el || !follow.peek()) return; const x = time * pps.peek(); if (Math.abs(el.scrollLeft - x) > 0.9) go(x); }), [pl]);
 
-  // two fingers zoom around the line; the browser must not scroll or zoom the page meanwhile
+  // two fingers zoom around the line; the browser must not scroll or zoom the page meanwhile. A thumb that rests on the picture is no reason to let go of a handle
   useEffect(() => {
     const el = sc.current!;
     let d0 = 0, k0 = 0, at = 0;
@@ -153,7 +153,7 @@ function stick(v: number, to: number[], k: number): number { const at = near(v, 
 
 /** The timeline does not become narrower than this while something in it is dragged: the browser would move it, and what is dragged would not stay under the finger. */
 const least = signal(0);
-/** Ends what a finger drags when another one comes to zoom with it, unless this one is well on its way: nothing that it did until then was meant. */
+/** Calls off what a finger drags, because another one has come to zoom with it: what it did until then was not meant. One that is well on its way goes on. */
 let callOff: ((at: number) => void) | null = null;
 /** How a finger ends: it is lifted, the browser takes it for something else, or what it holds has left the page. After that nobody hears of it any more. */
 const ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
@@ -162,7 +162,7 @@ const ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
  * began in must not take the place of another. `done` hears whether it was called `off`.
  */
 function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => void, done: (off: boolean) => void, slide = true) {
-  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, was = project.peek(), gone = () => !sc.isConnected || project.peek()?.id !== was?.id;
+  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, base = project.peek(), gone = () => !sc.isConnected || project.peek()?.id !== base?.id;
   let x = x0, y = y0, raf = 0, own = 0, off = false; // `own`: what was scrolled here, and by nobody else
   least.value = sc.scrollWidth;
   const run = () => {
@@ -175,7 +175,7 @@ function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => 
   const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; if (gone()) return up(); x = m.clientX; y = m.clientY; f(x - x0 + own, y - y0); };
   const up = (m?: PointerEvent) => { if (m && m.pointerId !== id) return; callOff = null; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up); dragged = performance.now(); done(off); least.value = 0; };
   window.addEventListener('pointermove', mv); for (const n of ENDS) window.addEventListener(n, up);
-  callOff = (at) => { if (blockScroll && Math.hypot(x - x0 + own, y - y0) > 4 && at - e.timeStamp > 200) return; off = true; if (project.peek() !== was) revert(); up(); };
+  callOff = (at) => { if (blockScroll && Math.hypot(x - x0 + own, y - y0) > 4 && at - e.timeStamp > 200) return; off = true; if (project.peek() !== base) revert(); up(); };
 }
 /** An item as it is now, if it is still there. */
 const still = (id: Id) => { const p = project.peek(); return p && find(p, id)?.item; };

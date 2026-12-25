@@ -1580,7 +1580,7 @@ FLOWS.carry = async () => {
   await u.seek(2.5); b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 24); await u.back(); await page.locator('.dr-o').first().click(); await page.waitForSelector('.ed .it.m'); l = await title();
   await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.map((x, k) => (k ? { ...x, text: 'ക്രിസ്മസ്' } : x)) }))); await u.wait(400); const wrote = (await title()).text; await lift(); await u.press('Undo');
   check(wrote === 'ക്രിസ്മസ്' && (await title()).text === 'വിഷു' && near((await title()).start, l.start, 1e-6), 'a project closed under a finger that holds something is not touched by it any more', `${wrote}, ${(await title()).text}`);
-  b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 24); await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.slice(0, 1) }))); await u.wait(100); await touch('touchMove', [[b.x + 90, b.cy]]); await u.wait(60); const left = (await u.project()).layers.length; await lift();
+  b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 24); await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.slice(0, 1) }))); await u.wait(100); await touch('touchMove', [[b.x + 68, b.cy]]); await u.wait(60); const left = (await u.project()).layers.length; await lift();
   check(left === 1 && (await u.project()).layers.length === 1, 'a title that is taken away while a finger holds it does not come back'); await u.press('Undo');
 
   // two fingers that rest before they spread zoom, and carry nothing
