@@ -1,0 +1,40 @@
+name: Kathrika in Safari's engine
+
+# Draws the looks of the editor in kathrika/ with Safari's engine on a Mac: its letters come from the same parts of the system as those of an iPhone, and it takes minutes.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '.github/safari/**'
+      - '.github/workflows/kathrika-safari.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kathrika-safari-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  looks:
+    name: Draw the looks on a Mac
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - name: Install the editor's packages and the engine
+        working-directory: kathrika
+        run: |
+          npm ci
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install webkit
+      - name: Draw
+        run: node .github/safari/try.mjs
