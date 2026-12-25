@@ -2,40 +2,51 @@
 import { signal } from '@preact/signals';
 import { db } from '@/lib/db';
 import { clamp, srcSpan, type Id, type MediaItem } from '../model';
-import { breathe, Cancelled } from '../stop';
+import { breathe, Cancelled, timesDark } from '../stop';
 import { assetOf, blobOf, openInput, seekTo, videoElement, videoIn } from './assets';
 import { between, evenLight, findCuts, greyOf, Meter, steadyPath, type Steady, type Track } from './motion';
 import { canvasesIn } from './pictures';
 
 export interface Job { on(done: number): void; stop: AbortSignal; /** Waits while the phone has something more urgent to do. */ rest?(): Promise<void> }
 
+/** No light anywhere: a black picture, or none at all. */
+const nothing = ({ data: d }: ImageData) => { for (let i = 0; i < d.length; i += 4) if (d[i] || d[i + 1] || d[i + 2]) return false; return true; };
 /**
  * Small upright pictures of a video, in order. `begin` is called again if a second way of reading has to start over.
- * What it gives gets every picture and may take its time.
+ * What it gives gets every picture and may take its time. What is found in them is kept for good. When the phone takes the graphics chip away, though, every canvas there is
+ * stays empty for a while, and no error says so: from the first empty picture on they are taken once more, on new ones.
  */
 export async function look(id: Id, from: number, to: number, side: number, begin: () => (d: ImageData, t: number) => void | Promise<void>, { on, stop, rest }: Job) {
   const a = assetOf(id)!, k = side / Math.max(a.w, a.h), w = Math.max(16, Math.round(a.w * k)), h = Math.max(16, Math.round(a.h * k));
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const x = c.getContext('2d', { willReadFrequently: true })!;
-  let last = performance.now();
-  const see = async (src: CanvasImageSource, t: number, f: (d: ImageData, t: number) => void | Promise<void>) => {
+  let x!: CanvasRenderingContext2D, was = 0, black = false, last = performance.now();
+  const fresh = () => { was = timesDark(); const c = document.createElement('canvas'); c.width = w; c.height = h; x = c.getContext('2d', { willReadFrequently: true })!; };
+  /** False when the picture has to be taken once more. */
+  const see = async (src: CanvasImageSource, t: number, f: (d: ImageData, t: number) => void | Promise<void>): Promise<boolean> => {
     if (rest) { await rest(); if (stop.aborted) throw new Cancelled(); }
     x.drawImage(src, 0, 0, w, h);
-    await f(x.getImageData(0, 0, w, h), t);
+    const d = x.getImageData(0, 0, w, h), dark = nothing(d);
+    if (dark && !black) await new Promise((r) => setTimeout(r, 100)); // the app hears of it a moment after it has happened. A film that gets dark waits only once
+    black = dark;
+    if (was !== timesDark()) return false;
+    await f(d, t);
     if (performance.now() - last > 50) { on(clamp((t - from) / (to - from), 0, 1)); await breathe(); last = performance.now(); }
     if (stop.aborted) throw new Cancelled();
+    return true;
   };
   try {
     const v = await videoIn(openInput(await blobOf(id)));
     if (v && (await v.canDecode())) {
       const f = begin();
-      for await (const p of canvasesIn(v, w, h, 2).range(Math.max(await v.getFirstTimestamp(), from), to)) await see(p.canvas, p.timestamp, f);
-      return;
+      let at = Math.max(await v.getFirstTimestamp(), from);
+      again: for (;;) {
+        fresh();
+        for await (const p of canvasesIn(v, w, h, 2).range(at, to)) { at = p.timestamp; if (!(await see(p.canvas, at, f))) continue again; }
+        return;
+      }
     }
   } catch (e) { if (e instanceof Cancelled || stop.aborted) throw e; }
   const el = await videoElement(id), fps = clamp(a.fps ?? 30, 10, 60), f = begin();
-  try { for (let t = from; t < Math.min(to, el.duration); t += 1 / fps) { await seekTo(el, t, true); await see(el, t, f); } } finally { el.removeAttribute('src'); el.load(); }
+  try { fresh(); for (let t = from; t < Math.min(to, el.duration);) { await seekTo(el, t, true); if (await see(el, t, f)) t += 1 / fps; else fresh(); } } finally { el.removeAttribute('src'); el.load(); }
 }
 
 /** A Track that says whether camera movement was measured or only light and cuts. */

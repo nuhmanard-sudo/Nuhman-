@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { deflateSync, inflateSync } from 'fflate';
 import { db } from '@/lib/db';
 import { clamp, cutAnew, every, srcSpan, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '../model';
-import { breathe, Cancelled, NoAnswer, slate, timesAway, within } from '../stop';
+import { breathe, Cancelled, lit, NoAnswer, slate, timesAway, within } from '../stop';
 import { assetOf, bitmapOf, ensureBitmap, loopOf } from '../media/assets';
 import { picAt } from '../media/loops';
 import { look, type Job } from '../media/watch';
@@ -495,7 +495,9 @@ async function cutPart(m: MediaItem, job: CutJob): Promise<void> {
   // the way from a tap to a clip further on leads through what was found between them, however far that is
   const range = rangeOf(m), near = c.what === 'tap' ? [...l].sort((x, y) => y.to - y.from - (x.to - x.from))[0] : l.find((s) => s.from <= range[1] + 0.5 && s.to >= range[0] - 0.5);
   const withThis = (s: Stretch) => [...known.get(key)!.filter((o) => o !== near && !(o.from >= s.from && o.to <= s.to)), s], put = (s: Stretch) => keep(key, m.asset, withThis(s));
-  const work = withCrew(() => (isFilm(m.asset) ? film(m, c, near, job, (s) => { known.set(key, withThis(s)); cutVersion.value++; }) : photo(m.asset, c, job)));
+  const make = () => (isFilm(m.asset) ? film(m, c, near, job, (s) => { known.set(key, withThis(s)); cutVersion.value++; }) : photo(m.asset, c, job));
+  // a photo that was empty because the graphics chip was taken away shows nobody, and that would be kept for good. Looking through a video sees to that by itself
+  const work = withCrew(() => (assetOf(m.asset)?.kind === 'video' ? make() : lit(make, undefined, 0)));
   busyWith.set(key, work);
   try { await put(await work); } catch (e) {
     if (e instanceof Partly) await put(e.s); // so that nothing has to be done twice

@@ -359,6 +359,14 @@ describe('what was worked out', () => {
     const cut = await C.stillCut(m, 0.5, 'still'); expect(cut).toEqual({ what: 'people', soft: 10 });
     expect(await C.lacksCut({ ...M.newMedia('still', 3), cut })).toBe(false);
   });
+  it('is looked for once more in a photo that was empty because the phone took the graphics chip away meanwhile', async () => {
+    const { wentDark } = await import('@/engine/stop'), go = hold();
+    play.empty = [0, 1]; S.project.value = M.newProject({ main: [M.newMedia('photo', 3, { id: 'c0', cut: { what: 'people' } })] });
+    for (let k = 0; k < 2000 && !play.asked; k++) await vi.advanceTimersByTimeAsync(5);
+    wentDark(); go(); await vi.advanceTimersByTimeAsync(50); play.empty = [0, 0]; await done();
+    expect(C.cutInfo(clip())?.share).toBeCloseTo(0.3);
+    await start(); const m = M.newMedia('photo', 3, { cut: { what: 'people' } }); expect(await C.lacksCut(m)).toBe(false); expect(C.cutInfo(m)?.share).toBeCloseTo(0.3);
+  });
   it('stays while something else is tried out again and again, also for a clip that is hidden', async () => {
     S.project.value = pieces(); await done();
     S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, off: true })));
