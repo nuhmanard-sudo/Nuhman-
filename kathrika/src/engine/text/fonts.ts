@@ -95,6 +95,15 @@ function track(k: string, font: FontFace | Promise<FontFace>): Promise<void> {
   return entry.done;
 }
 
+/** Fonts with colours of their own, and those with the same letters without them. */
+const PLAIN = new Map([['cairo-play', 'cairo'], ['nupuram-color', 'nupuram'], ['blaka-ink', 'blaka'], ['reem-kufi-ink', 'reem-kufi'], ['aref-ruqaa-ink', 'aref-ruqaa']]);
+/** Browsers do not make letters with colours bolder: they stay as they are in the file. */
+const real = (id: string, weight: number) => parseInt(weightKey(fonts.get(id)!, weight));
+/** A font, and the one with its letters in plain. */
+const both = (id: string, weight: number): [string, number][] => [[id, weight], ...(PLAIN.has(id) ? [[PLAIN.get(id)!, real(id, weight)] as [string, number]] : [])];
+/** What writes the same letters without colours of their own: for the line around them, their shadow and depth, and hollow words. Asked for the line of a letter that has some, browsers fill it in. */
+export const plain = (css: string): string => css.replace(/(\d+) ([\d.]+px )"k-([\w-]+)"/, (as, w, px, id) => (PLAIN.has(id) ? `${real(id, +w)} ${px}"k-${PLAIN.get(id)}","k-${id}"` : as));
+
 const palOf = (def: FontDef): string | null => {
   if (def.legacy) return LATIN_PAL[def.tag];
   if (def.custom) return def.can.has('ml') ? (def.can.has('latin') ? null : LATIN_PAL[def.tag]) : ML_PAL[def.tag];
@@ -127,11 +136,9 @@ const quoted = (id: string) => (id === PHONE ? 'system-ui,sans-serif' : `"k-${id
  */
 export function useFont(id: string, weight: number, italic: boolean | undefined, px: number, help?: string | null, whole = true): FontUse {
   const def = fonts.get(id) ?? fonts.get('manjari')!;
-  const pal = palOf(def);
-  let ready = requestFont(def.id, weight);
-  if (pal) ready = requestFont(pal, weight) && ready;
-  if (help) ready = requestFont(help, weight) && ready;
-  const lost = [def.id, pal, help].some((f) => f && faces.get(`${f}/${weightKey(fonts.get(f)!, weight)}`)?.state === 'failed');
+  const pal = palOf(def), all = [def.id, pal, help].flatMap((f) => (f ? both(f, weight) : []));
+  const ready = all.map(([f, w]) => requestFont(f, w)).every(Boolean);
+  const lost = all.some(([f, w]) => faces.get(`${f}/${weightKey(fonts.get(f)!, w)}`)?.state === 'failed');
   const slant = italic ? 'italic ' : '', size = `${slant}${weight} ${px}px `;
   const tail = `${help && !whole ? `"k-${help}",` : ''}${pal ? `"k-${pal}",` : ''}"k-manjari","k-poppins",${EMOJI},sans-serif`;
   return {
@@ -153,10 +160,9 @@ export async function loadFonts(list: { id: string; weight: number; text?: strin
   const jobs: Promise<void>[] = [];
   for (const { id, weight, text } of list) {
     const def = fonts.get(id) ?? fonts.get('manjari')!;
-    for (const f of [def.id, palOf(def), 'manjari', ...(text ? helpersOf(def.id, needsOf(text)) : [])]) {
-      if (!f) continue;
-      requestFont(f, weight);
-      const e = faces.get(`${f}/${weightKey(fonts.get(f)!, weight)}`);
+    for (const [f, w] of [def.id, palOf(def), 'manjari', ...(text ? helpersOf(def.id, needsOf(text)) : [])].flatMap((f) => (f ? both(f, weight) : []))) {
+      requestFont(f, w);
+      const e = faces.get(`${f}/${weightKey(fonts.get(f)!, w)}`);
       if (e) jobs.push(e.done);
     }
   }

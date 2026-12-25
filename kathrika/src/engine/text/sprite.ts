@@ -1,7 +1,7 @@
 /** Draws laid-out text into an atlas the compositor can move piece by piece. */
 import type { Mark, Paint, TextStyle } from '../model';
 import type { Layout, Unit } from './layout';
-import { beside, emoji, GREY, lay, putAway, sheet } from './sheet';
+import { bared, beside, GREY, lay, part, putAway, sheet } from './sheet';
 
 /** Rectangle on the text block (project px, origin at the block's centre) and where its picture sits in the atlas. */
 export interface Cell {
@@ -48,11 +48,14 @@ function reach(st: TextStyle, px: number): number {
 let paper: CanvasRenderingContext2D | null = null;
 const ruler = () => { if (!paper) { paper = document.createElement('canvas').getContext('2d')!; paper.textAlign = 'left'; } return paper; };
 
+/** Nupuram Color gives each letter a shade, up and to the right by this share of its size. Along these steps a line goes round that as well. */
+const shade = (font: string) => (font.includes('nupuram-color') ? [1, 2, 3, 4].map((i) => (parseFloat(/[\d.]+px/.exec(font)![0]) * 0.071 * i) / 4) : []);
+
 export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number, hiColor?: string, marks?: readonly Mark[], room = 2048): Sprite {
   const pad = reach(st, L.px), curve = st.vert ? 0 : st.curve;
   if (curve && unit !== 'char') unit = 'char';
 
-  interface Group { draws: { s: string; font: string; x: number; y: number; line: number; c?: string; rtl?: boolean }[]; x: number; w: number; line: number; word: number; y0: number; y1: number; y2: number; rtl: boolean; at: number; n: number; /** Room beside and above the letters, where their ink goes further than most. */ dx?: number; dy?: number }
+  interface Group { draws: { s: string; font: string; x: number; y: number; line: number; c?: string; rtl?: boolean; bare?: ReturnType<typeof bared> }[]; x: number; w: number; line: number; word: number; y0: number; y1: number; y2: number; rtl: boolean; at: number; n: number; /** Room beside and above the letters, where their ink goes further than most. */ dx?: number; dy?: number }
   const groups: Group[] = [];
   const top = (line: number) => L.lines[line].y - L.lines[line].asc, bottom = (line: number) => L.lines[line].y + L.lines[line].desc, foot = (line: number) => L.lines[line].y + L.lines[line].low;
   if (unit === 'char') {
@@ -134,6 +137,8 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       set(c, p.x, p.y);
     };
     const each = (f: (s: string, x: number, y: number, own?: string) => void, dx = 0, dy = 0, to = c) => { for (const d of g.draws) { to.font = d.font; to.direction = d.rtl ? 'rtl' : 'ltr'; f(d.s, d.x + dx, d.y + dy, d.c); } };
+    /** Without the colours that a font may have: for the line around the letters, their depth, and hollow ones. */
+    const bare: typeof each = (f, dx = 0, dy = 0, to = c) => { for (const d of g.draws) for (const [s, x, font] of (d.bare ??= bared(d.s, d.font, d.rtl))) { to.font = font; to.direction = d.rtl ? 'rtl' : 'ltr'; f(s, d.x + x + dx, d.y + dy, d.c); } };
     let k = 0;
     const cell: Cell = {
       cx: mx - L.w / 2, cy: my - L.h / 2, w: w / scale, h: h / scale,
@@ -146,7 +151,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       /** The letters in one colour, and the light or shadow that they throw, as wide as each of `blurs`. */
       const thrown = (colour: string, light: string, blurs: number[], dx = 0, dy = 0) => {
         for (const how of [...(outer ? ['strokeText' as const] : []), ...(st.hollow ? [] : ['fillText' as const])]) {
-          const write = (to: CanvasRenderingContext2D) => { to.fillStyle = to.strokeStyle = colour; if (outer) to.lineWidth = outer.w * 2 * L.px; each((s, x, y) => to[how](s, x, y), 0, 0, to); };
+          const write = (to: CanvasRenderingContext2D) => { to.fillStyle = to.strokeStyle = colour; if (outer) to.lineWidth = outer.w * 2 * L.px; (how === 'fillText' ? each : bare)((s, x, y) => to[how](s, x, y), 0, 0, to); };
           const whole = beside() ? sheet(w, h, (to) => { to.textAlign = 'left'; to.lineJoin = to.lineCap = 'round'; set(to, 0, 0); write(to); }) : null;
           c.shadowColor = light; c.shadowOffsetX = dx; c.shadowOffsetY = dy;
           for (const b of blurs) { c.shadowBlur = b; if (!whole) write(c); else { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(whole, 0, 0, w, h, p.x, p.y, w, h); c.restore(); } }
@@ -161,24 +166,24 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
         if (outer) c.lineWidth = outer.w * 2 * L.px;
         for (let j = n; j > 0; j--) {
           const dx = (Math.cos(a) * d * j) / n, dy = (Math.sin(a) * d * j) / n;
-          if (outer) each((s, x, y) => c.strokeText(s, x, y), dx, dy);
-          each((s, x, y) => c.fillText(s, x, y), dx, dy);
+          if (outer) bare((s, x, y) => c.strokeText(s, x, y), dx, dy);
+          bare((s, x, y) => c.fillText(s, x, y), dx, dy);
         }
       }
-      for (const s of strokes) { c.strokeStyle = s.c; c.lineWidth = s.w * 2 * L.px; each((t, x, y) => c.strokeText(t, x, y)); }
-      if (st.hollow) { c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; each((t, x, y) => c.fillText(t, x, y)); c.globalCompositeOperation = 'source-over'; }
+      for (const s of strokes) { c.strokeStyle = s.c; c.lineWidth = s.w * 2 * L.px; bare((t, x, y) => { if (!st.hollow) for (const d of shade(c.font)) part(c, t, x + d, y - d, 'strokeText'); c.strokeText(t, x, y); }); }
+      if (st.hollow) { c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; bare((t, x, y) => c.fillText(t, x, y)); c.globalCompositeOperation = 'source-over'; }
       c.restore();
       cell.under = uv(p, off);
     }
     // In Safari several colours are laid over the letters: it gives them only to the first one when words are written in them. Elsewhere they are written in them, and emoji and fonts with colours of their own keep
     // those. Only not in Cairo Play: a letter of it has the text's colour beside others, and Chrome takes black for that one when it is several
-    const first = st.fill.t === 'grad' ? st.fill.c[0] : undefined, laid = !!first && (beside() || L.runs.some((r) => r.font.includes('"k-cairo-play"')));
+    const first = st.fill.t === 'grad' ? st.fill.c[0] : st.fill.c, laid = st.fill.t === 'grad' && (beside() || L.runs.some((r) => r.font.includes('"k-cairo-play"')));
     const over = (style: CanvasGradient) => lay(c, style, mx - w / scale, my - h / scale, (w * 2) / scale, (h * 2) / scale);
     const letters = (style: string | CanvasGradient, one = false) => {
       if (typeof style === 'string' || !laid) each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
       else {
-        c.fillStyle = GREY; each((s, x, y, own) => { if (!own) c.fillText(s, x, y); }); over(style);
-        each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } else emoji(c, s, x, y, 'fillText', first); });
+        c.fillStyle = GREY; each((s, x, y, own) => { if (!own) part(c, s, x, y); }); over(style);
+        each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } else part(c, s, x, y, 'fillText', first); });
       }
       c.fillStyle = style;
       if (st.under) for (const line of new Set(g.draws.map((d) => d.line))) { // two columns can begin at the same height
@@ -190,9 +195,11 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     begin(p);
     const style = paint(c, st.fill, 0, 0, L.w, L.h);
     if (!st.hollow) letters(style);
-    else if (!strokes.length) {
-      c.strokeStyle = laid ? GREY : style; c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y));
-      if (laid) { over(style as CanvasGradient); each((s, x, y) => emoji(c, s, x, y, 'strokeText', first)); }
+    else if (strokes.length) bare((s, x, y, own) => { if (!own) part(c, s, x, y, 'fillText', first); }); // emoji are not hollow: they were taken out with the letters
+    else {
+      c.strokeStyle = laid ? GREY : style; c.lineWidth = L.px * 0.035;
+      if (!laid) bare((s, x, y) => c.strokeText(s, x, y));
+      else { bare((s, x, y) => part(c, s, x, y, 'strokeText')); over(style as CanvasGradient); bare((s, x, y) => part(c, s, x, y, 'strokeText', first)); }
     }
     // words with a colour of their own are filled in, also between hollow ones
     if (st.hollow) each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });

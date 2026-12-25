@@ -57,6 +57,38 @@ check(here.own > 5000 && here.beside.every((n) => n > here.own * 0.9) && fonts(h
   check(golden(there.golden), 'golden words are golden there too', JSON.stringify(there.golden));
   check(there.beside.every((n) => n > here.own * 0.9) && fonts(there.fonts) && there.stickers.every((n, i) => Math.abs(n - here.stickers[i]) < here.own * 0.1), 'and emoji keep their colours there, in stickers too', JSON.stringify([here, there])); await phone.close();
 }
+/** Fonts with colours of their own: the line around their letters, their depth and hollow words are those of the font that has the same letters without colours. And what an iPhone writes, dot by dot beside what is written here. */
+const inks = await page.evaluate(async (ua) => {
+  const [{ layoutText, fontScale }, { buildSprite }, { TEXT0 }, { loadFonts }] = await Promise.all(['engine/text/layout', 'engine/text/sprite', 'engine/model', 'engine/text/fonts'].map((f) => import(`/src/${f}.ts`)));
+  const real = navigator.userAgent, solid = (c) => ({ t: 'solid', c }), gold = { t: 'grad', c: ['#fff7cf', '#f2c838', '#c98f1e'], a: 90 }, LINE = [{ c: '#ff4530', w: 0.05 }], HOLLOW = { hollow: true, strokes: LINE }; let phone = false;
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => (phone ? ua : real) });
+  const TWINS = [['cairo-play', 'cairo', 700, 'Kerala 2026 شكرا'], ['nupuram-color', 'nupuram', 400, 'കേരളം Hi'], ['blaka-ink', 'blaka', 400, 'SALE مرحبا'], ['reem-kufi-ink', 'reem-kufi', 400, 'مرحبا ٢٠ Hi'], ['aref-ruqaa-ink', 'aref-ruqaa', 400, 'مرحبا ٢٠ Ok']], WIDE = [['nupuram-color', 'കേരളം Hi'], ['blaka-ink', 'A+B — £5']];
+  const SIGNS = ['؟؟؟ … !!!', '«عيد» – مبارك!', '٥٠٪ خصم', 'نعم، لا؛ (٢٠٢٦)', 'Hi! «Ok» 50%', 'കേരളം ❤️ 🎂', 'مرحبا❤كبير'], INKS = TWINS.map((f) => f[0]), ALL = [...INKS, 'poppins', 'playpen-arabic'];
+  await loadFonts([...ALL, ...TWINS.map((f) => f[1])].flatMap((id) => [...TWINS.map((f) => f[3]), ...SIGNS].flatMap((text) => [400, 700].map((weight) => ({ id, weight, text })))));
+  const words = (text, over, unit = 'line') => { const st = { ...structuredClone(TEXT0), size: 12, strokes: [], shadow: undefined, fill: solid('#ffffff'), weight: 400, ...over }; return buildSprite(layoutText(text, st, 1080, 1080), st, unit, 0.5); };
+  const dots = (c, x = 0, y = 0, w = c.width, h = c.height) => c.getContext('2d').getImageData(x, y, w, h).data, cell = ({ canvas: c, cells: [d] }, k) => { const [l, t, r, b] = d[k].map((v, i) => Math.round(v * (i % 2 ? c.height : c.width))); return dots(c, l, t, r - l, b - t); };
+  /** Dots that are clearly different. */
+  const apart = (a, b) => { let n = a.length === b.length ? 0 : 1e6; for (let i = 0; i < a.length; i += 4) if ([0, 1, 2, 3].some((k) => Math.abs(k < 3 ? (a[i + k] * a[i + 3] - b[i + k] * b[i + 3]) / 255 : a[i + 3] - b[i + 3]) > 60)) n++; return n; };
+  /** Of the dots that are full in `a`, the share that is full in `b`, in this colour if one is given. */
+  const share = (a, b, c) => { let n = 0, all = 0; for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 200) { all++; if (b[i + 3] > 200 && (!c || c.every((v, k) => Math.abs(b[i + k] - v) < 12))) n++; } return all > 500 ? +(n / all).toFixed(3) : 0; };
+  /** How many dots are full in this colour, and in others. */
+  const count = (d, c) => { let n = 0, not = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 250) { if (c.every((v, k) => Math.abs(d[i + k] - v) < 12)) n++; else not++; } return [n, not]; };
+  const stays = (font, text) => share(...[{ strokes: LINE }, HOLLOW].map((over) => cell(words(text, { font, ...over }), 'fill')));
+  const res = {
+    twins: TWINS.map(([font, other, weight, text]) => [[{ extrude: { c: '#7a3df0', depth: 0.09, a: 45 } }, [122, 61, 240]], [HOLLOW, [255, 69, 48]], [{ hollow: true }, [255, 255, 255]], ...(font === 'nupuram-color' ? [] /* the line goes round its shade as well */ : [[{ strokes: LINE }, [255, 69, 48]]])]
+      .map(([over, c]) => [{ font }, { font: other, weight, size: (12 * fontScale(font, weight)) / fontScale(other, weight) }].flatMap((f) => count(cell(words(text, { ...over, ...f }), over.hollow && !over.strokes ? 'fill' : 'under'), c)))),
+    round: WIDE.map(([font, text]) => { const s = words(text, { font, strokes: [{ c: '#ff4530', w: 0.12 }] }); return share(cell(s, 'fill'), cell(s, 'under'), [255, 69, 48]); }), bold: apart(...[400, 700].map((weight) => dots(words('مرحبا ٢٠', { font: 'reem-kufi-ink', hollow: true, weight }).canvas))),
+    stays: [...[...INKS, 'poppins'].map((font) => stays(font, '🎂')), stays('aref-ruqaa-ink', '«عيد»')], off: [], n: 0,
+  };
+  for (const font of ALL) for (const text of SIGNS) for (const [k, over] of [{}, { hollow: true }, HOLLOW, { strokes: LINE }].entries()) for (const unit of ['line', 'word', 'char']) {
+    const [a, b] = [false, true].map((x) => { phone = x; return dots(words(text, { ...over, font, fill: gold }, unit).canvas); }), n = apart(a, b); res.n++; if (n > 40) res.off.push(`${font} ${text} ${k} ${unit}: ${n}`);
+  }
+  phone = false; return res;
+}, devices['iPhone 15'].userAgent);
+check(inks.twins.flat().every(([a, not, b]) => b > 500 && Math.abs(a - b) < b * 0.03 && not < b * 0.03) && inks.bold < 40, 'in fonts with colours of their own, the line around the letters, their depth and hollow words are those of the same letters without colours', JSON.stringify([inks.twins, inks.bold]));
+check(inks.round.every((n) => n > 0.97), 'the line lies where the letters are, also beside signs that are wider there', JSON.stringify(inks.round));
+check(inks.stays.every((n) => n > 0.97), 'emoji stay where the words are hollow, and so does a word with signs that have another shape without colours', JSON.stringify(inks.stays));
+check(!inks.off.length, `each of ${inks.n} golden titles has the same letters, signs and emoji in gold on an iPhone as here`, inks.off.slice(0, 12).join(' | '));
 /** What two stickers write that take their words apart: the pieces from left to right. */
 const said = await page.evaluate(async () => {
   const { STICKERS } = await import('/src/data/stickers.ts'), c = document.createElement('canvas').getContext('2d'), fill = c.fillText.bind(c);
