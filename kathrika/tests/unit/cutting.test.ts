@@ -210,6 +210,12 @@ describe('what is asked for', () => {
     await soon(() => expect(W.asked.value).toBe(null));
     expect(clip().cut).toEqual({ what: 'thing' });
   });
+  it('for a clip in a combined one that is there twice is found for both, whatever the others are given meanwhile', async () => {
+    open({ cut: { what: 'auto' } }, { cut: { what: 'auto' } }, {}); const go = hold(); W.askCut(clip(1), 'people'); await looking(0);
+    const c = O.combine(S.project.peek()!, ['c1', 'c2'])!; S.edit(() => O.duplicate(c.p, c.id)!.p);
+    W.editCuts(O.applyAll(S.project.peek()!, 'c0', ['cut'])); go(); await soon(() => expect(W.asked.value).toBe(null));
+    expect(S.project.peek()!.main.map((m) => (m.sub?.main[0] ?? m).cut!.what)).toEqual(['auto', 'people', 'people']);
+  });
   it('can be stopped by itself, while others wait', async () => {
     open({}, { in: 5 });
     const go = hold();

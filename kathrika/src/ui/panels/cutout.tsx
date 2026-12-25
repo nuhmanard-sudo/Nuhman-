@@ -44,10 +44,10 @@ export function CutoutPanel() {
   const drop = () => { takeBack(m.id); tapping.value = false; if (c) edit((p) => patch<MediaItem>(p, m.id, (x) => ({ ...x, cut: undefined }))); };
   const pick = (k: 'auto' | 'people' | 'thing') => { haptic(6); tapping.value = false; askCut(m, k); };
   const undoLast = () => { const q = spots.peek().findLast((x) => meant(x, m.id)); if (q) dropSpots([q]); else set(m.id, { at: pts.slice(0, -1) }); };
-  const all = main && c && project.value!.main.length > 1 ? () => { editCuts(applyAll(project.peek()!, m.id, ['cut'])); say('applied_all'); } : undefined;
+  const all = main && (c || wish) && project.value!.main.length > 1 ? () => { editCuts(applyAll(project.peek()!, m.id, ['cut'])); say('applied_all'); } : undefined;
   const info = cutInfo(m), held = !!c && !info && paused.value.has(cutKey(m)), pts = c?.what === 'tap' ? (c.at ?? []) : [];
   return (
-    <Sheet title={t('cutout')} onReset={c || wish ? drop : undefined} onAll={all} own
+    <Sheet title={t('cutout')} onReset={c || wish ? drop : undefined} onAll={all} allOff={!!wish || spots.value.some((s) => meant(s, m.id)) /* what is still being looked for is what they would want */} own
       tabs={<Seg opts={[['keep', t('cut_keep')], ['back', t('cut_back')], ['edge', t('smooth')], ['brush', t('m_brush')]]} value={n} onPick={(v) => { tab.value = v; }} />}>
       {n === 'keep' && (
         <>

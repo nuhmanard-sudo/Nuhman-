@@ -173,7 +173,7 @@ export const NoneCell = ({ on, onClick }: { on: boolean; onClick(): void }) => <
 export const Act = ({ n, label, off, onClick }: { n: IconName; label: string; off?: boolean; onClick(): void }) => <button type="button" class="sa" disabled={off} onClick={onClick}><Icon n={n} s={19} /><span>{label}</span></button>;
 
 /** Panel frame over the timeline. Tabs stand where the title would be. With `own` they get a line of their own below it: for many tabs next to many actions. */
-export function Sheet({ title, children, onReset, onAll, tall, tabs, extra, own }: { title: string; onReset?: () => void; onAll?: () => void; tall?: boolean; tabs?: ComponentChildren; extra?: ComponentChildren; own?: boolean } & Kids) {
+export function Sheet({ title, children, onReset, onAll, allOff, tall, tabs, extra, own }: { title: string; onReset?: () => void; onAll?: () => void; allOff?: boolean; tall?: boolean; tabs?: ComponentChildren; extra?: ComponentChildren; own?: boolean } & Kids) {
   return (
     <section class={`sheet ${tall ? 'tall' : ''}`} aria-label={title}>
       <header class={own ? 'own' : ''}>
@@ -182,7 +182,7 @@ export function Sheet({ title, children, onReset, onAll, tall, tabs, extra, own 
         <span class="sp" />
         {extra}
         {onReset && <Act n="reset" label={t('reset')} onClick={onReset} />}
-        {onAll && <Act n="toall" label={t('apply_all')} onClick={onAll} />}
+        {onAll && <Act n="toall" label={t('apply_all')} off={allOff} onClick={onAll} />}
         <button type="button" class="ib ok" aria-label={t('done')} onClick={() => { seal(); void closePanel(); }}><Icon n="check" s={22} w={2.2} /></button>
       </header>
       <div class="sheet-b">{children}</div>

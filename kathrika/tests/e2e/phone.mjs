@@ -1861,7 +1861,10 @@ FLOWS.cutout = async () => {
     return [look(q, pl.opts) === look(p, pl.opts), look(q, {}) !== look(p, {})];
   });
   check(still && moves, 'a picture that moves stands still for the finger, before the first tap as well', `${still} ${moves}`);
-  await cell('Auto'); await page.waitForSelector('.cutp'); await u.shot('at-work'); await ready(); await u.wait(300);
+  // nothing is found before the network is here: until then nobody knows what the other clips would be given
+  let come; const net = new Promise((r) => { come = r; }), every = page.locator('.sheet header').getByRole('button', { name: 'Apply to all' }); await page.route('**/nets/**', async (r) => { await net; await r.continue().catch(() => {}); });
+  await cell('Auto'); await page.waitForSelector('.cutp'); await u.shot('at-work'); const early = await every.isDisabled(); come(); await ready(); await u.wait(300);
+  { const late = await every.isEnabled(); await every.click(); await u.wait(200); const all = (await u.project()).main.map((m) => m.cut?.what).join(); await u.press('Undo'); await u.wait(200); check(early && late && all === 'auto,auto' && !(await u.project()).main[1].cut && (await cut()).what === 'auto', '"Apply to all" waits until something was found, and gives the others that', `${early} ${late} ${all}`); await ready(); await u.wait(300); }
   let now = await seen([thing(0.5), FAR]);
   check((await cut()).what === 'auto' && is(now[0], whole[0]) && is(now[1], [0, 0, 0], 6) && !is(whole[1], [0, 0, 0]), 'what stands out stays, the background goes', JSON.stringify([whole, now]));
   check(await page.locator('.cutp').count() === 0 && await page.locator('.it.m .sg').first().isVisible(), 'the timeline shows that the clip has a cut-out');

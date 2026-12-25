@@ -86,8 +86,8 @@ export function takeBack(id: Id) {
 }
 /** For a change that can hand the cut-out of a clip on to others, as "Apply to all" and a pasted look do: what is still being looked for in those was chosen before it. */
 export function editCuts(q: Project) {
-  const cuts = new Map(clipsIn(project.peek()).map((i) => [i.id, i.cut]));
-  for (const i of clipsIn(q)) if (i.cut !== cuts.get(i.id)) takeBack(i.id);
+  const had = clipsIn(project.peek()); // a clip may be there more than once, in copies of a combined one, and each of them has its own cut-out
+  for (const i of clipsIn(q)) if (!had.some((x) => x.id === i.id && x.cut === i.cut)) takeBack(i.id);
   edit(() => q);
 }
 export function goOn(i: MediaItem) { const k = cutKey(i); hopeless.delete(k); if (paused.peek().has(k)) paused.value = new Set([...paused.peek()].filter((x) => x !== k)); }
