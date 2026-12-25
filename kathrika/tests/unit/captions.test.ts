@@ -66,8 +66,9 @@ describe('caption lines', () => {
   it('over a song or a voice alone leave it as long as it is', () => {
     const song = newProject({ audio: [newAudio('voice', 'Voice 1', 0, 30)] }), line = [{ start: 10, end: 12, text: 'x' }], p = toTheEnd(line, song).reduce((r, c) => addLayer(r, newText(c.text, c.start, c.end - c.start, { cap: true })), song);
     expect([duration(song), duration(p)]).toEqual([30, 30]);
-    // with pictures the song has nothing to say about it
+    // with pictures the song has nothing to say about it, also where they only lie over each other, as inside a split screen
     expect(duration(insertMain(p, [newMedia('color:#123456', 11)], 0))).toBe(12);
+    expect(duration(addLayer(song, newMedia('color:#123456', 4)))).toBe(4);
   });
   it('go on until the song is over in a film without a clip, and not only until its title is', () => {
     const song = addAudio(newProject(), newAudio('song', 'song', 0, 30)), l = [[1, 6], [6, 28], [28, 33]].map(([start, end]) => ({ start, end, text: 'x' }));
