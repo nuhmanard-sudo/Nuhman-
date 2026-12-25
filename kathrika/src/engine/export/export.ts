@@ -308,8 +308,7 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
   await loadFonts(fontsIn(p));
   const canvas = document.createElement('canvas');
   const player = new Player(canvas, { size: [w, h] });
-  let rec: MediaRecorder | null = null, dark = false;
-  canvas.addEventListener('webglcontextlost', () => { dark = true; }); // what is recorded from then on is black
+  let rec: MediaRecorder | null = null;
   try {
     player.setProject(p);
     const stream = (canvas as HTMLCanvasElement & { captureStream(f?: number): MediaStream }).captureStream(o.fps);
@@ -331,10 +330,12 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
       const end = (then: () => void) => { u(); setTimeout(() => v()); document.removeEventListener('visibilitychange', turn); then(); };
       document.addEventListener('visibilitychange', turn);
       stop.addEventListener('abort', () => end(() => no(new Cancelled())), { once: true });
+      // without a graphics chip only black would be recorded from here on
+      const dark = () => end(() => no(new Error('gpu')));
+      canvas.addEventListener('webglcontextlost', dark, { once: true }); if (player.comp.g.gone) dark();
     });
     tape.stop();
     await within(60000, ended, 'the recorder');
-    if (dark) throw new Error('gpu');
     const mime = type.split(';')[0];
     return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [], silent: lostSounds(p), uncut };
   } finally { if (rec && rec.state !== 'inactive') rec.stop(); player.dispose(); }
