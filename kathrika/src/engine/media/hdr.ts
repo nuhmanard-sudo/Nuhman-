@@ -34,8 +34,8 @@ const away = () => { if (easel) { easel.dispose(); easel.canvas.width = easel.ca
 /** Draws a picture on it, `w` x `h` large. `raw`: with its numbers as they are, of which `kind` then makes ordinary ones. */
 function paint(src: TexImageSource, [sw, sh]: number[], w: number, h: number, raw: boolean, kind?: Hdr, rot = 0, mirror = false): Gl {
   clearTimeout(rest);
-  if (easel?.gl.isContextLost()) away();
-  const g = (easel ??= new Gl(document.createElement('canvas'))), { canvas } = g;
+  if (easel?.gone) away();
+  const g = (easel ??= new Gl(document.createElement('canvas'), { once: true })), { canvas } = g;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; g.forget(); }
   g.begin();
   pic = g.upload(pic, src, sw, sh, 0, sw * sh > 2.3 * w * h && w * h > 4, raw);
@@ -53,7 +53,7 @@ export async function ordinary<T>(s: VideoSample | HTMLVideoElement, kind: Hdr, 
     await onScreen();
     const f = el ? (light === 'flat' ? flat(s) : s) : (s.toCanvasImageSource() as TexImageSource), own = light === kind && (el || f instanceof VideoFrame), as = own ? kind : undefined;
     const g = el ? paint(f, [s.videoWidth, s.videoHeight], w, h, own, as) : paint(f, [s.squarePixelWidth, s.squarePixelHeight], w, h, own, as, s.rotation / 90, s.flip);
-    if (!g.gl.isContextLost()) return take(g.canvas as HTMLCanvasElement);
+    if (!g.gone) return take(g.canvas as HTMLCanvasElement);
     if (n) throw new Error('the graphics chip gave up');
   }
 }
@@ -63,8 +63,14 @@ export async function ordinary<T>(s: VideoSample | HTMLVideoElement, kind: Hdr, 
 type By = 'player' | 'decoder';
 interface Seen { clip: string; px: number[]; same: boolean }
 const W = 256, H = 144;
-/** On a new texture: a player that has no picture yet leaves what is there, and that would be the bars of the decoder. */
-const read = (src: TexImageSource): number[] => { if (pic) easel?.gl.deleteTexture(pic.tex); pic = undefined; const { gl } = paint(src, [W, H], BARS.length, 1, true), px = new Uint8Array(BARS.length * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, BARS.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return BARS.flatMap((_, i) => [...px.subarray(i * 4, i * 4 + 3)]); };
+/** On a new texture: a player that has no picture yet leaves what is there, and that would be the bars of the decoder. Null when the chip was taken away meanwhile: that says nothing about the numbers. */
+function read(src: TexImageSource): number[] | null {
+  if (pic) easel?.gl.deleteTexture(pic.tex);
+  pic = undefined;
+  const g = paint(src, [W, H], BARS.length, 1, true), { gl } = g, px = new Uint8Array(BARS.length * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, BARS.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  return g.gone ? null : BARS.flatMap((_, i) => [...px.subarray(i * 4, i * 4 + 3)]);
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const by: Record<By, (file: Blob) => Promise<number[] | null>> = {
@@ -77,7 +83,7 @@ const by: Record<By, (file: Blob) => Promise<number[] | null>> = {
     try {
       await within(5000, new Promise((ok, no) => { el.onloadeddata = ok; el.onerror = no; el.src = url; el.load(); }));
       // Safari has the picture a moment after it says so
-      for (let i = 0; i < 20; i++) { const px = read(el); if (px[9] > 200 && px[0] > 90) return px; if (i % 5 === 1) el.currentTime = 0.05 + i / 200; await sleep(50); }
+      for (let i = 0; i < 20; i++) { const px = read(el); if (px && px[9] > 200 && px[0] > 90) return px; if (i % 5 === 1) el.currentTime = 0.05 + i / 200; await sleep(50); }
       return null;
     } finally { el.removeAttribute('src'); el.load(); el.remove(); URL.revokeObjectURL(url); }
   },

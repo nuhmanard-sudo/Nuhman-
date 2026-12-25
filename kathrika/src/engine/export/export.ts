@@ -5,7 +5,7 @@ import { alive, attended, breathe, Cancelled, Dead, NoAnswer, NoRoom, onScreen, 
 import { COVER_TIME, coverShot } from '../cover';
 import { Compositor } from '../gl/compositor';
 import { ExportFrames } from '../media/decode';
-import { assetOf, lutOf } from '../media/assets';
+import { assetOf, decodeAnew, lutOf } from '../media/assets';
 import { cutAll, cutClips } from '../cut/cut';
 import { loadFonts } from '../text/fonts';
 import { lostSounds, mix, prepareSounds, sounds } from '../audio/mix';
@@ -110,16 +110,16 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
    * A browser may quietly give a canvas fewer points than it was asked for, and it is asked anew whenever the canvas is made for pictures that lie the other
    * way. A graphics chip that is gone gives none at all, which is another matter: whoever draws next finds that out, and begins anew with another drawer.
    */
-  const fits = (c: Compositor, side = false) => c.g.lost || c.g.gl.isContextLost() || (c.g.gl.drawingBufferWidth >= (side ? h : w) && c.g.gl.drawingBufferHeight >= (side ? w : h));
+  const fits = (c: Compositor, side = false) => c.g.gone || (c.g.gl.drawingBufferWidth >= (side ? h : w) && c.g.gl.drawingBufferHeight >= (side ? w : h));
   const drawer = (side = false) => {
-    const c = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
+    const c = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true, once: true });
     c.resize(w, h, side);
     if (!fits(c, side)) { c.dispose(); throw new Error('gpu-size'); }
     return c;
   };
   let comp = drawer(), heard: Song | null = null;
   const failed: string[] = []; // what became of the encoders that were tried before
-  const gone = () => comp.g.lost || comp.g.gl.isContextLost();
+  const gone = () => comp.g.gone;
   const frames = new ExportFrames(p, o.fps, from, to, [w, h]);
   const n = Math.max(1, Math.round(len * o.fps));
   let began = performance.now(), paused = began, idle = 0;
@@ -269,7 +269,7 @@ async function make(p: Project, o: ExportOpts, on: Progress, stop: AbortSignal):
         await rest(tries);
         await onScreen();
         was = timesAway();
-        if (gone()) { comp.dispose(); comp = drawer(!!way.side); }
+        if (gone()) { comp.dispose(); decodeAnew(true); comp = drawer(!!way.side); }
         frames.rewind(); front?.rewind();
         i = reel.next;
       }
@@ -308,7 +308,8 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
   await loadFonts(fontsIn(p));
   const canvas = document.createElement('canvas');
   const player = new Player(canvas, { size: [w, h] });
-  let rec: MediaRecorder | null = null;
+  let rec: MediaRecorder | null = null, dark = false;
+  canvas.addEventListener('webglcontextlost', () => { dark = true; }); // what is recorded from then on is black
   try {
     player.setProject(p);
     const stream = (canvas as HTMLCanvasElement & { captureStream(f?: number): MediaStream }).captureStream(o.fps);
@@ -333,6 +334,7 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
     });
     tape.stop();
     await within(60000, ended, 'the recorder');
+    if (dark) throw new Error('gpu');
     const mime = type.split(';')[0];
     return { blob: new Blob(parts, { type: mime }), ext: mime.endsWith('mp4') ? 'mp4' : 'webm', mime, w, h, missing: [], silent: lostSounds(p), uncut };
   } finally { if (rec && rec.state !== 'inactive') rec.stop(); player.dispose(); }
@@ -342,16 +344,20 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
 export async function exportFrame(p: Project, t: number, short: number, textOnly = false, type = 'image/png', clear = textOnly, lost?: string[]): Promise<Blob> {
   const q: Project = textOnly ? { ...p, main: [], layers: p.layers.filter((l) => l.kind === 'text' || l.kind === 'sticker') } : p;
   await loadFonts(fontsIn(q));
-  const [w, h] = sizeFor(p, short);
-  const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true });
-  comp.resize(w, h);
-  const end = duration(p), at = Math.min(t, Math.max(0, end - 0.5 / p.fps));
-  const frames = new ExportFrames(q, p.fps, at, at + 1 / p.fps, [w, h]);
-  try {
-    await frames.stills();
-    await frames.prepare(at);
-    for (let k = 0; !comp.render(q, at, frames.provider, { lut: lutOf, transparent: clear, fine: true }) && k < 5; k++) await new Promise((r) => setTimeout(r, 40));
-    lost?.push(...frames.missing.keys());
-    return await new Promise<Blob>((ok, no) => (comp.canvas as HTMLCanvasElement).toBlob((b) => (b ? ok(b) : no(new Error('image'))), type, 0.94));
-  } finally { frames.close(); comp.dispose(); }
+  const [w, h] = sizeFor(p, short), at = Math.min(t, Math.max(0, duration(p) - 0.5 / p.fps));
+  for (let n = 0; ; n++) {
+    await onScreen();
+    const comp = new Compositor(document.createElement('canvas'), { preserveDrawingBuffer: true, once: true }), frames = new ExportFrames(q, p.fps, at, at + 1 / p.fps, [w, h]);
+    comp.resize(w, h);
+    try {
+      await frames.stills();
+      await frames.prepare(at);
+      for (let k = 0; !comp.render(q, at, frames.provider, { lut: lutOf, transparent: clear, fine: true }) && k < 5; k++) await new Promise((r) => setTimeout(r, 40));
+      const pic = await new Promise<Blob | null>((ok) => (comp.canvas as HTMLCanvasElement).toBlob(ok, type, 0.94));
+      if (comp.g.gone) { if (n) throw new Error('gpu'); decodeAnew(true); continue; } // the picture is empty: another drawer makes it once more
+      if (!pic) throw new Error('image');
+      lost?.push(...frames.missing.keys());
+      return pic;
+    } finally { frames.close(); comp.dispose(); }
+  }
 }

@@ -132,7 +132,7 @@ export const GAVE_UP = '!the graphics chip gave up';
 const forget = () => { comp = undefined; painted = undefined; grounds.clear(); };
 function drawer(): Compositor {
   comp?.dispose();
-  const c = new Compositor(document.createElement('canvas'));
+  const c = new Compositor(document.createElement('canvas'), { once: true });
   c.g.gl.canvas.addEventListener('webglcontextlost', () => { if (comp === c) forget(); });
   return c;
 }
@@ -161,7 +161,7 @@ export async function draw(from: number, n: number): Promise<Record<string, stri
   }
   // Chrome tells a page only a moment later that its graphics process has ended: until then nothing is drawn, and all that is read is black
   if (Object.values(out).some((x) => x[0] === '!' || /^A+$/.test(x))) for (let k = 0; k < 10 && comp === mine; k++) await new Promise((r) => setTimeout(r, 50));
-  if (comp !== mine || g.gl.isContextLost()) { forget(); for (const { id } of some) out[id] = GAVE_UP; }
+  if (comp !== mine || g.gone) { forget(); for (const { id } of some) out[id] = GAVE_UP; }
   return out;
 }
 /** Lets the memory go. */

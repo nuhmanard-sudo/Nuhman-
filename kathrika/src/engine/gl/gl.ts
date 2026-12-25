@@ -3,6 +3,7 @@
  * Drawing is written down first and carried out at the end of a picture. By then it is known what the picture is made of, so it can go straight
  * to the canvas instead of being copied there, and nothing is drawn at all when it would look like the last one.
  */
+import { wentDark } from '../stop';
 
 export interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer | null; w: number; h: number; id: number; /** Something was drawn into it before. */ used?: boolean }
 export interface Tex { tex: WebGLTexture; w: number; h: number; ver: number | string; mip?: boolean; used: number; /** What it takes on the graphics chip, for clips and photos. */ bytes?: number; /** Was drawn by `redraw`. */ drawn?: boolean }
@@ -28,10 +29,15 @@ const COPY = 'in vec2 vUV; out vec4 oC; uniform sampler2D uTex; void main(){ oC 
 /** The picture a quarter turn against the clock: what was its right edge becomes the top. A player that turns it a quarter with the clock shows it upright again. */
 const TURN = 'in vec2 vUV; out vec4 oC; uniform sampler2D uTex; void main(){ oC = texture(uTex, vec2(1. - vUV.y, vUV.x)); }';
 
+/** `once`: for one film or one picture, and thrown away after it. */
+export interface GlOpts extends WebGLContextAttributes { once?: boolean }
+
 export class Gl {
   readonly gl: WebGL2RenderingContext;
-  readonly maxTex: number;
+  maxTex = 4096;
   lost = false;
+  /** It was given back by the app itself. */
+  private over = false;
   frame = 0;
   /** Nothing is drawn. Programs are handed to the driver, and words and tables become textures, so that all of it is there when it is needed. */
   dry = false;
@@ -60,21 +66,29 @@ export class Gl {
   private empty3d!: WebGLTexture;
   onRestore?: () => void;
 
-  constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, opts: WebGLContextAttributes = {}) {
+  constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, { once, ...opts }: GlOpts = {}) {
     const gl = canvas.getContext('webgl2', {
       alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
       preserveDrawingBuffer: false, powerPreference: 'high-performance', ...opts,
     }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error('webgl2-missing');
     this.gl = gl;
-    this.maxTex = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE));
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
+    // The browser gives a chip back only where it is asked to. The canvas is empty then, and in Chrome nobody gets a picture from it any more once the graphics process has ended, although
+    // it can be drawn on again. What is on show does not mind, but a film would go on black: a drawer that others take pictures from stays gone, and they begin anew with another one
+    canvas.addEventListener('webglcontextlost', (e) => { if (!once) e.preventDefault(); if (!this.over) wentDark(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); this.onRestore?.(); });
     this.init();
   }
 
+  /**
+   * Whether the chip is gone. The system can take it away in the middle of a picture, and tells the app only a little later (`lost`). What is drawn in between comes to nothing,
+   * without an error: whoever keeps a picture asks this once it is drawn.
+   */
+  get gone(): boolean { return this.lost || this.gl.isContextLost(); }
+
   private init() {
     const { gl } = this;
+    this.maxTex = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096); // a chip that is gone has no answer, and is asked again when it is back
     this.progs.clear();
     this.making.clear();
     this.free = [];
@@ -97,26 +111,22 @@ export class Gl {
     this.empty3d = this.lut3d(undefined, 1, new Uint16Array(4));
   }
 
-  /** Hands a program to the graphics driver. It works on it in the background until somebody asks for the result. */
-  private make(src: string, vs: string): Made {
-    const { gl } = this, p = gl.createProgram()!;
-    const shaders = ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, HEAD + src]] as const).map(([type, code]) => {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, code);
-      gl.compileShader(s);
-      gl.attachShader(p, s);
-      return s;
-    });
+  /** Hands a program to the graphics driver. It works on it in the background until somebody asks for the result. Null when the chip is gone. */
+  private make(src: string, vs: string): Made | null {
+    const { gl } = this, p = this.given(gl.createProgram()), v = this.given(gl.createShader(gl.VERTEX_SHADER)), f = this.given(gl.createShader(gl.FRAGMENT_SHADER));
+    if (!p || !v || !f) return null;
+    for (const [s, code] of [[v, vs], [f, HEAD + src]] as const) { gl.shaderSource(s, code); gl.compileShader(s); gl.attachShader(p, s); }
     gl.bindAttribLocation(p, 0, 'aPos');
     gl.linkProgram(p);
-    return { p, shaders, full: vs === VS, own: vs === VS && /gl_FragCoord|dFd[xy]/.test(src) };
+    return { p, shaders: [v, f], full: vs === VS, own: vs === VS && /gl_FragCoord|dFd[xy]/.test(src) };
   }
 
   /** Gets a program ready that will be needed soon, so nothing halts when it is. False if it was there already. */
   warm(key: string, fs: () => string, vs: string = VS): boolean {
     if (this.lost || this.progs.has(key) || this.making.has(key)) return false;
-    this.making.set(key, this.make(fs(), vs));
-    return true;
+    const m = this.make(fs(), vs);
+    if (m) this.making.set(key, m);
+    return !!m;
   }
 
   /** The programs that are still being made. */
@@ -157,8 +167,10 @@ export class Gl {
     const hit = this.progs.get(key);
     if (hit) return hit;
     if (this.dry) { this.warm(key, fs, vs); return this.blank; }
-    const { gl } = this, { p, shaders, full, own } = this.making.get(key) ?? this.make(fs(), vs);
+    const { gl } = this, made = this.making.get(key) ?? this.make(fs(), vs);
     this.making.delete(key);
+    if (!made) return this.blank;
+    const { p, shaders, full, own } = made;
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
       const log = shaders.map((s) => gl.getShaderInfoLog(s)).join('\n') + gl.getProgramInfoLog(p);
       throw new Error(`shader ${key}: ${log}`);
@@ -167,7 +179,8 @@ export class Gl {
     const set: Prog['set'] = new Map();
     const n = gl.isContextLost() ? 0 : gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) {
-      const u = gl.getActiveUniform(p, i)!;
+      const u = gl.getActiveUniform(p, i);
+      if (!u) break; // gone just now
       const name = u.name.replace(/\[0\]$/, '');
       set.set(name, this.setter(u.type, gl.getUniformLocation(p, u.name)!, u.size));
     }
@@ -334,11 +347,12 @@ export class Gl {
   /** A texture is about to get another picture: whatever still needs the one it has goes first. */
   private renew(old: Tex | undefined): WebGLTexture {
     if (old && this.steps.some(({ u }) => { for (const k in u) if (u[k] === old.tex) return true; return false; })) { this.torn = true; this.run(); }
-    const tex = old?.tex ?? this.gl.createTexture();
-    if (!tex) throw new Error('gpu'); // the chip has just been taken away, as iPhones do behind another app, and nobody was told yet
-    this.stamps.set(tex, ++this.stamp);
-    return tex;
+    const tex = old?.tex ?? this.given(this.gl.createTexture());
+    if (tex) this.stamps.set(tex, ++this.stamp);
+    return tex ?? this.empty;
   }
+  /** What the chip was asked for. One that has just been taken away, as iPhones do behind another app, gives nothing. From any other that would be a fault, which has to be heard of. */
+  private given<T>(x: T | null): T | null { if (!x && !this.gone) throw new Error('gpu'); return x; }
 
   /** Creates or refreshes a texture from an image, canvas, video or VideoFrame. `raw`: with the numbers as they are, which the browser would otherwise turn into those of an ordinary screen. */
   upload(old: Tex | undefined, src: TexImageSource, w: number, h: number, ver: number | string, mip = false, raw = false): Tex {
@@ -415,6 +429,7 @@ export class Gl {
   }
 
   dispose() {
+    this.over = true;
     this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }

@@ -21,6 +21,9 @@ let away = 0;
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) away++; });
 /** How often the app has left the screen until now. What fails after that may be worth another try. */
 export const timesAway = () => away;
+let dark = 0;
+/** The graphics chip was taken away: whatever lay on a canvas or was kept decoded is empty now, and no error says so. */
+export const wentDark = () => { dark++; };
 /** The phone is too full for it. */
 export class NoRoom extends Error { constructor() { super('no room'); } }
 /** Something in the phone never answered: a chip that hangs, or a program of the phone that is gone. */

@@ -481,6 +481,14 @@ function keepLoop(id: Id, l: Loop, since: number) {
     x.free!();
   }
 }
+/**
+ * Forgets the pictures that are kept decoded: they are decoded once more when they are asked for. Safari keeps them in its graphics process, and when an iPhone ends that one they are
+ * still there afterwards, but empty, and nobody says so. Those that a film holds on to stay, unless it is the film that asks (`all`).
+ */
+export function decodeAnew(all = false) {
+  for (const [id, of] of pics) if (all || !held.has(id)) { for (const { src, w, h } of of.values()) { gone.set(id, { w, h }); if ('close' in src) src.close(); } pics.delete(id); }
+  for (const [id, l] of loops) if (l.free && (all || !held.has(id))) { loops.delete(id); l.free(); }
+}
 /** Decodes a photo so that its longer side has about as many points as asked for. */
 export async function ensureBitmap(id: Id, side = LIVE_SIDE): Promise<void> {
   side = SIDES.find((s) => s >= side) ?? MAX_SIDE;

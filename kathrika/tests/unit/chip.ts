@@ -9,11 +9,12 @@ export interface Drawn {
   w: number; h: number;
 }
 type Any = Record<string, any>;
+const NEEDS = /^(shaderSource|compileShader|attachShader|bindAttribLocation|linkProgram|getProgramParameter|getActiveUniform|getUniformLocation|getSyncParameter)$/;
 const TYPES: Record<string, string> = { float: 'FLOAT', int: 'INT', bool: 'BOOL', vec2: 'FLOAT_VEC2', vec3: 'FLOAT_VEC3', vec4: 'FLOAT_VEC4', mat3: 'FLOAT_MAT3', sampler2D: 'SAMPLER_2D', sampler3D: 'SAMPLER_3D' };
 
 export function chip(w = 2, h = 2) {
   const drawn: Drawn[] = [], units: Record<string, Any> = {}, heard: Record<string, (e: Any) => void> = {};
-  let unit = '', prog: Any = {}, fbo: Any | null = null, view = [0, 0];
+  let unit = '', prog: Any = {}, fbo: Any | null = null, view = [0, 0], asked = 0, until = Infinity, wanted = false;
   const load = (...a: unknown[]) => { units[unit].src = a.at(-1); };
   const put = (l: Any, v: unknown) => { l.p.u[l.name] = Array.isArray(v) ? [...v] : v; };
   const known: Any = {
@@ -37,14 +38,29 @@ export function chip(w = 2, h = 2) {
     },
   };
   // what the engine only passes on needs no answer: names of constants stand for themselves
-  const gl = new Proxy(known, { get: (o, k: string) => o[k] ?? (/^[A-Z][A-Z0-9_]*$/.test(k) ? k : () => ({})) });
+  const answer = (k: string) => known[k] ?? (/^[A-Z][A-Z0-9_]*$/.test(k) ? k : () => ({}));
+  const gl = new Proxy(known, { get(_, k: string) {
+    const f = answer(k);
+    if (typeof f !== 'function') return f;
+    return (...a: unknown[]) => {
+      const gone = k === 'isContextLost' ? asked >= until : ++asked >= until;
+      // as in Safari: a program or shader that is not there raises an error, also once the chip is gone. Everything else comes to nothing then
+      if (NEEDS.test(k) && !a[0]) throw new TypeError(`${k} needs what is not there`);
+      return !gone ? f(...a) : k === 'isContextLost' ? true : null;
+    };
+  } });
   const canvas = { width: w, height: h, getContext: () => gl, addEventListener: (k: string, f: (e: Any) => void) => { heard[k] = f; } };
   return {
     canvas: canvas as unknown as HTMLCanvasElement,
     /** Everything drawn since the last call. */
     drawn: () => drawn.splice(0),
+    /** How often it was asked for something. */
+    asked: () => asked,
+    /** The system takes the chip away after it was asked for `n` more things. The page hears of it only with `lose`. */
+    goes(n: number) { until = asked + n + 1; },
     /** The system takes the chip away, as phones do with apps in the background. */
-    lose() { heard.webglcontextlost({ preventDefault() {} }); },
-    back() { heard.webglcontextrestored({}); },
+    lose() { until = 0; wanted = false; heard.webglcontextlost({ preventDefault() { wanted = true; } }); },
+    /** It gives it back, if the page has asked for that. */
+    back() { if (wanted) { until = Infinity; heard.webglcontextrestored({}); } },
   };
 }

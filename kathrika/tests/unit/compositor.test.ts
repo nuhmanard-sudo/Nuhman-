@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { newFx, newMedia, newProject, type Background, type Crop, type Mask, type MediaItem, type Project } from '../../src/engine/model';
 import { Compositor, keyOf, type FrameIn, type FrameProvider, type RenderOpts } from '../../src/engine/gl/compositor';
+import { FILTERS } from '../../src/data';
 import { chip } from './chip';
 
 const photo = (id: string) => ({ id }) as unknown as TexImageSource;
@@ -121,6 +122,46 @@ test('a canvas that is new because the chip was taken away is not told to forget
   expect([forgets(), forgets()]).toEqual([false, true]);
   c.lose(); c.back();
   expect([forgets(), forgets()]).toEqual([false, true]);
+});
+
+describe('a chip that is taken away in the middle of a picture', () => {
+  const p = { ...one({ filter: { id: FILTERS[4].id, amt: 1 }, mask: { type: 'circle', x: 0, y: 0, w: 0.5, h: 0.5, rot: 0, feather: 0.2, round: 0, invert: false } }), layers: [newFx('blur', 0, 4)] }, o = { live: true };
+  /** Everything that is done with a chip: a picture on the canvas, one that is got ready and put there later, and one that is read back. */
+  const ways: Record<string, (c: Compositor) => unknown> = {
+    'on the canvas': (c) => c.render(p, 0.5, frames, o),
+    'got ready, and put there later': (c) => { c.rehearse(p, 0.5, frames, o); while (c.work(1e3)); const got = c.start(p, 0.5, frames, o), mark = c.g.mark(); if (mark) c.g.passed(mark); if (got) c.put(got.pic); return got?.ok; },
+    'read back': (c) => !!c.pixels(p, 0.5, frames, o),
+  };
+  // they share most of their steps, so each tries every third one, and no two the same
+  test.each(Object.entries(ways).map(([says, way], k) => [says, way, k] as const))('raises no error, wherever that is, and all is right when it is back: %s', (_, way, k) => {
+    const from = (n: number) => { const c = chip(); c.goes(n); const comp = new Compositor(c.canvas); comp.resize(405, 720); return { c, comp }; };
+    const whole = from(1e9); expect(way(whole.comp)).toBe(true);
+    const all = whole.c.asked(), want = whole.c.drawn().map((d) => [d.code, d.w, d.h]);
+    expect(all).toBeGreaterThan(200);
+    for (let n = k; n < all; n += 3) {
+      const { c, comp } = from(n);
+      expect(() => way(comp), `gone after ${n} of ${all}`).not.toThrow();
+      expect(comp.g.gone).toBe(true);
+      expect(comp.render(p, 0.5, frames, o)).toBe(false); // nobody was told yet, and still nothing is taken for a picture
+      expect(comp.pixels(p, 0.5, frames, o)).toBe(null);
+      c.lose(); c.back(); c.drawn();
+      expect(comp.g.maxTex).toBe(4096);
+      expect(way(comp)).toBe(true);
+      expect(c.drawn().map((d) => [d.code, d.w, d.h])).toEqual(want);
+    }
+  });
+  test('a drawer that makes one film or one picture never gets it back: others could copy nothing but empty pictures from its canvas', () => {
+    const c = chip(), comp = new Compositor(c.canvas, { once: true });
+    comp.resize(405, 720); expect(comp.render(p, 0.5, frames, o)).toBe(true);
+    c.lose(); c.back();
+    expect([comp.g.gone, comp.render(p, 0.5, frames, o), comp.pixels(p, 0.5, frames, o)]).toEqual([true, false, null]);
+  });
+  test('one that gives nothing although it is there has a fault, and that is said', () => {
+    const c = chip(), comp = new Compositor(c.canvas), gl = c.canvas.getContext('webgl2')!;
+    comp.resize(405, 720);
+    Object.assign(gl, { createShader: () => null });
+    expect(() => comp.render(p, 0.5, frames)).toThrow('gpu');
+  });
 });
 
 describe('taking a colour out', () => {

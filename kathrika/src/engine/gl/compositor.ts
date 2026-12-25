@@ -4,7 +4,7 @@ import {
   type AdjustItem, type Background, type Blend, type Chroma, type ColorProps, type FxItem, type FxRef, type Id, type LayerItem, type Mark, type Mask, type MediaItem,
   type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
 } from '../model';
-import { Gl, type Target, type Tex, type Uniform } from './gl';
+import { Gl, type GlOpts, type Target, type Tex, type Uniform } from './gl';
 import { BG_FS, DOWN_FS, fxSource, hdrSource, prepSource, QUAD_FS, QUAD_VS, RIM_FS, sceneSource, transSource, UP_FS } from './shaders';
 import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
 import { baking, finish, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
@@ -150,7 +150,7 @@ export class Compositor {
   private ok = true;
   private t = 0;
 
-  constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, opts?: WebGLContextAttributes) {
+  constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas, opts?: GlOpts) {
     this.g = new Gl(canvas, opts);
     this.g.onRestore = () => { this.texs.clear(); this.luts.clear(); this.baking.clear(); this.sprites.clear(); this.white = null; };
   }
@@ -209,7 +209,7 @@ export class Compositor {
 
   /** Same picture, kept off screen. The caller releases it. */
   compose(p: Project, t: number, frames: FrameProvider, o: RenderOpts = {}): Target | null {
-    if (this.g.lost) return null;
+    if (this.g.gone) return null;
     this.g.begin();
     this.p = p; this.t = t; this.frames = frames; this.o = o; this.ok = true;
     return this.stack(p, t);
@@ -861,7 +861,7 @@ export class Compositor {
     this.g.copy(pic, small);
     const px = this.g.read(small);
     this.g.release(pic, small);
-    return { px, w: small.w, h: small.h };
+    return this.g.gone ? null : { px, w: small.w, h: small.h };
   }
 
   dispose() { this.g.dispose(); }

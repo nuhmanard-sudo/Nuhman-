@@ -195,7 +195,7 @@ export class ExportFrames {
     const photos = (l: typeof near) => l.flatMap(({ m }) => [...(assetOf(m.asset)?.kind === 'image' ? [m] : []), ...(m.bg?.t === 'image' ? [behind(m.bg.asset)] : [])]), soon = photos(near);
     this.keep(soon.map((m) => m.asset));
     for (const { m } of now) if (!hasPicture(m)) this.miss(m); // named at the end, and nobody waits for it
-    await Promise.all(photos(now).map((m) => this.photo(m)));
+    await Promise.all([...this.always.map(behind), ...photos(now)].map((m) => this.photo(m))); // those that are always needed are there, unless the graphics chip was taken away (`decodeAnew`)
     for (const m of soon) void this.photo(m);
     for (const [id, r] of this.readers) if (!on.has(id)) { r.close(); this.readers.delete(id); }
     await Promise.all(vids.filter((s) => !this.failed.has(s.m.id)).map(async ({ m, at: local }) => {
