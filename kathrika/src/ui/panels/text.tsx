@@ -128,7 +128,7 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   const here = () => ta.current?.value ?? now(), given = (v: string, c: number, end: number) => { push(v, c, true, end); const el = ta.current; if (el && document.activeElement === el) reveal(el); };
   const input = (e: InputEvent) => {
     const el = e.currentTarget as HTMLTextAreaElement, piece = pieceOf(e, raw.peek());
-    note(el.value, el.selectionStart, /Paste|Drop/.test(e.inputType));
+    note(el.value, el.selectionEnd, /Paste|Drop/.test(e.inputType)); // what was dropped is selected
     if (m === 'manglish' && !e.isComposing && !e.inputType.startsWith('delete') && !isCode(piece)) finish();
     push(raw.peek(), caret.peek());
     void takePiece(e, piece, here, given);

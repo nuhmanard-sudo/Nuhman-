@@ -20,10 +20,10 @@ function field(start: string) {
     go: (n: number) => el.setSelectionRange(n, n),
     close() { el.isConnected = false; },
     paste: (s: string) => takePaste({ clipboardData: { getData: () => s }, currentTarget: el, preventDefault() {} } as unknown as ClipboardEvent, () => text, (v, c, end = c) => keep(v, end, true)),
-    /** A keyboard puts `s` in the place of what is chosen, up to `end`, and the page hears of it afterwards. */
+    /** A keyboard puts `s` in the place of what is chosen, up to `end`, and the page hears of it afterwards. What is dropped there is chosen then. */
     comes(s: string, { end = el.selectionStart, ...how }: { end?: number; data?: string | null; inputType?: string; isComposing?: boolean } = {}) {
       const was = text, a = el.selectionStart, e = { currentTarget: el, inputType: 'insertText', isComposing: false, data: s, ...how } as unknown as InputEvent;
-      el.value = was.slice(0, a) + s + was.slice(end); el.setSelectionRange(a + s.length, a + s.length); keep(el.value, a + s.length);
+      el.value = was.slice(0, a) + s + was.slice(end); el.setSelectionRange(how.inputType === 'insertFromDrop' ? a : a + s.length, a + s.length); keep(el.value, a + s.length);
       const p = pieceOf(e, was);
       return { p, code: isCode(p), done: takePiece(e, p, () => text, (v, c, end) => keep(v, end, true)) };
     },
@@ -78,6 +78,8 @@ describe('pasted text', () => {
     // in the place of something that began alike
     const f = field('Old |tI new'); await f.comes('tIcfw', { end: 6 }).done; expect(f.shows()).toBe('Old കേരളം| new');
     toast.value!.action!.run(); expect(f.shows()).toBe('Old tIcfw| new');
+    // dragged there from another app that is open beside this one
+    const g = field('Old | new'); await g.comes(CODE, { inputType: 'insertFromDrop' }).done; expect(g.text()).toBe(`Old ${ML} new`);
   });
   it('is not looked for in what is typed letter by letter, taken away or not code', async () => {
     words(); await loadWords();

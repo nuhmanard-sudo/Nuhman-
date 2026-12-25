@@ -1,7 +1,7 @@
 /** Word list for Manglish, completion and recognising FML code. Loaded the first time it is needed. */
 import { signal } from '@preact/signals';
 import { changed, MalayalamModel, suggest } from '@/ml/manglish';
-import { fromLegacyText, looksLikeLegacyText } from '@/ml/legacy';
+import { fromLegacyText, looksLikeLegacyText, readLegacyText } from '@/ml/legacy';
 import { isMalayalam } from '@/ml/script';
 import { t } from './i18n';
 import { say, seal } from './state';
@@ -48,7 +48,9 @@ export function complete(prefix: string, n = 6): string[] {
 /** Not where there are no letters at all, or some that code does not use. */
 export const mayBeCode = (text: string): boolean => /[A-Za-z\u00C0-\u00FE]/.test(text) && !/(?![\0-\u00FF])\p{L}/u.test(text);
 /** Pasted FML / ML-TT code as Malayalam, or null when the text is something else. */
-export const fromPasted = async (text: string): Promise<string | null> => (mayBeCode(text) && looksLikeLegacyText(text, await loadWords()) ? fromLegacyText(text) : null);
+export const fromPasted = async (text: string): Promise<string | null> => (mayBeCode(text) && looksLikeLegacyText(text, await loadWords()) ? asMalayalam(text) : null);
+/** What is known to be code as Malayalam. Links and English words in it stay. */
+export const asMalayalam = (text: string): string => { const m = words.peek(); return m ? readLegacyText(text, m) : fromLegacyText(text); };
 
 type Field = HTMLTextAreaElement | HTMLInputElement;
 type Now = () => string | undefined;
@@ -95,7 +97,7 @@ export async function takePaste(e: ClipboardEvent, now: Now, put: Put): Promise<
 export interface Piece { a: number; s: string }
 export function pieceOf(e: InputEvent, was: string): Piece | null {
   if (e.isComposing || !/^insert(Text|FromDrop)$/.test(e.inputType)) return null; // what is composed grows letter by letter
-  const el = e.currentTarget as Field, c = el.selectionStart ?? 0, before = el.value.slice(0, c), whole = oneEnd(e.data ?? '');
+  const el = e.currentTarget as Field, c = el.selectionEnd ?? 0 /* what was dropped is selected */, before = el.value.slice(0, c), whole = oneEnd(e.data ?? '');
   // where it took the place of something that began alike, only the event knows the whole of it. Of several lines it may know only the last
   const a = Math.min(changed(was, el.value, c)[0], before.endsWith(whole) ? c - whole.length : c), s = before.slice(a);
   return s.trim().length > 2 ? { a, s } : null;

@@ -319,22 +319,34 @@ export function fromLegacyText(text: string, enc: LegacyEnc = 'ml'): string {
  * too, and so do signs and capitals inside of words. Without the list there are only these, and it takes many of them.
  * The numbers: of 300,000 pieces of English and other languages 8 pass for code, of 57,000 pieces of code 98 %.
  */
-export function looksLikeLegacyText(text: string, list?: Pick<MalayalamModel, 'words' | 'cost'> | null): boolean {
+export function looksLikeLegacyText(text: string, list?: Weights | null): boolean {
   if (/[\u0D00-\u0D7F]/.test(text)) return false;
-  text = text.replace(/(^|\s)\[([\w .,'-]*)\](?=$|[\s.,!?:;])/g, '$1$2'); // [an English aside] is not FML
+  text = text.replace(/(^|\s)\[([\w .,'-]*)\](?=$|[\s.,!?:;])/g, '$1$2').replace(LINK, ''); // [an English aside] is not FML
   let sum = 0, marks = 0, words = 0;
   for (const word of text.split(/\s+/)) {
     if (!/[A-Za-z\u00C0-\u00FE]/.test(word) || /^\W*then?\W*$/.test(word)) continue; // വേല and വേലി, but far more often English
     words++;
-    marks += (word.match(/[\u00A1-\u00AC\u00AE-\u00BF[\]\\^_`{]/g) ?? []).length + (/[a-z\u00C0-\u00FE].*[A-Z]/.test(word) ? 1 : 0);
-    if (list) for (const w of fromLegacyText(word).match(/[\u0D00-\u0D7F]+/g) ?? []) {
-      if (w.length > 2 && list.words.has(w)) sum += 4;
-      for (let i = 0, h = 0; i <= w.length; i++) {
-        const c = (w.charCodeAt(i) & 0x7f) || 1; // 1 = the word ends
-        sum += 3.4 - list.cost(h, c);
-        h = ((h << 7) | c) & 0x1fffff;
-      }
-    }
+    marks += marksIn(word);
+    if (list) sum += spells(word, list);
   }
   return list ? sum + 3 * marks > 7 : marks > Math.max(4, words);
 }
+type Weights = Pick<MalayalamModel, 'words' | 'cost'>;
+/** Links, addresses and names with an @ are never code. */
+const LINK = /(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+|(?<!\S)@\w[\w.]*/gi;
+const marksIn = (word: string) => (word.match(/[\u00A1-\u00AC\u00AE-\u00BF[\]\\^_`{]/g) ?? []).length + (/[a-z\u00C0-\u00FE].*[A-Z]/.test(word) ? 1 : 0);
+/** How well what `word` would spell looks like Malayalam. */
+function spells(word: string, list: Weights): number {
+  let sum = 0;
+  for (const w of fromLegacyText(word).match(/[\u0D00-\u0D7F]+/g) ?? []) {
+    if (w.length > 2 && list.words.has(w)) sum += 4;
+    for (let i = 0, h = 0; i <= w.length; i++) {
+      const c = (w.charCodeAt(i) & 0x7f) || 1; // 1 = the word ends
+      sum += 3.4 - list.cost(h, c);
+      h = ((h << 7) | c) & 0x1fffff;
+    }
+  }
+  return sum;
+}
+/** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are: of 20,000 words of code none weighs less than -4, of 14,000 English words 98 % do. */
+export const readLegacyText = (text: string, list: Weights): string => text.replace(/\S+/g, (w) => (w.search(LINK) >= 0 || spells(w, list) + 3 * marksIn(w) < -4 ? w : fromLegacyText(w)));
