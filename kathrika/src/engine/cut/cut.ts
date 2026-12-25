@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { deflateSync, inflateSync } from 'fflate';
 import { db } from '@/lib/db';
 import { clamp, cutAnew, every, srcSpan, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '../model';
-import { breathe, Cancelled, NoAnswer, timesAway, within } from '../stop';
+import { breathe, Cancelled, NoAnswer, slate, timesAway, within } from '../stop';
 import { assetOf, bitmapOf, ensureBitmap, loopOf } from '../media/assets';
 import { picAt } from '../media/loops';
 import { look, type Job } from '../media/watch';
@@ -662,13 +662,13 @@ export function cutAt(m: MediaItem, t: number, mix = 0, peek = false): CutMask |
 const numbers = new WeakMap<object, number>();
 let serial = 0;
 const strokesId = (b: object) => { let n = numbers.get(b); if (!n) numbers.set(b, (n = ++serial)); return n; };
-let board: HTMLCanvasElement | null = null, paint: { b: CutStroke[]; w: number; h: number; px: Uint8ClampedArray } | null = null;
+const board = slate({ willReadFrequently: true });
+let paint: { b: CutStroke[]; w: number; h: number; px: Uint8ClampedArray } | null = null;
 /** Lays what was painted by hand over a mask. */
 function painted(m: Uint8Array, w: number, h: number, b: CutStroke[]): Uint8Array {
   if (paint?.b !== b || paint.w !== w || paint.h !== h) {
-    board ??= document.createElement('canvas');
-    board.width = w; board.height = h;
-    const c = board.getContext('2d', { willReadFrequently: true })!;
+    const c = board();
+    c.canvas.width = w; c.canvas.height = h;
     c.lineCap = c.lineJoin = 'round';
     for (const s of b) { c.strokeStyle = s.add ? '#fff' : '#000'; c.lineWidth = Math.max(1, s.w * Math.max(w, h)); c.beginPath(); trace(c, s.p, w, h); c.stroke(); }
     paint = { b, w, h, px: c.getImageData(0, 0, w, h).data };

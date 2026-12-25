@@ -4,21 +4,21 @@
  */
 import type { EncodedPacket } from 'mediabunny';
 import { OWN, ownCan } from '../media/pictures';
-import { NoAnswer, within } from '../stop';
+import { NoAnswer, slate, within } from '../stop';
 
 /** The encoder wrote other pictures than the ones it was given. */
 export class Wrong extends Error {}
 
 /** A picture as small as a stamp: red, green, blue and one more for every point. */
 export type Stamp = ArrayLike<number>;
-let pen: CanvasRenderingContext2D | null = null;
+const pen = slate();
 export function stampOf(pic: CanvasImageSource, w: number, h: number): Stamp {
   const k = 32 / Math.max(w, h), a = Math.max(4, Math.round(w * k)), b = Math.max(4, Math.round(h * k));
-  pen ??= document.createElement('canvas').getContext('2d')!;
-  pen.canvas.width = a; pen.canvas.height = b; // this also wipes it
-  pen.imageSmoothingQuality = 'high'; // every point counts, or fine patterns and noise would look different after they were written
-  pen.drawImage(pic, 0, 0, a, b);
-  return pen.getImageData(0, 0, a, b).data;
+  const c = pen();
+  c.canvas.width = a; c.canvas.height = b; // this also wipes it
+  c.imageSmoothingQuality = 'high'; // every point counts, or fine patterns and noise would look different after they were written
+  c.drawImage(pic, 0, 0, a, b);
+  return c.getImageData(0, 0, a, b).data;
 }
 
 interface Look { mean: number; light: Float32Array; colour: Float32Array }

@@ -1,4 +1,5 @@
 /** Moving pictures. GIFs are taken apart here, so they work in every browser; animated WebP, PNG and AVIF where the browser can do it. */
+import { slate } from '../stop';
 
 export interface Loop {
   w: number; h: number;
@@ -20,7 +21,7 @@ export function picAt(l: Pick<Loop, 'dur' | 'ends'>, t: number): number {
 
 interface Part { x: number; y: number; w: number; h: number; at: number; rows: boolean; clear: number; after: number; pal: Uint32Array }
 /** What one place on screen is showing. Pictures build on each other, so going back starts again from the first. */
-interface Sheet { n: number; px: Uint32Array; back: Uint32Array | null; canvas: HTMLCanvasElement | null }
+interface Sheet { n: number; px: Uint32Array; back: Uint32Array | null; paper: ReturnType<typeof slate> }
 
 export class Gif implements Loop {
   w = 0; h = 0; dur = 0; ends: number[] = [];
@@ -58,10 +59,10 @@ export class Gif implements Loop {
   /** Colours of the n-th picture as RGBA. */
   pixels(n: number, who = ''): Uint32Array { return this.go(n, who).px; }
   pic(n: number, who: string): HTMLCanvasElement {
-    const s = this.go(n, who);
-    if (!s.canvas) { s.canvas = document.createElement('canvas'); s.canvas.width = this.w; s.canvas.height = this.h; }
-    s.canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(s.px.buffer as ArrayBuffer), this.w, this.h), 0, 0);
-    return s.canvas;
+    const { px, paper } = this.go(n, who), x = paper(), c = x.canvas;
+    if (c.width !== this.w || c.height !== this.h) { c.width = this.w; c.height = this.h; }
+    x.putImageData(new ImageData(new Uint8ClampedArray(px.buffer as ArrayBuffer), this.w, this.h), 0, 0);
+    return c;
   }
 
   private go(n: number, who: string): Sheet {
@@ -69,7 +70,7 @@ export class Gif implements Loop {
     if (s) this.sheets.delete(who);
     else {
       if (this.sheets.size > 5) this.sheets.delete(this.sheets.keys().next().value!);
-      s = { n: -1, px: new Uint32Array(this.w * this.h), back: null, canvas: null };
+      s = { n: -1, px: new Uint32Array(this.w * this.h), back: null, paper: slate() };
     }
     this.sheets.set(who, s); // the ones used last stay
     if (n < s.n) { s.n = -1; s.px.fill(0); s.back = null; }

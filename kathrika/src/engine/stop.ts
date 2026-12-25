@@ -39,6 +39,14 @@ export async function lit<T>(make: () => Promise<T>, drop: (x: T) => void = () =
     await pause(1500); // until the chip is back, what is painted comes to nothing
   }
 }
+/**
+ * A canvas that is wiped and painted on again and again. It is taken away together with the chip, and then takes nothing for half a second, in Chromes from 2025 for three: what is made of it
+ * meanwhile is empty, and no error says so either. Another one takes its place, which works at once. Not every browser can say that it is gone, so one from before is not used any more.
+ */
+export function slate(o?: CanvasRenderingContext2DSettings): () => CanvasRenderingContext2D {
+  let c: CanvasRenderingContext2D | undefined, was = 0;
+  return () => { if (!c || was !== dark || c.isContextLost?.()) { was = dark; c = document.createElement('canvas').getContext('2d', o)!; } return c; };
+}
 /** The phone is too full for it. */
 export class NoRoom extends Error { constructor() { super('no room'); } }
 /** Something in the phone never answered: a chip that hangs, or a program of the phone that is gone. */

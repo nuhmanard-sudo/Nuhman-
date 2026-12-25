@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { Cancelled, lent, lit, needsScreen, NoAnswer, timesDark, wentDark, within } from '../../src/engine/stop';
+import { Cancelled, lent, lit, needsScreen, NoAnswer, slate, timesDark, wentDark, within } from '../../src/engine/stop';
 
 describe('what the phone lends for a moment', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); });
@@ -24,6 +24,29 @@ describe('what the phone lends for a moment', () => {
     await vi.advanceTimersByTimeAsync(9000);
     expect(String(why.mock.calls[0][0])).toContain('the file ends here');
     expect(back).not.toHaveBeenCalled();
+  });
+});
+
+describe('a canvas that is painted on again and again', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const page = (says: boolean) => {
+    const made: { lost: boolean; o: unknown }[] = [];
+    vi.stubGlobal('document', { createElement: () => ({ getContext: (_: string, o: unknown) => { const c = { lost: false, o, ...(says && { isContextLost: () => c.lost }) }; made.push(c); return c; } }) });
+    return made;
+  };
+  test('is the same one every time, and another one from the moment on in which it was taken away', () => {
+    const made = page(true), pad = slate({ willReadFrequently: true });
+    expect(made).toHaveLength(0); // none is made before it is needed
+    const a = pad(); expect(pad()).toBe(a);
+    made[0].lost = true;
+    const b = pad(); expect(b).not.toBe(a); expect(pad()).toBe(b);
+    made[0].lost = false; expect(pad()).toBe(b); // the first one may come back, but nobody waits for it
+    expect(made.map((x) => x.o)).toEqual([{ willReadFrequently: true }, { willReadFrequently: true }]);
+  });
+  test('and where the browser cannot say so, from the moment on in which the app hears that the chip is gone', () => {
+    const made = page(false), pad = slate(), a = pad();
+    expect(pad()).toBe(a); wentDark();
+    const b = pad(); expect(b).not.toBe(a); expect(pad()).toBe(b); expect(made).toHaveLength(2);
   });
 });
 

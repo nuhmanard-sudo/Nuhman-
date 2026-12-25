@@ -10,12 +10,13 @@ import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Po
 import { baking, finish, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
 import { buildSprite, type Cell, type Sprite } from '../text/sprite';
-import { easel, SMALL } from '../text/sheet';
+import { beside, SMALL } from '../text/sheet';
 import { flat, type Light } from '../media/hdr';
 import { drawArt } from '../art';
 import { fieldKey, isDrawn, maskField, usable } from './field';
 import { ID, pictureMap } from './map';
 import { fontVersion } from '../text/fonts';
+import { slate } from '../stop';
 import { clipAnimById, filterById, fxById, sceneById, stickerById, textAnimById, transById } from '@/data';
 import { ownUniforms } from '@/data/transitions';
 
@@ -141,8 +142,8 @@ export class Compositor {
   private baking = new Map<string, { job: Generator<void, Uint16Array, void>; n: number }>();
   private sprites = new Map<string, { s: Sprite; used: number }>();
   private layouts = new Map<string, Layout>();
-  /** Where stickers are drawn: the large ones, and the small ones. */
-  private stick: [HTMLCanvasElement?, HTMLCanvasElement?] = [];
+  /** Where stickers are drawn: the large ones, and the small ones as `easel` has them. */
+  private stick = [false, true].map((small) => slate({ willReadFrequently: small && !beside() }));
   private white: Target | null = null;
   private p!: Project;
   private frames!: FrameProvider;
@@ -810,7 +811,8 @@ export class Compositor {
     const ver = `${item.sticker}|${oid(art)}|${item.text ?? ''}|${item.color ?? ''}|${px}|${tick}|${art ? 0 : fontVersion.value}`;
     let tex = this.texs.get(key);
     if (!tex || (tex.ver !== ver && !this.g.dry)) {
-      const cw = Math.max(1, Math.round(px * ar)), ch = Math.round(px), cv = (this.stick[cw * ch < SMALL ? 1 : 0] ??= document.createElement('canvas')), c = easel(cv, cw, ch);
+      const cw = Math.max(1, Math.round(px * ar)), ch = Math.round(px), c = this.stick[cw * ch < SMALL ? 1 : 0](), cv = c.canvas;
+      cv.width = cw; cv.height = ch;
       c.save();
       c.translate(cv.width / 2, cv.height / 2);
       c.scale(px / (art?.h ?? 100), px / (art?.h ?? 100));

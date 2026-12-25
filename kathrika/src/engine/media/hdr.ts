@@ -8,7 +8,7 @@ import { BlobSource, Input, MP4, VideoSampleSink, type InputVideoTrack, type Vid
 import { Gl, type Tex } from '../gl/gl';
 import { pictureMap } from '../gl/map';
 import { hdrSource, type Hdr } from '../gl/shaders';
-import { lent, onDuty, onScreen, timesAway, within } from '../stop';
+import { lent, onDuty, onScreen, slate, timesAway, within } from '../stop';
 import { BARS, CLIPS } from './hdr.gen';
 
 export type { Hdr };
@@ -132,10 +132,10 @@ export const untouched = async (): Promise<boolean> => { const l = (await Promis
 const PAINTS = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent) && (/Google Inc/.test(navigator.vendor) || /Chrome/.test(navigator.userAgent));
 /** How the pictures of a film of this kind have to be taken from a player here. Undefined: like those of any other film. */
 export const lightOf = async (kind?: Hdr): Promise<Light | undefined> => (!kind ? undefined : (await untouched()) ? kind : PAINTS ? 'flat' : undefined);
-let paper: CanvasRenderingContext2D | null = null;
+const paper = slate({ alpha: false });
 /** Paints the picture of a player as the library does it with decoded ones. All share one canvas, so it has to be used at once. */
 export function flat(el: HTMLVideoElement): HTMLCanvasElement {
-  const x = (paper ??= document.createElement('canvas').getContext('2d', { alpha: false })!), c = x.canvas, w = el.videoWidth, h = el.videoHeight;
+  const x = paper(), c = x.canvas, w = el.videoWidth, h = el.videoHeight;
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   x.drawImage(el, 0, 0, w, h);
   return c;

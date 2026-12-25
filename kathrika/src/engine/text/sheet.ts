@@ -3,6 +3,7 @@
  * throws a light or a shadow of its own there, which adds up to twice as much where wide ones lie over each other. Chrome does both right, and faster without a sheet.
  */
 import { clusters } from '@/ml/script';
+import { slate } from '../stop';
 import { fontVersion, plain } from './fonts';
 
 type Ctx = CanvasRenderingContext2D;
@@ -22,16 +23,16 @@ export const SMALL = 1e5;
 /** What letters are written in before their colours are laid over them: some browsers make letters a little thinner or wider when they are light or dark, and take the middle for several colours. */
 export const GREY = '#7f807f';
 
-let paper: Ctx | undefined;
+const paper = slate();
 /** What `draw` puts on an empty sheet. It is there until the next one is asked for. */
 export function sheet(w: number, h: number, draw: (c: Ctx) => void): HTMLCanvasElement {
-  const c = (paper ??= document.createElement('canvas').getContext('2d')!), e = c.canvas;
+  const c = paper(), e = c.canvas;
   if (e.width < w || e.height < h) { e.width = Math.max(e.width, w); e.height = Math.max(e.height, h); } else c.clearRect(0, 0, e.width, e.height); // all of it: in Safari what lies beside the part that is taken throws its light as well
   c.save(); draw(c); c.restore();
   return e;
 }
 /** Gives back the room of a large one. */
-export function putAway() { const e = paper?.canvas; if (e && e.width * e.height > 2e6) e.width = e.height = 1; }
+export function putAway() { const e = paper().canvas; if (e.width * e.height > 2e6) e.width = e.height = 1; }
 
 /** Lays `style` over what is drawn already, within the canvas's present clip. */
 export function lay(c: Ctx, style: CanvasGradient, x: number, y: number, w: number, h: number) { c.globalCompositeOperation = 'source-atop'; c.fillStyle = style; c.fillRect(x, y, w, h); c.globalCompositeOperation = 'source-over'; }
@@ -39,14 +40,13 @@ export function lay(c: Ctx, style: CanvasGradient, x: number, y: number, w: numb
 const EMOJI = /\p{Emoji_Presentation}|\u20E3/u, EITHER = /\p{Extended_Pictographic}/u;
 /** The fonts with colours of their own, where they stand first and so write the words. */
 const INK = /^[^,]*\bk-(?:nupuram-color|blaka-ink|reem-kufi-ink|(aref-ruqaa-ink))\b/;
-const known = new Map<string, boolean>();
-let small: Ctx | undefined;
+const known = new Map<string, boolean>(), small = slate({ willReadFrequently: true });
 /** Whether a sign brings its own colours, and so looks the same whatever it is written in. Emoji do or do not, as the font and the phone will have it (❤, ✈, and some fonts have plain ones of their own), and so does all that is written in a font with colours. */
 function picture(font: string, g: string): boolean {
   if (!EMOJI.test(g) && !EITHER.test(g) && !INK.test(font)) return false;
   const f = font.replace(/[\d.]+px/, '24px'), key = `${fontVersion.peek()} ${f} ${g}`; let is = known.get(key);
   if (is === undefined) {
-    const c = (small ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!), [a, b] = ['#fff', '#000'].map((x) => { c.canvas.width = c.canvas.height = 48; c.font = f; c.fillStyle = x; c.fillText(g, 8, 32); return c.getImageData(0, 0, 48, 48).data; });
+    const c = small(), [a, b] = ['#fff', '#000'].map((x) => { c.canvas.width = c.canvas.height = 48; c.font = f; c.fillStyle = x; c.fillText(g, 8, 32); return c.getImageData(0, 0, 48, 48).data; });
     let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 60) n += Math.abs(a[i] - b[i]) < 60 ? 1 : -1;
     known.set(key, (is = n > 0));
   }
@@ -87,7 +87,7 @@ const TORN = /[بتثجحخسشصضطظعغفقكلمنهيئـ]\p{M}*[سش]\p{M
  */
 export function bared(s: string, font: string, rtl?: boolean): [string, number, string][] {
   const to = plain(font); if (to === font) return [[s, 0, font]];
-  const c = (small ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!), wide = (t: string, f = font) => { c.font = f; return c.measureText(t).width; };
+  const c = small(), wide = (t: string, f = font) => { c.font = f; return c.measureText(t).width; };
   c.direction = rtl ? 'rtl' : 'ltr';
   const own = INK.test(font) ? pieces(font, s) : [];
   if (own.length === 1 && !own[0][1]) return [[s, 0, font]];

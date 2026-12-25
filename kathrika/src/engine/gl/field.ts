@@ -1,6 +1,7 @@
 /** Turns a drawn mask into a distance field: how far each point is from the edge. Its edge can then be softened, turned inside out, outlined and resized without drawing it again. */
 import { TEXT0, type Mask, type Stroke } from '../model';
 import { maskShapeById } from '@/data/maskShapes';
+import { slate } from '../stop';
 import { layoutText } from '../text/layout';
 import { fontVersion } from '../text/fonts';
 
@@ -65,13 +66,12 @@ let next = 1;
 const oid = (o: object | undefined) => { if (!o) return 0; let i = oids.get(o); if (!i) oids.set(o, (i = next++)); return i; };
 export const fieldKey = (m: Mask, ar: number, n: number): string => [m.type, m.id, m.text, m.font, m.weight, oid(m.pts), oid(m.strokes), ar.toFixed(2), n, m.type === 'text' ? fontVersion.value : 0].join('|');
 
-let pad: HTMLCanvasElement | null = null;
+const pad = slate({ willReadFrequently: true });
 /** Draws the mask for a box of the given shape (width over height) and measures it. */
 export function maskField(m: Mask, ar: number, n: number): { data: Float32Array; w: number; h: number; ready: boolean } {
   const k = Math.min(1, 900 / (n * ar)), h = Math.max(8, Math.round(n * k)), w = Math.max(8, Math.round(n * ar * k));
-  const cv = (pad ??= document.createElement('canvas'));
-  cv.width = w; cv.height = h;
-  const c = cv.getContext('2d', { willReadFrequently: true })!, bw = w / ROOM, bh = h / ROOM;
+  const c = pad(), bw = w / ROOM, bh = h / ROOM;
+  c.canvas.width = w; c.canvas.height = h;
   let ready = true;
   c.fillStyle = c.strokeStyle = '#fff';
   c.lineJoin = c.lineCap = 'round';

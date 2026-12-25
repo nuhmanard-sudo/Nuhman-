@@ -6,7 +6,7 @@ const did: string[] = [], canvas = () => {
   const e = { get width() { return width; }, set width(v) { width = v; did.push('new size'); }, get height() { return height; }, set height(v) { height = v; did.push('new size'); }, getContext: () => pen }, pen = { canvas: e, save() {}, restore() {}, clearRect: (...a: number[]) => did.push(`emptied ${a}`) };
   return e;
 };
-beforeEach(() => { did.length = 0; vi.resetModules(); vi.stubGlobal('document', { createElement: canvas }); });
+beforeEach(() => { did.length = 0; vi.resetModules(); vi.stubGlobal('document', { createElement: canvas, addEventListener() {} }); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('the sheet for words that Safari draws wrongly', () => {

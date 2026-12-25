@@ -172,8 +172,8 @@ export class Gl {
     if (!made) return this.blank;
     const { p, shaders, full, own } = made;
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
-      const log = shaders.map((s) => gl.getShaderInfoLog(s)).join('\n') + gl.getProgramInfoLog(p);
-      throw new Error(`shader ${key}: ${log}`);
+      const log = [...shaders.map((s) => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(p)].join('\n').trim();
+      throw new Error(log ? `shader ${key}: ${log}` : 'gpu'); // a mistake in a program always comes with words. Without any the chip has just been taken away, and the app is told in a moment
     }
     shaders.forEach((s) => gl.deleteShader(s));
     const set: Prog['set'] = new Map();
