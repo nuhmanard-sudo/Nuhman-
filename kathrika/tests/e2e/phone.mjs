@@ -1734,6 +1734,22 @@ FLOWS.carry = async () => {
   /** Opens a project of `n` plain clips, with two titles one after the other. */
   const open = async (n, dur = 3) => { await u.S(async (S, [n, dur, name]) => { const M = await import('/src/engine/model.ts'), O = await import('/src/engine/ops.ts'), c = ['#e5482d', '#2fa36b', '#3aa0ff', '#ffd23f', '#8a4fff']; S.openProject([['ഓണം', 0.4], ['വിഷു', 3.2]].reduce((p, [w, at]) => O.addLayer(p, M.newText(w, at, 2.5)), O.insertMain(M.newProject({ name, w: 1080, h: 1920, markers: [{ t: 3.4, c: '#ffd23f', name }] }), Array.from({ length: n }, (_, k) => M.newMedia('color:' + c[k % 5], dur)), 0))); }, [n, dur, EID]); await page.waitForSelector('.ed .it.m'); await u.wait(300); };
   const main = async () => (await u.project()).main.map((m) => m.id), line = () => u.S((S) => S.thePlayer().time.value), title = async () => (await u.project()).layers[1];
+  await u.home();
+
+  // The app around the page is busy, with an ad that opens for example: the page hears late that the finger has gone, though with the right time, and no picture is drawn until then either. A tap stays a tap
+  const late = async (q, n = 0) => {
+    const b = await box(q, n), t = Date.now();
+    await page.evaluate(() => { const real = [window.requestAnimationFrame, window.cancelAnimationFrame], l = new Map(); let n = 1e9; window.requestAnimationFrame = (f) => { l.set(++n, f); return n; }; window.cancelAnimationFrame = (k) => { if (!l.delete(k)) real[1].call(window, k); }; window.goOn = () => { [window.requestAnimationFrame, window.cancelAnimationFrame] = real; for (const f of l.values()) requestAnimationFrame(f); }; });
+    await touch('touchStart', [[b.cx, b.cy]], t); await u.wait(700); await touch('touchEnd', [], t + 60); await page.evaluate(() => window.goOn()); await u.wait(400);
+  };
+  {
+    const wrong = [], see = (ok, what) => { if (!ok) wrong.push(what); }; await u.wait(600);
+    await late('.tstrip .tcard', 1); see(await page.locator('.tview').count() === 1 && !(await page.evaluate(() => localStorage.getItem('kathrika.stars'))), 'a template became a favourite and did not open');
+    await u.home(); await open(5); await u.seek(1); await u.clip(0); await late('.it.m'); see(await u.S((S) => !S.sel.value), 'a clip was picked up and not let go');
+    await u.none(); await u.seek(1); await late('.fr', 1); see(near(await line(), 1 + 1 / 30, 0.005), `one frame on went to ${(await line()).toFixed(2)} s`);
+    await u.tool('Text'); await u.tab('മലയാളം'); await page.locator('.sheet textarea').fill('പൂക്കളം'); await u.wait(200); await late('.kbd .k.bk'); const word = await page.locator('.sheet textarea').inputValue(); see(word === 'പൂക്കള', `of a word was left "${word}"`);
+    check(!wrong.length, 'a tap stays a tap when the page hears late that the finger has gone: on a template, a clip, "One frame on" and the delete key', wrong.join(', '));
+  }
   await u.home(); await open(5);
 
   // a title pulled over the one before it goes into a row of its own, under the finger all the way, and that is the end of it

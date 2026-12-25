@@ -15,6 +15,7 @@ import { addMediaFlow, addText, muteMain } from './actions';
 import { toggleChosen } from './arrange';
 import { clock } from './clock';
 import { Motion, Signs, signsSaid, waves } from './signs';
+import { stays } from './widgets';
 import { CutBar } from './panels/cutout';
 
 const H: Record<'main' | Group, number> = { main: 54, over: 42, text: 30, fx: 30, audio: 38 };
@@ -201,7 +202,7 @@ const still = (id: Id) => { const p = project.peek(); return p && find(p, id)?.i
 function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; main?: boolean }) {
   const on = sel.value === i.id, many = !!multi.value?.has(i.id), moving = !!drag.value?.has(i.id), { k, pad } = c;
   const x = (main ? 0 : pad) + i.start * k, w = Math.max(3, i.dur * k), [a, b] = win.value;
-  const hold = useRef(0), held = useRef(false);
+  const hold = useRef(() => {}), held = useRef(false);
   if (pad + i.start * k > b + 200 || pad + (i.start + i.dur) * k < a - 200) return null;
 
   const pick = (e: MouseEvent) => {
@@ -221,7 +222,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
     if (e.button > 0 || !e.isPrimary || (e.target as HTMLElement).closest('.h')) return;
     held.current = false;
     const x0 = e.clientX, y0 = e.clientY;
-    const cancel = () => { clearTimeout(hold.current); window.removeEventListener('pointermove', far); window.removeEventListener('pointerdown', cancel, true); for (const n of ENDS) window.removeEventListener(n, cancel); };
+    const cancel = () => { hold.current(); window.removeEventListener('pointermove', far); window.removeEventListener('pointerdown', cancel, true); for (const n of ENDS) window.removeEventListener(n, cancel); };
     const far = (m: PointerEvent) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 7) { if (e.pointerType === 'mouse' && !held.current) { cancel(); begin(m); } else cancel(); } };
     const begin = (m: PointerEvent) => {
       held.current = true;
@@ -232,7 +233,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
       if (main) liftClip(m); else moveItem(m, ids);
     };
     window.addEventListener('pointermove', far); window.addEventListener('pointerdown', cancel, true); for (const n of ENDS) window.addEventListener(n, cancel);
-    hold.current = window.setTimeout(() => { cancel(); begin(e); }, 280);
+    hold.current = stays(280, () => { cancel(); begin(e); });
   };
   const moveItem = (e: PointerEvent, all: Id[]) => {
     const base = project.peek()!, ids = all.filter((id) => !find(base, id)?.item.lock), mine = new Set(ids), to = targets(base, mine), row = h + GAP;

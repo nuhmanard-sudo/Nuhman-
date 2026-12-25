@@ -6,7 +6,7 @@ import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { t } from './i18n';
 import { complete, loadWords, words } from './malayalam';
-import { Strip } from './widgets';
+import { stays, Strip } from './widgets';
 
 const VOWELS: [string, string][] = [['അ', ''], ['ആ', 'ാ'], ['ഇ', 'ി'], ['ഈ', 'ീ'], ['ഉ', 'ു'], ['ഊ', 'ൂ'], ['എ', 'െ'], ['ഏ', 'േ'], ['ഐ', 'ൈ'], ['ഒ', 'ൊ'], ['ഓ', 'ോ']];
 const VOWELS2: [string, string][] = [['ഔ', 'ൗ'], ['ഋ', 'ൃ']];
@@ -20,16 +20,16 @@ const SIGN = /[\u0D3E-\u0D44\u0D46-\u0D48\u0D4A-\u0D4C\u0D57]$/;
 
 /** `type` replaces the last `cut` characters before the caret with `s`, `word` does so with a whole word and a space, `back` deletes the last one. */
 export function MalayalamKeys({ before, type, word: take, back, enter }: { before: string; type(s: string, cut?: number): void; word(s: string, cut: number): void; back(): void; enter(): void }) {
-  const page = useSignal<'main' | 'more' | 'num'>('main'), rep = useRef(0);
-  useEffect(() => { void loadWords(); return () => clearTimeout(rep.current); }, []);
+  const page = useSignal<'main' | 'more' | 'num'>('main'), rep = useRef(() => {});
+  useEffect(() => { void loadWords(); return () => rep.current(); }, []);
   void words.value;
   const last = before.slice(-1), after = isConsonant(last), sign = SIGN.test(before);
   const word = /[\u0D00-\u0D7F\u200C\u200D]+$/.exec(before)?.[0] ?? '';
   const hit = (f: () => void) => (e: PointerEvent) => { e.preventDefault(); haptic(5); f(); };
   const letter = (s: string) => { type(s); if (page.peek() === 'more') page.value = 'main'; };
   const vowel = ([v, s]: [string, string]) => { if (s && after) type(s); else if (s && sign) type(s, 1); else type(v); if (page.peek() === 'more') page.value = 'main'; };
-  const hold = (e: PointerEvent) => { e.preventDefault(); haptic(5); back(); clearTimeout(rep.current); const again = () => { back(); rep.current = window.setTimeout(again, 55); }; rep.current = window.setTimeout(again, 380); };
-  const free = () => clearTimeout(rep.current);
+  const hold = (e: PointerEvent) => { e.preventDefault(); haptic(5); back(); rep.current(); const again = () => { back(); const w = setTimeout(again, 55); rep.current = () => clearTimeout(w); }; rep.current = stays(380, again); };
+  const free = () => rep.current();
   const key = (s: string, cls = '') => <button type="button" key={s} class={`k ${cls}`} onPointerDown={hit(() => letter(s))}>{s}</button>;
   const v = (x: [string, string]) => <button type="button" key={x[0]} class="k v" onPointerDown={hit(() => vowel(x))}>{x[1] && (after || sign) ? '◌' + x[1] : x[0]}</button>;
   const joins = after ? (JOIN[last] ?? '').split(' ').filter(Boolean) : [], list = complete(word, 6), rows = page.value === 'num' ? NUM : page.value === 'more' ? MORE : MAIN;

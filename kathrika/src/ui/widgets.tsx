@@ -112,11 +112,21 @@ export function Toggle({ label, on, onSet, hint }: { label: string; on: boolean;
   return <label class="tg"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={(e) => { haptic(6); onSet(e.currentTarget.checked); }} /><i /></label>;
 }
 
+/**
+ * Runs `f` once a finger has stayed that long. The answer calls it off, which lifting the finger must do. The clock alone would take a tap for a long press at times:
+ * while the app around the page is busy, with an ad that opens for example, the page hears late that the finger has gone. No picture is drawn meanwhile either, so
+ * two of those have to come first.
+ */
+export function stays(ms: number, f: () => void): () => void {
+  let frame = 0;
+  const clock = window.setTimeout(() => { frame = requestAnimationFrame(() => { frame = requestAnimationFrame(f); }); }, ms);
+  return () => { clearTimeout(clock); cancelAnimationFrame(frame); };
+}
 const HOLD = 480;
 /** Press and hold, also where the browser has no such event of its own. The tap that ends it does nothing, neither here nor to what has opened under the finger. */
 export function useHold(hold: (() => void) | undefined, tap: () => void) {
-  const timer = useRef(0), held = useRef(false), from = useRef({ x: 0, y: 0, t: Infinity });
-  const end = () => { clearTimeout(timer.current); from.current.t = Infinity; }, fire = () => {
+  const off = useRef(() => {}), held = useRef(false), from = useRef({ x: 0, y: 0, t: Infinity });
+  const end = () => { off.current(); from.current.t = Infinity; }, fire = () => {
     end(); if (held.current) return;
     // for a phone that takes longer to call it a long press, the finger is still a tap when it is lifted: on "Delete", if that is where it was. A key and a screen reader tap without a finger
     const last = (e: MouseEvent) => { done(); if (e.detail) { e.stopPropagation(); e.preventDefault(); } }, done = () => { removeEventListener('click', last, true); removeEventListener('pointerdown', done, true); };
@@ -129,7 +139,7 @@ export function useHold(hold: (() => void) | undefined, tap: () => void) {
   return {
     onClick,
     onKeyDown: (e: KeyboardEvent) => { if (!e.repeat) held.current = false; }, // the menu key asks for it as often as it is pressed
-    onPointerDown: (e: PointerEvent) => { end(); held.current = false; if (e.button === 0) { from.current = { x: e.clientX, y: e.clientY, t: e.timeStamp }; timer.current = window.setTimeout(fire, HOLD); } },
+    onPointerDown: (e: PointerEvent) => { end(); held.current = false; if (e.button === 0) { from.current = { x: e.clientX, y: e.clientY, t: e.timeStamp }; off.current = stays(HOLD, fire); } },
     onPointerMove: (e: PointerEvent) => { if (Math.hypot(e.clientX - from.current.x, e.clientY - from.current.y) > 9) end(); },
     // a phone that was busy hears of the finger late, but knows when it came
     onPointerUp: (e: PointerEvent) => { if (e.timeStamp - from.current.t >= HOLD) fire(); else end(); },
