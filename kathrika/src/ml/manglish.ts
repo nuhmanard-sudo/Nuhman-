@@ -10,7 +10,7 @@
  * https://github.com/google-research-datasets/dakshina): how native speakers typed 10,000 sentences in English letters.
  */
 
-import { known } from './endings';
+import { known, TWICE } from './endings';
 import { LOANS, spelt } from './loans';
 
 const V = '\u0D4D';
@@ -319,6 +319,10 @@ interface State extends Look {
   open: string;
   /** a closed syllable that may not be followed by a vowel (chillu, anusvara) */
   shut: boolean;
+  /** Whether it begins with an English word of the table, typed as that is spelt … */
+  lent: boolean;
+  /** … and was taken from there ('#') or read by its sound (''). Both go on side by side, as the one that looks worse now may be the known word in the end. */
+  way: string;
 }
 
 const LM_WEIGHT = 0.62;
@@ -326,7 +330,7 @@ const BEAM = 40;
 /** A word that is one vowel: what it is typed for by people who write Malayalam in English letters, the most frequent first. */
 const ALONE = new Map([['a', 'ആ എ അ'], ['e', 'ഈ എ ഇ ഏ'], ['i', 'ഐ ഈ ഇ'], ['o', 'ഓ ഒ'], ['u', 'യു ഉ ഊ']]);
 /** An English word of the table with a Malayalam ending: what it costs, and how much the letter guesser has to say about it. */
-const LOAN_ODD = 0.3, LOAN_COST = 6;
+const LOAN_ODD = 0.3, LOAN_COST = 5;
 const look = (model: MalayalamModel, l: Look, code: number): Look => ({ past: after(l.past, code), odd: l.odd + LM_WEIGHT * model.cost(l.past, code) });
 
 /** Phones capitalise the first letter; full capitals are never meant phonetically. */
@@ -337,11 +341,22 @@ function tidy(word: string): string {
 }
 
 const NO_VOWEL = /^[^aeiouy]+$/;
-/** What an English word goes on with when it has a Malayalam ending: schoolil, indiayude, busukal, videokk. */
-const ENDING = /^(?:[aeiou]|y[aeiou]|kal|kk|kar)/;
+/** What an English word goes on with when it has a Malayalam ending: schoolil, indiayude, busukal, videokk, cameraykk. */
+const ENDING = /^(?:[aeiou]|y[aeiou]|kal|y?kk|kar)/;
+/** An ending counts where it was typed to its end: there is no ല്ല in "mizhikalal" and no ണ് in "kozhikkodan". But who writes ന് and എന്ന് with their n alone (rahulin) or ആണ് where no ൻ can stand, behind ൻ, ൾ, ം, ു and what has been (achanan, pirannalan, kazhinjathan), means that. */
+const CUT = /(?:(?:[നളമ]|ുവ|(.)്\1ത)ാണ|(?:ി|ന്)ന)്$/;
+/** A word that the list does not have is less common than those that it has (4 and more). */
+const LESS = 3.9;
 const LONGEST = Math.max(...[...LOANS.keys()].map((w) => w.length));
 /** The consonant that comes back when a word goes on that has ended without a vowel: ഫോൺ, ഫോണിൽ; കാർ, കാറിൽ; ഫിലിം, ഫിലിമിൽ. Our own towns and family names have ര there: മൈസൂർ, മൈസൂരിൽ; നായർ, നായരുടെ. */
 const WAKES: Record<string, string> = { 'ൻ': 'ന', 'ൺ': 'ണ', 'ർ': 'റ', 'ൽ': 'ല', 'ൾ': 'ള', 'ം': 'മ' }, OURS = /(?:[പലണതസ]ൂ|നായ|മ്പ്യാ)ർ$/;
+/** An English word as it stands before an ending, and its last consonant if that is still open for a vowel. */
+const waken = (word: string): [out: string, open: string] => {
+  const end = word[word.length - 1], open = end === V ? word[word.length - 2] : OURS.test(word) ? 'ര' : WAKES[end] ?? '';
+  return open ? [word.slice(0, end === V ? -2 : -1) + (TWICE.test(word) ? open + V : '') + open, open] : [word, ''];
+};
+/** The words of the table as known ones: with an ending they are what somebody means who has spelt them so (ideayanu, beachile). That email and bottle are things and no places is shown by a second form. */
+const TABLE = new Map([...LOANS.values()].flatMap((w) => [[w, 9], [w.replace(/ിൽ$/, 'ിലിന്റെ'), 9]]));
 
 export function suggest(word: string, model: MalayalamModel, limit = 5): string[] {
   const src = tidy(word).replace(/[^A-Za-z]/g, '');
@@ -355,22 +370,27 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
     let now: Look = s, { back } = s;
     for (let i = 0; i < add.length; i++) { back = now; now = look(model, now, add.charCodeAt(i) & 0x7f); }
     const out = s.out + add, c = s.cost + cost, { past, odd } = now;
-    const key = out + (open ? '+' : '');
-    const old = beams[pos].get(key);
-    if (!old || old.cost + old.odd > c + odd) beams[pos].set(key, { out, past, odd, cost: c, back, open, shut });
+    const at = beams[pos], as = out + (open ? '+' : ''), key = s.way + as, old = at.get(key), lent = s.lent || !!old?.lent || at.has(`#${as}`);
+    if (!old || old.cost + old.odd > c + odd) at.set(key, { out, past, odd, cost: c, back, open, shut, lent, way: s.way });
+    else old.lent = lent;
   };
 
   const none: Look = { past: 0, odd: 0 };
-  beams[0].set('', { ...none, out: '', cost: 0, back: none, open: '', shut: false });
+  beams[0].set('', { ...none, out: '', cost: 0, back: none, open: '', shut: false, lent: false, way: '' });
   const done = new Map<string, number>();
+  /** ln of how common a reading is: a word of the list, one that is made of these, or an English one with an ending. */
+  const common = (out: string, whole: boolean, lent: boolean): number => {
+    const own = model.words.get(out), made = own === undefined && (whole || CUT.test(out)) ? known(model.words, out) : undefined, table = whole && lent ? known(TABLE, out) : undefined;
+    return Math.max(own ?? -Infinity, Math.min(made ?? -Infinity, LESS), table ?? -Infinity);
+  };
   // an English word that goes on with a Malayalam ending is one of the beginnings
   for (let len = Math.min(LONGEST, n - 1); len > 2; len--) {
     const word = LOANS.get(src.slice(0, len).toLowerCase());
     if (!word || !ENDING.test(src.slice(len))) continue;
-    const k = word.length - 1, open = word[k] === V ? word[k - 1] : OURS.test(word) ? 'ര' : WAKES[word[k]] ?? '', out = open ? word.slice(0, word[k] === V ? k - 1 : k) + open : word;
+    const [out, open] = waken(word);
     let now = none, back = none;
     for (const c of out) { back = now; now = look(model, now, c.charCodeAt(0) & 0x7f); }
-    beams[len].set(out + (open ? '+' : ''), { out, past: now.past, odd: now.odd * LOAN_ODD, cost: LOAN_COST, back: { past: back.past, odd: back.odd * LOAN_ODD }, open: open && out[out.length - 2] === V ? open + '*' : open, shut: false });
+    beams[len].set(`#${out}${open ? '+' : ''}`, { out, past: now.past, odd: now.odd * LOAN_ODD, cost: LOAN_COST, back: { past: back.past, odd: back.odd * LOAN_ODD }, open: open && out[out.length - 2] === V ? open + '*' : open, shut: false, lent: true, way: '#' });
   }
 
   for (let i = 0; i <= n; i++) {
@@ -378,9 +398,9 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
     for (const s of states) {
       if (i === n) {
         const end = (out: string, extra: number, l: Look) => {
-          const { odd } = look(model, l, END), f = known(model.words, out), old = done.get(out);
+          const { odd } = look(model, l, END), f = common(out, extra < 1, s.lent), old = done.get(out);
           // a word that is known need not look like one: there it counts how common it is
-          const c = s.cost + extra + (f === undefined ? odd : Math.min(odd, 6 - f * 0.8 + odd * 0.3));
+          const c = s.cost + extra + Math.min(odd, 6 - f * 0.8 + odd * 0.3);
           if (old === undefined || old > c) done.set(out, c);
         };
         /** The last consonant as a letter of its own that closes the word. */

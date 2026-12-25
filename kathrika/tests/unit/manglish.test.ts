@@ -90,16 +90,29 @@ describe('Manglish typing', () => {
     // family, feasts and food, with what the list does not have of them
     reads('molum മോളും|monum മോനും|monte മോന്റെ|monu മോനു|molkku മോൾക്ക്|aniyanum അനിയനും|ettante ഏട്ടന്റെ|ettanaanu ഏട്ടനാണ്|nattukarkkum നാട്ടുകാർക്കും|pirannalaanu പിറന്നാളാണ്|sammanathinte സമ്മാനത്തിന്റെ|sandhyayude സന്ധ്യയുടെ|thiruvathirayude തിരുവാതിരയുടെ|kaliyundu കളിയുണ്ട്|ruchiyano രുചിയാണോ|mazhakkala മഴക്കാല|labhamano ലാഭമാണോ');
     // a verb by one of its forms
-    reads('marikkatha മരിക്കാത്ത|snehikkatha സ്നേഹിക്കാത്ത|kazhikkatha കഴിക്കാത്ത|nilkkatha നിൽക്കാത്ത|kittiyappol കിട്ടിയപ്പോൾ|paranjalum പറഞ്ഞാലും');
+    reads('marikkatha മരിക്കാത്ത|snehikkatha സ്നേഹിക്കാത്ത|kazhikkatha കഴിക്കാത്ത|nilkkatha നിൽക്കാത്ത|kittiyappol കിട്ടിയപ്പോൾ|paranjalum പറഞ്ഞാലും|cheythavarum ചെയ്തവരും|vannayal വന്നയാൾ|marichennu മരിച്ചെന്ന്|undayennu ഉണ്ടായെന്ന്|kananayilla കാണാനായില്ല|vannayirunnu വന്നായിരുന്നു|urangukayanu ഉറങ്ങുകയാണ്');
     // people and places go on with ര, things with റ
-    reads('bheekararude ഭീകരരുടെ|nattukaraanu നാട്ടുകാരാണ്|nairude നായരുടെ|mysoreil മൈസൂരിൽ|payarum പയറും|serverile സെർവറിലെ|manikkoorum മണിക്കൂറും');
+    reads('bheekararude ഭീകരരുടെ|nattukaraanu നാട്ടുകാരാണ്|nairude നായരുടെ|mysoreil മൈസൂരിൽ|payarum പയറും|serverile സെർവറിലെ|manikkoorum മണിക്കൂറും|nadimarude നടിമാരുടെ');
+    // what somebody has, but not what has been done; and what is doubled before an ending
+    reads('Dhoniyude ധോണിയുടെ|Maryude മേരിയുടെ|ajithinte അജിത്തിന്റെ|sharathinte ശരത്തിന്റെ|rohithinte രോഹിതിന്റെ|suniline സുനിലിനെ|manil മണ്ണിൽ|mooninu മൂന്നിന്|nalukal നാളുകൾ');
+    // by whom, and when: ാൽ
+    reads('mizhikalal മിഴികളാൽ|snehathal സ്നേഹത്താൽ|daivakripayal ദൈവകൃപയാൽ|rathriyayal രാത്രിയായാൽ');
+    // an ending counts where it was typed to its end, but for ആണ് behind what has no ൻ, and for ന് and എന്ന്
+    reads('kozhikkodan കോഴിക്കോടൻ|pradeepan പ്രദീപൻ|premalu പ്രേമലു|achanan അച്ഛനാണ്|pirannalan പിറന്നാളാണ്|kazhinjathan കഴിഞ്ഞതാണ്|rahulin രാഹുലിന്');
     // half letters as they are spoken, and no ending on what takes none: വീട്ടിൽ, എന്ന
     reads('molu മോള്|avalu അവള്|vannathaa വന്നതാ|kattilinte കട്ടിലിന്റെ|enaye ഇണയെ');
     const none = 'മോളും മോനും നാട്ടുകാർക്കും പിറന്നാളാണ് മരിക്കാത്ത പയറും മോള്'.split(' ');
-    expect([none.filter((w) => model.words.has(w)), ['പയരും', 'നാട്ടുകാറും', 'വീട്ടിലിന്റെ', 'എന്നയെ', 'സാമ്പാറൂ'].filter((w) => known(model.words, w) !== undefined)]).toEqual([[], []]);
+    expect([none.filter((w) => model.words.has(w)), ['പയരും', 'നാട്ടുകാറും', 'വീട്ടിലിന്റെ', 'എന്നയെ', 'സാമ്പാറൂ', 'മാറിയുടെ', 'അജിതിന്റെ', 'മൺിൽ', 'മണിൽ', 'വന്നായാൽ'].filter((w) => known(model.words, w) !== undefined)]).toEqual([[], []]);
     // it is rarer than the word alone, and with a rare ending rarer still
     const [alone, usual, rare] = ['പിറന്നാൾ', 'പിറന്നാളാണ്', 'പിറന്നാളാക്കി'].map((w) => known(model.words, w)!);
     expect([usual < alone, rare < usual]).toEqual([true, true]);
+  });
+  test('an English word of the table keeps its spelling before an ending', () => {
+    reads('ideayanu ഐഡിയയാണ്|beachile ബീച്ചിലെ|emailile ഇമെയിലിലെ|hostelanu ഹോസ്റ്റലാണ്|cameraykku ക്യാമറയ്ക്ക്|santa സാന്താ');
+    // a short one doubles its last letter, as our own do, and so does one in ിക്
+    reads('billil ബില്ലിൽ|gyminte ജിമ്മിന്റെ|runinu റണ്ണിന്|sikkimil സിക്കിമിൽ|trafficil ട്രാഫിക്കിൽ|musicinte മ്യൂസിക്കിന്റെ|clinicile ക്ലിനിക്കിലെ');
+    // and it does not take the place of a word of ours that is typed alike
+    reads('khanum ഖാനും|appu അപ്പു|manu മനു|sonu സോനു');
   });
   test('any word can be typed, also one that has a meaning for the program', () => {
     for (const w of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'proto']) expect(suggest(w, model, 5)[0], w).toMatch(/^[\u0D00-\u0D7F]+$/);
