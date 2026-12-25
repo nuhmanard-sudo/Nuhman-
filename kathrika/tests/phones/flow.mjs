@@ -24,6 +24,34 @@ const sent = () => {
   const p = { v: 1, id: 'p1', name: 'Sunset', created: 1, updated: 1, w: 1080, h: 1920, fps: 30, main: [clip(0, 'scene:sunset'), clip(1, 'scene:backwater')], layers: [], audio: [] };
   return zipSync({ 'kathrika.json': new TextEncoder().encode(JSON.stringify({ app: 'kathrika', v: 1, shared: true, projects: [], thumbs: {}, assets: [], fonts: [], templates: [{ id: 't-sunset', name: 'Sunset', by: 'Anu', p }] })) });
 };
+/** In the page: the next time the app asks for files it gets a photo of twelve colours, as if somebody had chosen it. */
+const HANDS_OVER = async () => {
+  const c = Object.assign(document.createElement('canvas'), { width: 1200, height: 1600 }), x = c.getContext('2d'), P = HTMLInputElement.prototype, click = P.click;
+  for (let i = 0; i < 12; i++) { x.fillStyle = `hsl(${i * 30} 80% 50%)`; x.fillRect((i % 3) * 400, Math.floor(i / 3) * 400, 400, 400); }
+  const photo = new File([await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9))], 'colours.jpg', { type: 'image/jpeg' });
+  P.click = function () { if (this.type !== 'file') return click.call(this); P.click = click; const d = new DataTransfer(); d.items.add(photo); this.files = d.files; this.dispatchEvent(new Event('change', { bubbles: true })); };
+};
+/** In the page: where the picture and the clip in the timeline lie on the screen. Of several clips it is the one of which most can be seen. */
+const LIES = () => {
+  const at = (q) => [...document.querySelectorAll(q)].map((e) => { const r = e.getBoundingClientRect(), x = Math.max(0, r.x), y = Math.max(0, r.y); return [x, y, Math.min(innerWidth, r.right) - x, Math.min(innerHeight, r.bottom) - y]; }).sort((a, b) => b[2] - a[2])[0];
+  return { width: innerWidth, parts: [at('.pv-c'), at('.ed .it.m')] };
+};
+/** In the page: one of each kind of thing that a page can keep a picture in, all of one colour, and who is told when it is gone. Only for the report. */
+const KEEPS = async () => {
+  const make = () => Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), paint = (c) => { const x = c.getContext('2d'); x.fillStyle = '#e08030'; x.fillRect(0, 0, 64, 64); return c; }, told = [], t0 = performance.now();
+  const alone = paint(make()), shown = paint(make()), chip = make(), gl = chip.getContext('webgl2', { preserveDrawingBuffer: true });
+  for (const c of [shown, chip]) { c.style.cssText = 'position:fixed;left:-90px;top:0'; document.body.append(c); }
+  gl.clearColor(0.88, 0.5, 0.19, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  const heed = (e) => told.push(`${e.type} ${e.target === shown || e.target === chip ? 'here' : `${e.target.width}x${e.target.height}`} ${Math.round(performance.now() - t0)} ms`), kinds = ['contextlost', 'contextrestored', 'webglcontextlost', 'webglcontextrestored'];
+  for (const k of kinds) addEventListener(k, heed, true);
+  window.keeps = { alone, shown, photo: await createImageBitmap(await new Promise((r) => alone.toBlob(r))), chip, gl, told, end: () => { for (const k of kinds) removeEventListener(k, heed, true); shown.remove(); chip.remove(); } };
+};
+const KEPT_THEN = () => {
+  const { alone, shown, photo, chip, gl, told, end } = window.keeps, x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  const see = (src) => { try { x.clearRect(0, 0, 1, 1); x.drawImage(src, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].join() === '0,0,0,0' ? 'empty' : 'still there'; } catch (e) { return String(e); } };
+  const l = { 'a decoded photo': see(photo), 'a canvas of its own': see(alone), 'a canvas on the page': see(shown), 'a canvas with a chip': gl.isContextLost() ? 'without its chip' : see(chip), told };
+  end(); delete window.keeps; return l;
+};
 /** In the page: what this phone can do. */
 const FACTS = async () => {
   const g = document.createElement('canvas').getContext('webgl2'), d = g?.getExtension('WEBGL_debug_renderer_info');
@@ -830,6 +858,32 @@ export async function use(u) {
       await u.run(() => { try { localStorage.removeItem('kathrika.trial.pace'); localStorage.removeItem('kathrika.trial.side'); } catch { /* nothing was set then */ } }).catch(() => {});
     }
   });
+
+  // An iPhone ends the process that draws and plays for the page when it needs the memory, mostly while the app is behind another one. What was painted or decoded is gone then, and
+  // hardly anybody is told. Here it is ended on purpose, once with the video of this test and once with a photo, and the screen has to be the same again without a finger on it
+  if (u.crash) {
+    /** How far two pictures of the same parts of the screen are apart, from 0 to 255 for each part. */
+    const apart = (a, b) => a.map((l, k) => Math.round((l.flat().reduce((s, v, i) => s + Math.abs(v - b[k].flat()[i]), 0) / l.length / 3) * 10) / 10), alike = (l) => l.length > 0 && l.every((v) => v <= 4);
+    const dark = async (what) => {
+      await sleep(4000);
+      const { parts, width } = await u.run(LIES), look = () => u.colours(parts, width);
+      let was = await look(), still = false; // the clip's pictures come one after the other, and a busy phone needs a while for them
+      for (const t0 = Date.now(); was && !still && Date.now() - t0 < 180000;) { await sleep(4000); const now = await look(); if (!now) continue; still = apart(now, was).every((v) => v < 0.5); was = now; }
+      if (!was) return void console.log('     (no picture of the screen came, so this was not tried)');
+      await u.run(KEEPS);
+      if (!await u.crash()) return void console.log('     (the phone has no such process, so this was not tried)');
+      const t0 = Date.now();
+      let far = [];
+      do { await sleep(4000); const now = await look(); if (now) far = apart(now, was); } while (!alike(far) && Date.now() - t0 < 180000);
+      await u.shot('drawn-anew'); console.log('     what the phone itself has left of what a page had painted:', JSON.stringify(await u.run(KEPT_THEN)));
+      check(alike(far), `${what} and its place in the timeline look as before when the phone has ended the process that draws`, `${far.join(' and ')} apart after ${Math.round((Date.now() - t0) / 1000)} s`);
+    };
+    await part('the process that draws is ended by the phone', editor, () => dark('the video'));
+    await part('and once more, with a photo', home, async () => {
+      await u.run(HANDS_OVER); await u.tap('.hero'); check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a photo opens in the editor');
+      await dark('a photo');
+    });
+  }
 
   // The accurate model for Malayalam is four times as large as the small one: 201 MB to fetch, and most of a gigabyte of memory while it listens. A phone
   // with too little of that ends the page without a word, and the app offers this model first only to phones with 6 GB. It is the last step, and the

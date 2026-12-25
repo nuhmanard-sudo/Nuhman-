@@ -170,6 +170,24 @@ const u = {
     await sleep(2000);
     return false;
   },
+  /**
+   * Ends the process that draws for the page, as an iPhone does when it needs the memory. The programs on a simulated phone are ordinary ones on this Mac.
+   * True when there was one.
+   */
+  crash() { try { execFileSync('pkill', ['-9', '-f', 'com.apple.WebKit.GPU']); return true; } catch { return false; } },
+  /** The colours on the screen in these parts of the page, 12 by 12 in each. Null when no picture of the screen comes, as at times on a busy Mac. */
+  colours(parts, width) {
+    const png = join(out, 'seen.png'), bmp = join(out, 'seen.bmp');
+    try { execFileSync('xcrun', ['simctl', 'io', phone.udid, 'screenshot', png], { timeout: 90000, killSignal: 'SIGKILL', stdio: 'pipe' }); execFileSync('sips', ['-s', 'format', 'bmp', png, '--out', bmp], { timeout: 60000, stdio: 'pipe' }); } catch (e) { log('no picture of the screen to compare:', String(e.message).split('\n')[0].slice(0, 200)); return null; }
+    const b = readFileSync(bmp), at = b.readUInt32LE(10), w = b.readInt32LE(18), h = b.readInt32LE(22), n = b.readUInt16LE(28) / 8, row = Math.ceil((w * n) / 4) * 4, k = w / width;
+    /** Blue, green, red. The lowest row stands first in such a file, unless its height is negative. */
+    const dot = (x, y) => { const i = at + (h > 0 ? h - 1 - y : y) * row + x * n; return [b[i + 2], b[i + 1], b[i]]; };
+    return parts.map(([x, y, pw, ph]) => Array.from({ length: 144 }, (_, i) => {
+      const s = [0, 0, 0], [x0, y0, x1, y1] = [x + (pw * (i % 12)) / 12, y + (ph * Math.floor(i / 12)) / 12, x + (pw * ((i % 12) + 1)) / 12, y + (ph * (Math.floor(i / 12) + 1)) / 12].map((v) => v * k);
+      for (let q = 0; q < 16; q++) { const c = dot(Math.min(w - 1, Math.floor(x0 + ((x1 - x0) * ((q % 4) + 0.5)) / 4)), Math.min(Math.abs(h) - 1, Math.floor(y0 + ((y1 - y0) * (Math.floor(q / 4) + 0.5)) / 4))); for (let j = 0; j < 3; j++) s[j] += c[j] / 16; }
+      return s.map(Math.round);
+    }));
+  },
   /** Its picker has to wait until the end: the first time it can take minutes to open. Until then the clip comes in as from another app. */
   late: true,
   /** Some seconds in another app. */
@@ -257,7 +275,8 @@ try {
 // the last of what went wrong. A page that cannot be asked any more may have had more of it, so that is no clean end either
 await run(() => 0).catch((e) => errors.push(`the page could not be asked at the end: ${e.message.slice(0, 200)}`));
 check(!errors.length, 'the page reported no errors', errors.slice(0, 6).join(' || ').slice(0, 1500));
-// The page runs in processes of its own beside the app's, and when one of those ends badly the app lives on and loads the page anew. The Mac names each report after its process
+// The page runs in processes of its own beside the app's, and when one of those ends badly the app lives on and loads the page anew. The Mac names each report after its process.
+// The one that draws and plays may end without the app having done anything: Apple's own part for sound ends it when the sound service of a busy Mac does not answer in time. The app has to get over that, and the part above that ends the process on purpose looks at it
 const reports = join(homedir(), 'Library/Logs/DiagnosticReports'), ended = existsSync(reports) ? readdirSync(reports).filter((f) => f.endsWith('.ips') && statSync(join(reports, f)).mtimeMs > began) : [], crash = ended.filter((f) => /^(App-|com\.apple\.WebKit\.)/.test(f));
 if (ended.length) log('programs on this Mac that ended badly meanwhile:', ended.join(', ').slice(0, 1500));
 /** Why a program ended, by the Mac's own report: a line about the report, then the report itself. Its beginning only says which program it was, and where it was started from. */
@@ -268,7 +287,9 @@ const why = (f) => {
     return `${f}, at ${x.captureTime}: ${JSON.stringify(x.exception)} ${JSON.stringify(x.termination)} ${JSON.stringify(x.asi ?? '')}, in ${at.slice(0, 14).map((a) => `${x.usedImages?.[a.imageIndex]?.name ?? ''} ${a.symbol ?? a.imageOffset}`).join(' < ')}`.slice(0, 2500);
   } catch { return `${f}: ${s.slice(0, 1500)}`; }
 };
-check(!crash.length && !anew, 'the app never crashed', [anew && `its page was loaded anew ${anew} time(s) without the app having been closed`, ...crash.slice(0, 4).map(why)].filter(Boolean).join('; '));
+const told = crash.map(why), silent = told.filter((w) => /^com\.apple\.WebKit\.GPU/.test(w) && /_ReportRPCTimeout/.test(w)), real = told.filter((w) => !silent.includes(w));
+if (silent.length) log("the simulated phone's sound service gave no answer, and Apple's own code ended the process that draws and plays:", silent.join('; ').slice(0, 1500));
+check(!real.length && !anew, 'the app never crashed', [anew && `its page was loaded anew ${anew} time(s) without the app having been closed`, ...real.slice(0, 4)].filter(Boolean).join('; '));
 await ask('DELETE', '').catch(() => {});
 console.log(failures() ? `${failures()} step(s) went wrong` : 'All good on the iPhone');
 process.exit(failures() ? 1 : 0);
