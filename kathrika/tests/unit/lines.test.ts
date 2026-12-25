@@ -33,8 +33,10 @@ class Panel {
   drop(...k: number[]) { return this.edit(this.list.filter((_, n) => !k.includes(n))); }
   add(k: number, text: string) { return this.edit(this.list.toSpliced(k, 0, cap(text))); }
   /** Cut in two after so many words. */
-  split(k: number, n = 1) { const w = this.list[k].text.split(' '); return this.edit(this.list.toSpliced(k, 1, { ...this.list[k], text: w.slice(0, n).join(' ') }, cap(w.slice(n).join(' ')))); }
-  join(k: number) { return this.edit(this.list.toSpliced(k, 2, { ...this.list[k], text: `${this.list[k].text} ${this.list[k + 1].text}` })); }
+  split(k: number, n = 1) { const w = this.list[k].text.split(/\s+/); return this.edit(this.list.toSpliced(k, 1, { ...this.list[k], has: undefined, text: w.slice(0, n).join(' ') }, cap(w.slice(n).join(' ')))); }
+  join(k: number) { const [a, b] = this.list.slice(k); return this.edit(this.list.toSpliced(k, 2, { ...a, has: [...(a.has ?? []), b.id, ...(b.has ?? [])], text: `${a.text} ${b.text}` })); }
+  /** A line break after so many words. */
+  enter(k: number, n: number) { const w = this.list[k].text.split(/\s+/); return this.mend(k, `${w.slice(0, n).join(' ')}\n${w.slice(n).join(' ')}`); }
 }
 const SONG = ['Kaattu by Anu', 'mazha peyyum neram', 'puzhayil oru thoni', 'ninte paattu kettu', 'raavil ninavu poothu', 'maanathoru thaaram', 'ente nenjil nee', 'words by Ravi'];
 const lines = (p: Panel) => linesOf(p.is.text), said = (l: readonly TextItem[]) => l.map((c) => c.text), all = (more: Record<number, string> = {}) => SONG.map((l, k) => more[k] ?? l);
@@ -88,8 +90,21 @@ describe('what was written comes back', () => {
     expect(lines(p.pencil())).toEqual(song); expect(lines(p.back().open().clear())).toEqual(song);
     p.tap().join(1).join(2).drop(2, 3, 4); expect(said(p.list)).toEqual(['oru nalla naal', 'la la la ente veedu']);
     expect(lines(p.pencil())).toEqual(['oru nalla naal', 'la la la ente veedu', ...song.slice(3)]);
-    // rather once too often than lost, when a line had other words before it was joined
-    p.type('ente veedu', 'ninte la la', 'la la', ...song.slice(4)).tap().mend(1, 'ninte oru la la').join(0).drop(1, 2, 3, 4); expect(lines(p.pencil())).toEqual(['ente veedu ninte oru la la', 'ninte la la', 'la la', ...song.slice(4)]);
+    // also when a line had other words before it was joined. But where it was written behind the other one by hand it is rather there once too often than lost
+    const other = () => p.type('ente veedu', 'ninte la la', 'la la', ...song.slice(4)).tap().mend(1, 'ninte oru la la');
+    expect(lines(other().join(0).drop(1, 2, 3, 4).pencil())).toEqual(['ente veedu ninte oru la la', 'la la', ...song.slice(4)]);
+    expect(lines(other().mend(0, 'ente veedu ninte oru la la').drop(1, 2, 3, 4, 5).pencil())).toEqual(['ente veedu ninte oru la la', 'ninte la la', 'la la', ...song.slice(4)]);
+  });
+  it('once, with a line break between two that were joined, by the button or by hand', () => {
+    const p = new Panel().type(...SONG).tap(), q = new Panel(); for (const k of [0, 1, 2, 3]) p.join(k).enter(k, 3);
+    expect(lines(p.drop(3).pencil())).toEqual(SONG.slice(0, 6)); expect(lines(p.back().clear())).toEqual(SONG.slice(0, 6)); // the last two were deleted by hand
+    p.type(...SONG).tap(6).join(0).join(0).enter(0, 3).join(1).join(1).enter(1, 3); expect(said(p.list)).toEqual(['Kaattu by Anu\nmazha peyyum neram puzhayil oru thoni', 'ninte paattu kettu\nraavil ninavu poothu maanathoru thaaram']);
+    expect(lines(p.pencil())).toEqual([...said(p.list).join('\n').split('\n'), ...SONG.slice(6)]);
+    // a word was taken out of the first line before
+    p.type(...SONG.slice(0, 3)).tap().mend(0, 'Kaattu Anu').join(0).join(0); expect(lines(p.pencil())).toEqual(['Kaattu Anu mazha peyyum neram puzhayil oru thoni']);
+    // by hand, and then the end of the film goes with the two that are left
+    q.type(...SONG).tap(); for (const k of [0, 1, 2]) q.mend(k, `${SONG[2 * k]}\n${SONG[2 * k + 1]}`).drop(k + 1);
+    expect(lines(q.drop(3, 4).pencil())).toEqual(SONG);
   });
   it('however often it is asked for, with captions that were cut in two, and when the film was cut once more', () => {
     const p = new Panel().type(...SONG).tap().split(0).split(2).drop(5, 6, 7, 8, 9), now = ['Kaattu', 'by Anu', 'mazha', 'peyyum neram', ...SONG.slice(2)];
@@ -109,8 +124,8 @@ describe('what was written comes back', () => {
   it('but not a line that is deleted by hand after that: when Undo has brought the captions back, or others were made', () => {
     const cut = () => new Panel().type(...SONG).tap().drop(3, 4, 5, 6, 7), but = (k: number, l = SONG) => l.toSpliced(k, 1);
     let p = cut(); p.clear(); expect(said(p.undo().undo().list)).toEqual(SONG); expect(lines(p.drop(4).open())).toEqual(but(4)); expect(lines(p.clear())).toEqual(but(4));
-    // four lines were joined to one, and the two behind it cut off: what was joined never comes back, and is not waited for
-    p = new Panel().type(...SONG).tap().join(2).join(2).join(2).drop(3, 4); const now = [...SONG.slice(0, 2), SONG.slice(2, 6).join(' '), ...SONG.slice(6)];
+    // four lines were joined to one, and most of what is behind it cut off: what was joined never comes back, and is not waited for
+    p = new Panel().type(...SONG).tap().join(0).join(0).join(0).drop(2, 3, 4); const now = [SONG.slice(0, 4).join(' '), ...SONG.slice(4)];
     expect(lines(p.clear())).toEqual(now); expect(said(p.undo().undo().list)).toEqual(now); expect(lines(p.drop(1).open())).toEqual(but(1, now));
     p = cut().pencil(); p.type(...all({ 6: 'ente manassil nee' })).back().drop(1); expect(lines(p.open())).toEqual(but(1, all({ 6: 'ente manassil nee' })));
     p = cut().pencil().tap().drop(6); expect(lines(p.open())).toEqual(but(6));
@@ -174,8 +189,8 @@ it('whatever was done with the captions: with a part of the film gone, no word o
     const song = Array.from({ length: 6 + pick(8) }, (_, k) => (r() < 0.35 ? ['la la la', 'la la', 'ente ponne'][pick(3)] : `a${k} b${k} c${k}`)), p = new Panel().type(...song).tap(), count = (l: string[]) => { const m = new Map<string, number>(); for (const w of l.join(' ').split(' ')) m.set(w, (m.get(w) ?? 0) + 1); return m; };
     const look = () => { if (r() < 0.4) do1('close', () => p.open()); if (r() < 0.3) do1('pencil', () => p.pencil().back()); };
     // a stretch of the film is left, and with it at least one caption that began as a line, the first time fewer than half of these. Not a cut through a line: its beginning is all that it says then
-    const parts = new Set<string>(), cut = (first: boolean) => { const a = pick(p.list.length); let b = a + 1 + pick(p.list.length - a); while (parts.has(p.list[b]?.id)) b++; const l = p.list.slice(a, b), few = (by: string[]) => { const n = by.filter((id) => l.some((c) => c.id === id)).length; return n && (!first || n * 2 < by.length); }; if (l.length === p.list.length || !few(p.is.by!) || !few(writtenFor('p').by!)) return false; do1(`only ${a} to ${a + l.length - 1}`, () => p.edit(l)); look(); return true; };
-    for (let n = pick(5); n > 0; n--) { const k = pick(p.list.length), w = p.list[k].text.split(' ').length; if (r() < 0.6) { if (w > 1) { const at = 1 + pick(w - 1); do1(`split ${k} after ${at}`, () => p.split(k, at)); parts.add(p.list[k + 1].id); } } else if (p.list[k + 1]) do1(`join ${k}`, () => p.join(k)); look(); }
+    const parts = new Set<string>(), cut = (first: boolean) => { const a = pick(p.list.length); let b = a + 1 + pick(p.list.length - a); while (parts.has(p.list[b]?.id)) b++; const l = p.list.slice(a, b), few = (by: string[]) => { const n = by.filter((id) => l.some((c) => c.id === id)).length; return n && (!first || n * 2 < by.filter((id) => !p.list.some((c) => c.has?.includes(id))).length); }; if (l.length === p.list.length || !few(p.is.by!) || !few(writtenFor('p').by!)) return false; do1(`only ${a} to ${a + l.length - 1}`, () => p.edit(l)); look(); return true; };
+    for (let n = pick(5); n > 0; n--) { const k = pick(p.list.length), w = p.list[k].text.split(' ').length; if (r() < 0.6) { if (w > 1) { const at = 1 + pick(w - 1); do1(`split ${k} after ${at}`, () => p.split(k, at)); parts.add(p.list[k + 1].id); } } else if (p.list[k + 1]) { do1(`join ${k}`, () => p.join(k)); if (r() < 0.3) do1(`Enter in ${k}`, () => p.enter(k, w)); } look(); }
     if (!cut(true)) continue;
     const twice = r() < 0.6 && cut(false); if (twice && r() < 0.6) { do1('undo', () => p.undo()); look(); if (r() < 0.3) { do1('undo', () => p.undo()); look(); } }
     const now = count([...lines(p.open().pencil()), ...linesOf(p.is.aside ?? '')]); // aside, when all that is left was cut off a line: nobody knows then what it was

@@ -30,8 +30,8 @@ export function splitLine(p: Project, id: Id, at: number): { p: Project; right: 
   const s = split(p, id, i.start + clamp((i.dur * long(l)) / (long(l) + long(r)), least, i.dur - least));
   if (!s) return null;
   const n = wordsOf(i.text).length;
-  const q = patch<TextItem>(s.p, id, (x) => ({ ...x, text: l, marks: part(i.marks, 0, wordsOf(l).length), anim: i.anim }));
-  return { p: patch<TextItem>(q, s.right, (x) => ({ ...x, text: r, marks: part(i.marks, n - wordsOf(r).length, n), anim: i.anim })), right: s.right };
+  const q = patch<TextItem>(s.p, id, (x) => ({ ...x, text: l, has: undefined, marks: part(i.marks, 0, wordsOf(l).length), anim: i.anim }));
+  return { p: patch<TextItem>(q, s.right, (x) => ({ ...x, text: r, has: undefined, marks: part(i.marks, n - wordsOf(r).length, n), anim: i.anim })), right: s.right };
 }
 
 /** Makes one line of two. It lasts until the second one ends. */
@@ -39,7 +39,7 @@ export function joinLines(p: Project, a: Id, b: Id): Project {
   const x = find(p, a)?.item, y = find(p, b)?.item;
   if (x?.kind !== 'text' || y?.kind !== 'text') return p;
   const n = wordsOf(x.text).length, marks = [...(x.marks ?? []), ...(y.marks ?? []).map((m) => ({ ...m, a: m.a + n, b: m.b + n }))];
-  const q = patch<TextItem>(remove(p, [b]), a, (i) => ({ ...i, text: `${x.text.trim()} ${y.text.trim()}`.trim(), marks: marks.length ? marks : undefined, dur: Math.max(i.start + i.dur, y.start + y.dur) - i.start }));
+  const q = patch<TextItem>(remove(p, [b]), a, (i) => ({ ...i, has: [...(x.has ?? []), b, ...(y.has ?? [])], text: `${x.text.trim()} ${y.text.trim()}`.trim(), marks: marks.length ? marks : undefined, dur: Math.max(i.start + i.dur, y.start + y.dur) - i.start }));
   return move(q, a, x.start); // another text may stand where it is longer now
 }
 
@@ -55,7 +55,7 @@ export function lineAfter(p: Project, id: Id): { p: Project; id: Id } | null {
   if (i?.kind !== 'text') return null;
   const end = i.start + i.dur, till = captionsOf(p).find((c) => c.id !== id && c.start > i.start + 0.001)?.start ?? Math.max(duration(p), end), free = till - end, half = i.dur / 2;
   if (free < 0.5 && half < MIN_DUR) return null;
-  const [start, dur] = free < 0.5 ? [end - half, half] : [end, Math.min(free, 2.5)], line: TextItem = { ...structuredClone(i), id: uid('t'), text: '', marks: undefined, start, dur };
+  const [start, dur] = free < 0.5 ? [end - half, half] : [end, Math.min(free, 2.5)], line: TextItem = { ...structuredClone(i), id: uid('t'), text: '', has: undefined, marks: undefined, start, dur };
   return { p: addLayer(free < 0.5 ? patch<TextItem>(p, id, (x) => ({ ...x, dur: half })) : p, line), id: line.id };
 }
 

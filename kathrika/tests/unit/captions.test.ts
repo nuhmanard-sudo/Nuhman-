@@ -29,6 +29,8 @@ describe('caption lines', () => {
     const p0 = with3(), p = { ...p0, layers: p0.layers.map((l) => (l.id === 't1' ? ({ ...l, marks: [{ a: 1, b: 2, c: '#00ff00' }] } as TextItem) : l)) }, q = joinLines(p, 't0', 't1');
     expect(lines(q)).toEqual([['one two three four അഞ്ച് ആറ്', 1, 6], ['um', 8, 1]]);
     expect(captionsOf(q)[0].marks).toEqual([{ a: 5, b: 6, c: '#00ff00' }]);
+    // it knows which ones are in it. A new line after it does not, nor do the two that it is cut into: each has only a part
+    expect([captionsOf(q)[0].has, captionsOf(joinLines(q, 't0', 't2'))[0].has, captionsOf(joinLines(joinLines(p, 't1', 't2'), 't0', 't1'))[0].has, captionsOf(lineAfter(q, 't0')!.p)[1].has, ...captionsOf(splitLine(q, 't0', 7)!.p).map((l) => l.has)]).toEqual([['t1'], ['t1', 't2'], ['t1', 't2'], undefined, undefined, undefined, undefined]);
   });
   it('make room for a text that stands between them', () => {
     const p = addLayer(with3(), newText('between', 7.1, 0.5, { id: 'b' })), q = joinLines(p, 't1', 't2'), at = (id: string) => q.layers.find((l) => l.id === id)!;

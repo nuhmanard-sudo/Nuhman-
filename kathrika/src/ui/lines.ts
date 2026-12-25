@@ -33,18 +33,19 @@ const both = (w: Written) => [w.text, w.aside].filter(Boolean).join('\n');
 export function mended(w: Written, list: Captions): Written {
   if (!list.length && w.aside) return { ...w, text: both(w), aside: undefined, timed: w.timed && `${w.timed}\n${w.aside}` };
   if (w.timed) { const now = bare(w, list); return now.text === w.timed ? w : now; }
-  const by = w.by ?? [], l = linesOf(w.text), rows = rowsOf(list), there = new Set(idsOf(rows)), mine = new Set(by), words = (s = '') => s.split(/\s+/);
+  const by = w.by ?? [], l = linesOf(w.text), rows = rowsOf(list), says = new Set(idsOf(rows)), joined = new Set(list.flatMap((c) => (says.has(c.id) ? c.has ?? [] : [])).filter((id) => !says.has(id))), there = new Set([...says, ...joined]), mine = new Set(by), words = (s = '') => s.trim().split(/\s+/);
   if (!by.some((id) => there.has(id))) return w;
   // this is kept: asked once more, by the pencil or by Clear, a line that has come back would count as one that is there, and so would both parts of a caption that was cut in two
-  const off = (of: Id[]) => of.filter((id) => !there.has(id)), most = (of: Id[]) => off(of).length * 2 > of.length;
+  const off = (of: Id[]) => of.filter((id) => !there.has(id)), most = (of: Id[]) => off(of).length * 2 > of.filter((id) => !joined.has(id)).length;
   const still = (w.gone ?? []).filter(most), known = new Set(still.flat()), rest = by.filter((id) => !known.has(id)), gone = still.length || most(rest) ? [...still, off(rest)] : [], back = new Set<Id>();
   if (gone.length) {
-    let at = 0, more = ' '; // where a line would come back, and what the caption before it says after its own: the next ones may have been joined to it. Not a line that is only sung again
+    const all = new Map(list.map((c) => [c.id, words(c.text)])), own = new Map<Id, number>(); by.forEach((id, k) => own.set(id, (own.get(id) ?? 0) + words(l[k]).length));
+    let at = 0, more = ' '; // where a line would come back, and what the caption before it says after its own: the next ones may have been joined to it, or written there by hand. Not a line that is only sung again
     by.forEach((id, k) => {
-      const own = words(l[k]), line = ` ${own.join(' ')} `, n = more.indexOf(line);
-      if (there.has(id)) { while (rows.slice(at).some((r) => r.id === id)) at++; more = ` ${words(rows[at - 1].text).slice(own.length).join(' ')} `; return; }
+      const line = ` ${words(l[k]).join(' ')} `, n = more.indexOf(line);
+      if (says.has(id)) { while (rows.slice(at).some((r) => r.id === id)) at++; more = ` ${all.get(id)!.slice(own.get(id)).join(' ')} `; return; }
       more = n < 0 ? ' ' : more.slice(n + line.length - 1);
-      if (n >= 0) return;
+      if (n >= 0 || joined.has(id)) return;
       while (rows[at] && !mine.has(rows[at].id)) at++; // after what was cut off the one before it, or written behind it
       rows.splice(at++, 0, { id, text: l[k] }); back.add(id);
     });

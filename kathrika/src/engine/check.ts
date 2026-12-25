@@ -160,7 +160,7 @@ const area = { all: flag, str: share, mask, kf };
 const layer: Check<LayerItem> = oneOf<LayerItem, 'kind'>('kind', {
   media,
   text: thing<TextItem>({
-    ...ITEM, kind: must(among<'text'>({ text: 1 })), text: must(words(LETTERS), ''), style: must(textStyle), marks, tf: must(tf, { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }), kf, blend, anim: moves, cap: flag,
+    ...ITEM, kind: must(among<'text'>({ text: 1 })), text: must(words(LETTERS), ''), style: must(textStyle), marks, tf: must(tf, { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }), kf, blend, anim: moves, cap: flag, has: list(key, 1000),
     karaoke: thing<NonNullable<TextItem['karaoke']>>({ c: must(colour), mode: must(among<NonNullable<TextItem['karaoke']>['mode']>({ color: 1, box: 1, pop: 1, fill: 1 }), 'color') }),
   }),
   sticker: thing<StickerItem>({ ...ITEM, kind: must(among<'sticker'>({ sticker: 1 })), sticker: must(key), art: thing<Art>({ w: must(num(0, 5000)), h: must(num(0, 5000)), strokes: must(strokes), write: time }), text: words(2000), color: colour, tf: must(tf, { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 }), kf, blend, anim: moves }),

@@ -234,8 +234,8 @@ export interface TextItem extends Item {
   anim?: { in?: AnimRef; out?: AnimRef; loop?: AnimRef };
   /** Word-by-word highlight for lyrics. */
   karaoke?: { c: string; mode: 'color' | 'box' | 'pop' | 'fill' };
-  /** Belongs to the caption track, so style changes can apply to all captions. */
-  cap?: boolean;
+  /** Belongs to the caption track, so style changes can apply to all captions. `has`: those that were joined to this one and are wholly in it. */
+  cap?: boolean; has?: Id[];
 }
 
 /** A drawing: its size in percent of the canvas's short side, strokes in the same measure from the middle. */
