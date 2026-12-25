@@ -23,6 +23,8 @@ export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filte
 /** A sound from the phone that was laid under the film and may be a song. Not one that the app's own recorder has made, which goes by such a name, nor one that was taken out of a clip that is still in the film. */
 const laid = (i: Speaker, p: Project) => i.kind === 'audio' && !i.sub && !/^(Voice|ശബ്ദം) \d+$/.test(assetOf(i.asset)?.name ?? '') && ![...p.main, ...p.layers].some((m) => m.kind === 'media' && m.asset === i.asset);
 
+/** One that goes down by itself while somebody talks: a song. */
+const ducks = (i: Speaker) => i.kind === 'audio' && !!i.duck;
 /** Whether two are one recording: a file that was chosen twice is there twice, perhaps by another name. */
 const same = (a: Sound, b: Sound) => a === b || (a.sr === b.sr && a.ch.length === b.ch.length && a.ch.every((c, n) => { for (let k = 0; k < c.length; k += 997) if (c[k] !== b.ch[n][k]) return false; return true; }));
 
@@ -52,7 +54,7 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
  */
 export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal, all = false): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number; /** Sounds that were taken for the song to it and left out. */ left: string[] }> {
   const film = filmEnd(p), jobs: Job[] = [];
-  for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p) || +laid(a, p) * (b.vol - a.vol))) {
+  for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p) || +ducks(a) - +ducks(b) || +laid(a, p) * (b.vol - a.vol))) {
     if (i.start >= film) continue;
     const pcm = await ensurePcm(i.asset).catch(() => null);
     if (stop.aborted) throw new Cancelled();
@@ -81,12 +83,12 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     const at = (s: number) => heardAt(i, i.in + s);
     if (!all && laid(i, p)) {
       // how much of it is heard while somebody talks. Whoever is turned down below it then does not count: there it is the voice, and the clips are what lies under
-      // it. Not so where it goes down by itself when somebody talks
+      // it. Not so where it alone goes down by itself when somebody talks
       const own = ps.map(([a, b]): [number, number] => [at(a), at(b)]), over = own.reduce((n, [a, b]) => n + talk.reduce((m, x) => {
         const from = Math.max(a, x.from), to = Math.min(b, x.to);
         if (from >= to) return m;
         const own = loud(j, (from + to) / 2), his = loud(x.j, (from + to) / 2);
-        return (laid(x.j.i, p) && his <= own) || (his < own && !(i as AudioItem).duck) ? m : m + to - from;
+        return !(ducks(i) && !ducks(x.j.i)) && (his < own || (laid(x.j.i, p) && his <= own)) ? m : m + to - from;
       }, 0), 0);
       if (over > 0.1 * long(own)) { sum -= long(ps); left.add((i as AudioItem).name); continue; }
     }

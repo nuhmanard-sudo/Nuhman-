@@ -143,8 +143,15 @@ describe('what is left out under the clips, or heard twice', () => {
   });
   it('is the softer one of two in a film of photos: the voice that tells something, and the song under it', async () => {
     sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('under', sounding(10, SAID, ...ALL));
-    const p = (vol: number) => [newAudio('under', 'under', 0, 10, { vol }), newAudio('mine', 'mine', 0, 10)].reduce((q, a) => O.addAudio(q, a), O.insertMain(newProject(), [newMedia('color:#000000', 10)], 0)), words = async (vol: number) => [...new Set((await hear(p(vol), writer() as unknown as Listener)).cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))].sort();
-    expect(await words(0.4)).toEqual(['sung']); expect(await words(1)).toEqual(['said', 'sung']);
+    const p = (vol: number) => [newAudio('under', 'under', 0, 10, { vol }), newAudio('mine', 'mine', 0, 10)].reduce((q, a) => O.addAudio(q, a), O.insertMain(newProject(), [newMedia('color:#000000', 10)], 0)), words = async (vol: number, duck?: boolean) => [...new Set((await hear({ ...p(vol), audio: p(vol).audio.map((a) => ({ ...a, duck })) }, writer() as unknown as Listener)).cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))].sort();
+    for (const both of [undefined, true]) { expect(await words(0.4, both)).toEqual(['sung']); expect(await words(1, both)).toEqual(['said', 'sung']); }
+  });
+  it('is the one that goes down by itself while somebody talks, however loud it is and whichever came first', async () => {
+    sound.set('mine', sounding(10, SUNG, ...ALL)); sound.set('under', sounding(10, SAID, ...ALL));
+    for (const vol of [1, 0.8, 0.4]) for (const turn of [false, true]) {
+      const two = [newAudio('under', 'under', 0, 10, { vol }), newAudio('mine', 'mine', 0, 10, { duck: true })], p = (turn ? two.reverse() : two).reduce((q, a) => O.addAudio(q, a), O.insertMain(newProject(), [newMedia('color:#000000', 10)], 0)), { cues, left } = await hear(p, writer() as unknown as Listener);
+      expect([...new Set(cues.flatMap((c) => c.text.replace(/\d+/g, '').split(' ')))], `voice at ${vol}${turn ? ', added last' : ''}`).toEqual(['said']); expect(left).toEqual(['mine']);
+    }
   });
   it('is the song to somebody who teaches English as well, and says the same few words again and again', async () => {
     sound.set('talk', sounding(10, SAID, [1, 8.8])); sound.set('mine', sounding(10, SUNG, ...ALL));
