@@ -75,6 +75,9 @@ describe('Manglish typing', () => {
     reads('Nishayude നിഷയുടെ|Shafiyude ഷാഫിയുടെ|Imrante ഇമ്രാന്റെ|Sandhyayum സന്ധ്യയും|Deepuvinte ദീപുവിന്റെ|Mithilayude മിഥിലയുടെ|Shihabinte ഷിഹാബിന്റെ|Jayakumarinte ജയകുമാറിന്റെ|Athirakku ആതിരക്ക്');
     // but five and the mist stay what they are
     reads('anju അഞ്ച്|manju മഞ്ഞ്');
+    // she is not him with an ending, and he is not her
+    reads('Sujithayum സുജിതയും|sujithum സുജിത്തും|Neeraja നീരജ|neerajaye നീരജയെ|neerajinte നീരജിന്റെ|Aneeshaykku അനീഷയ്ക്ക്|aneeshinu അനീഷിന്|jineesh ജിനീഷ്|vimalaykku വിമലയ്ക്ക്|Naseera നസീറ|naseer നസീർ|sebin സെബിൻ');
+    reads('ponnuvinte പൊന്നുവിന്റെ|ponnuvine പൊന്നുവിനെ|ponninte പൊന്നിന്റെ|ponnumol പൊന്നുമോൾ');
   });
   test('the words of such titles do not teach how others are spelt', () => {
     // a few of a kind would win over many: endings like ഇരുപത്തെട്ട്, beginnings like നാട്ടുവഴി, കണിക്കൊന്ന and കലിപ്പ്
@@ -99,6 +102,8 @@ describe('Manglish typing', () => {
     reads('mizhikalal മിഴികളാൽ|snehathal സ്നേഹത്താൽ|daivakripayal ദൈവകൃപയാൽ|rathriyayal രാത്രിയായാൽ');
     // an ending counts where it was typed to its end, but for ആണ് behind what has no ൻ, and for ന് and എന്ന്
     reads('kozhikkodan കോഴിക്കോടൻ|pradeepan പ്രദീപൻ|premalu പ്രേമലു|achanan അച്ഛനാണ്|pirannalan പിറന്നാളാണ്|kazhinjathan കഴിഞ്ഞതാണ്|rahulin രാഹുലിന്');
+    // and for "aan", but what somebody does or is called ends in ാൻ
+    reads('superaan സൂപ്പറാണ്|adipoliyaan അടിപൊളിയാണ്|chechiyaan ചേച്ചിയാണ്|reelaan റീലാണ്|pokaan പോകാൻ|kaanaan കാണാൻ|ariyaan അറിയാൻ|machaan മച്ചാൻ|sulthaan സുൽത്താൻ');
     // half letters as they are spoken, and no ending on what takes none: വീട്ടിൽ, എന്ന
     reads('molu മോള്|avalu അവള്|vannathaa വന്നതാ|kattilinte കട്ടിലിന്റെ|enaye ഇണയെ');
     const none = 'മോളും മോനും നാട്ടുകാർക്കും പിറന്നാളാണ് മരിക്കാത്ത പയറും മോള്'.split(' ');
@@ -111,6 +116,8 @@ describe('Manglish typing', () => {
     reads('ideayanu ഐഡിയയാണ്|beachile ബീച്ചിലെ|emailile ഇമെയിലിലെ|hostelanu ഹോസ്റ്റലാണ്|cameraykku ക്യാമറയ്ക്ക്|santa സാന്താ');
     // a short one doubles its last letter, as our own do, and so does one in ിക്
     reads('billil ബില്ലിൽ|gyminte ജിമ്മിന്റെ|runinu റണ്ണിന്|sikkimil സിക്കിമിൽ|trafficil ട്രാഫിക്കിൽ|musicinte മ്യൂസിക്കിന്റെ|clinicile ക്ലിനിക്കിലെ');
+    // it is the one that was typed, also without its silent e, and none that sounds like it
+    reads('bankil ബാങ്കിൽ|bankilanu ബാങ്കിലാണ്|cupil കപ്പിൽ|officil ഓഫീസിൽ|audiencil ഓഡിയൻസിൽ');
     // and it does not take the place of a word of ours that is typed alike
     reads('khanum ഖാനും|appu അപ്പു|manu മനു|sonu സോനു');
   });
@@ -139,6 +146,7 @@ describe('Manglish typing', () => {
     expect(write('sslc, mla Mla MLA, tv TV')).toBe('എസ്എസ്എൽസി, എംഎൽഎ എംഎൽഎ MLA, ടിവി TV');
     expect(write('ONAM ASHAMSAKAL, GRAND OPENING')).toBe('ഓണം ആശംസകൾ, ഗ്രാൻഡ് ഓപ്പണിംഗ്');
     expect(write('ACHANUM AMMAYUM MOLUM, MOLKKU ORU UMMA')).toBe('അച്ഛനും അമ്മയും മോളും, മോൾക്ക് ഒരു ഉമ്മ');
+    expect(write('EE SONGIL NJAN, NALLA MOODIL, BANKIL POYI, EXAMIL THOTTU, ABIN')).toBe('ഈ സോങ്ങിൽ ഞാൻ, നല്ല മൂഡിൽ, ബാങ്കിൽ പോയി, എക്സാമിൽ തൊട്ടു, ABIN');
     expect(write('ORU NALLA DIVASAM, EE MAZHA, HAPPY NEW YEAR, BUY ONE GET ONE FREE')).toBe('ഒരു നല്ല ദിവസം, ഈ മഴ, ഹാപ്പി ന്യൂ ഇയർ, ബൈ വൺ ഗെറ്റ് വൺ ഫ്രീ');
     expect(write('LED TV, IT PARK, UP SCHOOL, KERALA PSC, oru LED veliccham, NEW!')).toBe('LED TV, IT പാർക്ക്, UP സ്കൂൾ, കേരള PSC, ഒരു LED വെളിച്ചം, ന്യൂ!');
     expect(write('nalla+veedu ente/keralam “nalla” njn')).toBe('നല്ല+വീട് എന്റെ/കേരളം “നല്ല” ഞാൻ');

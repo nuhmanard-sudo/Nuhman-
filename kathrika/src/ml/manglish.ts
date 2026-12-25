@@ -345,6 +345,8 @@ const NO_VOWEL = /^[^aeiouy]+$/;
 const ENDING = /^(?:[aeiou]|y[aeiou]|kal|y?kk|kar)/;
 /** An ending counts where it was typed to its end: there is no ല്ല in "mizhikalal" and no ണ് in "kozhikkodan". But who writes ന് and എന്ന് with their n alone (rahulin) or ആണ് where no ൻ can stand, behind ൻ, ൾ, ം, ു and what has been (achanan, pirannalan, kazhinjathan), means that. */
 const CUT = /(?:(?:[നളമ]|ുവ|(.)്\1ത)ാണ|(?:ി|ന്)ന)്$/;
+/** The same for who writes ആണ് with both its letters: superaan, adipoliyaan. */
+const CUT_AAN = /(?:ാണ|(?:ി|ന്)ന)്$/;
 /** A word that the list does not have is less common than those that it has (4 and more). */
 const LESS = 3.9;
 const LONGEST = Math.max(...[...LOANS.keys()].map((w) => w.length));
@@ -355,8 +357,6 @@ const waken = (word: string): [out: string, open: string] => {
   const end = word[word.length - 1], open = end === V ? word[word.length - 2] : OURS.test(word) ? 'ര' : WAKES[end] ?? '';
   return open ? [word.slice(0, end === V ? -2 : -1) + (TWICE.test(word) ? open + V : '') + open, open] : [word, ''];
 };
-/** The words of the table as known ones: with an ending they are what somebody means who has spelt them so (ideayanu, beachile). That email and bottle are things and no places is shown by a second form. */
-const TABLE = new Map([...LOANS.values()].flatMap((w) => [[w, 9], [w.replace(/ിൽ$/, 'ിലിന്റെ'), 9]]));
 
 export function suggest(word: string, model: MalayalamModel, limit = 5): string[] {
   const src = tidy(word).replace(/[^A-Za-z]/g, '');
@@ -377,11 +377,18 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
 
   const none: Look = { past: 0, odd: 0 };
   beams[0].set('', { ...none, out: '', cost: 0, back: none, open: '', shut: false, lent: false, way: '' });
-  const done = new Map<string, number>();
+  const done = new Map<string, number>(), cut = /aan$/i.test(src) ? CUT_AAN : CUT;
+  /**
+   * The English words that this typing begins with, as known ones: with an ending they are what somebody means who has spelt them so (ideayanu, beachile), also without their silent e (officil).
+   * "bankil" has nothing of "bangle", though the two sound alike. That email and bottle are things and no places is shown by a second form.
+   */
+  const table = new Map<string, number>(), english = new Set<string>();
+  for (let len = Math.min(LONGEST, n - 1); len > 2; len--) for (const e of ['', 'e']) { const w = LOANS.get(src.slice(0, len).toLowerCase() + e); if (w) table.set(w, 9).set(w.replace(/ിൽ$/, 'ിലിന്റെ'), 9); }
   /** ln of how common a reading is: a word of the list, one that is made of these, or an English one with an ending. */
   const common = (out: string, whole: boolean, lent: boolean): number => {
-    const own = model.words.get(out), made = own === undefined && (whole || CUT.test(out)) ? known(model.words, out) : undefined, table = whole && lent ? known(TABLE, out) : undefined;
-    return Math.max(own ?? -Infinity, Math.min(made ?? -Infinity, LESS), table ?? -Infinity);
+    const own = model.words.get(out), made = own === undefined && (whole || cut.test(out)) ? known(model.words, out) : undefined, by = whole && lent ? known(table, out) : undefined;
+    if (by !== undefined) english.add(out);
+    return Math.max(own ?? -Infinity, Math.min(made ?? -Infinity, LESS), by ?? -Infinity);
   };
   // an English word that goes on with a Malayalam ending is one of the beginnings
   for (let len = Math.min(LONGEST, n - 1); len > 2; len--) {
@@ -419,7 +426,8 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
       for (let len = Math.min(MAX_V, n - i); len > 0; len--) {
         const key = src.slice(i, i + len);
         if (s.open) {
-          for (const [o, c] of SIGNS[key] ?? []) if (o || key !== 'e' || i + 1 < n) push(i + len, s, o, c, '', false);
+          // "ay" is േ as in "day", but not before the ending of "to": ammaykku, vimalaykku
+          for (const [o, c] of SIGNS[key] ?? []) if ((o || key !== 'e' || i + 1 < n) && !(key === 'ay' && o === 'േ' && src.startsWith('kk', i + len))) push(i + len, s, o, c, '', false);
         } else if (!s.out) {
           for (const [o, c] of INITIALS[key] ?? []) push(i + len, s, o, c, '', false);
         } else if (!s.shut) {
@@ -467,7 +475,7 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
 
   const ranked = [...done].sort((a, b) => a[1] - b[1]).map(([w]) => w);
   // letter by letter: what has no vowel, and what is in capitals and is no common word
-  const low = src.toLowerCase(), first = LOANS.get(low) ?? (NO_VOWEL.test(low) || (n > 1 && n < 7 && word === word.toUpperCase() && known(model.words, ranked[0]) === undefined) ? spelt(low) : undefined);
+  const low = src.toLowerCase(), first = LOANS.get(low) ?? (NO_VOWEL.test(low) || (n > 1 && n < 7 && word === word.toUpperCase() && known(model.words, ranked[0]) === undefined && !english.has(ranked[0])) ? spelt(low) : undefined);
   return (first ? [first, ...ranked.filter((w) => w !== first)] : ranked).slice(0, limit);
 }
 
