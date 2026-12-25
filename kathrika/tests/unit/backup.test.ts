@@ -139,7 +139,7 @@ describe('opening a backup', () => {
   it('copies the larger clips on their way there on an iPhone: with room for these twice, and none stays behind when it is not enough', async () => {
     const a = await app(), copies: Blob[] = [], gone: unknown[] = []; let full = 9;
     for (const id of ['xa', 'xb']) await put(a, id, {}, new Blob([new Uint8Array(5e6)])); await a.film('p1', 'Wedding', ['xa', 'xb']);
-    const { file: z } = await a.backup(null, none), bring = async (free: number) => { const b = await app(); b.roomRules({ left: async () => free }); return { ...b, got: await b.takeIn(await b.openParcel(z), none).then((g) => g.lost, (e: Error) => e.message) }; };
+    const { file: z } = await a.backup(null, none), bring = async (free?: number, stuffed = false) => { const b = await app(undefined, { full: stuffed }); b.roomRules({ left: async () => free }); return { ...b, got: await b.takeIn(await b.openParcel(z), none).then((g) => g.lost, (e: Error) => e.message) }; };
     vi.stubGlobal('navigator', { userAgent: 'iPhone' });
     vi.doMock('@/engine/export/filmFile', async (real) => {
       const m = await real<typeof import('@/engine/export/filmFile')>(); m.rules.from = 1e6;
@@ -150,6 +150,8 @@ describe('opening a backup', () => {
     expect([(await bring(122e6)).got, copies.length, gone.length]).toEqual([[], 2, 0]); // their own files stay beside them until the next start
     full = 3; const b = await bring(122e6); // the second of them does not fit any more
     expect([b.got, copies.length, gone.includes(copies[2]), [...b.assets.peek().keys()], b.phone.of('blobs'), await b.names()]).toEqual(['no room', 3, true, [], {}, []]);
+    full = 9; const c = await bring(undefined, true); // where nobody can say how much room there is, it shows when the first one has to wait for some
+    expect([c.got, copies.length, gone.includes(copies[3]), [...c.assets.peek().keys()], c.phone.of('blobs')]).toEqual(['no room', 4, true, [], {}]);
   });
   it('reads and writes long videos piece by piece', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Chrome/140.0.0.0' });
