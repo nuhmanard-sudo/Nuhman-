@@ -65,6 +65,7 @@ export function Editor() {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek() || wanted.peek() || filming.peek()) return;
       const cmd = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+      if (atWork.peek()?.peek() && (cmd || !/^( |Escape|Arrow.*)$/.test(e.key))) return; // the film may be watched meanwhile, and Escape asks
       if (e.key === ' ') { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); pl.toggle(); }
       else if (cmd && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       else if (cmd && k === 'y') { e.preventDefault(); redo(); }
@@ -114,7 +115,7 @@ export function Editor() {
   );
 }
 
-/** While a panel is at work, a tap beside it is no tap on the clips or the buttons there, which would close it: it asks, like every other way out. */
+/** While a panel is at work, a tap beside it is no tap on the clips or the buttons there, which would close it: it asks, like every other way out. Only the film may be played meanwhile. */
 const Hold = () => (atWork.value?.value ? <div class="hold" onClick={() => void closePanel()} /> : null);
 
 /** Whether this setting of an item can change over time. */

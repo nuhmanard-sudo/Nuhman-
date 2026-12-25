@@ -1146,10 +1146,10 @@ FLOWS.trial = async () => {
  */
 FLOWS.speech = async () => {
   const u = await phone('speech'), { page, check } = u, KIT = process.env.SPEECH, asked = [];
-  let there = true;
+  let there = true, late;
   // the place of the models, played: it has files of the right size, but they are not the ones that were tested
   await page.addInitScript(() => { localStorage.setItem('kathrika.speech.at', localStorage.getItem('kathrika.speech.at') ?? 'https://models.test/'); });
-  await page.route('https://models.test/**', (r) => { const path = new URL(r.request().url()).pathname; asked.push(path); return r.fulfill(there ? { status: 200, contentType: 'application/octet-stream', headers: { 'access-control-allow-origin': '*' }, body: Buffer.alloc(path.endsWith('shruti.json') ? 103823 : 6378, 32) } : { status: 404, headers: { 'access-control-allow-origin': '*' } }); });
+  await page.route('https://models.test/**', async (r) => { const path = new URL(r.request().url()).pathname; asked.push(path); await late; return r.fulfill(there ? { status: 200, contentType: 'application/octet-stream', headers: { 'access-control-allow-origin': '*' }, body: Buffer.alloc(path.endsWith('shruti.json') ? 103823 : 6378, 32) } : { status: 404, headers: { 'access-control-allow-origin': '*' } }); });
   const kept = () => page.evaluate(async () => { const D = await import('/src/lib/db.ts'); return (await D.db.keys('blobs')).filter((k) => k.startsWith('speech:')).sort().join(); });
   const rows = () => page.locator('.hear .li').evaluateAll((l) => l.map((e) => `${e.getAttribute('aria-checked') === 'true' ? '> ' : ''}${e.innerText.replace(/\s+/g, ' ')}`));
   const said = async () => { await page.waitForSelector('.toast', { timeout: 60000 }); const s = await page.locator('.toast').innerText(); for (let i = 0; i < 40 && await page.locator('.toast').count(); i++) { await u.S((S) => S.hush()); await u.wait(150); } return s; }; // a message can only be put away when it has been there for a moment
@@ -1184,9 +1184,18 @@ FLOWS.speech = async () => {
   await page.goBack(); const first = await wants(); await u.press('Go on'); const on = await busy(); await page.locator('.sheet header .ok').first().click(); const second = await wants();
   await u.press('Stop', page.locator('.veil')); await page.evaluate(() => window.leftNow());
   check(first === 'Stop now? What has been made so far is lost. Go on Stop' && second === first && on === 1 && await u.count('.sheet', 0) && !asked.length, 'closing the panel asks before it stops what is being written down', `${first} | ${second} | ${on}`);
+  // a tap or a key beside the panel is no tap on what is there. Only the film may be played, and what another app shares waits. The model is on its way all the time
+  let come; there = false; late = new Promise((ok) => { come = ok; }); await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => undefined }); });
+  await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear'); await page.locator('.hear .btn.pri').click(); for (let i = 0; i < 60 && !asked.length; i++) await u.wait(100);
+  const at = async (what) => { const b = await page.locator(what).first().boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await u.wait(200); }, went = [], first0 = (await u.project()).main[0].id;
+  for (const [what, act] of Object.entries({ picture: () => at('.pv'), 'view options': () => at('.tp [aria-label="View and timing"]'), Export: () => at('.top .btn.pri'), arrow: () => at('.top [aria-label="Back"]'), 'back in the sheet': () => at('.sheet .sa:has-text("Back")') })) { await act(); const q = await wants(); if (q !== first) went.push(`${what}: ${q}`); else await u.press('Go on'); if (!await busy()) went.push(`${what} ends it`); }
+  await u.S((S, id) => { S.sel.value = id; }, first0); await page.keyboard.press('Delete'); await page.keyboard.press('Control+z'); if (!await busy() || (await u.project()).main[0]?.id !== first0) went.push('a key deletes the clip'); await u.S((S) => { S.sel.value = null; });
+  await page.evaluate(async () => { window.read = 0; void (await import('/src/ui/receive.ts')).receive(async () => { window.read++; return []; }); });
+  await at('.tp .play'); if (!await u.S((S) => S.thePlayer().playing.value) || await page.locator('.veil').count() || !await busy()) went.push('it cannot be played'); await at('.tp .play'); await u.wait(700);
+  check(!went.length && await page.evaluate(() => window.read) === 0, 'every other way out asks as well, the film can be played meanwhile, and what another app shares waits', went.join(' | '));
   // and the question goes away when there is nothing to stop any more
-  await page.evaluate(() => { window.leftNow = undefined; }); await u.tool('Captions'); await u.press('From the speech'); await page.waitForSelector('.hear'); await page.locator('.hear .btn.pri').click(); await page.waitForFunction(() => window.leftNow);
-  there = false; await page.goBack(); const third = await wants(); await page.evaluate(() => window.leftNow()); check(/^Stop now/.test(third) && await u.count('.veil', 0) && await page.locator('.hear').count() === 1 && /could not be loaded/.test(await said()), 'a question about stopping goes away when that has ended by itself', third);
+  await page.goBack(); const third = await wants(); come(); late = undefined; check(/^Stop now/.test(third) && await u.count('.veil', 0) && await page.locator('.hear').count() === 1 && /could not be loaded/.test(await said()), 'a question about stopping goes away when that has ended by itself', third);
+  await page.waitForFunction(() => window.read === 1);
   // a phone that has no room for a model
   there = true; asked.length = 0;
   await page.evaluate(async () => { (await import('/src/lib/db.ts')).roomRules({ left: async () => 150e6 }); });
