@@ -23,6 +23,21 @@ else {
   check(!bad.length, 'and looks as before', bad.slice(0, 30).join(' | '));
   check(!gone.length, 'none has gone', gone.slice(0, 30).join(' | '));
 }
+/** How many dots of emoji keep their own colours: they are the same beside white and beside golden words. */
+const kept = async () => {
+  const [{ layoutText }, { buildSprite }, { TEXT0 }, { STICKERS }] = await Promise.all(['engine/text/layout', 'engine/text/sprite', 'engine/model', 'data/stickers'].map((f) => import(`/src/${f}.ts`)));
+  const dots = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data, solid = (c) => ({ t: 'solid', c }), gold = { t: 'grad', c: ['#fff7cf', '#f2c838', '#c98f1e'], a: 90 }, CAKE = '❤️🎂👨‍👩‍👧 1️⃣';
+  const alike = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 200 && b[i + 3] > 200 && [0, 1, 2].every((k) => Math.abs(a[i + k] - b[i + k]) < 12)) n++; return n; };
+  const words = (text, fill, over) => { const st = { ...structuredClone(TEXT0), size: 12, strokes: [], shadow: undefined, fill, ...over }; return dots(buildSprite(layoutText(text, st, 1080, 1080), st, 'line', 0.5).canvas); };
+  const sticker = (id, color) => { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 400; x.translate(200, 200); x.scale(2, 2); STICKERS.find((d) => d.id === id).draw(x, 0.9, { color, text: 'Hi 🎂' }); return dots(c); };
+  return {
+    own: alike(words(CAKE, solid('#ffffff')), words(CAKE, solid('#2040ff'))),
+    beside: [['Hi ' + CAKE], ['مرحبا ' + CAKE], ['Hi ' + CAKE, { hollow: true }], ['മ ' + CAKE, { vert: true }]].map(([s, over]) => alike(words(s, solid('#ffffff'), over), words(s, gold, over))),
+    stickers: ['love-word', 'wow'].map((id) => alike(sticker(id, '#e8203f'), sticker(id, '#2040ff'))),
+  };
+};
+const here = await page.evaluate(kept);
+check(here.own > 5000 && here.beside.every((n) => n > here.own * 0.9), 'emoji keep their own colours beside golden words', JSON.stringify(here));
 /** Safari on an iPhone is played here. It colours only the first letter of words that are written in several colours, and every letter throws a light of its own there: neither may be asked of it, and what it draws instead looks the same. */
 {
   const phone = await browser.newPage({ userAgent: devices['iPhone 15'].userAgent }); phone.on('pageerror', (e) => check(false, 'the page of the iPhone runs without errors', e.message));
@@ -33,8 +48,9 @@ else {
   });
   const own = {}, wordy = (id) => /^(words|title|sticker) /.test(id);
   for (let i = 0; i < names.length; i += 20) if (names.slice(i, i + 20).some(wordy)) Object.assign(own, await phone.evaluate(([from, n]) => looks.draw(from, n), [i, 20]));
-  const { bad, asked } = await phone.evaluate((got) => ({ bad: looks.measure(looks.want, got).filter(looks.tooFar(2, 8)).map((x) => `${x.id}: ${x.why}`), asked: [...window.asked] }), own); await phone.close();
+  const there = await phone.evaluate(kept), { bad, asked } = await phone.evaluate((got) => ({ bad: looks.measure(looks.want, got).filter(looks.tooFar(2, 8)).map((x) => `${x.id}: ${x.why}`), asked: [...window.asked] }), own);
   check(Object.keys(own).filter(wordy).length > 400 && !bad.length && !asked.length, 'words, titles and stickers look the same on an iPhone, which has to write them in another way', [...asked, ...bad].slice(0, 30).join(' | '));
+  check(there.beside.every((n) => n > here.own * 0.9) && there.stickers.every((n, i) => Math.abs(n - here.stickers[i]) < here.own * 0.1), 'and emoji keep their colours there, in stickers too', JSON.stringify([here, there])); await phone.close();
 }
 /** What two stickers write that take their words apart: the pieces from left to right. */
 const said = await page.evaluate(async () => {

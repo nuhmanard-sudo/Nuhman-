@@ -1,7 +1,7 @@
 /** Draws laid-out text into an atlas the compositor can move piece by piece. */
 import type { Mark, Paint, TextStyle } from '../model';
 import type { Layout, Unit } from './layout';
-import { beside, GREY, lay, putAway, sheet } from './sheet';
+import { beside, emoji, GREY, lay, putAway, sheet } from './sheet';
 
 /** Rectangle on the text block (project px, origin at the block's centre) and where its picture sits in the atlas. */
 export interface Cell {
@@ -170,13 +170,13 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       c.restore();
       cell.under = uv(p, off);
     }
-    // several colours are laid over the letters: Safari gives them only to the first one when words are written in them
+    // In Safari several colours are laid over the letters: it gives them only to the first one when words are written in them. Elsewhere they are written in them, and emoji and fonts with colours of their own keep those
     const over = (style: CanvasGradient) => lay(c, style, mx - w / scale, my - h / scale, (w * 2) / scale, (h * 2) / scale);
     const letters = (style: string | CanvasGradient, one = false) => {
-      if (typeof style === 'string') each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
+      if (typeof style === 'string' || !beside()) each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
       else {
         c.fillStyle = GREY; each((s, x, y, own) => { if (!own) c.fillText(s, x, y); }); over(style);
-        each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });
+        each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } else emoji(c, s, x, y); });
       }
       c.fillStyle = style;
       if (st.under) for (const line of new Set(g.draws.map((d) => d.line))) { // two columns can begin at the same height
@@ -188,7 +188,11 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     begin(p);
     const style = paint(c, st.fill, 0, 0, L.w, L.h);
     if (!st.hollow) letters(style);
-    else if (!strokes.length) { c.strokeStyle = typeof style === 'string' ? style : GREY; c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y)); if (typeof style !== 'string') over(style); }
+    else if (!strokes.length) {
+      const laid = typeof style !== 'string' && beside();
+      c.strokeStyle = laid ? GREY : style; c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y));
+      if (laid) { over(style); each((s, x, y) => emoji(c, s, x, y, 'strokeText')); }
+    }
     // words with a colour of their own are filled in, also between hollow ones
     if (st.hollow) each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });
     c.restore();
