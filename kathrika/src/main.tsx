@@ -13,7 +13,7 @@ import { isIOS, native, onGiven, reserve, room } from '@/platform';
 import { loadMyFonts } from './ui/fontstore';
 import { cutRules, cutting } from './ui/cutting';
 import { exporting, leaveExport } from './ui/export';
-import { filming, leaveCamera } from './ui/camera';
+import { bringBack, filming, leaveCamera } from './ui/camera';
 import { seeRight, wanted } from './ui/files';
 import { leaveGallery } from './ui/gallery';
 import { emptyOldBin, learnOf } from './ui/projects';
@@ -87,9 +87,10 @@ roomRules({ giveUp: dropCopies, left, reserve: () => reserve(true) });
 setTimeout(() => void reserve().catch(() => {}), 8000);
 let reading: Promise<unknown> | null = null;
 /** What is stored. When the storage does not open at the start, but a little later, it is read then. */
-const library = () => (reading ??= Promise.all([loadAssets(), loadMyFonts()]).then(([ok]) => {
+const library = () => (reading ??= Promise.all([loadAssets(), loadMyFonts()]).then(async ([ok]) => {
   if (!ok) { reading = null; return; }
-  void clearFilms(native() ? 0 : 864e5); // in a browser another window may be showing one. Recordings that are still to be copied have been found by now
+  await bringBack().catch(() => {});
+  void clearFilms(native() ? 0 : 864e5); // in a browser another window may be showing one. Recordings that are still to be copied, or that were not finished, have been found by now
   return emptyOldBin();
 }));
 void library().finally(() => onGiven(receive));

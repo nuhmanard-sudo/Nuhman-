@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { storage, type Rows } from './storage';
 
-/** The page's own folder, and the worker that writes into it. */
-function folder(files: Map<string, Uint8Array<ArrayBuffer>>) {
+/** The page's own folder, and the worker that writes into it. `held`: what another window of the browser has in its hands. */
+function folder(files: Map<string, Uint8Array<ArrayBuffer>>, held: string[] = []) {
   const dir = {
     getFileHandle: async (n: string, o?: { create?: boolean }) => {
       if (!files.has(n)) { if (!o?.create) throw Object.assign(new Error('none'), { name: 'NotFoundError' }); files.set(n, new Uint8Array()); }
@@ -12,7 +12,8 @@ function folder(files: Map<string, Uint8Array<ArrayBuffer>>) {
     getDirectoryHandle: async () => dir, removeEntry: async (n: string) => { files.delete(n); },
     async *entries() { for (const n of [...files.keys()]) yield [n, await dir.getFileHandle(n)]; },
   };
-  vi.stubGlobal('navigator', { userAgent: 'test', storage: { getDirectory: async () => dir, estimate: async () => ({}) } });
+  const locks = { request: async (_: string, job: () => Promise<void>) => job(), query: async () => ({ held: held.map((name) => ({ name })) }) };
+  vi.stubGlobal('navigator', { userAgent: 'test', locks, storage: { getDirectory: async () => dir, estimate: async () => ({}) } });
   vi.stubGlobal('Worker', class {
     onmessage: ((e: { data: object }) => void) | null = null;
     name = '';
@@ -28,12 +29,12 @@ function folder(files: Map<string, Uint8Array<ArrayBuffer>>) {
 beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const rest = (ms = 50) => vi.advanceTimersByTimeAsync(ms);
-async function app(kept: Rows, files: Map<string, Uint8Array<ArrayBuffer>>, left = 5e9) {
+async function app(kept: Rows, files: Map<string, Uint8Array<ArrayBuffer>>, left = 5e9, held: string[] = []) {
   vi.resetModules();
-  const phone = storage({ kept }); folder(files);
-  const D = await import('@/lib/db'), A = await import('@/engine/media/assets'), F = await import('@/engine/export/filmFile'), room = { left };
+  const phone = storage({ kept }); folder(files, held);
+  const D = await import('@/lib/db'), A = await import('@/engine/media/assets'), F = await import('@/engine/export/filmFile'), C = await import('@/engine/media/camera'), room = { left };
   D.roomRules({ left: async () => room.left });
-  return { ...D, ...A, ...F, phone, room };
+  return { ...D, ...A, ...F, Roll: C.Roll, mend: C.mend, phone, room };
 }
 // a table of colours, because pictures cannot be opened here: how the file is kept is the same for all
 const words = 'LUT_3D_SIZE 2\n' + Array.from({ length: 8 }, (_, i) => `${i & 1} ${(i >> 1) & 1} ${i >> 2}\n`).join('') + '#'.repeat(5e6);
@@ -71,4 +72,50 @@ it('is missing by its name when its own file has gone too', async () => {
   await a.db.put('assets', 'x1', { id: 'x1', kind: 'video', name: 'My take', mime: 'video/mp4', size: 5, w: 1, h: 1, dur: 5, created: 1, film: '5-1' });
   const c = await app(kept, files), loaded = c.loadAssets(); await rest();
   expect([await loaded, await c.absent(['x1', 'scene:rain']), c.assetOf('x1')?.name, c.phone.of('assets').x1.film]).toEqual([true, ['x1'], 'My take', undefined]);
+});
+
+const second = new TextEncoder().encode(words), notes = (kept: Rows) => [...(kept.get('kv')?.keys() ?? [])].filter((k) => String(k).startsWith('take:'));
+/** Films until something of it lies in a file. */
+async function filming(a: Awaited<ReturnType<typeof app>>) {
+  const roll = new a.Roll(); roll.add(new Blob([second])); roll.add(new Blob([second])); await rest(200);
+  return roll;
+}
+it('is found again when the app was closed while it was still being made', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files); await filming(a);
+  expect([files.size, notes(kept).length]).toEqual([1, 1]);
+  const c = await app(kept, files), loaded = c.loadAssets(); await rest(); await loaded;
+  const found = c.lostTakes(); await rest(); const [b, more] = await found; void c.clearFilms(0); await rest(6000);
+  expect([b.size, b.type, more, files.size]).toEqual([2 * words.length, 'video/mp4', undefined, 1]); // and nobody takes it for an old file
+  const whole = c.mend(b); await rest(500); const taken = c.importFile(await whole, 'take.cube'); await rest(); const take = await taken;
+  expect([c.phone.of('blobs')[take.id].size, notes(kept)]).toEqual([2 * words.length, []]);
+  await rest(70e3); expect(files.size).toBe(0);
+  // it comes only once
+  const d = await app(kept, files), again = d.lostTakes(); await rest(); expect(await again).toEqual([]);
+});
+it('is left to the window in which it is being made', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files); await filming(a);
+  const b = await app(kept, files, 5e9, notes(kept) as string[]), found = b.lostTakes(); await rest();
+  expect([await found, notes(kept).length, files.size]).toEqual([[], 1, 1]);
+});
+it('is given up when the app was closed over it twice more, and leaves nothing behind when it is thrown away', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files); await filming(a);
+  const got: number[] = []; for (let n = 0; n < 3; n++) { const c = await app(kept, files), found = c.lostTakes(); await rest(); got.push((await found).length); }
+  expect([got, notes(kept)]).toEqual([[1, 1, 0], []]);
+  const b = await app(kept, files); void b.clearFilms(0); await rest(6000); expect(files.size).toBe(0);
+  const roll = await filming(b); expect(notes(kept).length).toBe(1); roll.drop(); await rest(6000); expect([files.size, notes(kept)]).toEqual([0, []]);
+});
+it('does not come a second time when its copy was stored just before the app was closed', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files); await filming(a);
+  const name = String(notes(kept)[0]).slice(5), one = { id: 'x1', kind: 'video', name: 'My take', mime: 'video/mp4', size: 5, w: 1, h: 1, dur: 5, created: 1 };
+  await a.db.put('assets', 'x1', { ...one, film: name }); await a.db.put('blobs', 'x1', new Blob(['12345']));
+  const c = await app(kept, files), loaded = c.loadAssets(); await rest(); await loaded; const found = c.lostTakes(); await rest();
+  expect([await found, notes(kept), c.assetOf('x1')?.gone]).toEqual([[], [], undefined]);
+});
+it('a file that was still being copied when the app was closed cannot be chosen any more, and can once it is there', async () => {
+  const kept: Rows = new Map(), a = await app(kept, new Map()), one = { id: 'x1', kind: 'video', name: 'My clip', mime: 'video/mp4', size: 5, w: 1, h: 1, dur: 5, created: 1 };
+  await a.db.put('assets', 'x1', one); await a.db.put('assets', 'x2', { ...one, id: 'x2' }); await a.db.put('blobs', 'x2', new Blob(['12345']));
+  const c = await app(kept, new Map()), load = async () => { const l = c.loadAssets(); await rest(); await l; };
+  await load(); expect(['x1', 'x2'].map((x) => [c.assetOf(x)?.gone, c.assetOf(x)?.size])).toEqual([[true, 0], [undefined, 5]]);
+  // another window was only a moment later with it
+  await c.db.put('blobs', 'x1', new Blob(['12345'])); await load(); expect([c.assetOf('x1')?.gone, c.assetOf('x1')?.size]).toEqual([undefined, 5]);
 });

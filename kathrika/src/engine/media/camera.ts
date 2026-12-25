@@ -1,7 +1,7 @@
 /** The phone's camera: opening it, asking what it can do, and getting proper files out of it. */
 import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { blobTarget } from '../export/blobTarget';
-import { filmFile, letGo, liesIn, rules, sinkFor, twice, type FilmFile } from '../export/filmFile';
+import { filmFile, filmName, letGo, liesIn, noteTake, rules, sinkFor, twice, type FilmFile } from '../export/filmFile';
 import { levelOf } from '../export/ways';
 import { NoRoom, within } from '../stop';
 
@@ -93,15 +93,15 @@ async function tryKinds(c: Camera) {
   }
 }
 
-/** What a recorder gives, second by second. A short recording stays in memory. A longer one goes into a file, so that its length is only a question of the room on the phone. */
+/** What a recorder gives, second by second. A short recording stays in memory. A longer one goes into a file, so that its length is only a question of the room on the phone, and it is still there when the phone closes the app. */
 export class Roll {
   private parts: Blob[] = []; private size = 0; private at = 0; private shut = false; private file?: FilmFile | null; private line = Promise.resolve();
   /** `full` is called when the room runs out. What is there by then stays. */
-  constructor(private full: () => void = () => {}) {}
+  constructor(private full: () => void = () => {}, private type = 'video/mp4') {}
   get empty() { return !this.size; }
   add(b: Blob) { this.parts.push(b); this.size += b.size; if (this.size > rules.from) this.line = this.line.then(() => this.pour()); }
   private async pour() {
-    if (this.file === undefined) this.file = await filmFile({ again: true });
+    if (this.file === undefined && (this.file = await filmFile({ again: true }))) await noteTake(this.file.name, this.type);
     while (this.file && !this.shut && this.parts.length) try {
       const b = this.parts[0];
       await this.file.write(new Uint8Array(await b.arrayBuffer()), this.at);
@@ -112,7 +112,7 @@ export class Roll {
   async end(type: string): Promise<Blob> {
     await this.line;
     if (!this.at) { this.drop(); return new Blob(this.parts, { type }); }
-    return liesIn(new Blob([(await this.file!.blob(type)).slice(0, this.at), ...this.parts], { type }), this.file!.drop);
+    return liesIn(new Blob([(await this.file!.blob(type)).slice(0, this.at), ...this.parts], { type }), this.file!);
   }
   drop() { void this.line.then(() => this.file?.drop()); }
 }
@@ -126,7 +126,7 @@ export function film(c: Camera, halt: (why: 'full' | 'cut') => void = () => {}):
   const away = (t?: Take) => { if (!t) return; t.r.ondataavailable = t.r.onerror = null; try { t.r.stop(); } catch { /* it has stopped by itself */ } t.roll.drop(); };
   const alone = () => { away(spare); spare = undefined; }, without = (t: Take) => { if (c.kinds.length > 1) c.kinds = c.kinds.filter((k) => k !== t.type); };
   const begin = (type: string): Take => {
-    const r = recorder(c.stream, type), roll = new Roll(() => halt('full')), t: Take = { type, r, roll, over: new Promise((ok) => { r.onstop = () => { ok(); if (t === main && !done) { if (roll.empty) next(); else halt('cut'); } }; }) };
+    const r = recorder(c.stream, type), roll = new Roll(() => halt('full'), type.split(';')[0]), t: Take = { type, r, roll, over: new Promise((ok) => { r.onstop = () => { ok(); if (t === main && !done) { if (roll.empty) next(); else halt('cut'); } }; }) };
     r.ondataavailable = (e) => { if (e.data.size) { roll.add(e.data); if (t === main) alone(); } };
     r.onerror = () => { if (t === main) next(); else if (t === spare) alone(); };
     r.start(1000);
@@ -167,7 +167,13 @@ export function film(c: Camera, halt: (why: 'full' | 'cut') => void = () => {}):
 
 /** Recorders leave out the length and the index, so players cannot jump around. The same pictures and sound go into a complete file here. */
 export async function mend(b: Blob): Promise<Blob> {
-  try { const whole = await twice(() => repack(b)); if (whole !== b) void letGo(b); return whole; } catch (e) { console.warn('recording kept as it is', e); return b; }
+  try {
+    const whole = await twice(() => repack(b)), name = filmName(whole);
+    if (whole === b) return b;
+    if (name) await noteTake(name, whole.type);
+    void letGo(b);
+    return whole;
+  } catch (e) { console.warn('recording kept as it is', e); return b; }
 }
 async function repack(b: Blob): Promise<Blob> {
   const input = new Input({ source: new BlobSource(b), formats: ALL_FORMATS }), to = (await sinkFor(b.size)) ?? blobTarget();

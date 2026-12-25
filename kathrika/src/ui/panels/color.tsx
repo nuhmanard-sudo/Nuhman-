@@ -118,7 +118,7 @@ function Wheels({ a, write }: { a: Adjust; write: Write }) {
 }
 
 function Luts({ host, shot }: { host: Host | null; shot(under: boolean): Shot | null }) {
-  const list = [...assets.value.values()].filter((x) => x.kind === 'lut').sort((x, y) => y.created - x.created), cur = host?.lut;
+  const list = [...assets.value.values()].filter((x) => x.kind === 'lut' && !x.gone).sort((x, y) => y.created - x.created), cur = host?.lut;
   const set = (id: string | null) => { if (!host) { if (id) addColorLayer({ lut: { asset: id, amt: 1 } }); return; } edit((p) => patch<Host>(p, host.id, (x) => ({ ...x, lut: id ? { asset: id, amt: x.lut?.amt ?? 1 } : undefined }))); };
   const open = async () => { const f = await chooseFiles('.cube', true); const got = (await importAll(f)).filter((x) => x.kind === 'lut'); if (got[0]) set(got[0].id); };
   const match = async () => {

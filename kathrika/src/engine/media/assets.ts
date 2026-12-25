@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { db, renewed } from '@/lib/db';
-import { filmName, inFile, letGo, openFilm } from '../export/filmFile';
+import { filmName, forgetTake, inFile, letGo, openFilm, takeName } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
 import { onDuty, within } from '../stop';
 import { parseCube, resample, type LutData } from '../color/lut';
@@ -36,6 +36,8 @@ export interface Asset {
   credit?: Credit;
   /** Only in what is stored: the page's own file in which it lies until there is a copy of it (filmFile.ts). */
   film?: string;
+  /** Only in memory: its file is not here, because the app was closed while it was being copied. It is known by its name where a project has it, and nobody can choose it. */
+  gone?: boolean;
 }
 export type Look = Pick<MediaItem, 'filter' | 'fx' | 'crop'>;
 
@@ -59,11 +61,16 @@ export const coming = new Set<Id>();
 export async function loadAssets(): Promise<boolean> {
   const got = await db.most<Asset>('assets').catch(() => null), m = new Map(assets.peek()), late: [Asset, string][] = [];
   if (!got) return false;
-  for (const { film, ...a } of got.list) if (!m.has(a.id)) { m.set(a.id, a); if (film) late.push([a, film]); }
+  const there = await db.keys('blobs').then((l) => new Set(l), () => null), off = (a: Asset): Asset => (there && !there.has(a.id) ? { ...a, size: 0, gone: true } : a);
+  for (const { film, ...a } of got.list) if (m.get(a.id)?.gone ?? !m.has(a.id)) { m.set(a.id, film ? a : off(a)); if (film) late.push([a, film]); }
   assets.value = m;
   // recordings of which no copy had been made yet when the app was closed
-  const there = late.length ? await db.keys('blobs').catch(() => null) : null;
-  if (there) for (const [a, film] of late) { const f = there.includes(a.id) ? null : await openFilm(film, a.mime); if (f) copy(a, f); else await db.put('assets', a.id, a).catch(() => {}); }
+  if (there) for (const [a, film] of late) {
+    const f = there.has(a.id) ? null : await openFilm(film, a.mime);
+    if (f) { copy(a, f); continue; }
+    await forgetTake(film); setAsset(off(a));
+    await db.put('assets', a.id, a).catch(() => {});
+  }
   return true;
 }
 
@@ -226,6 +233,7 @@ async function store(a: Asset, file: Blob): Promise<void> {
     if (!gone()) await db.put('blobs', a.id, file);
     if (gone()) return void letGo(file); // deleted in the meantime
     await db.stored('blobs', a.id);
+    await forgetTake(takeName(file));
     if (film && !gone()) await db.put('assets', a.id, a);
   } catch {
     const other = await lost(file).catch(() => undefined);
@@ -240,7 +248,7 @@ async function store(a: Asset, file: Blob): Promise<void> {
 }
 
 /** Takes in a file that is described already, from a backup. False when it cannot be stored: then it is gone after closing the app. */
-export async function putAsset({ temp: _, film: _f, ...a }: Asset, file: Blob): Promise<boolean> {
+export async function putAsset({ temp: _, film: _f, gone: _g, ...a }: Asset, file: Blob): Promise<boolean> {
   let ok = true;
   try { await db.put('assets', a.id, a); await db.put('blobs', a.id, file); blobs.delete(a.id); } catch { ok = false; blobs.set(a.id, file); }
   setAsset(ok ? a : { ...a, temp: true });

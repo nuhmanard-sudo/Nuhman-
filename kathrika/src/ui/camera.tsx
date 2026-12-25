@@ -3,7 +3,8 @@ import { signal, useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { EFFECTS, FILTERS } from '@/data';
 import { Compositor } from '@/engine/gl/compositor';
-import { canFilm, closeCamera, film, openCamera, setLens, snap, type Camera } from '@/engine/media/camera';
+import { filmName, lostTakes } from '@/engine/export/filmFile';
+import { canFilm, closeCamera, film, mend, openCamera, setLens, snap, type Camera } from '@/engine/media/camera';
 import { coming, deleteAsset, importFile, type Asset, type Look } from '@/engine/media/assets';
 import { newMedia, newProject, type Crop } from '@/engine/model';
 import { haptic, native, stayAwake } from '@/platform';
@@ -32,6 +33,19 @@ const SCRIPT: Script = { on: false, text: '', speed: 5, size: 26 };
 const load = (): Script => { try { return { ...SCRIPT, ...JSON.parse(localStorage.getItem('kathrika.script') ?? '{}') }; } catch { return SCRIPT; } };
 const SHAPES = ['', '9:16', '4:5', '1:1', '16:9'], SIDES = [720, 1080, 2160], WAITS = [0, 3, 5, 10];
 const next = <T,>(l: readonly T[], v: T): T => l[(l.indexOf(v) + 1) % l.length];
+/** What a recording is called in the library. */
+const called = (when: string, b: Blob) => `${t('camera')} ${when}.${!b.type.startsWith('video') ? 'jpg' : b.type.includes('mp4') ? 'mp4' : 'webm'}`;
+/** Recordings over which the phone closed the app, or somebody did. Ends when they are found, and nobody can take them for old files any more. Then they are made whole and come into the library. */
+export async function bringBack(): Promise<void> {
+  const l = await lostTakes();
+  void (async () => {
+    for (const b of l) try {
+      const began = new Date(parseInt(filmName(b)!)), whole = await mend(b);
+      await importFile(whole, called(began.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), whole));
+      say('cam_back', undefined, 9000);
+    } catch (e) { console.warn('a recording could not be brought back', e); }
+  })();
+}
 /** The part of a picture that a shape keeps, from its middle. */
 const cropTo = (shape: string, w: number, h: number): Crop | undefined => { const [a, b] = shape.split(':').map(Number); if (!b || !w) return undefined; const k = a / b / (w / h); if (Math.abs(k - 1) < 0.01) return undefined; const cw = Math.min(1, k), ch = Math.min(1, 1 / k); return { x: (1 - cw) / 2, y: (1 - ch) / 2, w: cw, h: ch, turn: 0 }; };
 
@@ -70,21 +84,20 @@ export function CameraScreen() {
   useEffect(() => { if (!from.value) return; const k = setInterval(() => { sec.value = (performance.now() - from.peek()) / 1000; }, 100); return () => clearInterval(k); }, [from.value]);
   useEffect(() => { try { localStorage.setItem('kathrika.script', JSON.stringify(script.value)); } catch { /* kept until the app closes */ } }, [script.value]);
 
-  const keep = async (get: Promise<Blob>, kind: 'video' | 'photo') => {
+  const keep = async (get: Promise<Blob>) => {
     const k = ++serial.current, l = look.peek(), sh = shape.peek();
     takes.value = [...takes.peek(), { k }];
     try {
-      const b = await get, now = new Date(), name = `${t('camera')} ${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.${kind === 'photo' ? 'jpg' : b.type.includes('mp4') ? 'mp4' : 'webm'}`;
-      const a = await importFile(b, name, ({ w, h }) => { const crop = cropTo(sh, w, h); return l.filter || l.fx || crop ? { look: { ...l, crop } } : {}; });
+      const b = await get, a = await importFile(b, called(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), b), ({ w, h }) => { const crop = cropTo(sh, w, h); return l.filter || l.fx || crop ? { look: { ...l, crop } } : {}; });
       if (takes.peek().some((x) => x.k === k)) { coming.add(a.id); takes.value = takes.peek().map((x) => (x.k === k ? { k, a } : x)); } else await deleteAsset(a.id);
     } catch (e) { console.error(e); takes.value = takes.peek().filter((x) => x.k !== k); say('cam_failed'); }
   };
-  const stop = async () => { const r = rec.current; if (!r) return; rec.current = null; from.value = 0; haptic(12); await keep(r.stop(), 'video'); };
+  const stop = async () => { const r = rec.current; if (!r) return; rec.current = null; from.value = 0; haptic(12); await keep(r.stop()); };
   const fire = () => {
     const c = cam.peek();
     if (!c) return;
     haptic(18);
-    if (mode.peek() === 'photo') { flash.value = true; setTimeout(() => { flash.value = false; }, 140); void keep(snap(c, video.current!), 'photo'); return; }
+    if (mode.peek() === 'photo') { flash.value = true; setTimeout(() => { flash.value = false; }, 140); void keep(snap(c, video.current!)); return; }
     try { rec.current = film(c, (why) => { say(why === 'full' ? 'cam_full' : 'cam_cut', undefined, 9000); void stop(); }); sec.value = 0; from.value = performance.now(); } catch (e) { console.error(e); say('cam_failed'); }
   };
   const press = () => {

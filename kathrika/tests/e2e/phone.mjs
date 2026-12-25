@@ -274,6 +274,14 @@ FLOWS.camera = async () => {
   await page.locator('.cam-ok').click(); await page.waitForSelector('.ed .it.m');
   const [short, long, cut] = (await u.project()).main, kinds = await page.evaluate(() => window.asked);
   check(kinds.length > 2 && short.dur > 0.9 && long.dur > 5.2 && cut.dur > 1.5, 'nothing is lost when a recorder writes nothing', `${[short, long, cut].map((m) => m.dur.toFixed(1)).join(' s, ')} s, ${kinds.join(' > ')}`);
+  // the phone closes the app while somebody is filming, once the recording is long enough to go into a file
+  await u.home(); const films = () => u.S(async () => (await import('/src/engine/media/assets.ts')).assets.value.filter((a) => a.kind === 'video').map((a) => ({ id: a.id, name: a.name, dur: a.dur }))), had = (await films()).map((a) => a.id);
+  await page.evaluate(async () => { (await import('/src/engine/export/filmFile.ts')).rules.from = 1000; });
+  await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])'); await page.locator('.cam-go').click(); await u.wait(4600);
+  await page.reload(); await page.waitForSelector('.hero'); const word = await u.until((S) => S.toast.value && String(S.toast.value.text ?? S.toast.value.key ?? S.toast.value), undefined, 20000);
+  await u.wait(300); const back = (await films()).filter((a) => !had.includes(a.id)), left = () => u.S(async () => (await (await import('/src/lib/db.ts')).db.keys('kv')).filter((k) => k.startsWith('take:')).length);
+  check(back.length === 1 && back[0].dur > 1.8 && back[0].dur < 6 && /closed while you were filming|cam_back/.test(word) && await left() === 0, 'a recording over which the phone closes the app is in the library after the next start', JSON.stringify([back, word, await left()]));
+  await page.reload(); await page.waitForSelector('.hero'); await u.wait(1200); check((await films()).length === had.length + 1, 'once');
   return u;
 };
 

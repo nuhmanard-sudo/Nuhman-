@@ -26,7 +26,7 @@ const STOCK = SCENES.filter((s) => s.stock), STOCK_CATS = SCENE_CATS.filter((c) 
 
 export function MediaPanel() {
   const to = panel.value?.tab ?? 'main', tab = useSignal<'mine' | 'stock' | 'color'>('mine'), shelf = useShelf('scene', STOCK, STOCK_CATS, [['all', t('all')]]), many = to === 'main' || to === 'over', picked = useSignal<string[]>([]);
-  const list = [...assets.value.values()].filter((a) => (a.kind === 'video' || (a.kind === 'image' )) && ((to !== 'bg' && to !== 'cover') || a.kind === 'image')).sort((a, b) => b.created - a.created);
+  const list = [...assets.value.values()].filter((a) => !a.gone && (a.kind === 'video' || (a.kind === 'image' )) && ((to !== 'bg' && to !== 'cover') || a.kind === 'image')).sort((a, b) => b.created - a.created);
   const use = (l: Asset[]) => {
     if (!l.length) return;
     if (to === 'over') addOver(l);

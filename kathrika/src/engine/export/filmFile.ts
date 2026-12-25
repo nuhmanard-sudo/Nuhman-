@@ -18,7 +18,7 @@ export interface Sink {
   /** It will not be finished. */
   drop(): Promise<void>;
 }
-export interface FilmFile extends Sink { write(data: Uint8Array<ArrayBuffer>, at: number): Promise<void> }
+export interface FilmFile extends Sink { readonly name: string; write(data: Uint8Array<ArrayBuffer>, at: number): Promise<void> }
 
 const FOLDER = 'films', mine = new Set<string>();
 /** So much is left free for everything else on the phone. It is looked at after so many bytes. */
@@ -58,7 +58,32 @@ const listed = async (): Promise<number> => ((await navigator.storage.estimate?.
 async function remove(name: string, times?: number): Promise<boolean> {
   const h = hand(), gone = await insist(async () => { const a = await Promise.race([h.ask({ op: 'remove', folder: FOLDER, name }), pause(4000)]); return !!a && (!a.err || !!a.none); }, times);
   h.end(); mine.delete(name);
+  if (gone) await forgetTake(name);
   return gone;
+}
+
+/**
+ * Recordings that nobody has in the library yet are written down by the name of their file, so that the next start finds them when the phone closes the app over them. `tries`: how
+ * often a start has begun with it. The window in which one is made holds a lock on it, by which another window of a browser sees that it is not lost.
+ */
+interface Note { type: string; tries?: number }
+const TAKE = 'take:', locks = new Map<string, () => void>();
+const hold = (name: string) => { locks.set(name, () => {}); void navigator.locks?.request(TAKE + name, () => new Promise<void>((free) => { if (locks.has(name)) locks.set(name, free); else free(); })).catch(() => {}); };
+export async function noteTake(name: string, type: string): Promise<void> { hold(name); await db.put('kv', TAKE + name, { type } satisfies Note).catch(() => {}); }
+/** It is in the library, or thrown away. */
+export async function forgetTake(name?: string): Promise<void> { if (!name) return; locks.get(name)?.(); locks.delete(name); await db.del('kv', TAKE + name).catch(() => {}); }
+/** Recordings over which the app was closed. From now on they are in the hands of this window. */
+export async function lostTakes(): Promise<Blob[]> {
+  const out: Blob[] = [], notes = (await db.keys('kv').catch(() => [])).filter((k) => k.startsWith(TAKE)), others = new Set(notes.length ? ((await navigator.locks?.query().catch(() => null))?.held ?? []).map((l) => l.name) : []);
+  for (const key of notes) {
+    const name = key.slice(TAKE.length), note = mine.has(name) || others.has(key) ? undefined : await db.get<Note>('kv', key).catch(() => undefined);
+    if (!note) continue;
+    const tries = (note.tries ?? 0) + 1, b = tries > 2 ? null : await openFilm(name, note.type); // twice the app was closed over it once more: it may be the reason
+    if (!b) { await forgetTake(name); continue; }
+    hold(name); await db.put('kv', key, { ...note, tries } satisfies Note).catch(() => {});
+    out.push(b);
+  }
+  return out;
 }
 
 let stays: boolean | undefined;
@@ -83,13 +108,15 @@ async function lasting(): Promise<boolean> {
 }
 
 /** The files behind films that are finished. */
-const behind = new WeakMap<Blob, () => Promise<void>>(), names = new WeakMap<Blob, string>();
+const behind = new WeakMap<Blob, () => Promise<void>>(), names = new WeakMap<Blob, string>(), parts = new WeakMap<Blob, string>();
 /** Whether it lies in such a file. To stay it has to be stored somewhere else. */
 export const inFile = (b: Blob) => behind.has(b);
-/** The same for a film that is put together from such a file and more. `drop` gives the file back. */
-export const liesIn = (b: Blob, drop: () => Promise<void>): Blob => { behind.set(b, drop); return b; };
+/** The same for a film that is put together from such a file and more. */
+export const liesIn = (b: Blob, file: Pick<FilmFile, 'name' | 'drop'>): Blob => { behind.set(b, file.drop); parts.set(b, file.name); return b; };
 /** What the file is called in which it lies, and nothing else in that file. After the next start `openFilm` finds it by that. */
 export const filmName = (b: Blob) => names.get(b);
+/** The name by which a recording was written down. */
+export const takeName = (b: Blob) => names.get(b) ?? parts.get(b);
 export async function openFilm(name: string, type: string): Promise<Blob | null> {
   mine.add(name);
   try {
@@ -138,6 +165,7 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
     try { await order({ op: 'write', at, data: own }, [own.buffer]); } catch (e) { throw lost(e); }
   };
   return {
+    name,
     target: new StreamTarget(new WritableStream<StreamTargetChunk>({ write: (x) => write(x.data, x.position) }), { chunked: true, chunkSize: 4 << 20 }),
     write,
     async blob(type) {

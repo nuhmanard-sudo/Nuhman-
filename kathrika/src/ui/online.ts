@@ -15,7 +15,7 @@ let job: Promise<void> | null = null;
 export const loadSongs = (): Promise<void> => (job ??= fetch(new URL('data/incompetech.txt', document.baseURI)).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.text(); }).then((x) => { songs.value = parseMusic(x); }).catch((e) => { console.error(e); job = null; }));
 
 /** The copy of a work that is in the app already. */
-export const have = (w: Work): Asset | undefined => [...assets.value.values()].find((a) => a.credit?.src === w.url);
+export const have = (w: Work): Asset | undefined => [...assets.value.values()].find((a) => a.credit?.src === w.url && !a.gone);
 
 const TYPES: [RegExp, string][] = [[/mpeg|mp3/, 'mp3'], [/ogg|opus|vorbis/, 'ogg'], [/wav/, 'wav'], [/flac/, 'flac'], [/mp4|m4a|aac/, 'm4a']];
 const KINDS: Record<string, string> = { mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac' };
@@ -35,7 +35,7 @@ export async function take(w: Work): Promise<Asset | null> {
   busy.value = { text, stop: () => stop.abort() };
   try {
     const b = await fetchFile(w.url, (done) => { busy.value = { text, done, stop: () => stop.abort() }; }, stop.signal);
-    if (like.length) { await putAsset(like[0], named(b, w)[0]); return like[0]; } // its file was lost: it gets it back, and is heard again wherever it stands
+    if (like.length) { await putAsset({ ...like[0], size: b.size }, named(b, w)[0]); return like[0]; } // its file was lost: it gets it back, and is heard again wherever it stands
     return await importFile(...named(b, w), { credit: w.credit });
   } catch (e) {
     if (stop.signal.aborted) return null;
