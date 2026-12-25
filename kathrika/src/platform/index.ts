@@ -340,20 +340,29 @@ export const ends = async (): Promise<End[]> => { const k = cap()?.Plugins.Kathr
 
 /** A long job that goes on while another app is on the screen. `tell` says how far it is. With words at the end, whoever is in another app then hears about it. */
 export interface Behind { tell(done: number): void; end(said?: { title: string; text: string }): void }
+/** Those that are at work: somebody may make the next film while a large one is still on its way to the gallery. The phone has one message for all of them, which shows the newest and stays until the last has ended. */
+const jobs: { show(): void }[] = [];
 /** Only the Android app can do that. It shows the job in the phone's messages meanwhile. */
 export function goOnBehind(title: string, text: string): Behind | null {
   const k = native() === 'android' ? cap()?.Plugins.Kathrika : undefined, say = (o: object) => void k!.working(o).catch(() => {});
   if (!k?.working) return null;
   let shown = -1, at = 0;
-  say({ on: true, title, text });
-  void k.messages?.().catch(() => {});
-  return {
-    tell(done) {
+  const job = {
+    show() { shown = -1; say({ on: true, title, text }); },
+    tell(done: number) {
       const percent = Math.floor(done * 100), t = performance.now();
-      if (t - at < (percent === shown ? 30000 : 900)) return; // the same number now and then, as a sign of life
+      if (jobs.at(-1) !== job || t - at < (percent === shown ? 30000 : 900)) return; // the same number now and then, as a sign of life
       shown = percent; at = t;
       say({ on: true, percent });
     },
-    end: (said) => say({ on: false, ...said }),
+    end(said?: { title: string; text: string }) {
+      const i = jobs.indexOf(job);
+      if (i < 0) return;
+      jobs.splice(i, 1);
+      if (!jobs.length) say({ on: false, ...said }); else if (i === jobs.length) jobs[i - 1].show();
+    },
   };
+  jobs.push(job); job.show();
+  void k.messages?.().catch(() => {});
+  return job;
 }
