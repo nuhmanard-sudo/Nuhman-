@@ -94,6 +94,14 @@ it('takes a new name over from the other one, and makes no second project of tha
   name('Beach'); await b.catchUp(b.learnOf); expect(b.project.value!.name).toBe('Beach');
   name('Onam'); b.edit((p) => ({ ...p, updated: p.updated + 1, name: 'Vishu' })); await b.saveNow(); expect(stored()).toEqual(['Vishu: 1 texts, loud']); // given here last
 });
+it('goes on also with the last change of the other one, which is stored only when that one is left', async () => {
+  const { a, b } = await two();
+  write(a, 1); await a.saveNow(); // by itself, a while after it was made
+  await b.catchUp(b.learnOf); // somebody goes over to this one, and the other one begins to store what was done there last
+  write(a, 1); await a.saveNow();
+  await b.catchUp(b.learnOf); expect(b.project.value!.layers.length).toBe(2);
+  write(b, 1); await b.saveNow(); expect(stored()).toEqual(['Wedding: 3 texts, loud']);
+});
 it('makes no copy when nothing was done in the older one but wait for something', async () => {
   const { a, b } = await two();
   write(b, 2); await b.saveNow();

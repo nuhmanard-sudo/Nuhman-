@@ -258,10 +258,11 @@ function goOnAs(id: Id, name: string) {
 }
 /** Back in this window: what was changed in another one meanwhile goes on here, when nothing was changed here. `learn` reads the files and fonts that were added there. */
 export async function catchUp(learn: (p: Project) => Promise<void>): Promise<void> {
-  const p = whole(), there = p && !dirty ? await elsewhere(p) : undefined;
+  // a project that was only opened, or whose small picture is new, waits to be written down as well: whether something was done here says its date
+  const untouched = () => !dirty || whole()?.updated === seen, p = whole(), there = p && untouched() ? await elsewhere(p) : undefined;
   if (!there || there.trash) return;
   await learn(there);
-  if (dirty || whole()?.id !== there.id) return;
+  if (!untouched() || whole()?.id !== there.id) return;
   openProject(there, levels.peek()[0]?.at ?? now());
   say('newest_here', undefined, 4000);
 }
