@@ -599,9 +599,8 @@ async function keepStrip(id: Id, s: Strip, was: number) {
     if (!b) return;
     sheets.push(b);
   }
-  await sleep(150); // the app hears of it a moment after it has happened
-  if (was !== timesDark()) return;
-  if (assets.peek().has(id) && !assets.peek().get(id)!.temp) await db.spare('kv', 'strip:' + id, { n, w: W, sheets } satisfies Kept);
+  // the app hears of it a moment after it has happened. The next clip does not wait for that
+  void sleep(150).then(() => { if (was === timesDark() && assets.peek().has(id) && !assets.peek().get(id)!.temp) return db.spare('kv', 'strip:' + id, { n, w: W, sheets } satisfies Kept); }).catch(() => {});
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const small = (w: number, h = TALL): [HTMLCanvasElement, CanvasRenderingContext2D] => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!]; };
