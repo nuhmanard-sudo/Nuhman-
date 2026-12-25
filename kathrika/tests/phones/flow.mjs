@@ -265,9 +265,11 @@ const network = async (said, files) => {
 export async function use(u) {
   const seen = async (why) => console.log(`     ${why}:`, JSON.stringify(await u.run(SEEN).catch((e) => e.message)));
   /** One thing that people do. When it goes wrong the report says what is on the screen, and the next thing is tried all the same. */
+  /** A film that the part before gave up waiting for is still being made, and nothing but "Cancel" leads out of that. */
+  const calm = async () => { if (!await u.run(there, '.xp-r').catch(() => false)) return; await u.tap('.xp-f .btn', 'Cancel'); await u.until(() => !document.querySelector('.xp-r'), undefined, 60000); };
   const part = async (what, from, f) => {
     const t = Date.now(), was = failed, warned = () => u.run(HEAR).catch(() => []);
-    try { await from(); await warned(); await f(); } catch (e) {
+    try { await calm(); await from(); await warned(); await f(); } catch (e) {
       check(false, what, e.message.slice(0, 300));
       if (u.gone?.()) throw e;
       await Promise.resolve(u.shot('stuck')).catch(() => {});
