@@ -47,7 +47,7 @@ const PICTURES = async (times) => {
   const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }), db = await ask(indexedDB.open('kathrika', 1)), from = (s) => db.transaction(s).objectStore(s);
   const own = await ask(from('assets').getAll()).then((l) => ask(from('blobs').get(l.find((a) => a.kind === 'video').id))); db.close();
   const stills = async (src) => {
-    const v = document.createElement('video'), l = []; v.muted = v.playsInline = true; v.preload = 'auto'; v.src = src;
+    const v = document.createElement('video'), l = []; v.muted = v.playsInline = true; v.preload = 'auto'; v.src = src; v.load(); // unless it is told to, an iPhone reads no further than how long a video is
     await Promise.race([new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error(`the player says: ${v.error?.code} ${v.error?.message}`)); }), wait(20000).then(() => { throw new Error('the video does not open'); })]);
     await Promise.race([v.play().then(() => v.pause(), () => {}), wait(4000)]); // an iPhone draws nothing of a video that has never played
     for (const t of times) {
@@ -155,7 +155,7 @@ const PICKED = async () => {
   const timed = (job) => { const t = performance.now(); return Promise.race([job.then((x) => `${x} after ${Math.round(performance.now() - t)} ms`, String), new Promise((r) => setTimeout(() => r('no answer'), 10000))]); };
   const read = await timed(f.arrayBuffer().then((b) => `${b.byteLength} bytes`)), v = document.createElement('video');
   v.muted = v.playsInline = true; v.preload = 'auto';
-  const shown = await timed(new Promise((ok, no) => { v.onloadeddata = () => ok('a picture'); v.onerror = () => no(new Error(v.error?.message)); v.src = URL.createObjectURL(f); }));
+  const shown = await timed(new Promise((ok, no) => { v.onloadeddata = () => ok('a picture'); v.onerror = () => no(new Error(v.error?.message)); v.src = URL.createObjectURL(f); v.load(); }));
   return { says, name: f.name, type: f.type, size: f.size, read, shown };
 };
 /** In the page: the files behind the clips of the newest video as the app has stored them, and of a photo its size and the colours of its four quarters. Waits until so many are stored. */
