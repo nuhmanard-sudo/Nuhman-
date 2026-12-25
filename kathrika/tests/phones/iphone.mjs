@@ -133,11 +133,11 @@ const u = {
     const there = () => run(() => !!document.querySelector('.ed')), t0 = Date.now(), done = [];
     // A phone that was only just switched on can take minutes to open its picker. So each look takes in all that can be there by then, and the furthest is tapped.
     const YES = ['Add', 'Done', 'Choose', 'Select'], ITEM = "(type IN {'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND (label CONTAINS[c] 'video' OR name == 'PXGGridLayout-Info'))";
-    let all = '', clip = false, idle = 0, open = 0;
-    for (; Date.now() - t0 < 720000 && !await there(); await sleep(2000)) {
+    let all = '', clip = false, idle = 0, open = 0, news = Date.now();
+    for (; Date.now() - t0 < 720000 && Date.now() - news < 300000 && !await there(); await sleep(2000)) { // where nothing has happened for five minutes, nothing will
       const l = await native(`visible == 1 AND ((type == 'XCUIElementTypeButton' AND ((enabled == 1 AND label IN {'Photo Library', ${YES.map((n) => `'${n}'`).join(', ')}}) OR label == 'Cancel')) OR ${ITEM})`), items = l.filter((x) => x.kind !== 'Button');
       const now = l.map((x) => `${x.kind} ${x.says}`).join(' | ');
-      if (now !== all) log('the phone shows:', (all = now).slice(0, 600) || 'nothing of its own');
+      if (now !== all) { news = Date.now(); log('the phone shows:', (all = now).slice(0, 600) || 'nothing of its own'); }
       const cancel = l.findIndex((x) => x.says === 'Cancel'), yes = clip && l.find((x, i) => x.kind === 'Button' && YES.includes(x.says) && i > cancel), film = !clip && (items.find((x) => /video/i.test(x.says)) ?? items[0]), menu = !items.length && cancel < 0 && l.find((x) => x.says === 'Photo Library');
       const next = yes || film || menu;
       if (!next) {

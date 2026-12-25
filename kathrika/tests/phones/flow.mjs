@@ -416,7 +416,9 @@ export async function use(u) {
       check(chosen, 'and a clip can be chosen in it');
     } else {
       chosen = await u.pick('.hero', 'clip.mp4');
-      if (!chosen && !u.late) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
+      // An iPhone's picker that does not come lies unseen over the page, where no finger reaches anything any more, until the app is closed
+      const clear = async () => { if (u.late) { await u.restart(); await u.until(there, '.hero', 40000); } await home(); };
+      if (!chosen) { console.log("     the phone's picker did not get anywhere, so it is opened once more"); await clear(); await ready(); chosen = await u.pick('.hero', 'clip.mp4'); if (!chosen && u.late) await clear(); }
       check(chosen, "a clip can be chosen in the phone's own picker");
     }
     return opened('a clip from the phone opens in the editor', async () => console.log('     the page itself gets from that file:', JSON.stringify(await u.run(PICKED).catch((e) => e.message))));
@@ -466,8 +468,9 @@ export async function use(u) {
   });
 
   await part('playing', editor, async () => {
-    await u.run(TIMEKEEPER); await u.tap('.tp .play'); await sleep(2900);
-    const play = await u.run(PLAYED);
+    await u.run(TIMEKEEPER); await u.tap('.tp .play');
+    // the clock shows whole seconds, and on a slow machine the film may have begun only just now
+    let play; for (let i = 0; i < 8 && (!i || play.from === play.to); i++) { await sleep(2900); play = await u.run(PLAYED); }
     await u.shot('playing');
     check(play.from !== play.to, 'it plays', `${play.from} to ${play.to}, ${play.pictures} pictures a second`);
     if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
