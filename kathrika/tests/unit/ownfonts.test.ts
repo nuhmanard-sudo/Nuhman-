@@ -25,6 +25,10 @@ beforeAll(() => {
 beforeEach(async () => { good = true; for (const f of myFonts.peek()) fonts.delete(f.id); myFonts.value = []; for (const k of await db.keys('fonts')) await db.del('fonts', k); });
 
 describe('font files that people add', () => {
+  it('stay in use while their list cannot be read', async () => {
+    await add(file('fmlkar.ttf')); vi.spyOn(db, 'most').mockRejectedValueOnce(new Error('storage')); await loadMyFonts();
+    expect([myFonts.value.length, fonts.has(myFonts.value[0]?.id)]).toEqual([1, true]);
+  });
   it('are left out when they cannot be read, and the others still come', async () => {
     const away = Object.assign(file('away.ttf'), { arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }), r = await add(away, file('fmlkar.ttf'));
     expect([r.failed, r.added.map((f) => f.name)]).toEqual([['away.ttf'], ['fmlkar']]);

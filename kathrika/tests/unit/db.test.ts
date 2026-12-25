@@ -238,6 +238,29 @@ describe('an older version and a newer one', () => {
   });
 });
 
+/** Numbers that look like chance and are the same every time. */
+const chance = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+it('whatever happens in between, what came last is stored in the end', async () => {
+  const wrong: string[] = [];
+  for (let play = 1; play <= 400; play++) {
+    vi.resetModules();
+    const r = chance(play), { phone: p, db, roomRules, waiting } = await start(), last = new Map<string, unknown>(), jobs: Promise<unknown>[] = [], some = (n: number) => Math.floor(r() * n);
+    let left = 50e6, aside = false, wait = 0;
+    const later = async <T>(v: T) => { const ms = wait; if (ms) await new Promise((ok) => { setTimeout(ok, ms); }); return v; };
+    roomRules({ left: () => later(left), giveUp: async () => { if (r() < 0.6) return false; left += 10e6; return later(true); }, reserve: async () => { if (!aside) return false; aside = false; left += 10e6; return later(true); } });
+    for (let step = 1; step <= 30; step++) {
+      const k = 'ab'[some(2)], what = some(9);
+      if (what < 4) { const v = { id: k, n: step }; last.set(k, v); jobs.push(db.put('projects', k, v)); } else if (what === 4) { last.delete(k); jobs.push(db.del('projects', k).catch(() => {})); }
+      else if (what < 7) { left = r() < 0.5 ? 1e6 : 50e6; aside ||= r() < 0.3; wait = some(3) * 15; } else if (what === 7) { p.full = r() < 0.5; p.slow = some(3) * 15; } else p.quit();
+      if (r() < 0.5) await vi.advanceTimersByTimeAsync(some(6) ? some(20) : some(9000));
+    }
+    left = 50e6; p.full = false; wait = p.slow = 0;
+    await vi.advanceTimersByTimeAsync(60e3); await Promise.all(jobs);
+    const there = p.of('projects');
+    if (waiting.value || JSON.stringify(Object.keys(there).sort().map((k) => there[k])) !== JSON.stringify([...last.keys()].sort().map((k) => last.get(k)))) wrong.push(`play ${play}: ${JSON.stringify(there)} instead of ${JSON.stringify([...last.values()])}, waits: ${waiting.value}`);
+  }
+  expect(wrong).toEqual([]);
+});
 describe('something that is damaged', () => {
   it('does not hide what can be read', async () => {
     const { phone: p, db } = await start();

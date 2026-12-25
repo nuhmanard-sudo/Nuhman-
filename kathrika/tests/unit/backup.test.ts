@@ -44,6 +44,13 @@ describe('making a backup', () => {
     const { file: z, unread } = await a.backup(null, none), o = await a.openParcel(z);
     expect([unread, o.b.projects.length]).toEqual([1, 2]);
   });
+  it('fails when nobody can say which files there are, and names a font that cannot be read', async () => {
+    const a = await app(), { t } = await import('@/ui/i18n'), most = a.db.most;
+    await put(a, 'xfilm'); await a.film('p1', 'Wedding', ['xfilm']); await a.db.put('fonts', 'my1', { id: 'my1', name: 'Rachana' });
+    a.phone.damaged.add('fonts/my1'); expect((await a.backup(null, none)).lost).toEqual([t('font')]);
+    vi.spyOn(a.db, 'most').mockImplementation((s) => (s === 'assets' ? Promise.reject(fault('UnknownError')) : most(s)) as never);
+    await expect(a.backup(null, none)).rejects.toThrow();
+  });
   it('names the files that cannot be read', async () => {
     const a = await app(), { t } = await import('@/ui/i18n');
     await put(a, 'xgood'); await put(a, 'xbad', { name: 'temple.mp4' }); await put(a, 'xnone', { name: 'song.mp3', kind: 'audio' });
@@ -88,6 +95,19 @@ describe('opening a backup', () => {
     await put(a, 'xfilm', { name: 'temple.mp4' }); await put(a, 'xother'); await a.film('p1', 'Wedding', ['xfilm', 'xother']);
     const { file: z } = await a.backup(null, none), b = await app(new Map(), { bad: (s) => s === 'blobs/xfilm' }), got = await b.takeIn(await b.openParcel(z), none);
     expect([got.projects, got.lost, await b.names(), [...b.phone.kept.get('blobs')!.keys()], b.assets.peek().get('xfilm')?.temp]).toEqual([1, ['temple.mp4'], ['Wedding'], ['xother'], true]);
+  });
+  it('takes back what has come when the phone turns out to be full on the way, but nothing that was here before', async () => {
+    const a = await app(); for (const id of ['xold', 'xa', 'xb']) await put(a, id); await a.film('p1', 'Wedding', ['xold', 'xa', 'xb']);
+    const { file: z } = await a.backup(null, none), b = await app();
+    b.roomRules({ left: async () => undefined }); await b.db.put('assets', 'xold', file('xold')); await b.film('p9', 'Onam', ['xold']); await b.loadAssets(); // another project here uses that file as well, and has lost it
+    Object.assign(b.phone, { bad: (s: string) => { if (s === 'assets/xb') b.phone.full = true; return false; } });
+    await expect(b.takeIn(await b.openParcel(z), none)).rejects.toThrow('no room'); b.phone.full = false;
+    expect([[...b.assets.peek().keys()], (await b.blobOf('xold')).size, await b.absent(['xa', 'xb']), await b.names()]).toEqual([['xold'], 11, ['xa', 'xb'], ['Onam']]);
+  });
+  it('counts damaged projects in it, and brings no second one of a template that is here', async () => {
+    const a = await app(); await a.film('p1', 'Wedding', ['scene:rain']); await a.film('p2', 'Onam', ['scene:rain']); await a.changeTemplates(() => [{ id: 't1', name: 'Shop', p: a.newProject() }]);
+    const o = await a.openParcel((await a.backup(null, none)).file); o.b.projects[1] = { id: 'p2', main: 'gone' } as never;
+    expect(await a.takeIn(o, none)).toMatchObject({ projects: 1, unread: 1, templates: [], had: [{ id: 't1' }] }); expect((await a.allTemplates()).length).toBe(1);
   });
   it('does not replace newer work because another project is damaged', async () => {
     const a = await app();

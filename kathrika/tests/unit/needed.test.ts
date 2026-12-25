@@ -22,6 +22,30 @@ describe('projects that could not be read', () => {
     expect([a.drafts.value.map((d) => d.name).sort(), a.unread.value, [...a.assets.peek().keys()].sort()]).toEqual([['Film 1', 'Film 2'], [], ['x1', 'x2', 'x3']]);
   });
 });
+describe('the bin and own templates', () => {
+  it('are emptied of old things also while a project is damaged', async () => {
+    const a = await app(), day = 864e5; for (const [id, trash] of [['p1', undefined], ['p2', Date.now() - 31 * day], ['p3', Date.now() - day]] as const) await a.db.put('projects', id, a.newProject({ id, trash }));
+    a.phone.damaged.add('projects/p1'); await a.emptyOldBin();
+    expect([...a.phone.kept.get('projects')!.keys()]).toEqual(['p1', 'p3']);
+  });
+  it('take the original along that a piece in them was turned round from', async () => {
+    const a = await app(); await a.put(file('xlong', 'video'), file('xback', 'video', { rev: { of: 'xlong', from: 0, to: 5 } }), file('xother'));
+    await a.changeTemplates(() => [{ id: 't1', name: 'Back', p: a.newProject({ main: [a.newMedia('xback', 5)] }) }]); await a.dropTemplate('t1');
+    expect([...a.assets.peek().keys()]).toEqual(['xother']);
+  });
+});
+it('files that are missing are named when their project is opened', async () => {
+  const a = await app(), { t } = await import('@/ui/i18n'); vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} }); await a.put(file('xhere'), file('xgone', 'video', { name: 'temple.mp4' }));
+  a.phone.kept.get('blobs')!.delete('xgone'); const b = await app(a.phone.kept); await b.loadAssets();
+  b.openProject(b.newProject({ id: 'p1', main: [b.newMedia('xhere', 3), b.newMedia('xgone', 3), b.newMedia('xunknown', 3), b.newMedia('scene:rain', 3)] }));
+  await vi.waitFor(() => expect(b.toast.value?.text).toBe(`${t('missing_files')}: temple.mp4, ${t('file_unknown')}`));
+});
+it('a photo or a table that is missing is asked for once a second, not at every picture that is drawn', async () => {
+  const a = await app(), asked: string[] = [], get = a.db.get; let now = 5000; vi.spyOn(performance, 'now').mockImplementation(() => now); await a.put(file('xgone'));
+  a.phone.kept.get('blobs')!.delete('xgone'); const b = await app(a.phone.kept); await b.loadAssets(); vi.spyOn(b.db, 'get').mockImplementation((s, k) => { asked.push(k); return get(s, k) as never; });
+  const draw = async (times: number) => { asked.length = 0; for (let i = 0; i < times; i++) { b.bitmapOf('xgone', () => {}); b.lutOf('xtable'); await new Promise((r) => { setTimeout(r); }); } return asked.sort().join(); };
+  expect(await draw(20)).toBe('xgone,xtable'); now += 900; expect(await draw(20)).toBe(''); now += 200; expect(await draw(20)).toBe('xgone,xtable');
+});
 describe('files that something still needs', () => {
   it('are those of own templates, looks and stickers too', async () => {
     const a = await app();
