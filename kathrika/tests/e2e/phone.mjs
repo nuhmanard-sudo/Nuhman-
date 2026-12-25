@@ -1946,11 +1946,16 @@ const DELETE_AT = () => {
   if (!q) return 'no Delete at all';
   return row.scrollLeft === 0 && q.left >= r.left - 1 && q.right <= r.right + 1 ? '' : `number ${all.indexOf(del) + 1} in the row, from ${Math.round(q.left)} to ${Math.round(q.right)} in a row that ends at ${Math.round(r.right)}`;
 };
+/** Android draws every letter larger when somebody has set the phone so, and the app lets it go up to 115 %. A browser cannot do that by itself, so the page's own rules are changed. */
+const large = (k) => {
+  const go = (l) => { for (const r of l) { if (r.cssRules?.length) go(r.cssRules); const f = r.style?.fontSize; if (f && !/em|%|inherit/.test(f)) r.style.fontSize = `calc((${f})*${k})`; } };
+  for (const s of document.styleSheets) go(s.cssRules);
+};
 FLOWS.fits = async () => {
   const all = [];
-  const run = async (device, lang) => {
-    const u = await phone(`${device} ${lang}`, device, lang), { page } = u;
-    await u.start(['count.mp4', 'photo.jpg']);
+  const run = async (device, lang, letters = 1) => {
+    const as = lang + (letters > 1 ? `, letters at ${Math.round(letters * 100)} %` : ''), u = await phone(`${device} ${lang}${letters > 1 ? ' large' : ''}`, device, lang), { page } = u;
+    await u.start(['count.mp4', 'photo.jpg']); if (letters > 1) await page.evaluate(large, letters);
     await u.S(async (S) => { const a = await import('/src/ui/actions.ts'); window.AC = a; a.addText(undefined, 'കേരളം സുന്ദരം'); a.addSticker('emoji', '😊'); a.addFxLayer('vhs', 0.5); a.addSound('music:house', 'House', 8); a.setCaptions([{ start: 0, end: 1, text: 'ഒന്ന്' }, { start: 1, end: 2, text: 'രണ്ട്' }], true); S.sel.value = null; S.panel.value = null; });
     // a cut-out that waits for somebody to go on with it
     await u.S(async (S) => { const { paused } = await import('/src/ui/cutting.ts'), { cutKey } = await import('/src/engine/cut/cut.ts'), O = await import('/src/engine/ops.ts'), m = S.project.value.main[0], cut = { what: 'tap', at: [[0.5, 0.5, 0]], back: { how: 'blur', amt: 0.4 }, brush: [{ add: true, w: 0.1, p: [0.1, 0.1, 0.2, 0.2] }] }; paused.value = new Set([cutKey({ ...m, cut })]); S.edit((p) => O.patch(p, m.id, (i) => ({ ...i, cut }))); });
@@ -2006,16 +2011,16 @@ FLOWS.fits = async () => {
     const several = await page.evaluate(DELETE_AT);
     if (several) far.push(`several things: ${several}`);
     await u.S((S) => { S.multi.value = null; });
-    note(!far.length, `fits: Delete is there without a swipe on ${device} (${lang})`, far.join(' | '));
+    note(!far.length, `fits: Delete is there without a swipe on ${device} (${as})`, far.join(' | '));
     await u.none(); await page.locator('.top .btn.pri').click(); await u.wait(300);
     bad.push(...await page.evaluate(() => {
-      const out = [], b = [...document.querySelectorAll('.xp .seg button')], go = document.querySelector('.xp-f .btn.pri')?.getBoundingClientRect(), flat = b.filter((e) => e.getBoundingClientRect().height < 26).length, cut = b.find((e) => e.scrollWidth > e.clientWidth + 2 || e.getBoundingClientRect().right > innerWidth);
+      const out = [], b = [...document.querySelectorAll('.xp .seg button')], go = document.querySelector('.xp-f .btn.pri')?.getBoundingClientRect(), flat = b.filter((e) => e.getBoundingClientRect().height < 26).length, cut = b.find((e) => e.scrollWidth > e.clientWidth + 2 || e.getBoundingClientRect().right > e.closest('.seg').getBoundingClientRect().right);
       if (flat) out.push(`export: ${flat} flat buttons`);
       if (cut) out.push(`export: cut off: ${cut.textContent}`);
       if (!go || go.bottom > innerHeight || go.right > innerWidth) out.push('export: no way to start');
       return out;
     })); await u.shot('export');
-    note(!bad.length, `fits: every panel on ${device} (${lang})`, bad.slice(0, 12).join(' | '));
+    note(!bad.length, `fits: every panel on ${device} (${as})`, bad.slice(0, 12).join(' | '));
     all.push(...u.errors);
     await u.ctx.close();
   };
@@ -2041,7 +2046,7 @@ FLOWS.fits = async () => {
     note(!bad.length, 'fits: nothing of a panel lies under the camera of a phone held sideways', bad.slice(0, 8).join(' | ')); await u.shot('notch');
     all.push(...u.errors); await u.ctx.close();
   };
-  const list = [['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['iPhone SE landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en'], typing, notch], next = async () => { for (let d = list.shift(); d; d = list.shift()) await (typeof d === 'function' ? d() : run(...d)); };
+  const list = [['Moto G4', 'ml', 1.15], ['Moto G4', 'ml'], ['iPhone SE (3rd gen)', 'ml'], ['iPhone 14', 'en'], ['Pixel 7', 'ml'], ['iPhone SE landscape', 'ml'], ['iPhone 14 landscape', 'en'], ['iPad Mini', 'ml'], ['Galaxy S9+', 'en'], typing, notch], next = async () => { for (let d = list.shift(); d; d = list.shift()) await (typeof d === 'function' ? d() : run(...d)); };
   await Promise.all([next(), next()]);
   return { errors: all, name: 'fits', ctx: { close() {} } };
 };

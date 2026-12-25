@@ -695,7 +695,8 @@ body.kb .adr{display:none}
 .xp-i img{width:100%;height:100%;object-fit:contain}
 .xp-h>div:last-child{min-width:0;display:grid;gap:3px;color:var(--tx2);font-variant-numeric:tabular-nums}
 .xp-h b{color:var(--tx);font-size:16px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xp-k .seg button{flex:1 1 0;min-width:52px;padding:7px 2px 5px;gap:4px;font-size:12px;line-height:1.15;justify-items:center;align-content:center}
+.xp-b .seg button{padding:0 4px}
+.xp-k .seg button{flex:1 1 auto;min-width:52px;padding:7px 2px 5px;gap:4px;font-size:12px;line-height:1.15;justify-items:center;align-content:center}
 .xp-b>*{flex:none}
 .xp-b h3{color:var(--tx2);font-size:14px;padding:16px 2px 6px}
 .xp-b>:not(.tg)+.tg{margin-top:14px}.xp-b .tg{padding:0 2px}
