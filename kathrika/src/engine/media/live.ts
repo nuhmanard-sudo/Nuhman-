@@ -1,5 +1,6 @@
 /** Pictures for the live preview: plays and seeks real <video> elements and hands their frames to the compositor. */
 import { clamp, inner, shown, speedNow, srcTime, type Id, type MediaItem, type Project, type Shown } from '../model';
+import { hex } from '../color/lut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
 import type { Light } from './hdr';
 import { cutAt } from '../cut/cut';
@@ -52,10 +53,11 @@ function shelf(): HTMLElement {
   return host;
 }
 
-const flat = new Map<string, HTMLCanvasElement>();
-function swatch(c: string): HTMLCanvasElement {
+const flat = new Map<string, ImageData>();
+/** A picture of one colour. It lies in the page's own memory: a canvas is empty when the phone has taken the graphics chip away for a moment, and stays so. */
+function swatch(c: string): ImageData {
   let s = flat.get(c);
-  if (!s) { s = document.createElement('canvas'); s.width = s.height = 4; const x = s.getContext('2d')!; x.fillStyle = c; x.fillRect(0, 0, 4, 4); flat.set(c, s); }
+  if (!s) { const [r, g, b] = hex(c); s = new ImageData(new Uint8ClampedArray(64).map((_, i) => [r, g, b, 1][i % 4] * 255), 4, 4); flat.set(c, s); }
   return s;
 }
 

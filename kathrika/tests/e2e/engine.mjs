@@ -183,10 +183,18 @@ for (const [name, o] of [['upright', {}], ['on its side', { side: true }]]) {
   await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = window.G0; });
   check(whole(r, same.worst - 6) && /begun anew/.test(r.way ?? '') && !!o.side === /on its side/.test((r.way ?? '').split(' (before that')[0]), `and when it is gone before the first picture of a film written ${name}`, `${tell(r)}; ${r.way ?? ''}`);
 }
+/** The colour of a clip that is one colour, as a new drawer has it. */
+const card = () => page.evaluate(async () => {
+  const [{ Compositor }, { stillFrame }] = await Promise.all([import('/src/engine/gl/compositor.ts'), import('/src/engine/media/live.ts')]), p = K.model.newProject({ w: 64, h: 64, main: [K.model.newMedia('color:#e08030', 2, { fit: 'fill' })] });
+  const c = new Compositor(document.createElement('canvas')), { px } = c.pixels(p, 1, (m, t, q) => stillFrame(q, m, t, () => {}), {}, 64); c.dispose(); return [...px.slice(0, 4)].join();
+});
+const cards = [await card()];
 const cdp = await browser.newBrowserCDPSession();
 await page.exposeFunction('crash', () => cdp.send('Browser.crashGpuProcess').catch((e) => String(e)));
 const crashed = await under('crashed', '(n) => { if (n === 65) void window.crash(); }');
 check(whole(crashed, same.worst - 6), 'and when the whole graphics process crashes', tell(crashed));
+cards.push(await card());
+check(cards.every((x) => x === '224,128,48,255'), 'clips of one colour keep it then', cards.join(' | '));
 const deaf = await under('deaf', '(n) => { if (n === 50) for (const d of X.decoders) d.take(); }');
 check(whole(deaf, same.worst - 6) && deaf.decoders > same.decoders, 'and when the video chip stops reading the clips', tell(deaf));
 const left = await under('left', '(n) => { if (n === 40) X.go(900); }', {}, () => K.stop.needsScreen(true));
