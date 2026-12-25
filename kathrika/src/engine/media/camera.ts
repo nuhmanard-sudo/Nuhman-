@@ -112,7 +112,7 @@ export class Roll {
   async end(type: string): Promise<Blob> {
     await this.line;
     if (!this.at) { this.drop(); return new Blob(this.parts, { type }); }
-    return liesIn(new Blob([(await this.file!.blob(type)).slice(0, this.at), ...this.parts], { type }), this.file!);
+    return liesIn(new Blob([await this.file!.blob(type, this.at), ...this.parts], { type }), this.file!);
   }
   drop() { void this.line.then(() => this.file?.drop()); }
 }

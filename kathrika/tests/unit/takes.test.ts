@@ -12,7 +12,8 @@ vi.mock('mediabunny', async (real) => {
   };
 });
 
-/** The page's own folder, and the worker that writes into it. `held`: what another window of the browser has in its hands. */
+/** The page's own folder, and the worker that writes into it. `held`: what another window of the browser has in its hands. `room.torn`: only half of the next piece fits. */
+const room = { torn: false };
 function folder(files: Map<string, Uint8Array<ArrayBuffer>>, held: string[] = []) {
   const dir = {
     getFileHandle: async (n: string, o?: { create?: boolean }) => {
@@ -27,11 +28,13 @@ function folder(files: Map<string, Uint8Array<ArrayBuffer>>, held: string[] = []
   vi.stubGlobal('Worker', class {
     onmessage: ((e: { data: object }) => void) | null = null;
     name = '';
-    postMessage(m: { op: string; n: number; name?: string; at?: number; data?: Uint8Array }) {
+    postMessage(m: { op: string; n: number; name?: string; at?: number; data?: Uint8Array; size?: number }) {
+      const full = m.op === 'write' && room.torn, data = full ? m.data!.subarray(0, m.data!.length / 2) : m.data;
       if (m.op === 'open') { this.name = m.name!; files.set(this.name, new Uint8Array()); }
-      if (m.op === 'write') { const was = files.get(this.name)!, now = new Uint8Array(Math.max(was.length, m.at! + m.data!.length)); now.set(was); now.set(m.data!, m.at!); files.set(this.name, now); }
+      if (m.op === 'write') { const was = files.get(this.name)!, now = new Uint8Array(Math.max(was.length, m.at! + data!.length)); now.set(was); now.set(data!, m.at!); files.set(this.name, now); }
+      if (m.op === 'close' && m.size !== undefined) files.set(this.name, files.get(this.name)!.slice(0, m.size));
       if (m.op === 'remove') files.delete(m.name!);
-      void Promise.resolve().then(() => this.onmessage?.({ data: { n: m.n } }));
+      void Promise.resolve().then(() => this.onmessage?.({ data: { n: m.n, ...(full && { full, err: 'QuotaExceededError' }) } }));
     }
     terminate() {}
   });
@@ -101,6 +104,12 @@ it('is found again when the app was closed while it was still being made', async
   await rest(70e3); expect(files.size).toBe(0);
   // it comes only once
   const d = await app(kept, files), again = d.lostTakes(); await rest(); expect(await again).toEqual([]);
+});
+it('has nothing torn in the middle when the phone was full before its last second was written as a whole', async () => {
+  const files = new Map(), full = vi.fn(), a = await app(new Map(), files), roll = new a.Roll(full); roll.add(new Blob([second])); roll.add(new Blob([second])); await rest(200);
+  a.room.left = 5e8; room.torn = true; roll.add(new Blob([second])); await rest(200); room.torn = false; roll.add(new Blob([second])); await rest(200);
+  const all = roll.end('video/mp4'); await rest();
+  expect([[...files.values()].map((x) => x.length), await (await all).text() === words.repeat(4), full.mock.calls.length]).toEqual([[2 * words.length], true, 1]);
 });
 it('is left to the window in which it is being made', async () => {
   const kept: Rows = new Map(), files = new Map(), a = await app(kept, files); await filming(a);

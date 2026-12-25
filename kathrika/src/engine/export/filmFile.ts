@@ -18,7 +18,12 @@ export interface Sink {
   /** It will not be finished. */
   drop(): Promise<void>;
 }
-export interface FilmFile extends Sink { readonly name: string; write(data: Uint8Array<ArrayBuffer>, at: number): Promise<void> }
+export interface FilmFile extends Sink {
+  readonly name: string;
+  write(data: Uint8Array<ArrayBuffer>, at: number): Promise<void>;
+  /** With `size` only so much of it: more can be there when the last of it could be written only in part. */
+  blob(type: string, size?: number): Promise<Blob>;
+}
 
 const FOLDER = 'films', mine = new Set<string>();
 /** So much is left free for everything else on the phone. It is looked at after so many bytes. */
@@ -168,9 +173,9 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
     name,
     target: new StreamTarget(new WritableStream<StreamTargetChunk>({ write: (x) => write(x.data, x.position) }), { chunked: true, chunkSize: 4 << 20 }),
     write,
-    async blob(type) {
+    async blob(type, size) {
       try {
-        await order({ op: 'close' });
+        await order({ op: 'close', size });
         open = false; leave();
         const f = await (await (await folder()).getFileHandle(name)).getFile(), b = f.slice(0, f.size, type);
         await b.slice(Math.max(0, b.size - 1)).arrayBuffer();
