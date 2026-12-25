@@ -36,5 +36,10 @@ jobs:
           npm ci
           npm install --no-save --no-audit --no-fund playwright@1.63.0
           npx playwright install webkit
-      - name: Draw
-        run: node .github/safari/try.mjs
+      - name: Draw with the engine
+        run: BROWSER=webkit node .github/safari/try.mjs
+      - name: Draw on a simulated iPhone
+        if: ${{ !cancelled() }}
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|candidate' | sort -V | tail -1)"
+          BROWSER=iphone node .github/safari/try.mjs

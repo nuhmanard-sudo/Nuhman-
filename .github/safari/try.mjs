@@ -1,48 +1,27 @@
-// What Safari's engine on a Mac makes of the words of the editor, beside how they should be. Pictures are written into the log, because the log can be read everywhere.
-import { chromium, finish, serve } from '../../kathrika/tests/e2e/lib.mjs';
+// What Safari's engine makes of the words of the editor. BROWSER=webkit: Playwright's engine on this Mac, BROWSER=iphone: Safari on a simulated iPhone, BROWSER=chromium: for comparison.
+// The pictures are written into the log, because the log can be read everywhere.
+import { chromium, root, serve } from '../../kathrika/tests/e2e/lib.mjs';
+import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-const play = createRequire(new URL('../../kathrika/package.json', import.meta.url))('playwright'), which = process.env.BROWSER ?? 'webkit';
-const s = await serve(['tests/e2e/looks.html']), b = which === 'chromium' ? await chromium.launch() : await play[which].launch(), page = await b.newPage();
-console.log(which, b.version(), await page.evaluate(() => navigator.userAgent));
-page.on('pageerror', (e) => console.log('page:', e.message));
-await page.goto(`${s.url}/tests/e2e/looks.html`); await page.waitForFunction(() => window.looks, null, { timeout: 120000 });
-const names = await page.evaluate(() => looks.names()), got = {}, only = new RegExp(process.env.LOOKS ?? '.'), t0 = Date.now();
-for (let i = 0; i < names.length; i += 20) if (names.slice(i, i + 20).some((n) => only.test(n))) Object.assign(got, await page.evaluate(([from, n]) => looks.draw(from, n), [i, 20]));
-const l = await page.evaluate((got) => looks.measure(looks.want, got).map((x) => `${x.apart.toFixed(2)} ${x.most.toFixed(0)} ${x.id}: ${x.why}`), got);
-console.log(`${l.length} looks in ${((Date.now() - t0) / 1000).toFixed(0)} s, ${l.filter((x) => +x.split(' ')[0] > 2 || +x.split(' ')[1] > 8).length} further off than 2 and 8; the worst first`);
-console.log(l.slice(0, 70).join('\n'));
-const { pics, sizes } = await page.evaluate(async () => {
-  const D = await import('/src/data/index.ts'), M = await import('/src/engine/model.ts'), T = await import('/src/data/titles.ts'), O = await import('/src/engine/ops.ts'), { loadFonts, useFont } = await import('/src/engine/text/fonts.ts'), { Compositor } = await import('/src/engine/gl/compositor.ts');
-  const c = new Compositor(document.createElement('canvas')), { g } = c, WORDS = 'എന്റെ കേരളം', pics = {}, sizes = [];
-  const src = document.createElement('canvas'); src.width = 54; src.height = 96; const x = src.getContext('2d'); x.fillStyle = '#4a5a6a'; x.fillRect(0, 0, 54, 96);
-  const frames = (m, t, p) => ({ key: 'b', w: 54, h: 96, src, ver: 1 });
-  const draw = (p, t = 1) => { const w = 540, h = 960; c.size(w, h); const made = c.start(p, t, frames, { fine: true }), l = g.read(made.pic), e = document.createElement('canvas'); e.width = w; e.height = h / 2; e.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(l), w, h), 0, -h / 4); g.release(made.pic); return e.toDataURL('image/jpeg', 0.8); };
-  const film = (layers) => M.newProject({ w: 1080, h: 1920, main: [M.newMedia('b', 4, { fit: 'fill' })], layers });
-  const all = ['m-mass', 'g-chrome', 't-fire', 'f-bubble', 'd-blue', 'g-royal', 'd-steel'].map((id) => D.TEXT_PRESETS.find((q) => q.id === id));
-  await loadFonts(all.map((q) => ({ id: q.style.font, weight: q.style.weight, text: WORDS + 'അവൻ' })));
-  for (const q of all) {
-    const text = (sty = {}) => M.newText(WORDS, 0, 4, { style: { ...structuredClone(M.TEXT0), size: 17, ...q.style, ...sty } });
-    pics[q.id] = draw(film([text()]));
-    pics[q.id + '-plain'] = draw(film([text({ fill: { t: 'solid', c: '#ffffff' } })]));
-  }
-  const ker = T.TITLES.find((d) => d.id === 'ker-mass').make(), p = film([]); p.layers = O.placeTitle(p, { layers: ker.layers, at: 'mid' }); pics['ker-mass'] = draw(p, 2);
-  const st = (id) => film([M.newSticker(id, 0, 5, { tf: { x: 0, y: 0, scale: 3, rot: 0, opacity: 1 } })]); pics['ml-today'] = draw(st('ml-today'), 0.9);
-  // the letters by themselves: filled plainly, filled with several colours, outlined, with a shadow, and the same made small by the canvas
-  const seen = new Set();
-  for (const q of all) {
-    if (seen.has(q.style.font)) continue; seen.add(q.style.font);
-    const e = document.createElement('canvas'), y = e.getContext('2d'), many = (a, b) => { const g = y.createLinearGradient(0, a, 0, b); g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#ffd166'); g.addColorStop(1, '#e85d04'); return g; };
-    e.width = 700; e.height = 720; y.fillStyle = '#203040'; y.fillRect(0, 0, 700, 720); y.lineJoin = 'round';
-    y.font = useFont(q.style.font, q.style.weight, false, 80).css;
-    const rows = [() => { y.fillStyle = '#fff'; y.fillText(WORDS, 20, 100); }, () => { y.fillStyle = many(120, 240); y.fillText(WORDS, 20, 220); }, () => { y.strokeStyle = '#7fd0ff'; y.lineWidth = 3; y.strokeText(WORDS, 20, 340); },
-      () => { y.save(); y.translate(20, 460); y.scale(0.35, 0.35); y.font = y.font.replace('80px', '228px'); y.fillStyle = many(-300, 60); y.fillText(WORDS, 0, 0); y.restore(); }, () => { y.save(); y.translate(20, 580); y.scale(2.5, 2.5); y.font = y.font.replace('80px', '32px'); y.fillStyle = many(-40, 10); y.fillText(WORDS, 0, 0); y.restore(); },
-      () => { let at = 20; y.fillStyle = many(620, 720); for (const w of WORDS.split(' ')) { y.fillText(w, at, 700); at += y.measureText(w + ' ').width; } }];
-    for (const f of rows) f();
-    pics['letters ' + q.style.font] = e.toDataURL('image/jpeg', 0.85);
-    for (const w of [WORDS, 'എന്റെ', 'കേരളം', 'ന്റെ', 'അവൻ']) { const m = y.measureText(w); sizes.push([q.style.font, y.font, w, ...['width', 'actualBoundingBoxLeft', 'actualBoundingBoxRight', 'actualBoundingBoxAscent', 'actualBoundingBoxDescent', 'fontBoundingBoxAscent', 'fontBoundingBoxDescent'].map((k) => +(m[k] ?? NaN).toFixed(2))]); }
-  }
-  return { pics, sizes };
-});
-for (const r of sizes) console.log('SIZE', JSON.stringify(r));
-for (const [id, u] of Object.entries(pics)) console.log('PICTURE', id.replace(/ /g, '_'), u.split(',')[1]);
-await b.close(); await s.close();
+const which = process.env.BROWSER ?? 'webkit', page = root + 'tests/e2e/zz-safari', t0 = Date.now(), log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)} s]`, ...a);
+copyFileSync(new URL('page.js', import.meta.url), page + '.js'); writeFileSync(page + '.html', '<!DOCTYPE html><meta charset="utf-8"><base href="/"><title>words</title><script type="module" src="/tests/e2e/zz-safari.js"></script>');
+let over; const done = new Promise((ok) => { over = ok; });
+const home = createServer((q, r) => { const l = []; q.on('data', (d) => l.push(d)).on('end', () => {
+  r.end(); const what = decodeURIComponent(q.url.slice(1)), v = Buffer.concat(l).toString(); if (!v) return;
+  if (what.startsWith('picture/')) console.log('PICTURE', what.slice(8), v); else if (what === 'sizes') for (const x of JSON.parse(v)) console.log('SIZE', JSON.stringify(x)); else log(what + ':', v);
+  if (what === 'over') over(); }); });
+await new Promise((ok) => home.listen(0, '127.0.0.1', ok));
+const s = await serve(['tests/e2e/looks.html', 'tests/e2e/zz-safari.html']), url = `${s.url}/tests/e2e/zz-safari.html?to=http://127.0.0.1:${home.address().port}${which === 'webkit' ? '&flat=1' : ''}`; let b;
+if (which === 'iphone') {
+  const simctl = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 900000 }).trim(), version = ([name]) => { const [, a, b] = /iOS-(\d+)-(\d+)/.exec(name) ?? [0, 0, 0]; return a * 100 + +b; };
+  const all = Object.entries(JSON.parse(simctl('list', 'devices', 'available', '--json')).devices).sort((a, b) => version(a) - version(b)).flatMap(([k, l]) => l.map((d) => ({ ...d, k }))), phone = all.filter((d) => /^iPhone \d+$/.test(d.name)).pop();
+  if (phone.state !== 'Booted') simctl('bootstatus', phone.udid, '-b'); log(phone.name, phone.k, 'is on');
+  for (let i = 0; i < 5; i++) try { simctl('openurl', phone.udid, url); break; } catch (e) { log(String(e.message).slice(0, 300)); await new Promise((ok) => setTimeout(ok, 15000)); }
+} else {
+  b = which === 'chromium' ? await chromium.launch() : await createRequire(new URL('../../kathrika/package.json', import.meta.url))('playwright')[which].launch(); log(which, b.version());
+  const p = await b.newPage(); p.on('pageerror', (e) => log('page:', e.message)); await p.goto(url);
+}
+const late = setTimeout(() => { log('no end after 15 minutes'); process.exitCode = 1; over(); }, 900000); await done; clearTimeout(late);
+await b?.close(); await s.close(); home.close(); rmSync(page + '.js'); rmSync(page + '.html'); process.exit();
