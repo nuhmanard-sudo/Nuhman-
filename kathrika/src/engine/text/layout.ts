@@ -61,12 +61,14 @@ function metricsOf(u: FontUse, say?: ScriptId): { asc: number; desc: number } {
 
 /** Letter area of Manjari, the size every Malayalam font is brought to. */
 const BODY = 0.679;
-const sizes = new WeakMap<object, number>();
-/** Malayalam fonts differ more than twofold in how large they draw at one size. This evens them out, so changing the font keeps the text as big as it was. */
+const sizes = new WeakMap<object, Map<number, number>>();
+/** Malayalam fonts differ more than twofold in how large they draw at one size. This evens them out, so changing the font or the weight keeps the text as big as it was. Each weight by itself, or the size of a text would hang on what was drawn before it. */
 export function fontScale(id: string, weight: number): number {
   const def = fonts.get(id);
   if (!def || !def.can.has('ml')) return def?.k ?? 1;
-  const k = sizes.get(def);
+  let of = sizes.get(def);
+  if (!of) sizes.set(def, (of = new Map()));
+  const k = of.get(weight);
   if (k) return k;
   const u = useFont(id, weight, false, 100), c = ctx();
   if (!u.ready) return 1;
@@ -79,7 +81,7 @@ export function fontScale(id: string, weight: number): number {
     h += b.actualBoundingBoxAscent + b.actualBoundingBoxDescent; w += b.width; n++;
   }
   const area = n ? Math.sqrt((h / n) * (w / n)) / 100 : 0, s = area > 0.05 ? Math.max(0.72, Math.min(1.9, BODY / area)) : 1;
-  if (!u.lost) sizes.set(def, s);
+  if (!u.lost) of.set(weight, s);
   return s;
 }
 
@@ -110,7 +112,7 @@ export function layoutText(text: string, st: TextStyle, W: number, short: number
     if (!g && !def.can.has('ml') && !def.legacy && /[\u0D00-\u0D7F]/.test(word)) g = 'ml'; // as large as in a Malayalam font, whatever the size of the chosen one
     if (!g && !(m && (m.k || m.font || m.weight))) return { u, asc, desc, id: st.font, tall: false };
     const help = g && helperFor(def, g, needs.get(g) ?? [g]), whole = g !== 'latin', by = help && whole ? help : id, tall = !!g && whole && g !== 'ml';
-    const q = (st.size / 100) * short * fontScale(by, wt) * shrink * (m?.k ?? 1), v = useFont(id, wt, st.italic, q, help, whole), e = metricsOf(v, tall ? needs.get(g!)![0] : undefined);
+    const q = (st.size / 100) * short * fontScale(by, by === st.font ? st.weight : wt /* a bold word keeps the scale of its line */) * shrink * (m?.k ?? 1), v = useFont(id, wt, st.italic, q, help, whole), e = metricsOf(v, tall ? needs.get(g!)![0] : undefined);
     ready &&= v.ready;
     return { u: v, asc: e.asc * q, desc: e.desc * q, id: by, tall };
   };

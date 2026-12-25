@@ -6,13 +6,14 @@ import { buildSprite, type Cell } from '@/engine/text/sprite';
 
 /**
  * A ruler for a made-up font. A letter is 0.6 of the size wide and 0.7 high, and goes 0.05 below the line, or 0.2 like a g. Some pairs stand 0.2 closer to each
- * other, some signs hang down to 0.5, and Meera, once it is there, draws everything at 0.6 of that.
+ * other, some signs hang down to 0.5, Meera, once it is there, draws everything at 0.6 of that, and Anek is larger the heavier it is.
  */
 const CLOSE = ['To', 'AV', 'VA', 'וו'], HANGS = /[ൂൃ]|ട്ട/, there = new Set<string>();
+const heavy = (weight: number) => 0.9 + weight / 4000;
 let online = true, whole = false;
 const pen = new Proxy({ font: '' } as Record<string, unknown>, {
   get: (o, k: string) => (k === 'measureText' ? (s: string) => {
-    const css = o.font as string, em = +/([\d.]+)px/.exec(css)![1] * (css.includes('k-meera') && there.has('k-meera') ? 0.6 : 1), l = [...s];
+    const css = o.font as string, em = +/([\d.]+)px/.exec(css)![1] * (css.includes('k-meera') && there.has('k-meera') ? 0.6 : css.includes('k-anek') ? heavy(parseInt(css)) : 1), l = [...s];
     const width = em * (l.length * 0.6 - l.filter((x, i) => CLOSE.includes(l[i - 1] + x)).length * 0.2);
     const up = em * 0.7, down = em * (HANGS.test(s) ? 0.5 : /g/.test(s) ? 0.2 : 0.05), rows = (y: number) => (whole ? Math.ceil(y) : y); // browsers count in whole pixels
     return { width, actualBoundingBoxAscent: rows(up), actualBoundingBoxDescent: rows(down), actualBoundingBoxLeft: 0, actualBoundingBoxRight: width };
@@ -111,10 +112,35 @@ describe('the ground behind words', () => {
     for (const [k, all] of cols.entries()) {
       const high = all.at(-1)!.y + all.at(-1)!.desc - all[0].y + all[0].asc;
       expect(plates[k].h).toBeCloseTo(high + 2 * L.px * 0.09, -1); expect(rects[k][3]).toBeCloseTo(high + 2 * L.px * 0.1, -1);
-      if (!k) expect(rects[k][2]).toBeCloseTo(wide + 2 * L.px * 0.3, -1);
+      if (!k) { expect(rects[k][2]).toBeCloseTo(wide + 2 * L.px * 0.3, -1); expect(plates[k].w).toBeCloseTo(wide + 4 + 2 * 0.16 * (all[0].asc + all[0].desc), -1); } // with a little room around it
     }
   });
+  it('runs along a column as a stripe, down to signs that hang from its last letter', () => {
+    const [line, under] = (['line', 'under'] as const).map((shape) => drawn(() => draw('കരതൂ', { vert: true, ...bg({ shape }) })).rects);
+    expect([line.length, under.length]).toEqual([1, 1]);
+    expect(under[0][3]).toBeCloseTo(line[0][3]); expect(under[0][2]).toBeCloseTo(line[0][2] * 0.36);
+  });
   it('is told to the highlight', () => { expect(draw('പൂരം കേരളം').cells.map((c) => c.low > 0)).toEqual([true, true]); expect(draw('കേരളം').cells[0].low).toBeCloseTo(0); });
+});
+
+describe('a line under the letters', () => {
+  it('is under every letter of two columns that begin at the same height', () => {
+    const under = new Set<string>(); pen.fillRect = (x: number, y: number) => under.add(`${x.toFixed(2)} ${y.toFixed(2)}`);
+    try { draw('മഴ\nകര', { vert: true, under: true }, 'all'); } finally { delete pen.fillRect; }
+    expect(under.size).toBe(4);
+  });
+});
+
+describe('the size of a font', () => {
+  it('does not hang on which weight was drawn before', async () => {
+    await loadFonts([{ id: 'anek', weight: 200 }, { id: 'anek', weight: 800 }]);
+    const [thin, thick] = [200, 800].map((weight) => lay('മലയാളം', { font: 'anek', weight }));
+    expect(thin.ready && thick.ready).toBe(true); expect(thick.px * heavy(800)).toBeCloseTo(thin.px * heavy(200)); // so its letters are as large
+  });
+  it('is that of its line for a word of another weight', () => {
+    const { syls: [a, , b] } = lay('മഴ മഴ', { font: 'anek', weight: 200 }, [{ a: 1, b: 2, weight: 800 }]);
+    expect(b.w / a.w).toBeCloseTo(heavy(800) / heavy(200));
+  });
 });
 
 describe('the height of a font', () => {

@@ -51,11 +51,11 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
   const pad = reach(st, L.px), curve = st.vert ? 0 : st.curve;
   if (curve && unit !== 'char') unit = 'char';
 
-  interface Group { draws: { s: string; font: string; x: number; y: number; c?: string; rtl?: boolean }[]; x: number; w: number; line: number; word: number; y0: number; y1: number; y2: number; rtl: boolean; at: number; n: number; /** Room beside and above the letters, where their ink goes further than most. */ dx?: number; dy?: number }
+  interface Group { draws: { s: string; font: string; x: number; y: number; line: number; c?: string; rtl?: boolean }[]; x: number; w: number; line: number; word: number; y0: number; y1: number; y2: number; rtl: boolean; at: number; n: number; /** Room beside and above the letters, where their ink goes further than most. */ dx?: number; dy?: number }
   const groups: Group[] = [];
   const top = (line: number) => L.lines[line].y - L.lines[line].asc, bottom = (line: number) => L.lines[line].y + L.lines[line].desc, foot = (line: number) => L.lines[line].y + L.lines[line].low;
   if (unit === 'char') {
-    for (const s of L.syls) groups.push({ draws: [{ s: s.s, font: s.font, x: s.x, y: L.lines[s.line].y, c: s.c, rtl: s.rtl }], x: s.x, w: s.w, line: s.line, word: s.word, y0: top(s.line), y1: bottom(s.line), y2: foot(s.line), rtl: !!s.rtl, at: s.at, n: s.n });
+    for (const s of L.syls) groups.push({ draws: [{ s: s.s, font: s.font, x: s.x, y: L.lines[s.line].y, line: s.line, c: s.c, rtl: s.rtl }], x: s.x, w: s.w, line: s.line, word: s.word, y0: top(s.line), y1: bottom(s.line), y2: foot(s.line), rtl: !!s.rtl, at: s.at, n: s.n });
   } else {
     const key = (r: { line: number; word: number }) => (unit === 'all' ? 0 : unit === 'line' ? r.line : r.word);
     const map = new Map<number, Group>();
@@ -63,7 +63,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       const k = key(r);
       let g = map.get(k);
       if (!g) { map.set(k, (g = { draws: [], x: Infinity, w: 0, line: r.line, word: r.word, y0: top(r.line), y1: bottom(r.line), y2: foot(r.line), rtl: unit === 'all' ? L.rtl : unit === 'line' ? L.lines[r.line].rtl : !!r.rtl, at: 0, n: 0 })); groups.push(g); }
-      g.draws.push({ s: r.s, font: r.font, x: r.x, y: L.lines[r.line].y, c: r.c, rtl: r.rtl });
+      g.draws.push({ s: r.s, font: r.font, x: r.x, y: L.lines[r.line].y, line: r.line, c: r.c, rtl: r.rtl });
       g.y0 = Math.min(g.y0, top(r.line)); g.y1 = Math.max(g.y1, bottom(r.line)); g.y2 = Math.max(g.y2, foot(r.line));
     }
     for (const s of L.syls) { const g = map.get(key(s))!, e = g.n ? Math.max(g.x + g.w, s.x + s.w) : s.x + s.w; g.x = Math.min(g.x, s.x); g.w = e - g.x; if (!g.n) g.at = s.at; g.n += s.n; }
@@ -175,10 +175,9 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     const letters = (style: string | CanvasGradient, one = false) => {
       each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
       c.fillStyle = style;
-      if (st.under) for (const line of new Set(g.draws.map((d) => d.y))) {
-        const l = L.lines.find((q) => q.y === line)!;
-        const x0 = unit === 'all' ? l.x : g.x, w = unit === 'all' ? l.w : g.w;
-        c.fillRect(x0, line + L.desc * 0.55 + L.px * 0.06, w, Math.max(1, L.px * 0.055));
+      if (st.under) for (const line of new Set(g.draws.map((d) => d.line))) { // two columns can begin at the same height
+        const l = L.lines[line], { x, w } = unit === 'all' ? l : g;
+        c.fillRect(x, l.y + L.desc * 0.55 + L.px * 0.06, w, Math.max(1, L.px * 0.055));
       }
     };
     const p = row[k++];
