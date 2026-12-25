@@ -5,7 +5,7 @@ import { changed, MalayalamModel, suggest } from '@/ml/manglish';
 import { fromLegacyText, looksLikeLegacyText, readLegacyText } from '@/ml/legacy';
 import { isMalayalam } from '@/ml/script';
 import { t } from './i18n';
-import { say, seal } from './state';
+import { project, revert, say, seal } from './state';
 
 export const words = signal<MalayalamModel | null>(null);
 let job: Promise<MalayalamModel | null> | null = null;
@@ -63,8 +63,8 @@ const TIMED = /-->|\[\d+:\d+/;
 const oneEnd = (s: string) => s.replace(/\r\n?/g, '\n'); // a field knows only this line end
 const writer = (el: Field, put: Put) => (v: string, c: number, end = c) => { if (el.isConnected) { el.value = v; if (document.activeElement === el) el.setSelectionRange(c, c); } put(v, c, end); };
 
-/** Exchanges the piece of code `s` at `a` for Malayalam, as long as nobody has changed it, and offers the way back. */
-function swapIn(el: Field, a: number, s: string, ml: string, now: Now, put: Put): void {
+/** Exchanges the piece of code `s` at `a` for Malayalam, as long as nobody has changed it, and offers the way back. `alone`: that is a step to undo by itself, which is gone again with the way back. */
+function swapIn(el: Field, a: number, s: string, ml: string, now: Now, put: Put, alone = false): void {
   const swap = (from: string, to: string) => {
     const v = now() ?? '', l = v.lastIndexOf(from, a), r = v.indexOf(from, a), c = el.selectionEnd ?? 0;
     if (l < 0 && r < 0) return false;
@@ -73,7 +73,9 @@ function swapIn(el: Field, a: number, s: string, ml: string, now: Now, put: Put)
     writer(el, put)(v.slice(0, a) + to + v.slice(b), c >= b ? c + to.length - from.length : Math.min(c, end), end);
     return true;
   };
-  if (swap(s, ml)) say('fml_found', { label: t('keep_code'), run: () => void swap(ml, s) });
+  if (!swap(s, ml)) return;
+  const p = project.peek();
+  say('fml_found', { label: t('keep_code'), run: () => { if (!alone || !revert(p)) swap(ml, s); } });
 }
 /**
  * A piece `s` that has just come into a field, at `a`. If it proves to be FML code, which can take until the word list is here, it becomes Malayalam.
@@ -83,8 +85,13 @@ async function exchange(el: Field, a: number, s: string, now: Now, put: Put): Pr
   const ml = TIMED.test(s) ? null : await fromPasted(s);
   if (ml) swapIn(el, a, s, ml, now, put);
 }
-/** Somebody says that all of a field's text is FML code: it was typed letter by letter, or is a word that no list knows. */
-export function readCode(el: Field, now: Now, put: Put): void { const s = now(); if (s) { seal(); swapIn(el, 0, s, fromLegacyText(s), now, put); } }
+/** Somebody says that a field's text is FML code, or the piece `some` of it that is selected: it was typed letter by letter, or is a word that no list knows. */
+export function readCode(el: Field, now: Now, put: Put, some = ''): void {
+  const s = some || now();
+  if (!s) return;
+  const ml = asMalayalam(s);
+  seal(); swapIn(el, some ? el.selectionStart ?? 0 : 0, s, ml === s ? fromLegacyText(s) : ml, now, put, true);
+}
 
 /** Takes over what is pasted into a field. It stands there at once, and becomes Malayalam if it is FML code. */
 export async function takePaste(e: ClipboardEvent, now: Now, put: Put): Promise<void> {
