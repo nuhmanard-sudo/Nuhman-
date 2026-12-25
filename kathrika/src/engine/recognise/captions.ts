@@ -11,6 +11,7 @@ import type { Listener } from './listener';
 
 const STEP = 0.02;
 type Speaker = MediaItem | AudioItem;
+type Sound = Awaited<ReturnType<typeof ensurePcm>>;
 /**
  * What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the
  * internet. Nor what the film has no words of: a clip that is too fast to have sound in it, and one that was turned round, which says them backwards.
@@ -19,6 +20,9 @@ export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filte
   .filter((i) => !i.off && !i.muted && !(i.speed > QUIET) && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit && !assetOf(i.asset)?.rev);
 /** A sound from the phone that was laid under the film and may be a song. Not one that the app's own recorder has made, which goes by such a name, nor one that was taken out of a clip that is still in the film. */
 const laid = (i: Speaker, p: Project) => i.kind === 'audio' && !i.sub && !/^(Voice|ശബ്ദം) \d+$/.test(assetOf(i.asset)?.name ?? '') && ![...p.main, ...p.layers].some((m) => m.kind === 'media' && m.asset === i.asset);
+
+/** Whether two are one recording: a file that was chosen twice is there twice, perhaps by another name. */
+const same = (a: Sound, b: Sound) => a === b || (a.sr === b.sr && a.ch.length === b.ch.length && a.ch.every((c, n) => { for (let k = 0; k < c.length; k += 997) if (c[k] !== b.ch[n][k]) return false; return true; }));
 
 /** When in the film a moment of a recording is heard. */
 const heardAt = (i: Speaker, s: number) => { let a = 0, b = i.dur; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (srcTime(i, m) < s) a = m; else b = m; } return i.start + (a + b) / 2; };
@@ -45,7 +49,7 @@ function sidesOf(ch: readonly Int16Array[], sr: number, from: number, to: number
  * have nothing but noise, or it waits until they are through, it is the voice that tells what is to be seen.
  */
 export async function hearProject(p: Project, l: Listener, english: boolean, on: (done: number, lines: number) => void, stop: AbortSignal, all = false): Promise<{ cues: Cue[]; /** Seconds of speech that were listened to. */ secs: number; /** Sounds that were taken for the song to it and left out. */ left: string[] }> {
-  const film = filmEnd(p), jobs: { i: Speaker; pcm: Awaited<ReturnType<typeof ensurePcm>>; ps: [number, number][] }[] = [];
+  const film = filmEnd(p), jobs: { i: Speaker; pcm: Sound; /** Where something is to be heard in it, and what of that is written down for this one. */ found: [number, number][]; ps: [number, number][] }[] = [];
   for (const i of speakers(p).sort((a, b) => +laid(a, p) - +laid(b, p) || +laid(a, p) * (b.vol - a.vol))) {
     if (i.start >= film) continue;
     const pcm = await ensurePcm(i.asset).catch(() => null);
@@ -53,9 +57,12 @@ export async function hearProject(p: Project, l: Listener, english: boolean, on:
     if (!pcm) continue;
     // the louder side of every moment: somebody whose microphone is on the right side alone is talking too. A recording may go on after the film, where nobody hears it
     // the same sound at the same moment, as when a clip lies over itself for words behind somebody, is one voice and written down once
-    const again = (s: number) => jobs.some((j) => j.i.asset === i.asset && s >= j.i.in - STEP && s <= srcTime(j.i, j.i.dur) + STEP && Math.abs(heardAt(j.i, s) - heardAt(i, s)) < 0.2);
-    const whole = ([a, b]: [number, number]) => { for (let s = a; s < b; s += 0.25) if (!again(i.in + s)) return false; return again(i.in + b); };
-    jobs.push({ i, pcm, ps: pieces(loudest(pcm.ch, pcm.sr, i.in, srcTime(i, film - i.start), STEP), STEP).filter((q) => !whole(q)) });
+    const twins = jobs.filter((j) => same(j.pcm, pcm)), again = (s: number) => twins.some((j) => s >= j.i.in - STEP && s <= srcTime(j.i, j.i.dur) + STEP && Math.abs(heardAt(j.i, s) - heardAt(i, s)) < 0.2);
+    // what is soft beside the rest of the other one may not have been taken for speech there
+    const known = ([a, b]: [number, number]) => twins.some((j) => j.found.some(([x, y]) => j.i.in + x < i.in + b && j.i.in + y > i.in + a));
+    const whole = (q: [number, number]) => { if (!known(q)) return false; for (let s = q[0]; s < q[1]; s += 0.25) if (!again(i.in + s)) return false; return again(i.in + q[1]); };
+    const found = pieces(loudest(pcm.ch, pcm.sr, i.in, srcTime(i, film - i.start), STEP), STEP);
+    jobs.push({ i, pcm, found, ps: found.filter((q) => !whole(q)) });
   }
   const long = (ps: [number, number][]) => ps.reduce((s, [a, b]) => s + b - a, 0), said: Word[][] = [];
   /** When somebody is sure to talk, and the few words that may have been made of a noise. */

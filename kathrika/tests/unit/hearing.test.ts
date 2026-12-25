@@ -155,6 +155,19 @@ describe('what is left out under the clips, or heard twice', () => {
     const gap = await film({}, [], (p) => { const a = O.split(O.addLayer({ ...p, link: false }, newMedia('talk', 10)), 'c', 6)!, b = O.split(a.p, a.right, 8)!; return O.replaceAsset(b.p, a.right, 'photo'); });
     expect(gap.cues.some((c) => c.start > 6 && c.start < 8)).toBe(true);
   });
+  it('is the same file that was chosen from the phone a second time, but not another one of the same length', async () => {
+    sound.set('talk', sounding(10, SAID, ...TALK)); sound.set('next', sounding(10, SAID, ...TALK));
+    const one = await film({}), over = (f = 'next') => film({}, [], (p) => O.addLayer(p, newMedia(f, 10)));
+    expect((await over()).cues).toEqual(one.cues);
+    sound.set('next', sounding(10, SAID, [0.5, 3], [5, 9.8])); // somebody else, who is silent a little earlier
+    expect((await over()).asked).toBeCloseTo(one.asked + 7.8, 0);
+  });
+  it('is not what was too soft to be found beside the loud words of the same recording', async () => {
+    const loud = sounding(10, SAID, [0.5, 4]).ch[0], soft = sounding(10, 0.014, [6, 9]).ch[0]; // and the hum of the room
+    sound.set('talk', finish([loud.map((v, k) => v + soft[k] + (k % 2 ? 33 : -33))], SR));
+    const one = await film({}), two = await film({}, [], (p) => O.addLayer(p, newMedia('talk', 4.4, { start: 5.4, in: 5.4 })));
+    expect(one.cues.every((c) => c.start < 5)).toBe(true); expect(two.cues.some((c) => c.start > 5.8 && c.start < 9)).toBe(true);
+  });
 });
 
 describe('two who talk at once', () => {
