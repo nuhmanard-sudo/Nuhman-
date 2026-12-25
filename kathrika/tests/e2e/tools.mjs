@@ -72,10 +72,13 @@ const set = await page.evaluate(async () => {
   }
   const rows = ({ px, w }) => { const l = [999, -1], g = [999, -1]; for (let i = 0; i < px.length; i += 4) { const o = Math.min(px[i], px[i + 1], px[i + 2]) > 200 ? l : Math.max(px[i], px[i + 1], px[i + 2]) < 60 ? g : null, y = Math.floor(i / 4 / w); if (o) { o[0] = Math.min(o[0], y); o[1] = Math.max(o[1], y); } } return { letters: l, ground: g }; };
   out.behind = { line: rows(await pic('കൂട്ടുകാർ', { bg })), word: rows(await pic('കൂട്ടുകാർ', {}, { marks: [{ a: 0, b: 1, bg: '#000000' }] })), highlight: rows(await pic('കൂട്ടുകാർ', {}, box)), 'letters below each other': rows(await pic('കേരളം', { vert: true, size: 14 }, box)) };
+  const high = async (over) => { const { letters: [a, b] } = rows(await pic('കരകരകര', { vert: true, size: 8 }, over, '#000000')); return b - a; };
+  out.grows = [await high({}), await high({ karaoke: { c: '#ffffff', mode: 'pop' } })];
   return out;
 });
 check(Object.values(set.moved).every((d) => d < 0.03), 'letters that move one by one stand as in the whole word', JSON.stringify(set.moved));
 check(Object.values(set.behind).every(({ letters: l, ground: g }) => g[0] < l[0] && g[1] > l[1]), 'the ground and the highlight box hold all of the letters', JSON.stringify(set.behind));
+check(set.grows[1] > set.grows[0] + 1 && set.grows[1] < set.grows[0] + 14, 'a lit word whose letters stand below each other does not grow into the next one', set.grows.join(' to '));
 
 /* ---- combined clips look and sound like their parts */
 const nest = await page.evaluate(async () => {
