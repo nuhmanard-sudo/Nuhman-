@@ -809,7 +809,9 @@ export async function use(u) {
   // app is started anew when the page is gone after it, so that nothing else is lost with it. It runs only where whoever starts the test asks for it
   // (ACCURATE=1): it costs a large download and minutes.
   // The voice in the clip speaks English, which this model does not know: what counts is that the phone gets through, and that the app is there afterwards
-  if (u.accurate) await part('captions from speech, with the accurate model for Malayalam', editor, async () => {
+  // The projects made last may have nothing but photos in them, which say nothing. One that is six seconds long has the clip with the voice
+  const spoken = async () => { await home(); await open('.ed .it', '.draft .dr-o', '00:06'); };
+  if (u.accurate) await part('captions from speech, with the accurate model for Malayalam', spoken, async () => {
     const { said, since } = await hearWith('Malayalam', 'accurate', 900000);
     const net = await network(said, ACCURATE), there = await u.run(() => !!document.querySelector('.ed')).catch(() => false);
     // the app's own note says which model it was: a tap on the row that got lost would let the small one answer, which is on the phone already

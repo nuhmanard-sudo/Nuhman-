@@ -295,9 +295,14 @@ const u = {
   /** Whether the phone itself does not answer any more. */
   gone() { try { return execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } },
   films: true,
-  /** What Android itself wrote down last about files, the camera and films, for a step that went wrong. */
-  why() { return sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
+  /** What Android itself wrote down last about files, the camera and films, for a step that went wrong, and how the page or the app came to its end if it did. */
+  why() { const l = ended(3); return (l && `     how it ended last:\n${l}\n`) + sh("logcat -d -v brief | grep -iE 'ContentUri|MediaProvider|picker|CameraService|Camera2|MediaCodec|MPEG4|chromium|cr_|lowmemory|am_kill|has died' | grep -viE 'VSYNC|gralloc|WifiPicker|PickerSync|ReentrantLock|Cronet' | tail -40 || true"); },
 };
+/** How the programs of the app came to their end, the last one first, as Android remembers it. What this test closes itself is left out, and helpers that were not needed any more. */
+function ended(n) {
+  return sh(`dumpsys activity exit-info ${APP} 2> /dev/null || true`).split(/(?=timestamp=)/).slice(1).filter((x) => !/FORCE STOP|ISOLATED NOT NEEDED/.test(x)).slice(0, n)
+    .map((x) => '     ' + x.split('\n').map((l) => l.trim()).filter((l) => /^(timestamp|process|importance|description)=/.test(l)).join(' ').slice(0, 500)).join('\n');
+}
 /** The web view's own list of what pages have stored, and which of it is to be kept. Android lets a test app be looked into. */
 async function stored() {
   try {
@@ -441,8 +446,8 @@ try {
 const told = sh("logcat -d -b crash | head -600 || true").split('\n').filter((l) => l && !l.startsWith('---------')), pid = (l) => l.match(/^\S+ +\S+ +(\d+)/)?.[1], others = new Map();
 for (const l of told) { const who = l.includes('FATAL EXCEPTION: UiAutomation') ? 'the reader of the screen' : /(?:Process: |>>> )([\w.:]+)/.exec(l)?.[1]; if (who && !who.startsWith(APP) && !/webview/i.test(who)) others.set(pid(l), who); }
 if (others.size) console.log('     fell over meanwhile:', [...others].map(([p, who]) => `${who} (${told.filter((l) => pid(l) === p).map((l) => l.replace(/^.*?: /, '')).slice(0, 4).join(' | ').slice(0, 300)})`).join('; '));
-const crash = told.filter((l) => !others.has(pid(l))).slice(0, 60).join('\n'), ends = sh(`dumpsys activity exit-info ${APP} 2> /dev/null | grep -E 'reason=|description=|pss=|timestamp=' | head -24 || true`);
-if (ends) console.log('     how the app ended each time:\n' + ends);
+const crash = told.filter((l) => !others.has(pid(l))).slice(0, 60).join('\n'), ends = ended(6);
+if (ends) console.log('     the phone has ended:\n' + ends);
 check(!crash, 'the app never crashed', crash.slice(0, 3000));
 // a recording that was stopped before the app had found a kind of film that this phone can write. The next one has to work, and the test asks for that
 const early = errors.filter((e) => /nothing was filmed as/.test(e)), wrong = errors.filter((e) => !early.includes(e));
