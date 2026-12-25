@@ -19,6 +19,12 @@ export function find(p: Project, id: Id | null | undefined): Found | null {
 export const isMain = (p: Project, id: Id) => p.main.some((m) => m.id === id);
 export const all = (p: Project) => [...p.main, ...p.layers, ...p.audio] as AnyItem[];
 
+/** What an item was cut off, copied from or taken out of, for as long as the app runs. */
+const source = new Map<Id, Id>();
+const idFrom = (of: Id): Id => { const id = uid(of[0]); source.set(id, of); return id; };
+/** Whether this is the item `of`, or was made of it. */
+export const madeOf = (id: Id | undefined, of: Id): boolean => { while (id && id !== of) id = source.get(id); return !!id; };
+
 const put = (p: Project, f: Found, ...items: AnyItem[]): Project => {
   const list = [...(p[f.where] as AnyItem[])];
   list.splice(f.index, 1, ...items);
@@ -201,7 +207,7 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
   if (!f) return null;
   const { item } = f, at = t - item.start;
   if (at < MIN_DUR || at > item.dur - MIN_DUR) return null;
-  const right = uid(item.id[0]);
+  const right = idFrom(item.id);
   const a = { ...item, dur: at } as AnyItem, b = { ...item, id: right, start: item.start + at, dur: item.dur - at } as AnyItem;
   if ('kf' in item && item.kf) { const [x, y] = splitKeys(item.kf, at, (k) => restValue(item, k)); (a as MediaItem).kf = x; (b as MediaItem).kf = y; }
   if ('anim' in item && item.anim) { (a as MediaItem).anim = { ...item.anim, out: undefined }; (b as MediaItem).anim = { ...item.anim, in: undefined }; }
@@ -405,7 +411,7 @@ export function copyOut(p: Project, ids: Id[]): Copied {
 export function pasteIn(p: Project, c: Copied, t: number, index = insertIndex(p, t)): { p: Project; ids: Id[] } {
   const ids: Id[] = [], groups = new Map<Id, Id>();
   const re = <T extends AnyItem>(i: T): T => {
-    const n = { ...structuredClone(i), id: uid(i.id[0]) };
+    const n = { ...structuredClone(i), id: idFrom(i.id) };
     if (i.group) { if (!groups.has(i.group)) groups.set(i.group, uid('g')); n.group = groups.get(i.group); }
     ids.push(n.id);
     return n;
@@ -549,7 +555,7 @@ export function uncombine(p: Project, id: Id): { p: Project; ids: Id[] } | null 
   if (f.where !== 'main') return pasteIn({ ...p, layers: p.layers.filter((x) => x.id !== id) }, { ...shape, main: [], layers: [...main.map((m) => ({ ...m, trans: undefined })), ...layers] }, c.start);
   // where nothing lies on the main track in it, as in a split screen, its ground was seen: that stays, or everything behind it would move up
   const bare = hi - lo - mainEnd({ ...q, main }), ground = q.bg.t === 'color' ? newMedia(`color:${q.bg.c}`, bare) : newMedia('color:#000000', bare, { bg: q.bg, tf: { ...TF0, opacity: 0 } }), clips = bare > MIN_DUR ? [...main, ground] : main;
-  const n = clips.map((m, i) => ({ ...m, id: uid('m'), trans: i < clips.length - 1 ? m.trans : c.trans })), list = [...p.main];
+  const n = clips.map((m, i) => ({ ...m, id: idFrom(m.id), trans: i < clips.length - 1 ? m.trans : c.trans })), list = [...p.main];
   list.splice(f.index, 1, ...n);
   const r = pasteIn(settle(p, { ...p, main: list }), { ...shape, main: [] }, c.start);
   return { p: r.p, ids: [...n.map((x) => x.id), ...r.ids] };
@@ -569,7 +575,7 @@ export function toggleMarker(p: Project, t: number, c = MARKER_COLORS[0]): Proje
 export function duplicate(p: Project, id: Id, over = false): { p: Project; id: Id } | null {
   const f = find(p, id);
   if (!f) return null;
-  const c = { ...structuredClone(f.item), id: uid(f.item.id[0]), group: undefined } as AnyItem;
+  const c = { ...structuredClone(f.item), id: idFrom(id), group: undefined } as AnyItem;
   if (f.where === 'main') { delete (c as MediaItem).trans; return { p: settle(p, put(p, f, f.item, c)), id: c.id }; }
   c.start = over ? f.item.start : behind(p, f.item.start + f.item.dur, f.item.dur);
   return { p: f.where === 'audio' ? addAudio(p, c as AudioItem) : addLayer(p, c.start < f.item.start + f.item.dur - EPS ? aside(c as LayerItem) : (c as LayerItem)), id: c.id };
@@ -643,7 +649,7 @@ export function freeze(p: Project, id: Id, t: number, still: Id, dur = 2, cut?: 
   const c = find(p, id)?.item as MediaItem | undefined;
   if (!c) return { p, id };
   const lt = t - c.start; // everything that moves stops where it is
-  const img: MediaItem = { ...c, id: uid('m'), asset: still, sub: undefined, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, lt), mask: maskAt(c, lt), str: hasKeys(c, 'str') ? strengthAt(c, lt) : c.str, slot: undefined, cut };
+  const img: MediaItem = { ...c, id: idFrom(id), asset: still, sub: undefined, in: 0, dur, speed: 1, curve: undefined, muted: true, anim: c.anim?.loop ? { loop: c.anim.loop } : undefined, trans: undefined, kf: undefined, tf: tfAt(c, lt), mask: maskAt(c, lt), str: hasKeys(c, 'str') ? strengthAt(c, lt) : c.str, slot: undefined, cut };
   const s = split(p, id, t), q = s?.p ?? p;
   if (isMain(p, id)) { const at = q.main.findIndex((x) => x.id === id); return { p: insertMain(q, [img], s ? at + 1 : t - c.start < c.dur / 2 ? at : at + 1), id: img.id }; }
   const later = s && find(q, s.right);

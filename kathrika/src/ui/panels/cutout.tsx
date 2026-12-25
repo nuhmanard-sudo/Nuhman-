@@ -4,11 +4,11 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { canCut, cutHere, cutInfo, cutKey, cutVersion, NOTHING_THERE } from '@/engine/cut/cut';
 import { trace } from '@/engine/gl/field';
 import { assetOf, isLoop } from '@/engine/media/assets';
-import { covers, seenAt, srcSpan, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
+import { covers, seenAt, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
 import { applyAll, find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { haptic } from '@/platform';
-import { asked, askCut, dropSpots, goOn, paused, spots, stopCutting, takeBack, tapping, cutting, type Spot } from '../cutting';
+import { aimAt, aimed, asked, askCut, cutting, dropSpots, give, goOn, meant, paused, spots, stopCutting, takeBack, tapping, waits, type Spot } from '../cutting';
 import { fileWay, sourceSize } from '../geometry';
 import { Icon, type IconName } from '../icons';
 import { t, type Str } from '../i18n';
@@ -28,7 +28,7 @@ const BEHIND: [How | 'clear', Str][] = [['clear', 'cut_clear'], ['blur', 'cut_bl
 const AMOUNT: Record<How, number> = { blur: 0.4, grey: 1, dark: 0.6, color: 1 };
 
 export function CutoutPanel() {
-  const i = selected.value, m = i?.kind === 'media' && canCut(i) ? i : null, c = m?.cut, pl = thePlayer()!, wish = m && asked.value?.get(m.id);
+  const i = selected.value, m = i?.kind === 'media' && canCut(i) ? i : null, c = m?.cut, pl = thePlayer()!, wish = m && asked.value?.find((w) => meant(w, m.id));
   void cutVersion.value;
   useLayoutEffect(() => { tapping.value = c?.what === 'tap'; }, [m?.id]);
   useEffect(() => { if (wish) tapping.value = false; }, [wish]);
@@ -43,7 +43,7 @@ export function CutoutPanel() {
   const a = assetOf(m.asset)!, film = a.kind === 'video' || isLoop(m.asset), main = project.value!.main.some((x) => x.id === m.id), n = tab.value, at = wish?.what ?? (tapping.value ? 'tap' : c?.what);
   const drop = () => { takeBack(m.id); tapping.value = false; if (c) edit((p) => patch<MediaItem>(p, m.id, (x) => ({ ...x, cut: undefined }))); };
   const pick = (k: 'auto' | 'people' | 'thing') => { haptic(6); tapping.value = false; askCut(m, k); };
-  const undoLast = () => { const q = spots.peek().findLast((x) => x.id === m.id); if (q) dropSpots([q]); else set(m.id, { at: pts.slice(0, -1) }); };
+  const undoLast = () => { const q = spots.peek().findLast((x) => meant(x, m.id)); if (q) dropSpots([q]); else set(m.id, { at: pts.slice(0, -1) }); };
   const all = main && c && project.value!.main.length > 1 ? () => { edit((p) => applyAll(p, m.id, ['cut'])); say('applied_all'); } : undefined;
   const info = cutInfo(m), held = !!c && !info && paused.value.has(cutKey(m)), pts = c?.what === 'tap' ? (c.at ?? []) : [];
   return (
@@ -117,42 +117,39 @@ const clipNow = (id: Id) => { const i = project.peek() && find(project.peek()!, 
 const later = (f: () => Promise<unknown>) => { line = line.then(f).catch((e) => { if (!(e instanceof Cancelled)) { console.error(e); say('cut_fail', undefined, 6000); } }); return line; };
 /** The moment `s` of a film in the one that the clip has now: turned round meanwhile it is at another time, and another film, or what is only a piece of it, does not have it (-1). */
 const moment = (film: Id, s: number, now: Id) => { const a = assetOf(film)?.rev, b = assetOf(now)?.rev, t = a ? a.to - s : s; return (b?.of ?? now) !== (a?.of ?? film) || (b && t < b.from - 0.04) ? -1 : +(b ? b.to - t : t).toFixed(3); };
-const clipsNow = () => [...project.peek()!.main, ...project.peek()!.layers].filter((i): i is MediaItem => i.kind === 'media');
-/** What was cut off the clip `was` since only the clips in `then` were there: parts with other moments of the same stretch of the film, and with the cut-out that it has now. */
-const partsOf = (was: MediaItem, now: MediaItem, then: ReadonlySet<Id>) => {
-  const end = (i: MediaItem) => i.in + srcSpan(i), like = JSON.stringify(now.cut);
-  return clipsNow().filter((i) => !then.has(i.id) && i.asset === was.asset && now.asset === was.asset && JSON.stringify(i.cut) === like && i.in > was.in - 0.02 && end(i) < end(was) + 0.02 && (i.in > end(now) - 0.02 || end(i) < now.in + 0.02));
-};
 export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: number) {
-  const was = clipNow(id); if (!was) return;
-  const stop = new AbortController(), spot: Spot = { id, x, y, stop }, film = was.asset, then = new Set(clipsNow().map((i) => i.id));
-  // laid into the cut-out as it is once the thing was found: while it was looked for, other things may have been set
-  const taken = (c: Cut | undefined, s: number): Cut => ({ ...c, what: 'tap', at: [...((c?.what === 'tap' && c.at) || []), [+u.toFixed(3), +v.toFixed(3), +s.toFixed(3)]] });
+  const film = clipNow(id)?.asset; if (!film) return;
+  const spot: Spot = { ...aimAt(id), x, y, stop: new AbortController() }, { signal } = spot.stop, when = (i: MediaItem) => moment(film, s, i.asset);
+  // laid into the cut-out as it is once the thing was found: while it was looked for, other things may have been set. A clip that does not have the moment any more keeps what it has
+  const taken = (i: MediaItem): Cut | undefined => (when(i) < 0 ? i.cut : { ...i.cut, what: 'tap', at: [...((i.cut?.what === 'tap' && i.cut.at) || []), [+u.toFixed(3), +v.toFixed(3), when(i)]] });
   spots.value = [...spots.peek(), spot];
-  void later(async () => {
+  const seen = () => aimed(spot).find((i) => when(i) >= 0);
+  /** True when it has to wait: a combined clip was opened meanwhile, and this one lies outside of it. */
+  const look = () => later(async () => {
     for (;;) {
-      const i = clipNow(id), at = i ? moment(film, s, i.asset) : -1;
-      if (!i || at < 0 || stop.signal.aborted) return;
-      const share = await cutHere({ ...i, cut: taken(i.cut, at) }, at, i, stop.signal);
-      if (stop.signal.aborted) return;
-      if (clipNow(id)?.asset !== i.asset) continue;
+      const i = seen();
+      if (signal.aborted) return;
+      if (!i) return !aimed(spot).length && waits(spot);
+      const share = await cutHere({ ...i, cut: taken(i) }, when(i), i, signal);
+      if (signal.aborted) return;
+      if (seen()?.asset !== i.asset) continue;
       if (share < 8e-4) return say('cut_none_tap', undefined, 3500);
       haptic(10);
-      const now = clipNow(id)!;
-      return edit((p) => [now, ...partsOf(was, now, then)].reduce((q, x) => patch<MediaItem>(q, x.id, (m) => ({ ...m, cut: taken(m.cut, at) })), p));
+      return give(spot, taken);
     }
-  }).then(() => { spots.value = spots.peek().filter((x) => x !== spot); });
+  });
+  void (async () => { while (await look()) await new Promise((r) => setTimeout(r, 300)); spots.value = spots.peek().filter((x) => x !== spot); })();
 }
 /** Takes a point away again. */
 export function untap(id: Id, q: Point) {
   haptic(8);
-  const film = clipNow(id)?.asset ?? '', then = (i: MediaItem) => moment(film, q[2], i.asset), without = (i: MediaItem) => i.cut?.at?.filter((x) => `${x}` !== `${[q[0], q[1], then(i)]}`);
+  const aim = aimAt(id), film = clipNow(id)?.asset ?? '', then = (i: MediaItem) => moment(film, q[2], i.asset), without = (i: MediaItem) => i.cut?.at?.filter((x) => `${x}` !== `${[q[0], q[1], then(i)]}`);
   void later(async () => {
-    const i = clipNow(id), at = i && without(i);
+    const [i] = aimed(aim), at = i && without(i);
     if (!i || !at || at.length === i.cut!.at!.length) return;
     // what else was tapped on in this picture is looked for again
     if (at.some((x) => x[2] === then(i))) await cutHere({ ...i, cut: { ...i.cut!, at } }, then(i), null, new AbortController().signal);
-    edit((p) => patch<MediaItem>(p, id, (m) => (m.cut?.at ? { ...m, cut: { ...m.cut, at: without(m) } } : m)));
+    give(aim, (m) => (m.cut?.at ? { ...m.cut, at: without(m) } : m.cut));
   });
 }
 
@@ -183,7 +180,7 @@ function Taps({ k, p, i, time }: Pad) {
       }}
       onPointerCancel={() => { from.current = null; }}>
       {pts.map(({ n, q, at }) => <button type="button" key={n} class="tpt" aria-label={`${t('delete')} ${n + 1}`} style={{ left: at[0] * k, top: at[1] * k }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={() => untap(i.id, q)} />)}
-      {spots.value.filter((q) => q.id === i.id).map((q) => <i key={`${q.x} ${q.y}`} class="tpt wait" style={{ left: q.x * k, top: q.y * k }} />)}
+      {spots.value.filter((q) => meant(q, i.id)).map((q) => <i key={`${q.x} ${q.y}`} class="tpt wait" style={{ left: q.x * k, top: q.y * k }} />)}
     </div>
   );
 }
@@ -233,7 +230,7 @@ export function CutPill() {
   return (
     <div class="cutp" role="status">
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.500" /><circle cx="10" cy="10" r="7.500" class="p" stroke-dasharray={`${c.share * 47.1} 60`} /></svg>
-      <span>{t(asked.value?.has(c.id) ? 'cut_look' : 'cutting')}</span><b>{Math.round(c.share * 100)}%{s}</b>
+      <span>{t(asked.value?.some((w) => meant(w, c.id)) ? 'cut_look' : 'cutting')}</span><b>{Math.round(c.share * 100)}%{s}</b>
       <button type="button" class="ib" aria-label={t('stop')} onClick={stopCutting}><Icon n="close" s={15} w={2.2} /></button>
     </div>
   );
