@@ -49,7 +49,7 @@ let paper: CanvasRenderingContext2D | null = null;
 const ruler = () => { if (!paper) { paper = document.createElement('canvas').getContext('2d')!; paper.textAlign = 'left'; } return paper; };
 
 /** Nupuram Color gives each letter a shade, up and to the right by this share of its size. Along these steps a line goes round that as well. */
-const shade = (font: string) => (font.includes('nupuram-color') ? [1, 2, 3, 4].map((i) => (parseFloat(/[\d.]+px/.exec(font)![0]) * 0.071 * i) / 4) : []);
+const shade = (font: string) => (/\bk-nupuram\W+k-nupuram-color\b/.test(font) ? [1, 2, 3, 4].map((i) => (parseFloat(/[\d.]+px/.exec(font)![0]) * 0.071 * i) / 4) : []);
 
 export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number, hiColor?: string, marks?: readonly Mark[], room = 2048): Sprite {
   const pad = reach(st, L.px), curve = st.vert ? 0 : st.curve;

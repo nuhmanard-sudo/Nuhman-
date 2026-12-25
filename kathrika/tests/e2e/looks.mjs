@@ -64,8 +64,9 @@ const inks = await page.evaluate(async (ua) => {
   Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => (phone ? ua : real) });
   const TWINS = [['cairo-play', 'cairo', 700, 'Kerala 2026 شكرا'], ['nupuram-color', 'nupuram', 400, 'കേരളം Hi'], ['blaka-ink', 'blaka', 400, 'SALE مرحبا'], ['reem-kufi-ink', 'reem-kufi', 400, 'مرحبا ٢٠ Hi'], ['aref-ruqaa-ink', 'aref-ruqaa', 400, 'مرحبا ٢٠ Ok']], WIDE = [['nupuram-color', 'കേരളം Hi'], ['blaka-ink', 'A+B — £5']];
   const SIGNS = ['؟؟؟ … !!!', '«عيد» – مبارك!', '٥٠٪ خصم', 'نعم، لا؛ (٢٠٢٦)', 'Hi! «Ok» 50%', 'കേരളം ❤️ 🎂', 'مرحبا❤كبير'], INKS = TWINS.map((f) => f[0]), ALL = [...INKS, 'poppins', 'playpen-arabic'];
-  await loadFonts([...ALL, ...TWINS.map((f) => f[1])].flatMap((id) => [...TWINS.map((f) => f[3]), ...SIGNS].flatMap((text) => [400, 700].map((weight) => ({ id, weight, text })))));
-  const words = (text, over, unit = 'line') => { const st = { ...structuredClone(TEXT0), size: 12, strokes: [], shadow: undefined, fill: solid('#ffffff'), weight: 400, ...over }; return buildSprite(layoutText(text, st, 1080, 1080), st, unit, 0.5); };
+  const LACKS = [...INKS.map((font) => [font, 'नमस्ते ★ Hi★']), ['nupuram-color', 'مرحبا ½'], ['nupuram-color', '★ഓണം½']], TORN = ['السفر', 'مسقط', 'الشفق'].map((s) => ['aref-ruqaa-ink', s]);
+  await loadFonts([...ALL, ...TWINS.map((f) => f[1])].flatMap((id) => [...TWINS.map((f) => f[3]), ...SIGNS, ...LACKS.map((f) => f[1])].flatMap((text) => [400, 700].map((weight) => ({ id, weight, text })))));
+  const words = (text, over, unit = 'line', scale = 0.5) => { const st = { ...structuredClone(TEXT0), size: 12, strokes: [], shadow: undefined, fill: solid('#ffffff'), weight: 400, ...over }, L = layoutText(text, st, 1080, 1080); return Object.assign(buildSprite(L, st, unit, scale), { px: L.px }); };
   const dots = (c, x = 0, y = 0, w = c.width, h = c.height) => c.getContext('2d').getImageData(x, y, w, h).data, cell = ({ canvas: c, cells: [d] }, k) => { const [l, t, r, b] = d[k].map((v, i) => Math.round(v * (i % 2 ? c.height : c.width))); return dots(c, l, t, r - l, b - t); };
   /** Dots that are clearly different. */
   const apart = (a, b) => { let n = a.length === b.length ? 0 : 1e6; for (let i = 0; i < a.length; i += 4) if ([0, 1, 2, 3].some((k) => Math.abs(k < 3 ? (a[i + k] * a[i + 3] - b[i + k] * b[i + 3]) / 255 : a[i + 3] - b[i + 3]) > 60)) n++; return n; };
@@ -73,12 +74,19 @@ const inks = await page.evaluate(async (ua) => {
   const share = (a, b, c) => { let n = 0, all = 0; for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 200) { all++; if (b[i + 3] > 200 && (!c || c.every((v, k) => Math.abs(b[i + k] - v) < 12))) n++; } return all > 500 ? +(n / all).toFixed(3) : 0; };
   /** How many dots are full in this colour, and in others. */
   const count = (d, c) => { let n = 0, not = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 250) { if (c.every((v, k) => Math.abs(d[i + k] - v) < 12)) n++; else not++; } return [n, not]; };
+  /** A line around words: how far it goes from them, in shares of their size, and which share of what touches them has none. */
+  const lined = ([font, text]) => {
+    const s = words(text, { font, strokes: LINE }, 'line', 1), f = cell(s, 'fill'), u = cell(s, 'under'), w = Math.round((s.cells[0].fill[2] - s.cells[0].fill[0]) * s.canvas.width), far = Array.from({ length: f.length / 4 }, (_, i) => (f[i * 4 + 3] > 20 ? 0 : 1e3)); let most = 0, none = 0, all = 0;
+    for (const to of [1, -1]) for (let n = far.length, i = to > 0 ? 0 : n - 1; n--; i += to) for (const [d, k] of [[1, 1], [w, 1], [w + 1, 1.41], [w - 1, 1.41]]) far[i] = Math.min(far[i], (far[i - to * d] ?? 1e3) + k);
+    for (let i = 0; i < far.length; i++) { if (u[i * 4 + 3] > 200) most = Math.max(most, far[i]); if (far[i] > 0 && far[i] < 2.5) { all++; if (u[i * 4 + 3] < 100) none++; } }
+    return [+(most / s.px).toFixed(3), +(none / all).toFixed(3)];
+  };
   const stays = (font, text) => share(...[{ strokes: LINE }, HOLLOW].map((over) => cell(words(text, { font, ...over }), 'fill')));
   const res = {
     twins: TWINS.map(([font, other, weight, text]) => [[{ extrude: { c: '#7a3df0', depth: 0.09, a: 45 } }, [122, 61, 240]], [HOLLOW, [255, 69, 48]], [{ hollow: true }, [255, 255, 255]], ...(font === 'nupuram-color' ? [] /* the line goes round its shade as well */ : [[{ strokes: LINE }, [255, 69, 48]]])]
       .map(([over, c]) => [{ font }, { font: other, weight, size: (12 * fontScale(font, weight)) / fontScale(other, weight) }].flatMap((f) => count(cell(words(text, { ...over, ...f }), over.hollow && !over.strokes ? 'fill' : 'under'), c)))),
     round: WIDE.map(([font, text]) => { const s = words(text, { font, strokes: [{ c: '#ff4530', w: 0.12 }] }); return share(cell(s, 'fill'), cell(s, 'under'), [255, 69, 48]); }), bold: apart(...[400, 700].map((weight) => dots(words('مرحبا ٢٠', { font: 'reem-kufi-ink', hollow: true, weight }).canvas))),
-    stays: [...[...INKS, 'poppins'].map((font) => stays(font, '🎂')), stays('aref-ruqaa-ink', '«عيد»')], off: [], n: 0,
+    stays: [...[...INKS, 'poppins'].map((font) => stays(font, '🎂')), stays('aref-ruqaa-ink', '«عيد»')], off: [], n: 0, lacks: LACKS.map(lined), torn: TORN.map(lined),
   };
   for (const font of ALL) for (const text of SIGNS) for (const [k, over] of [{}, { hollow: true }, HOLLOW, { strokes: LINE }].entries()) for (const unit of ['line', 'word', 'char']) {
     const [a, b] = [false, true].map((x) => { phone = x; return dots(words(text, { ...over, font, fill: gold }, unit).canvas); }), n = apart(a, b); res.n++; if (n > 40) res.off.push(`${font} ${text} ${k} ${unit}: ${n}`);
@@ -87,6 +95,8 @@ const inks = await page.evaluate(async (ua) => {
 }, devices['iPhone 15'].userAgent);
 check(inks.twins.flat().every(([a, not, b]) => b > 500 && Math.abs(a - b) < b * 0.03 && not < b * 0.03) && inks.bold < 40, 'in fonts with colours of their own, the line around the letters, their depth and hollow words are those of the same letters without colours', JSON.stringify([inks.twins, inks.bold]));
 check(inks.round.every((n) => n > 0.97), 'the line lies where the letters are, also beside signs that are wider there', JSON.stringify(inks.round));
+check(inks.lacks.every(([far, none]) => far < 0.09 && none < 0.02), 'and what such a font does not have, another writing or a sign, has its own line around it', JSON.stringify(inks.lacks));
+check(inks.torn.every(([far]) => far < 0.07), 'where the letters of the two stand in other places, no line lies beside them', JSON.stringify(inks.torn));
 check(inks.stays.every((n) => n > 0.97), 'emoji stay where the words are hollow, and so does a word with signs that have another shape without colours', JSON.stringify(inks.stays));
 check(!inks.off.length, `each of ${inks.n} golden titles has the same letters, signs and emoji in gold on an iPhone as here`, inks.off.slice(0, 12).join(' | '));
 /** What two stickers write that take their words apart: the pieces from left to right. */
