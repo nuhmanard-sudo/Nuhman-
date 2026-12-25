@@ -72,13 +72,21 @@ export function fitTo(p: Project, i: MediaItem, fit: MediaItem['fit']): MediaIte
   const a = shapeOf(p, i), n = { ...i, fit };
   return a && Math.abs((i.frame![1] * p.h) / most(p, i, a) - 1) < 1e-3 ? { ...n, frame: windowOf(p, a, most(p, n, a)) } : n;
 }
-/** The parts of ready-made titles, each with the middle of its title. A title is built on a square; one whose parts were pulled apart further than that has none. */
-function middles(p: Project): Map<Id, [x: number, y: number, dx: number, dy: number]> {
-  const all = new Map<Id, [number, number, number, number]>(), s = Math.min(p.w, p.h);
+/** The parts of ready-made titles, each with the middle of its title and how far that reaches to the left, right, top and bottom of it. A title is built on a square; one whose parts were pulled apart further than that has none. */
+function middles(p: Project): Map<Id, number[]> {
+  const all = new Map<Id, number[]>(), s = Math.min(p.w, p.h);
   for (const g of new Set(p.layers.flatMap((l) => (l.title && l.group) || []))) {
     const l = p.layers.filter((i) => i.group === g && i.title), f = l.flatMap((i) => ('tf' in i ? [i.tf] : [])), x = f.map((v) => v.x), y = f.map((v) => v.y);
     const [a, b, c, d] = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
-    if ((b - a) * p.w <= s && (d - c) * p.h <= s) for (const i of l) all.set(i.id, [(a + b) / 2, (c + d) / 2, (b - a) / 2, (d - c) / 2]);
+    if ((b - a) * p.w > s || (d - c) * p.h > s) continue;
+    const mx = (a + b) / 2, my = (c + d) / 2, r = [mx - a, b - mx, my - c, d - my];
+    for (const i of l) {
+      const q = boxOf(p, i, i.start + i.dur / 2), t = q && (q.rot * Math.PI) / 180;
+      if (!q || t === null) continue;
+      const w = (Math.abs(q.w * Math.cos(t)) + Math.abs(q.h * Math.sin(t))) / 2 / p.w, h = (Math.abs(q.w * Math.sin(t)) + Math.abs(q.h * Math.cos(t))) / 2 / p.h, x = q.cx / p.w - 0.5 - mx, y = q.cy / p.h - 0.5 - my;
+      r[0] = Math.max(r[0], w - x); r[1] = Math.max(r[1], x + w); r[2] = Math.max(r[2], h - y); r[3] = Math.max(r[3], y + h);
+    }
+    for (const i of l) all.set(i.id, [mx, my, ...r]);
   }
   return all;
 }
@@ -87,9 +95,11 @@ function middles(p: Project): Map<Id, [x: number, y: number, dx: number, dy: num
 export function onCanvas(p: Project, w: number, h: number, was = p): Project {
   if (was === p && p.w === w && p.h === h) return p;
   const q = setCanvas(p, w, h), mid = middles(was), s = Math.min(w, h) / Math.min(was.w, was.h), kx = (s * was.w) / w, ky = (s * was.h) / h;
-  const inStep = <T extends LayerItem>(i: T, [x, y, dx, dy]: readonly number[]): T => {
+  // a title that was in the picture stays there with all of its words; what stuck out of it goes on doing so
+  const stay = (v: number, a: number, b: number, k: number) => { const lo = a * k - 0.5 - Math.max(0, a - v - 0.5) * k, hi = 0.5 - b * k + Math.max(0, v + b - 0.5) * k; return lo > hi ? (lo + hi) / 2 : clamp(v, lo, hi); };
+  const inStep = <T extends LayerItem>(i: T, [x, y, l, r, o, u]: readonly number[]): T => {
     if (!('tf' in i)) return i;
-    const X = (v: number) => clamp(x, dx * kx - 0.5, 0.5 - dx * kx) + (v - x) * kx, Y = (v: number) => clamp(y, dy * ky - 0.5, 0.5 - dy * ky) + (v - y) * ky, keys = (l: Keyframe[] | undefined, f: (v: number) => number) => l?.map((k) => ({ ...k, v: f(k.v) }));
+    const X = (v: number) => stay(x, l, r, kx) + (v - x) * kx, Y = (v: number) => stay(y, o, u, ky) + (v - y) * ky, keys = (l: Keyframe[] | undefined, f: (v: number) => number) => l?.map((k) => ({ ...k, v: f(k.v) }));
     const n = { ...i, tf: { ...i.tf, x: X(i.tf.x), y: Y(i.tf.y) }, ...(i.kf ? { kf: { ...i.kf, ...(i.kf.x ? { x: keys(i.kf.x, X) } : {}), ...(i.kf.y ? { y: keys(i.kf.y, Y) } : {}) } } : {}) };
     if (n.kind === 'media' && n.frame) n.frame = [n.frame[0] * kx, n.frame[1] * ky];
     if (n.kind === 'text') n.style = { ...n.style, width: n.style.width * (n.style.vert ? ky : kx) };

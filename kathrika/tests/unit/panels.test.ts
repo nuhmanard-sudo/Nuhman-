@@ -3,11 +3,11 @@ import { TEMPLATES } from '@/data/templates';
 import { TITLES } from '@/data/titles';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
-import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke } from '@/engine/model';
+import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke, type TextItem } from '@/engine/model';
 import { addAudio, addLayer, all, combine, compIdOf, find, hasKeys, insertMain, patch, place, setCanvas, toggleKey, uncombine } from '@/engine/ops';
 import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
-import { cutTo, onCanvas, SHAPES } from '@/ui/geometry';
+import { boxOf, cutTo, onCanvas, SHAPES } from '@/ui/geometry';
 import { Opacity, PlacePanel } from '@/ui/panels/clip';
 import { add, redrawn } from '@/ui/panels/draw';
 import { shapeFor, wordsFor } from '@/ui/panels/mask';
@@ -15,9 +15,12 @@ import { asTemplate, templateOf } from '@/ui/projects';
 import { chooseMany, chooseNone, project, sel } from '@/ui/state';
 import { fillTemplate } from '@/ui/templates';
 
-/** Where the line stands: there is no player here. */
-const line = vi.hoisted(() => ({ t: 0 }));
-vi.mock('@/ui/state', async (real) => ({ ...(await real<typeof import('@/ui/state')>()), now: () => line.t, thePlayer: () => null }));
+/** Where the line stands: there is no player here. `ruler` measures words, where a test needs their size. */
+const line = vi.hoisted(() => ({ t: 0, ruler: false }));
+vi.mock('@/ui/state', async (real) => {
+  const { layoutText } = await import('@/engine/text/layout'), comp = { layout: (i: TextItem, p: Project) => layoutText(i.text, i.style, i.style.vert ? p.h : p.w, Math.min(p.w, p.h), i.marks) };
+  return { ...(await real<typeof import('@/ui/state')>()), now: () => line.t, thePlayer: () => (line.ruler ? { comp } : null) };
+});
 
 beforeAll(() => {
   vi.stubGlobal('window', { setTimeout: () => 0 }); // a changed project is not written down
@@ -29,7 +32,7 @@ beforeAll(() => {
 beforeEach(() => {
   const a = (id: string, w: number, h: number) => [id, { id, kind: 'video', name: id, mime: '', size: 0, w, h, dur: 20, audio: true, created: 0 }] as const;
   assets.value = new Map([a('wide', 1920, 1080), a('tall', 1080, 1920)]);
-  line.t = 0;
+  line.t = 0; line.ruler = false;
 });
 const film = (over: Partial<MediaItem> = {}, w = 1080, h = 1920): Project => insertMain(newProject({ w, h }), [newMedia('wide', 10, { id: 'c', ...over })], 0);
 const get = <T = MediaItem>(p: Project, id: string) => find(p, id)!.item as T;
@@ -186,6 +189,27 @@ describe('the parts of a title', () => {
     for (const t of [0, 0.6, 1, 1.7, 2.5]) expect(same(built(q, t), built(moving, t)), String(t)).toBe(true);
     const low = { ...p, layers: p.layers.map((l) => ('tf' in l ? { ...l, tf: { ...l.tf, y: l.tf.y + 0.44 } } : l)) };
     for (const i of parts(onCanvas(low, 1920, 1080))) expect(i.tf.y).toBeLessThanOrEqual(0.5);
+  });
+  it('stay in the picture with all of their words, wherever they were put before', () => {
+    /** How far a title reaches to the left, right, top and bottom, in shares of the canvas from its middle. */
+    const reach = (p: Project) => {
+      const b = parts(p).map((i) => boxOf(p, i, i.start + i.dur / 2)!), side = (f: (x: (typeof b)[number], w: number, h: number) => number) => b.map((x) => { const a = (x.rot * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)); return f(x, (x.w * c + x.h * s) / 2, (x.w * s + x.h * c) / 2); });
+      return [Math.min(...side((x, w) => x.cx - w)) / p.w - 0.5, Math.max(...side((x, w) => x.cx + w)) / p.w - 0.5, Math.min(...side((x, _, h) => x.cy - h)) / p.h - 0.5, Math.max(...side((x, _, h) => x.cy + h)) / p.h - 0.5];
+    };
+    const wide = new Set<string>();
+    for (const d of TITLES) for (const [w, h, W, H] of [[1920, 1080, 1080, 1920], [1920, 1080, 1080, 1080], [1080, 1920, 1920, 1080]]) {
+      line.ruler = false; const p = titled(d.id, film({}, w, h)); line.ruler = true; const [l, r, o, u] = reach(p);
+      for (const [x, y] of [[-0.48 - l, 0], [0.48 - r, 0], [-0.48 - l, 0.48 - u], [0.48 - r, -0.48 - o]]) {
+        const moved = { ...p, layers: p.layers.map((i) => ('tf' in i ? { ...i, tf: { ...i.tf, x: i.tf.x + x, y: i.tf.y + y } } : i)) }, was = reach(moved), q = onCanvas(moved, W, H), a = reach(q), what = `${d.id} ${w}x${h} to ${W}x${H}, ${a.map((v) => v.toFixed(2))}`;
+        expect(same(built(q), built(p)), what).toBe(true);
+        // the paper of one sticks out by a hair where it belongs, and goes on doing so; one that is larger than the picture sticks out on both sides alike
+        for (const [n, m, k] of [[0, 1, (Math.min(W, H) * w) / W], [2, 3, (Math.min(W, H) * h) / H]]) {
+          const out = (v: number) => 0.5 + (Math.max(0, v - 0.5) * k) / Math.min(w, h) + 1e-6;
+          if (a[m] - a[n] <= 1) { expect(-a[n], what).toBeLessThanOrEqual(out(-was[n])); expect(a[m], what).toBeLessThanOrEqual(out(was[m])); } else { expect(a[n] + a[m], what).toBeCloseTo(0, 6); wide.add(d.id); }
+        }
+      }
+    }
+    expect([...wide]).toEqual([]);
   });
   it('are shares of the canvas once somebody has pulled them far apart', () => {
     const p = titled('big-two'), [a, b] = parts(p), far = { ...p, layers: p.layers.map((l) => (l.id === a.id ? { ...a, tf: { ...a.tf, y: -0.42 } } : l.id === b.id ? { ...b, tf: { ...b.tf, y: 0.42 } } : l)) };
