@@ -5,11 +5,12 @@ import {
   type Project, type StickerItem, type TextItem, type TextStyle, type Transform,
 } from '../model';
 import { Gl, type Target, type Tex, type Uniform } from './gl';
-import { BG_FS, DOWN_FS, fxSource, hdrSource, prepSource, QUAD_FS, QUAD_VS, RIM_FS, sceneSource, transSource, UP_FS, type Hdr } from './shaders';
+import { BG_FS, DOWN_FS, fxSource, hdrSource, prepSource, QUAD_FS, QUAD_VS, RIM_FS, sceneSource, transSource, UP_FS } from './shaders';
 import { activeAnims, mirror, pose, rankOf, rnd, staggered, type Active, type Pose, type TextAnimDef } from '../anim';
 import { baking, finish, hasPointwise, hex, hexA, LUT_N, type LutData } from '../color/lut';
 import { layoutText, type Layout, type Unit } from '../text/layout';
 import { buildSprite, type Cell, type Sprite } from '../text/sprite';
+import { flat, type Light } from '../media/hdr';
 import { drawArt } from '../art';
 import { fieldKey, isDrawn, maskField, usable } from './field';
 import { ID, pictureMap } from './map';
@@ -28,8 +29,8 @@ export interface FrameIn {
   rot?: 0 | 1 | 2 | 3;
   /** Mirrored after that, as the file says. */
   mirror?: boolean;
-  /** Its numbers stand for light that is brighter than the screen, and come as they are in the file (media/hdr.ts). */
-  hdr?: Hdr;
+  /** It shows light that is brighter than the screen: how its numbers come (media/hdr.ts). */
+  hdr?: Light;
   /** Still pictures get mipmaps for clean downscaling. */
   still?: boolean;
   /** Share of its full size that `src` really has, when a photo was read smaller. */
@@ -301,7 +302,7 @@ export class Compositor {
   private taken = 0;
   /** Uploads the picture if it changed. Null for scenes. */
   private texture(f: FrameIn, mip = !!f.still): WebGLTexture | null {
-    const plain = f.hdr && (() => hdrSource(f.hdr!)), key = 'hdr:' + f.hdr;
+    const kind = f.hdr === 'flat' ? undefined : f.hdr, plain = kind && (() => hdrSource(kind)), key = 'hdr:' + kind;
     if (this.g.dry && !(f.still && f.src)) { if (plain) this.g.warm(key, plain); return this.g.nothing; }
     if (f.exact === false) this.ok = false;
     const old = this.texs.get(f.key);
@@ -317,7 +318,7 @@ export class Compositor {
         raw.bytes = f.w * f.h * 4;
         this.texs.set('raw', raw);
         t = this.g.redraw(into, this.g.program(key, plain), { uTex: raw.tex, uMap: ID }, f.w, f.h, f.ver ?? 0, mip);
-      } else t = this.g.upload(into, f.src, f.w, f.h, f.ver ?? 0, mip);
+      } else t = this.g.upload(into, f.hdr === 'flat' ? flat(f.src as HTMLVideoElement) : f.src, f.w, f.h, f.ver ?? 0, mip);
       this.texs.set(f.key, t);
       const bytes = f.w * f.h * (f.real ?? 1) ** 2 * (mip ? 5.3 : 4);
       if (!into) this.taken += bytes;

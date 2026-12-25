@@ -342,40 +342,59 @@ const ways = async ([b, lying]) => {
   const { db } = await import('/src/lib/db.ts'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), stop = new AbortController().signal, out = {};
   const bars = ({ px, w, h }) => [[0.5, 0.1], ...[0, 1, 2, 3].map((i) => [(i + 0.5) / 4, 0.6])].map((at) => { const [x, y] = w > h ? at : [at[1], at[0]], i = (Math.floor(y * h) * w + Math.floor(x * w)) * 4; return [...px.slice(i, i + 3)]; });
   const picture = async (src) => { const im = new Image(); im.src = src; await im.decode(); const x = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }).getContext('2d'); x.drawImage(im, 0, 0); return bars({ px: x.getImageData(0, 0, im.width, im.height).data, w: im.width, h: im.height }); };
-  const project = (id) => m.newProject({ w: 640, h: 360, fps: 30, main: [m.newMedia(id, 1)] });
+  const project = (id, over) => m.newProject({ w: 640, h: 360, fps: 30, main: [m.newMedia(id, 1, over)] });
   const shown = async (id) => { const p = project(id); player.setBox(640, 360); player.setProject(p); player.seek(0.4); let r; for (let i = 0; i < 40; i++) { await wait(50); r = bars(player.comp.pixels(p, 0.4, player.frames.provider, {}, 320)); if (i > 5 && r[3][0] > 60) break; } return r; };
   // several brought in at once are read at the same moment, and none may get a picture of another one
   const [a, flat, twin] = await Promise.all([b, lying, b].map((x, i) => assets.importFile(K.file(x, `bright${i}.mp4`, 'video/mp4'))));
   out.cover = await picture(a.thumb); out['one that lies on its side'] = await picture(flat.thumb); out.twin = await picture(twin.thumb);
   out.preview = await shown(a.id);
+  const strip = async () => { const s = assets.stripOf(a.id); for (let i = 0; i < 100 && [...s.frames].some((f) => !f); i++) await wait(50); const f = s.frames[1]; return bars({ px: f.getContext('2d').getImageData(0, 0, f.width, f.height).data, w: f.width, h: f.height }); };
+  out.timeline = await strip();
   const p = project(a.id), e = new ExportFrames(p, 30, 0.4, 0.8);
   await e.stills(); await e.prepare(0.4); out.film = bars(player.comp.pixels(p, 0.4, e.provider, {}, 320)); const how = e.how; e.close();
+  // slowed down so much that a picture fades into the next one
+  const calm = project(a.id, { speed: 0.25, smooth: true }), pairs = new ExportFrames(calm, 30, 0.45, 0.8); await pairs.stills(); await pairs.prepare(0.45); out['smooth slow motion'] = bars(player.comp.pixels(calm, 0.45, pairs.provider, {}, 320)); how.add([...pairs.how].join()); pairs.close();
   const small = await remake(await assets.blobOf(a.id), { w: 640, h: 360, fps: 30, bitrate: 4e6, every: 0.3, asIs: true }, () => {}, stop);
   out['small copy'] = await shown((await assets.importFile(new File([small], 'small.mp4', { type: small.type }))).id);
   out.reversed = await shown((await tools.reverseClip(a.id, 0, 1, () => {}, stop)).id);
   out.still = await picture(URL.createObjectURL(await assets.blobOf((await tools.grabStill(a.id, 0.4)).id)));
   // a phone that cannot decode the file has its player show one picture after the other
   const can = VideoDecoder.isConfigSupported; VideoDecoder.isConfigSupported = async (config) => ({ supported: false, config });
+  assets.keepStrips(new Set()); await db.del('kv', 'strip:' + a.id); out['timeline, by the player'] = await strip(); out['cover, by the player'] = await picture((await assets.importFile(K.file(b, 'bright3.mp4', 'video/mp4'))).thumb);
   out['still, by the player'] = await picture(URL.createObjectURL(await assets.blobOf((await tools.grabStill(a.id, 0.5)).id)));
   const sought = new ExportFrames(p, 30, 0.4, 0.8); await sought.stills(); await sought.prepare(0.5); out['film, by the player'] = bars(player.comp.pixels(p, 0.5, sought.provider, {}, 320)); const slow = String([...sought.how]); sought.close();
   VideoDecoder.isConfigSupported = can;
   // brought in before the app knew of such films: a small copy that was made then is darker than the clip, and must not be played any more
   const { hdr, ...older } = assets.assetOf(a.id), id = 'older'; void hdr;
-  await db.put('blobs', id, await assets.blobOf(a.id)); await db.put('blobs', 'light:' + id, small); await db.put('assets', id, { ...older, id, film: 1 }); assets.assets.value = new Map(assets.assets.value).set(id, { ...older, id });
+  await db.put('blobs', id, await assets.blobOf(a.id)); await db.put('blobs', 'light:' + id, small); await db.put('kv', 'strip:' + id, { n: 0, w: 0, sheets: [] }); await db.put('assets', id, { ...older, id, film: 1 }); assets.assets.value = new Map(assets.assets.value).set(id, { ...older, id });
   await light.useLight(true);
   const from = await light.playUrl(id), kept = await db.get('assets', id);
-  return { out, size: [a.w, a.h], how: String([...how]), slow, hdr: a.hdr, older: [from.light, kept.hdr, kept.film, !!(await db.get('blobs', 'light:' + id))], plain: window.A && assets.assetOf(A.count).hdr };
+  return { out, size: [a.w, a.h], how: String([...how]), slow, hdr: a.hdr, older: [from.light, kept.hdr, kept.film, !!(await db.get('blobs', 'light:' + id)), !!(await db.get('kv', 'strip:' + id))], plain: window.A && assets.assetOf(A.count).hdr };
 };
 const TRUE = [[0, 0, 0], [222, 222, 222], [219, 18, 18], [128, 128, 128], [255, 255, 255]], all = (o, f) => Object.values(o).every((l) => l.every(f)), told = (o) => Object.entries(o).map(([n, l]) => `${n} ${l.map((v) => v.join(' ')).join(', ')}`).join(' | ');
 const both = [c.b64('bright.mp4'), c.b64('bright-flat.mp4')], hlg = await page.evaluate(ways, both);
-check(all(hlg.out, (v, i) => near(v, TRUE[i], 7)) && hlg.size.join() === '640,360' && hlg.hdr === 'hlg' && hlg.plain === 'no' && /decoded/.test(hlg.how) && /player/.test(hlg.slow), 'a film with more light than a screen shows looks the same everywhere, upright and in its mirror', `${told(hlg.out)} | ${hlg.how} | ${hlg.slow}`);
-check(JSON.stringify(hlg.older) === '[false,"hlg",1,false]', 'a small copy of it that an earlier version made is not used any more', JSON.stringify(hlg.older));
-// a browser that hands out nothing but colours it has changed itself: it cannot be said what they are, but they have to be the same everywhere
-const other = await browser.newPage(); other.on('pageerror', (e) => errors.push(e.message));
-await other.addInitScript(() => { const P = WebGL2RenderingContext.prototype, set = P.pixelStorei; P.pixelStorei = function (k, v) { if (k !== 0x9243) set.call(this, k, v); }; });
-await other.goto(`${s.url}/tests/e2e/engine.html`); await other.waitForFunction(() => window.K, null, { timeout: 60000 });
-const own = await other.evaluate(ways, both); await other.close();
-check(all(own.out, (v, i) => near(v, own.out.preview[i], 7)) && near(own.out.preview[3], [128, 128, 128], 7) && own.out.preview[1][0] > 240, 'also where a browser changes the colours of such films itself', told(own.out));
+check(all(hlg.out, (v, i) => near(v, TRUE[i], 7)) && hlg.size.join() === '640,360' && hlg.hdr === 'hlg' && hlg.plain === 'no' && /decoded.*in pairs/.test(hlg.how) && /player/.test(hlg.slow), 'a film with more light than a screen shows looks the same everywhere, upright and in its mirror', `${told(hlg.out)} | ${hlg.how} | ${hlg.slow}`);
+check(JSON.stringify(hlg.older) === '[false,"hlg",1,false,false]', 'a small copy of it and timeline pictures that an earlier version made are not used any more', JSON.stringify(hlg.older));
+// one that gets lighter with every picture keeps their order, in the timeline and when it is turned round
+const dawn = await page.evaluate(async (b) => {
+  const { assets, model: m } = K, tools = await import('/src/engine/media/tools.ts'), a = await assets.importFile(K.file(b, 'dawn.mp4', 'video/mp4')), back = await tools.reverseClip(a.id, 0, 1.2, () => {}, job.stop), grey = (s) => at(s, 0.5, 0.5)[0], l = [3, 9, 15, 16, 21, 27, 32];
+  const look = async (id, k) => (await shots(m.newProject({ w: 320, h: 180, fps: 30, main: [m.newMedia(id, 1.2)] }), k.map((x) => (x + 0.5) / 30))).map(grey), s = assets.stripOf(a.id);
+  for (let i = 0; i < 100 && [...s.frames].some((f) => !f); i++) await new Promise((r) => setTimeout(r, 50));
+  return { on: await look(a.id, l), back: await look(back.id, l.map((x) => 35 - x)), strip: s.frames.map((f) => f.getContext('2d').getImageData(f.width / 2, f.height / 2, 1, 1).data[0]) };
+}, c.b64('dawn.mp4')), up = (l) => l.every((v, i) => !i || v > l[i - 1]);
+check(up(dawn.on) && up(dawn.strip) && dawn.on.every((v, i) => Math.abs(v - dawn.back[i]) < 5), 'its pictures come in their order, also backwards', JSON.stringify(dawn));
+// A browser that hands out nothing but colours it has changed itself: it cannot be said what they are, but they have to be the same everywhere. On Android the library paints every decoded picture first,
+// and there may be decoders that name the light of a film whatever they were told
+const ANDROID = 'Mozilla/5.0 (Linux; Android 14; SM-A155F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+const OWN = () => { const P = WebGL2RenderingContext.prototype, set = P.pixelStorei; P.pixelStorei = function (k, v) { if (k !== 0x9243) set.call(this, k, v); }; };
+const KNOWS = () => { const P = VideoDecoder.prototype, set = P.configure; P.configure = function (c) { return set.call(this, c.colorSpace?.matrix === 'bt2020-ncl' ? { ...c, colorSpace: { ...c.colorSpace, primaries: 'bt2020', transfer: 'hlg' } } : c); }; };
+for (const [what, userAgent, act, right] of [['where a browser changes the colours of such films itself', undefined, OWN], ['in the browser of an Android phone', ANDROID, null, true], ['in one that changes the colours itself', ANDROID, OWN], ['in one whose decoder changes them', ANDROID, KNOWS]]) {
+  const other = await browser.newPage({ userAgent }); other.on('pageerror', (e) => errors.push(e.message));
+  if (act) await other.addInitScript(act);
+  await other.goto(`${s.url}/tests/e2e/engine.html`); await other.waitForFunction(() => window.K, null, { timeout: 60000 });
+  const { out } = await other.evaluate(ways, both); await other.close();
+  check(all(out, (v, i) => near(v, (right ? TRUE : out.preview)[i], 7)) && (right || (out.preview[3][0] > 80 && out.preview[1][0] > 180)), `also ${what}`, told(out));
+}
 
 /* ---- a nested project exports exactly, and plays */
 const ex = await page.evaluate(async () => { const r = await K.exp.exportProject(N, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), missing: r.missing }; });

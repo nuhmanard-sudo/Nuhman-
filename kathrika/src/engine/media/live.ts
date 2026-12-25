@@ -1,7 +1,7 @@
 /** Pictures for the live preview: plays and seeks real <video> elements and hands their frames to the compositor. */
 import { clamp, inner, shown, speedNow, srcTime, type Id, type MediaItem, type Project, type Shown } from '../model';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
-import type { Hdr } from '../gl/shaders';
+import type { Light } from './hdr';
 import { cutAt } from '../cut/cut';
 import { assetOf, bitmapOf, LIVE_SIDE, loopOf, stripOf } from './assets';
 import { playUrl } from './light';
@@ -27,8 +27,8 @@ interface Slot {
   asked?: number;
   /** Plays the small copy. */
   light?: boolean;
-  /** Its pictures come with the numbers of a film that has more light than a screen shows. */
-  hdr?: Hdr;
+  /** It has more light than a screen shows: how its pictures come. */
+  hdr?: Light;
   /** What was shown last. It stays on the screen while the element changes to another copy of the same video. */
   last?: FrameIn;
 }

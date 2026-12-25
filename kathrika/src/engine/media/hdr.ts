@@ -2,7 +2,7 @@
  * Films with more light than a screen shows (HDR), as iPhones and the better Android phones record them. Their numbers mean something else than those of other films. Every browser turns
  * them into ordinary ones in its own way, and in another way for the graphics chip than for a small picture: such a clip became darker as soon as its small copy was played, a bright sky
  * was plain white, or all of it was pale. So the app takes the numbers as they are in the file and does it itself (`hdrSource`), in the same way everywhere.
- * Whether a browser hands them out untouched is found out once, with a film of four bars whose numbers are known.
+ * Whether a browser hands them out untouched is found out once, with a film of four bars whose numbers are known. Where it does not, its own colours are used, and the same ones everywhere.
  */
 import { BlobSource, Input, MP4, VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { Gl, type Tex } from '../gl/gl';
@@ -12,9 +12,21 @@ import { lent, onScreen, within } from '../stop';
 import { BARS, CLIPS } from './hdr.gen';
 
 export type { Hdr };
+/** How the pictures of such a film come from a player: with the numbers of the file, which are of this kind, or `flat`, as the browser paints them. */
+export type Light = Hdr | 'flat';
 
 /** Whether these are the pictures of such a film, and of which kind. */
 export const hdrOf = async (v: InputVideoTrack): Promise<Hdr | undefined> => { const t = (await v.getColorSpace().catch(() => undefined))?.transfer as string | null | undefined; return t === 'hlg' || t === 'pq' ? t : undefined; };
+
+/**
+ * Has the pictures of such a film decoded as if their numbers were those of an ordinary screen, so that nobody makes others of them on the way: on Android the library paints every
+ * picture on a small canvas before it hands it out. What the numbers stand for is still known from the file.
+ */
+export function plainly<V extends InputVideoTrack>(v: V): V {
+  const get = v.getDecoderConfig.bind(v);
+  v.getDecoderConfig = async () => { const c = await get(); return c && { ...c, colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt2020-ncl' as VideoMatrixCoefficients, fullRange: c.colorSpace?.fullRange ?? false } }; };
+  return v;
+}
 
 /** One canvas for all pictures that are not part of a film: covers, small copies, clips that are turned round. It is put away when nobody needs it any more. */
 let easel: Gl | null = null, pic: Tex | undefined, rest: ReturnType<typeof setTimeout>;
@@ -36,10 +48,10 @@ function paint(src: TexImageSource, [sw, sh]: number[], w: number, h: number, ra
 }
 /** A picture of such a film, decoded or on show in a player, as an ordinary one: upright and `w` x `h` large. All share one canvas, so `take` has to copy it before anything else happens. */
 export async function ordinary<T>(s: VideoSample | HTMLVideoElement, kind: Hdr, w: number, h: number, take: (c: HTMLCanvasElement) => T): Promise<T> {
-  const el = s instanceof HTMLVideoElement, raw = await untouched(el ? 'player' : 'decoder');
+  const el = s instanceof HTMLVideoElement, light = await lightOf(kind);
   for (let n = 0; ; n++) {
     await onScreen();
-    const f = el ? s : (s.toCanvasImageSource() as TexImageSource), own = raw && (el || f instanceof VideoFrame), as = own ? kind : undefined;
+    const f = el ? (light === 'flat' ? flat(s) : s) : (s.toCanvasImageSource() as TexImageSource), own = light === kind && (el || f instanceof VideoFrame), as = own ? kind : undefined;
     const g = el ? paint(f, [s.videoWidth, s.videoHeight], w, h, own, as) : paint(f, [s.squarePixelWidth, s.squarePixelHeight], w, h, own, as, s.rotation / 90, s.flip);
     if (!g.gl.isContextLost()) return take(g.canvas as HTMLCanvasElement);
     if (n) throw new Error('the graphics chip gave up');
@@ -71,7 +83,7 @@ const by: Record<By, (file: Blob) => Promise<number[] | null>> = {
   async decoder(file) {
     const v = await new Input({ source: new BlobSource(file), formats: [MP4] }).getPrimaryVideoTrack();
     if (!v || !(await within(5000, v.canDecode()))) return null;
-    const s = await lent(5000, new VideoSampleSink(v).getSample(0.1), (x) => x?.close()), f = s?.toCanvasImageSource();
+    const s = await lent(5000, new VideoSampleSink(plainly(v)).getSample(0.1), (x) => x?.close()), f = s?.toCanvasImageSource();
     try { return f instanceof VideoFrame ? read(f) : null; } finally { s?.close(); }
   },
 };
@@ -84,7 +96,7 @@ function look(who: By): Promise<Seen | null> {
       await onScreen(who === 'player');
       for (const [clip, data] of Object.entries(CLIPS)) {
         const px = await by[who](new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'video/mp4' })).catch(() => null);
-        if (px) return { clip, px, same: px.every((v, i) => Math.abs(v / 255 - BARS[Math.floor(i / 3)][i % 3]) < 0.07) };
+        if (px) return { clip, px, same: px.every((v, i) => Math.abs(v / 255 - BARS[Math.floor(i / 3)][i % 3]) < 0.045) };
       }
       return null;
     })()));
@@ -92,8 +104,24 @@ function look(who: By): Promise<Seen | null> {
   }
   return job;
 }
-/** Whether the numbers of a film reach the graphics chip as they are in the file. Where one way to it cannot be tried, the other one tells. */
-export const untouched = async (who: By): Promise<boolean> => !!((await look(who)) ?? (await look(who === 'player' ? 'decoder' : 'player')))?.same;
+/**
+ * Whether the numbers of a film reach the graphics chip as they are in the file, from the player and from the decoder: the preview shows the one, the finished film is made with the
+ * other, and both have to look the same. Where one of them cannot be tried, the other one tells. The player can only be tried while the app is on the screen.
+ */
+export const untouched = async (): Promise<boolean> => { const l = (await Promise.all([look('player'), look('decoder')])).filter((x) => x !== null); return !!l.length && l.every((x) => x.same); };
+
+/** On these phones the library paints decoded pictures (`copyFrameIfNeeded` in media-sink.ts), and the browser makes other colours there than it does for the graphics chip. */
+const PAINTS = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent) && (/Google Inc/.test(navigator.vendor) || /Chrome/.test(navigator.userAgent));
+/** How the pictures of a film of this kind have to be taken from a player here. Undefined: like those of any other film. */
+export const lightOf = async (kind?: Hdr): Promise<Light | undefined> => (!kind ? undefined : (await untouched()) ? kind : PAINTS ? 'flat' : undefined);
+let paper: CanvasRenderingContext2D | null = null;
+/** Paints the picture of a player as the library does it with decoded ones. All share one canvas, so it has to be used at once. */
+export function flat(el: HTMLVideoElement): HTMLCanvasElement {
+  const x = (paper ??= document.createElement('canvas').getContext('2d', { alpha: false })!), c = x.canvas, w = el.videoWidth, h = el.videoHeight;
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  x.drawImage(el, 0, 0, w, h);
+  return c;
+}
 
 /** For the report of a problem. */
 export async function hdrFacts(): Promise<string> {

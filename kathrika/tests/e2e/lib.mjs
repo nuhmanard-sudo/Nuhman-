@@ -87,7 +87,7 @@ export function untold(dir) {
 }
 /**
  * A film with more light than a screen shows (HLG, 10 bits), stored as the front camera of a phone does it: lying on its side, and to be seen in a mirror. Under a black edge it has four
- * upright bars: white paper, the red of ordinary screens, middle grey, and the brightest light there is (tools/hdr-clip.mjs).
+ * upright bars: white paper, the red of ordinary screens, middle grey, and the brightest light there is (tools/hdr-clip.mjs). `dawn.mp4`: a grey that gets lighter with every picture.
  */
 export function bright(dir) {
   const at = (n) => join(dir, n), says = 'setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc'; // as options for the file newer versions of FFmpeg forget them
@@ -97,6 +97,7 @@ export function bright(dir) {
       '-c:v', 'libvpx-vp9', '-profile:v', '2', '-crf', '8', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p10le', at('bright-flat.mp4'));
     ff('-display_rotation', '-90', '-display_hflip', '-i', at('bright-flat.mp4'), '-c', 'copy', at('bright.mp4'));
   }
+  if (!existsSync(at('dawn.mp4'))) ff('-f', 'lavfi', '-i', `color=black:s=320x180:r=30:d=1.2,format=yuv420p10le,geq=lum='180+N*14':cb=512:cr=512,${says}`, '-c:v', 'libvpx-vp9', '-profile:v', '2', '-crf', '8', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p10le', at('dawn.mp4'));
 }
 /** The frame counter as a file that is hard to search through: filmed sideways, and with a single picture that can be jumped to. */
 export function heavy(dir) {

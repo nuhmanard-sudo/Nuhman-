@@ -9,7 +9,7 @@ import { parseCube, resample, type LutData } from '../color/lut';
 import { sceneById } from '@/data';
 import type { Credit } from '@/data/audio/online';
 import { readLoop, type Loop } from './loops';
-import { hdrOf, type Hdr } from './hdr';
+import { hdrOf, ordinary, plainly, untouched, type Hdr } from './hdr';
 import { canvasesIn } from './pictures';
 
 export type AssetKind = 'video' | 'image' | 'audio' | 'scene' | 'lut';
@@ -324,6 +324,7 @@ const OLD = { primaries: 'smpte170m', transfer: 'smpte170m', matrix: 'smpte170m'
 export async function videoIn(input: Input) {
   const v = await input.getPrimaryVideoTrack();
   if (v) { const can = v.canDecode.bind(v); v.canDecode = () => within(8000, can()).catch(() => false); } // where the phone never answers, its own player is asked
+  if (v && (await hdrOf(v)) && (await untouched())) return plainly(v);
   const c = GUESSES && v ? await v.getDecoderConfig().catch(() => null) : null, s = c?.colorSpace;
   if (!v || !c || (s?.primaries && s.transfer && s.matrix)) return v;
   const colorSpace = { ...(/^(vp09|av01)/.test(c.codec) || (c.codedHeight ?? 0) < 720 ? OLD : HD), fullRange: s?.fullRange ?? false };
@@ -365,7 +366,7 @@ async function probeVideo(id: Id, file: Blob): Promise<Partial<Asset>> {
         if (c) { const cv = document.createElement('canvas'); cv.width = c.canvas.width; cv.height = c.canvas.height; cv.getContext('2d')!.drawImage(c.canvas, 0, 0); thumb = cv.toDataURL('image/jpeg', 0.72); }
       }
       if (thumb && dur > 0) return { w, h, dur, fps, audio: !!a, hdr, thumb };
-      const el = await probeElement(id);
+      const el = await probeElement(id, kind);
       return { w: el.w, h: el.h, dur: el.dur || dur, fps, audio: !!a, hdr, thumb: el.thumb };
     }
     if (await input.getPrimaryAudioTrack()) return { ...(await probeAudio(id, file)), kind: 'audio' };
@@ -374,12 +375,12 @@ async function probeVideo(id: Id, file: Blob): Promise<Partial<Asset>> {
 }
 
 /** For files only the browser's own player understands. */
-async function probeElement(id: Id): Promise<{ w: number; h: number; dur: number; thumb: string }> {
+async function probeElement(id: Id, hdr?: Hdr): Promise<{ w: number; h: number; dur: number; thumb: string }> {
   const el = await videoElement(id);
   await seekTo(el, Math.min(0.5, (el.duration || 1) * 0.2));
   const w = el.videoWidth, h = el.videoHeight;
   if (!w) throw new Error('video');
-  const r = { w, h, dur: Number.isFinite(el.duration) ? el.duration : 0, thumb: cover(el, w, h) };
+  const r = { w, h, dur: Number.isFinite(el.duration) ? el.duration : 0, thumb: hdr ? await ordinary(el, hdr, w, h, (c) => cover(c, w, h)) : cover(el, w, h) };
   el.removeAttribute('src'); el.load();
   return r;
 }
@@ -612,8 +613,8 @@ async function fillStrip(a: Asset, s: Strip) {
       return;
     }
   } catch { /* use the element below */ }
-  const el = await videoElement(a.id);
-  for (const i of order) { await free(); await seekTo(el, (i + 0.3) * s.step, true); put(i, el); }
+  const el = await videoElement(a.id), hdr = await hdrIn(a.id);
+  for (const i of order) { await free(); await seekTo(el, (i + 0.3) * s.step, true); if (hdr) await ordinary(el, hdr, W, TALL, (c) => put(i, c)); else put(i, el); }
   el.removeAttribute('src'); el.load();
   stripVersion.value++;
   await keepStrip(a.id, s);

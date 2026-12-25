@@ -9,7 +9,7 @@ import { letGo } from '../export/filmFile';
 import { clamp, every, type Id, type Project } from '../model';
 import { Cancelled, onDuty } from '../stop';
 import { assets, blobOf, hdrIn, openInput, settled, urlOf, type Asset } from './assets';
-import { untouched, type Hdr } from './hdr';
+import { lightOf, type Light } from './hdr';
 import { remake } from './remake';
 
 /** Points on the short side of a copy, and seconds between pictures that can be jumped to. */
@@ -42,10 +42,10 @@ function copyOf(id: Id): Promise<string | null> {
   if (!c) copies.set(id, (c = hdrIn(id).then(() => db.get<Blob>('blobs', keyOf(id))).then((b) => (b ? URL.createObjectURL(b) : null), () => null)));
   return c;
 }
-/** The address the preview plays a video from. `hdr`: its pictures come with the numbers of a film that has more light than a screen shows. A copy never does. */
-export async function playUrl(id: Id): Promise<{ url: string; light: boolean; hdr?: Hdr }> {
+/** The address the preview plays a video from. `hdr`: it has more light than a screen shows, and how its pictures come then. A copy never does. */
+export async function playUrl(id: Id): Promise<{ url: string; light: boolean; hdr?: Light }> {
   const kind = await hdrIn(id), c = on && !plain && assets.peek().has(id) ? await copyOf(id) : null;
-  return c ? { url: c, light: true } : { url: await urlOf(id), light: false, ...(kind && (await untouched('player')) && { hdr: kind }) };
+  return c ? { url: c, light: true } : { url: await urlOf(id), light: false, hdr: await lightOf(kind) };
 }
 
 /** Seconds between two pictures that can be jumped to, in the middle of a file. */

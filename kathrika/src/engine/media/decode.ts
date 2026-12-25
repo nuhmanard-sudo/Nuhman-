@@ -5,7 +5,7 @@ import { cutAll, cutAt, cutClips, cutMoment } from '../cut/cut';
 import type { FrameIn, FrameProvider } from '../gl/compositor';
 import { assetOf, blobOf, ensureBitmap, ensureLut, hdrIn, held, LIVE_SIDE, openInput, seekTo, videoElement, videoIn } from './assets';
 import { stillFrame } from './live';
-import { hdrOf, untouched, type Hdr } from './hdr';
+import { hdrOf, lightOf, untouched, type Hdr } from './hdr';
 import { route, Sides } from './sides';
 import { OWN, ownCan, type By } from './pictures';
 import { needsWatching, readings, watchClip, type Job } from './watch';
@@ -37,7 +37,7 @@ async function trackFor(m: MediaItem, by: By): Promise<InputVideoTrack | null> {
 }
 const decodedBy = (by: By) => (by ? 'decoded by the program' : 'decoded');
 /** What there is to do with the numbers of a decoded picture. One that the library had to paint has gone through the browser's hands already. */
-const kindOf = async (track: InputVideoTrack) => { const hdr = await hdrOf(track), raw = !!hdr && (await untouched('decoder')); return { hdr, of: (pic: unknown) => (raw && pic instanceof VideoFrame ? { hdr } : {}) }; };
+const kindOf = async (track: InputVideoTrack) => { const hdr = await hdrOf(track), raw = !!hdr && (await untouched()); return { hdr, of: (pic: unknown) => (raw && pic instanceof VideoFrame ? { hdr } : {}) }; };
 
 async function sampleReader(m: MediaItem, times: number[], by: By): Promise<Reader | null> {
   const track = await trackFor(m, by);
@@ -94,11 +94,11 @@ async function pairReader(m: MediaItem, start: number, by: By): Promise<Reader |
 }
 
 async function elementReader(m: MediaItem): Promise<Reader> {
-  const el = await videoElement(m.asset), hdr = await hdrIn(m.asset), raw = hdr && (await untouched('player')) ? { hdr } : {};
+  const el = await videoElement(m.asset), hdr = await hdrIn(m.asset), light = await lightOf(hdr);
   let ver = 0;
   return {
     async next(t) { await seekTo(el, Math.min(t, Math.max(0, el.duration - 0.02)), true); ver = ++serial; },
-    frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver, ...raw }),
+    frame: () => ({ key: 'x:' + m.id, w: el.videoWidth, h: el.videoHeight, src: el, ver, hdr: light }),
     at: () => el.currentTime,
     close() { el.removeAttribute('src'); el.load(); },
     slow: true,
@@ -155,18 +155,20 @@ export class ExportFrames {
 
   /** Loads what is needed all the time. Photos come when it is their turn: those of a long slideshow would not fit into a phone's memory together. */
   async stills(job: Job = { on: () => {}, stop: new AbortController().signal }, cut = true) {
-    const need = new Set<Id>(), luts = new Set<Id>(), shaky: MediaItem[] = [];
+    const need = new Set<Id>(), luts = new Set<Id>(), files = new Set<Id>(), shaky: MediaItem[] = [];
     const back = (b: Background | undefined) => { if (b?.t === 'image') need.add(b.asset); };
     back(this.p.bg);
     every(this.p, (m, q) => {
       back(q.bg);
       if ('lut' in m && m.lut) luts.add(m.lut.asset);
       if (m.kind !== 'media') return;
-      if (m.sub) back(m.bg);
+      if (m.sub) back(m.bg); else files.add(m.asset);
       if (needsWatching(m)) shaky.push(m);
     });
     this.always = [...need];
     this.keep([]);
+    // that can be found out only while the app is on the screen, and it may be behind another one by the time such a clip comes
+    for (const id of files) if (await hdrIn(id)) { await untouched(); break; }
     for (const m of shaky) await watchClip(m, { ...job, on: () => {} }).catch(() => {}); // normally known already
     if (cut) await this.cutouts(job);
     if (job.stop.aborted) throw new Cancelled();
