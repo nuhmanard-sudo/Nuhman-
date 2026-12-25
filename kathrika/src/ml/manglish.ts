@@ -10,6 +10,7 @@
  * https://github.com/google-research-datasets/dakshina): how native speakers typed 10,000 sentences in English letters.
  */
 
+import { known } from './endings';
 import { LOANS, spelt } from './loans';
 
 const V = '\u0D4D';
@@ -339,8 +340,8 @@ const NO_VOWEL = /^[^aeiouy]+$/;
 /** What an English word goes on with when it has a Malayalam ending: schoolil, indiayude, busukal, videokk. */
 const ENDING = /^(?:[aeiou]|y[aeiou]|kal|kk|kar)/;
 const LONGEST = Math.max(...[...LOANS.keys()].map((w) => w.length));
-/** The consonant that comes back when a word goes on that has ended without a vowel: ഫോൺ, ഫോണിൽ; കാർ, കാറിൽ; ഫിലിം, ഫിലിമിൽ. */
-const WAKES: Record<string, string> = { 'ൻ': 'ന', 'ൺ': 'ണ', 'ർ': 'റ', 'ൽ': 'ല', 'ൾ': 'ള', 'ം': 'മ' };
+/** The consonant that comes back when a word goes on that has ended without a vowel: ഫോൺ, ഫോണിൽ; കാർ, കാറിൽ; ഫിലിം, ഫിലിമിൽ. Our own towns and family names have ര there: മൈസൂർ, മൈസൂരിൽ; നായർ, നായരുടെ. */
+const WAKES: Record<string, string> = { 'ൻ': 'ന', 'ൺ': 'ണ', 'ർ': 'റ', 'ൽ': 'ല', 'ൾ': 'ള', 'ം': 'മ' }, OURS = /(?:[പലണതസ]ൂ|നായ|മ്പ്യാ)ർ$/;
 
 export function suggest(word: string, model: MalayalamModel, limit = 5): string[] {
   const src = tidy(word).replace(/[^A-Za-z]/g, '');
@@ -366,7 +367,7 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
   for (let len = Math.min(LONGEST, n - 1); len > 2; len--) {
     const word = LOANS.get(src.slice(0, len).toLowerCase());
     if (!word || !ENDING.test(src.slice(len))) continue;
-    const k = word.length - 1, open = word[k] === V ? word[k - 1] : WAKES[word[k]] ?? '', out = open ? word.slice(0, word[k] === V ? k - 1 : k) + open : word;
+    const k = word.length - 1, open = word[k] === V ? word[k - 1] : OURS.test(word) ? 'ര' : WAKES[word[k]] ?? '', out = open ? word.slice(0, word[k] === V ? k - 1 : k) + open : word;
     let now = none, back = none;
     for (const c of out) { back = now; now = look(model, now, c.charCodeAt(0) & 0x7f); }
     beams[len].set(out + (open ? '+' : ''), { out, past: now.past, odd: now.odd * LOAN_ODD, cost: LOAN_COST, back: { past: back.past, odd: back.odd * LOAN_ODD }, open: open && out[out.length - 2] === V ? open + '*' : open, shut: false });
@@ -377,9 +378,9 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
     for (const s of states) {
       if (i === n) {
         const end = (out: string, extra: number, l: Look) => {
-          const { odd } = look(model, l, END), f = model.words.get(out), old = done.get(out);
+          const { odd } = look(model, l, END), f = known(model.words, out), old = done.get(out);
           // a word that is known need not look like one: there it counts how common it is
-          const c = s.cost + extra + (f === undefined ? odd : 6 - f * 0.8 + odd * 0.3);
+          const c = s.cost + extra + (f === undefined ? odd : Math.min(odd, 6 - f * 0.8 + odd * 0.3));
           if (old === undefined || old > c) done.set(out, c);
         };
         /** The last consonant as a letter of its own that closes the word. */
@@ -446,7 +447,7 @@ export function suggest(word: string, model: MalayalamModel, limit = 5): string[
 
   const ranked = [...done].sort((a, b) => a[1] - b[1]).map(([w]) => w);
   // letter by letter: what has no vowel, and what is in capitals and is no common word
-  const low = src.toLowerCase(), first = LOANS.get(low) ?? (NO_VOWEL.test(low) || (n > 1 && n < 7 && word === word.toUpperCase() && !model.words.has(ranked[0])) ? spelt(low) : undefined);
+  const low = src.toLowerCase(), first = LOANS.get(low) ?? (NO_VOWEL.test(low) || (n > 1 && n < 7 && word === word.toUpperCase() && known(model.words, ranked[0]) === undefined) ? spelt(low) : undefined);
   return (first ? [first, ...ranked.filter((w) => w !== first)] : ranked).slice(0, limit);
 }
 

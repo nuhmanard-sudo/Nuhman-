@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { known } from '../../src/ml/endings';
 import { LOANS } from '../../src/ml/loans';
 import { keptIn, MalayalamModel, manglishToMalayalam, staysEnglish, suggest, type Kept } from '../../src/ml/manglish';
 
@@ -69,8 +70,9 @@ describe('Manglish typing', () => {
   test('titles of films of children, feasts and families', () => {
     reads('muthumani മുത്തുമണി|ponnonam പൊന്നോണം|tharattu താരാട്ട്|chakkarakutty ചക്കരക്കുട്ടി|unnikannan ഉണ്ണിക്കണ്ണൻ|valyachan വല്യച്ഛൻ|ettante ഏട്ടന്റെ|ilayamma ഇളയമ്മ|yathramangalam യാത്രാമംഗളം|ayurarogyam ആയുരാരോഗ്യം|mylanchi മൈലാഞ്ചി');
   });
-  test('names as people type them', () => {
+  test('names as people type them, by themselves and with an ending', () => {
     reads('Nisha നിഷ|Rashida റഷീദ|Minu മിനു|Anila അനില|Mithila മിഥില|Raju രാജു|Deepu ദീപു|Chandu ചന്തു|Rizwan റിസ്വാൻ|Shihab ഷിഹാബ്|Bhavya ഭവ്യ|Niranjana നിരഞ്ജന');
+    reads('Nishayude നിഷയുടെ|Shafiyude ഷാഫിയുടെ|Imrante ഇമ്രാന്റെ|Sandhyayum സന്ധ്യയും|Deepuvinte ദീപുവിന്റെ|Mithilayude മിഥിലയുടെ|Shihabinte ഷിഹാബിന്റെ|Jayakumarinte ജയകുമാറിന്റെ|Athirakku ആതിരക്ക്');
     // but five and the mist stay what they are
     reads('anju അഞ്ച്|manju മഞ്ഞ്');
   });
@@ -83,6 +85,21 @@ describe('Manglish typing', () => {
     // so the list says of them that nobody has counted them. What the everyday words are, it says as of any other
     const own = (f: string) => readFileSync(new URL(`../../tools/${f}-words.txt`, import.meta.url), 'utf8').trim().split(/\s+/), at = (f: string) => new Set(own(f).map((w) => model.words.get(w)! * 10 % 10));
     expect([own('title').length > 400, [...at('title')], [...at('everyday')].sort()]).toEqual([true, [9], [0, 5]]);
+  });
+  test('a word that the app knows is known with its endings too', () => {
+    // family, feasts and food, with what the list does not have of them
+    reads('molum മോളും|monum മോനും|monte മോന്റെ|monu മോന്|molkku മോൾക്ക്|aniyanum അനിയനും|ettante ഏട്ടന്റെ|ettanaanu ഏട്ടനാണ്|nattukarkkum നാട്ടുകാർക്കും|pirannalaanu പിറന്നാളാണ്|sammanathinte സമ്മാനത്തിന്റെ|sandhyayude സന്ധ്യയുടെ|thiruvathirayude തിരുവാതിരയുടെ|kaliyundu കളിയുണ്ട്|ruchiyano രുചിയാണോ|mazhakkala മഴക്കാല|labhamano ലാഭമാണോ');
+    // a verb by one of its forms
+    reads('marikkatha മരിക്കാത്ത|snehikkatha സ്നേഹിക്കാത്ത|kazhikkatha കഴിക്കാത്ത|nilkkatha നിൽക്കാത്ത|kittiyappol കിട്ടിയപ്പോൾ|paranjalum പറഞ്ഞാലും');
+    // people and places go on with ര, things with റ
+    reads('bheekararude ഭീകരരുടെ|nattukaraanu നാട്ടുകാരാണ്|nairude നായരുടെ|mysoreil മൈസൂരിൽ|payarum പയറും|serverile സെർവറിലെ|manikkoorum മണിക്കൂറും');
+    // half letters as they are spoken, and no ending on what takes none: വീട്ടിൽ, എന്ന
+    reads('molu മോള്|avalu അവള്|vannathaa വന്നതാ|kattilinte കട്ടിലിന്റെ|enaye ഇണയെ');
+    const none = 'മോളും മോനും നാട്ടുകാർക്കും പിറന്നാളാണ് മരിക്കാത്ത പയറും മോള്'.split(' ');
+    expect([none.filter((w) => model.words.has(w)), ['പയരും', 'നാട്ടുകാറും', 'വീട്ടിലിന്റെ', 'എന്നയെ', 'സാമ്പാറൂ'].filter((w) => known(model.words, w) !== undefined)]).toEqual([[], []]);
+    // it is rarer than the word alone, and with a rare ending rarer still
+    const [alone, usual, rare] = ['പിറന്നാൾ', 'പിറന്നാളാണ്', 'പിറന്നാളാക്കി'].map((w) => known(model.words, w)!);
+    expect([usual < alone, rare < usual]).toEqual([true, true]);
   });
   test('any word can be typed, also one that has a meaning for the program', () => {
     for (const w of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'proto']) expect(suggest(w, model, 5)[0], w).toMatch(/^[\u0D00-\u0D7F]+$/);
@@ -108,6 +125,7 @@ describe('Manglish typing', () => {
     expect(write('WHO IS THIS, WHO AM I, HOW TO MAKE, DON BOSCO, PRICE LIST, OPENING SOON')).toBe('ഹൂ ഈസ് ദിസ്, ഹൂ ആം ഐ, ഹൗ ടു മേക്ക്, ഡോൺ ബോസ്കോ, പ്രൈസ് ലിസ്റ്റ്, ഓപ്പണിംഗ് സൂൺ');
     expect(write('sslc, mla Mla MLA, tv TV')).toBe('എസ്എസ്എൽസി, എംഎൽഎ എംഎൽഎ MLA, ടിവി TV');
     expect(write('ONAM ASHAMSAKAL, GRAND OPENING')).toBe('ഓണം ആശംസകൾ, ഗ്രാൻഡ് ഓപ്പണിംഗ്');
+    expect(write('ACHANUM AMMAYUM MOLUM, MOLKKU ORU UMMA')).toBe('അച്ഛനും അമ്മയും മോളും, മോൾക്ക് ഒരു ഉമ്മ');
     expect(write('ORU NALLA DIVASAM, EE MAZHA, HAPPY NEW YEAR, BUY ONE GET ONE FREE')).toBe('ഒരു നല്ല ദിവസം, ഈ മഴ, ഹാപ്പി ന്യൂ ഇയർ, ബൈ വൺ ഗെറ്റ് വൺ ഫ്രീ');
     expect(write('LED TV, IT PARK, UP SCHOOL, KERALA PSC, oru LED veliccham, NEW!')).toBe('LED TV, IT പാർക്ക്, UP സ്കൂൾ, കേരള PSC, ഒരു LED വെളിച്ചം, ന്യൂ!');
     expect(write('nalla+veedu ente/keralam “nalla” njn')).toBe('നല്ല+വീട് എന്റെ/കേരളം “നല്ല” ഞാൻ');
