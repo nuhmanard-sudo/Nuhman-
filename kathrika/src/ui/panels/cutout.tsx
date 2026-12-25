@@ -115,32 +115,36 @@ type Point = NonNullable<Cut['at']>[number];
 let line: Promise<unknown> = Promise.resolve();
 const clipNow = (id: Id) => { const i = project.peek() && find(project.peek()!, id)?.item; return i && i.kind === 'media' ? i : null; };
 const later = (f: () => Promise<unknown>) => { line = line.then(f).catch((e) => { if (!(e instanceof Cancelled)) { console.error(e); say('cut_fail', undefined, 6000); } }); return line; };
+/** The moment `s` of a film in the one that the clip has now: turned round meanwhile it is at another time, and another film (-1) does not have it. */
+const moment = (film: Id, s: number, now: Id) => { const a = assetOf(film)?.rev, b = assetOf(now)?.rev, t = a ? a.to - s : s; return (b?.of ?? now) !== (a?.of ?? film) ? -1 : +(b ? b.to - t : t).toFixed(3); };
 export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: number) {
-  const stop = new AbortController(), spot: Spot = { id, x, y, stop }, q: Point = [+u.toFixed(3), +v.toFixed(3), +s.toFixed(3)];
+  const stop = new AbortController(), spot: Spot = { id, x, y, stop }, film = clipNow(id)?.asset ?? '';
   // laid into the cut-out as it is once the thing was found: while it was looked for, other things may have been set
-  const taken = (c: Cut | undefined): Cut => ({ ...c, what: 'tap', at: [...((c?.what === 'tap' && c.at) || []), q] });
+  const taken = (c: Cut | undefined, s: number): Cut => ({ ...c, what: 'tap', at: [...((c?.what === 'tap' && c.at) || []), [+u.toFixed(3), +v.toFixed(3), +s.toFixed(3)]] });
   spots.value = [...spots.peek(), spot];
   void later(async () => {
-    const i = clipNow(id);
-    if (!i || stop.signal.aborted) return;
-    const share = await cutHere({ ...i, cut: taken(i.cut) }, s, i, stop.signal);
-    // turned round or replaced meanwhile, the clip has another film, and that moment is not in it
-    if (stop.signal.aborted || clipNow(id)?.asset !== i.asset) return;
-    if (share < 8e-4) return say('cut_none_tap', undefined, 3500);
-    haptic(10);
-    edit((p) => patch<MediaItem>(p, id, (m) => ({ ...m, cut: taken(m.cut) })));
+    for (;;) {
+      const i = clipNow(id), at = i ? moment(film, s, i.asset) : -1;
+      if (!i || at < 0 || stop.signal.aborted) return;
+      const share = await cutHere({ ...i, cut: taken(i.cut, at) }, at, i, stop.signal);
+      if (stop.signal.aborted) return;
+      if (clipNow(id)?.asset !== i.asset) continue;
+      if (share < 8e-4) return say('cut_none_tap', undefined, 3500);
+      haptic(10);
+      return edit((p) => patch<MediaItem>(p, id, (m) => ({ ...m, cut: taken(m.cut, at) })));
+    }
   }).then(() => { spots.value = spots.peek().filter((x) => x !== spot); });
 }
 /** Takes a point away again. */
 export function untap(id: Id, q: Point) {
   haptic(8);
-  const without = (c: Cut | undefined) => c?.at?.filter((x) => `${x}` !== `${q}`);
+  const film = clipNow(id)?.asset ?? '', then = (i: MediaItem) => moment(film, q[2], i.asset), without = (i: MediaItem) => i.cut?.at?.filter((x) => `${x}` !== `${[q[0], q[1], then(i)]}`);
   void later(async () => {
-    const i = clipNow(id), at = without(i?.cut);
+    const i = clipNow(id), at = i && without(i);
     if (!i || !at || at.length === i.cut!.at!.length) return;
     // what else was tapped on in this picture is looked for again
-    if (at.some((x) => x[2] === q[2])) await cutHere({ ...i, cut: { ...i.cut!, at } }, q[2], null, new AbortController().signal);
-    edit((p) => patch<MediaItem>(p, id, (m) => (m.cut?.at ? { ...m, cut: { ...m.cut, at: without(m.cut) } } : m)));
+    if (at.some((x) => x[2] === then(i))) await cutHere({ ...i, cut: { ...i.cut!, at } }, then(i), null, new AbortController().signal);
+    edit((p) => patch<MediaItem>(p, id, (m) => (m.cut?.at ? { ...m, cut: { ...m.cut, at: without(m) } } : m)));
   });
 }
 

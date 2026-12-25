@@ -3,10 +3,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shot, Wish } from '@/engine/cut/find';
 import type { Cut, MediaItem, Project } from '@/engine/model';
 
-const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), /** Pictures in which something was looked for. */ asked: 0, /** What it was in each of them. */ kinds: [] as string[], /** Something is being looked at, and there is no answer yet. */ wait: null as Promise<void> | null, /** In these files nothing stands out. */ dull: '', said: [] as string[] }));
+const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), /** Pictures in which something was looked for. */ asked: 0, /** What it was in each of them. */ kinds: [] as string[], /** Something is being looked at, and there is no answer yet. */ wait: null as Promise<void> | null, /** In these files nothing stands out. */ dull: '', said: [] as string[], /** Films that are others turned round. */ turned: {} as Record<string, { of: string; from: number; to: number }> }));
 vi.stubGlobal('document', { baseURI: 'http://x/', addEventListener() {} }); vi.stubGlobal('addEventListener', () => {});
 vi.mock('@/lib/db', async (real) => ({ ...(await real<object>()), db: { get: async (_: string, k: string) => play.kept.get(k), keys: async () => [...play.kept.keys()], del: async (_: string, k: string) => void play.kept.delete(k), spare: async (_: string, k: string, v: unknown) => void play.kept.set(k, v) } }));
-vi.mock('@/engine/media/assets', async (real) => ({ ...(await real<object>()), assetOf: (id: string) => ({ id, kind: 'video', w: 32, h: 18, dur: 30 }) }));
+vi.mock('@/engine/media/assets', async (real) => ({ ...(await real<object>()), assetOf: (id: string) => ({ id, kind: 'video', w: 32, h: 18, dur: 30, rev: play.turned[id] }) }));
 vi.mock('@/engine/media/watch', async (real) => ({
   ...(await real<object>()),
   look: async (_: string, from: number, to: number, _side: number, begin: () => (d: ImageData, t: number) => void | Promise<void>, { stop }: { stop: AbortSignal }) => {
@@ -93,6 +93,24 @@ describe('what somebody does while something is looked for', () => {
     S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, asset: 'another' })));
     go(); await soon(() => expect(W.spots.value).toEqual([]));
     expect([clip().cut, play.said]).toEqual([undefined, []]);
+  });
+  it('takes a point away as well when the clip is turned round before its turn comes', async () => {
+    open({ cut: { what: 'tap', at: [[0.2, 0.5, 0.4]] } }); play.turned = { back: { of: clip().asset, from: 0, to: 2 } };
+    const n = play.asked, go = hold();
+    P.tapOn('c0', 0.5, 0.5, 1.5, 0, 0); P.untap('c0', [0.2, 0.5, 0.4]); await looking(n);
+    S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, asset: 'back', cut: { ...i.cut!, at: i.cut!.at!.map(([u, v, t]): [number, number, number] => [u, v, +(2 - t).toFixed(3)]) } })));
+    go(); await soon(() => expect(clip().cut?.at).toEqual([[0.5, 0.5, 0.5]]));
+  });
+  it('takes the taps along that wait while the clip is turned round, and turned back again', async () => {
+    open({}); const film = clip().asset; play.turned = { back: { of: film, from: 0, to: 2 } };
+    // each time two taps at 1.5 s of the film that is on: that is 0.5 s of the other one
+    const turn = (asset: string) => S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, asset, cut: undefined })));
+    for (const to of ['back', film]) {
+      const n = play.asked, go = hold();
+      P.tapOn('c0', 0.5, 0.5, 1.5, 0, 0); P.tapOn('c0', 0.7, 0.5, 1.5, 0, 0); await looking(n);
+      turn(to); go(); await soon(() => expect(W.spots.value).toEqual([]));
+      expect([clip().asset, clip().cut?.at]).toEqual([to, [[0.5, 0.5, 0.5], [0.7, 0.5, 0.5]]]);
+    }
   });
   it('takes only one point away with two taps on it', async () => {
     open({ cut: { what: 'tap', at: [[0.2, 0.5, 1], [0.4, 0.5, 1], [0.6, 0.5, 1]] } });
