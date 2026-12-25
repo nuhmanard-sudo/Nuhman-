@@ -34,8 +34,9 @@ export function Slider({ label, value, min, max, step = 1, def = 0, onInput, uni
       <span class="sl-l">{label}</span>
       <div class="sl-t" ref={track}
         onPointerDown={(e) => {
-          const again = Date.now() - tapAt.current < 320, on = e.pointerType === 'mouse' && !again;
-          tapAt.current = again ? 0 : Date.now();
+          // by the clock of the finger: a busy phone tells of two taps at once, or of a quick one late
+          const again = e.timeStamp - tapAt.current < 320, on = e.pointerType === 'mouse' && !again;
+          tapAt.current = again ? 0 : e.timeStamp;
           grip.current = { id: e.pointerId, x: e.clientX, y: e.clientY, again, on };
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           if (on) at(e.clientX);

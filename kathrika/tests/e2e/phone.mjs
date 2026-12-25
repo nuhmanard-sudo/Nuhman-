@@ -1841,7 +1841,9 @@ FLOWS.carry = async () => {
   let r = await row(); await carry(r.at(30), 5, -130, 0); await lift(500); const down = await top(), none = JSON.stringify(await adj()); await page.locator('.sheet-b').evaluate((e) => { e.scrollTop = 0; }); await u.wait(150);
   check(down > 60 && none === '{}', 'a swipe that begins on a slider scrolls the panel', `${down} px, ${none}`);
   r = await row(); await carry(r.at(0), r.width * 0.2, 6, 0); await lift(); const slid = (await adj()).con; await page.touchscreen.tap(...r.at(-60)); await u.wait(450); const tapped = (await adj()).con; await page.touchscreen.tap(...r.at(50)); await page.touchscreen.tap(...r.at(50)); await u.wait(300); const zero = (await adj()).con ?? 0;
-  check(near(slid, 40, 4) && near(tapped, -60, 4) && zero === 0, 'sideways it moves, a tap sets it, two quick ones put it back', `${slid} ${tapped} ${zero}`); await u.done();
+  check(near(slid, 40, 4) && near(tapped, -60, 4) && zero === 0, 'sideways it moves, a tap sets it, two quick ones put it back', `${slid} ${tapped} ${zero}`);
+  const heard = Date.now(); for (const [v, ago] of [[-60, 700], [30, 50]]) { await touch('touchStart', [r.at(v)], heard - ago); await touch('touchEnd', [], heard - ago + 40); } await u.wait(300); const last = (await adj()).con;
+  check(near(last, 30, 4), 'two slow ones that a busy phone tells of together are no quick ones', `${last}`); await u.done();
 
   // Delete tapped twice in a hurry deletes once, and does nothing with what stands there next
   await u.none(); await u.clip(1); b = await box('.tool.warn'); await page.touchscreen.tap(b.cx, b.cy); await u.wait(90); await page.touchscreen.tap(b.cx, b.cy); await u.wait(400);
