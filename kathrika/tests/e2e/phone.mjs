@@ -548,7 +548,7 @@ FLOWS.sound = async () => {
   check(typed.every((x) => x === 'ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി'), 'lines that were typed stay until captions are made of them', typed.join(' | '));
   await u.seek(1.5); await u.press('Tap in time'); await page.waitForSelector('.tapbig'); await u.wait(500);
   for (let k = 0; k < 3; k++) { await page.locator('.tapbig').dispatchEvent('pointerdown'); await u.wait(700); if (k === 1) await u.shot('tapping'); }
-  await page.waitForSelector('.cues'); p = await u.project(); check(await page.evaluate(() => localStorage.getItem('kathrika.lines')) === null, 'and are not kept any longer then');
+  await page.waitForSelector('.cues'); p = await u.project(); check(await page.evaluate(() => { const l = JSON.parse(localStorage.getItem('kathrika.lines')); return l.length === 1 && l[0].made === true; }), 'and are only kept for this film then, as lines that have been used');
   const cues = p.layers.filter((l) => l.cap).sort((a, b) => a.start - b.start);
   check(cues.length === 3 && cues[1].start - cues[0].start > 0.4 && cues[2].start > cues[1].start && cues[2].text === 'മൂന്നാം വരി', 'captions tapped in time', cues.map((x) => x.start.toFixed(2)).join(' '));
   check(cues.every((x) => x.start + x.dur < p.main[0].dur + 0.01), 'and none of them goes on after the film', `${(cues[2].start + cues[2].dur).toFixed(2)} of ${p.main[0].dur.toFixed(2)}`);
