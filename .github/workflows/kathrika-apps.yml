@@ -199,6 +199,30 @@ jobs:
           xargs grep -l 'android.permission.INTERNET' < "$RUNNER_TEMP/manifests.txt" || { echo 'The finished manifest was not found.'; exit 1; }
           if xargs grep -nE 'permission\.READ_(MEDIA_|EXTERNAL_STORAGE)' < "$RUNNER_TEMP/manifests.txt"; then echo 'A build without the gallery still asks for the above.'; exit 1; fi
 
+  # A call that only newer versions of Android know closes the app on an older phone, and trying the app out meets such a call only by chance. So Android's own
+  # checker (lint) reads all of the app's code for them, and for other mistakes that it is sure of. It holds nothing else up.
+  android-check:
+    name: Android's own checker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kathrika/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npx cap update android
+      - run: ./gradlew :app:lintDebug --no-daemon || { cat app/build/reports/lint-results-debug.txt; exit 1; }
+        working-directory: kathrika/android
+
   android-phone:
     name: Use the ${{ matrix.what }} on a simulated phone
     needs: android

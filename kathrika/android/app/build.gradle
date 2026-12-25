@@ -40,6 +40,11 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    // Android's own checker says only what it is sure of, and as text that the log of a build can show
+    lint {
+        ignoreWarnings = true
+        textReport = true
+    }
 }
 
 // Two things that a build may do without. A store build without ad numbers never starts Google's ad part, so it must not ask the phone for the advertising ID that this
