@@ -115,8 +115,8 @@ type Point = NonNullable<Cut['at']>[number];
 let line: Promise<unknown> = Promise.resolve();
 const clipNow = (id: Id) => { const i = project.peek() && find(project.peek()!, id)?.item; return i && i.kind === 'media' ? i : null; };
 const later = (f: () => Promise<unknown>) => { line = line.then(f).catch((e) => { if (!(e instanceof Cancelled)) { console.error(e); say('cut_fail', undefined, 6000); } }); return line; };
-/** The moment `s` of a film in the one that the clip has now: turned round meanwhile it is at another time, and another film (-1) does not have it. */
-const moment = (film: Id, s: number, now: Id) => { const a = assetOf(film)?.rev, b = assetOf(now)?.rev, t = a ? a.to - s : s; return (b?.of ?? now) !== (a?.of ?? film) ? -1 : +(b ? b.to - t : t).toFixed(3); };
+/** The moment `s` of a film in the one that the clip has now: turned round meanwhile it is at another time, and another film, or what is only a piece of it, does not have it (-1). */
+const moment = (film: Id, s: number, now: Id) => { const a = assetOf(film)?.rev, b = assetOf(now)?.rev, t = a ? a.to - s : s; return (b?.of ?? now) !== (a?.of ?? film) || (b && t < b.from - 0.04) ? -1 : +(b ? b.to - t : t).toFixed(3); };
 export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: number) {
   const stop = new AbortController(), spot: Spot = { id, x, y, stop }, film = clipNow(id)?.asset ?? '';
   // laid into the cut-out as it is once the thing was found: while it was looked for, other things may have been set

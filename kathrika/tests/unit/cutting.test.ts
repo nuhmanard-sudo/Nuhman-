@@ -112,6 +112,17 @@ describe('what somebody does while something is looked for', () => {
       expect([clip().asset, clip().cut?.at]).toEqual([to, [[0.5, 0.5, 0.5], [0.7, 0.5, 0.5]]]);
     }
   });
+  it('leaves out a tap on what was cut off before the clip was turned round', async () => {
+    // only the second from 1 to 2 of the film was turned round: what is tapped on at its first and last picture is there, what comes before and after it is not
+    for (const [s, at] of [[0.4, undefined], [1, 1], [1.5, 0.5], [2, 0], [2.4, undefined]] as [number, number | undefined][]) {
+      open({ dur: 3 }); play.turned = { back: { of: clip().asset, from: 1, to: 2 } };
+      const n = play.asked, go = hold();
+      P.tapOn('c0', 0.5, 0.5, s, 0, 0); await looking(n);
+      S.edit((p) => O.patch<MediaItem>(p, 'c0', (i) => ({ ...i, asset: 'back', in: 0, dur: 1 })));
+      go(); await soon(() => expect(W.spots.value).toEqual([]));
+      expect(clip().cut?.at?.[0][2], `at ${s} s`).toBe(at);
+    }
+  });
   it('takes only one point away with two taps on it', async () => {
     open({ cut: { what: 'tap', at: [[0.2, 0.5, 1], [0.4, 0.5, 1], [0.6, 0.5, 1]] } });
     const [q] = clip().cut!.at!;
