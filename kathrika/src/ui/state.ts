@@ -106,7 +106,8 @@ export const now = () => made?.time.peek() ?? 0;
 
 const past: Project[] = [], future: Project[] = [];
 export const canUndo = signal(false), canRedo = signal(false);
-let tag = '';
+/** `ahead`: what Redo had before the running gesture. */
+let tag = '', ahead: Project[] = [];
 const flags = () => { canUndo.value = past.length > 0; canRedo.value = future.length > 0; };
 
 /** Applies an edit. Edits with the same tag in a row count as one step for undo, until `seal`. */
@@ -115,22 +116,33 @@ export function edit(f: Project | ((p: Project) => Project), as = '') {
   if (!p) return;
   const n = tidy(typeof f === 'function' ? f(p) : f);
   if (n === p) return;
-  if (!as || as !== tag) { past.push(p); if (past.length > 120) past.shift(); }
+  if (!as || as !== tag) { past.push(p); if (past.length > 120) past.shift(); ahead = [...future]; }
   future.length = 0;
   tag = as;
   project.value = { ...n, updated: Date.now() };
   flags();
 }
 export const seal = () => { tag = ''; };
-/** Goes back to the state before the running gesture. */
-export function revert() { if (tag && past.length) { project.value = past.pop()!; tag = ''; flags(); } }
+/** Goes back to the state before the running gesture, as if it had never begun. With `p` to that before the last step, as long as nothing was done after it. */
+export function revert(p?: Project | null): boolean {
+  if (!past.length || (p ? p !== project.peek() : !tag)) return false;
+  project.value = past.pop()!; future.push(...ahead); tag = ''; flags();
+  return true;
+}
+
+/** Whether nothing but texts without words is new in `p`, compared with `n`. `all`: and nothing else is different either. */
+const bare = (p: Project, n: Project, all: boolean) => {
+  const old = p.layers.filter((l) => find(n, l.id));
+  if (old.length === p.layers.length || p.layers.some((l) => !old.includes(l) && (l.kind !== 'text' || l.text.trim()))) return false;
+  return (all ? (Object.keys({ ...n, ...p }) as (keyof Project)[]) : (['main', 'audio'] as const)).every((k) => k === 'layers' ? old.length === n.layers.length && old.every((l, x) => l === n.layers[x]) : k === 'updated' || p[k] === n[k]);
+};
 
 const step = (from: Project[], to: Project[]) => {
   const p = project.peek(), n = from.pop();
   if (!p || !n) return;
   to.push(p);
-  // a text that has no words yet is there only while somebody writes it: Redo does not bring it back
-  if (to === future) while (future.at(-1)?.layers.some((l) => l.kind === 'text' && !l.text.trim() && !find(n, l.id))) future.pop();
+  // a text that has no words yet is there only while somebody writes it: Redo goes on to what came after it. The last state goes only when it holds nothing else, so that nothing is lost
+  if (to === future) while (future.length && bare(future.at(-1)!, n, future.length === 1)) future.pop();
   tag = '';
   project.value = n;
   if (!find(n, sel.peek())) sel.value = null;
@@ -140,7 +152,7 @@ const step = (from: Project[], to: Project[]) => {
 export const undo = () => step(past, future);
 export const redo = () => step(future, past);
 /** The open project as it is, as it was, and as it may be again by undo and redo. */
-export const states = (): Project[] => { const p = project.peek(); return [...(p ? [p] : []), ...past, ...future, ...levels.peek().flatMap((l) => [l.host, ...l.past, ...l.future])]; };
+export const states = (): Project[] => { const p = project.peek(); return [...(p ? [p] : []), ...past, ...future, ...(tag ? ahead : []), ...levels.peek().flatMap((l) => [l.host, ...l.past, ...l.future])]; };
 
 /* ------------------------------------------------------------------ editing inside something */
 

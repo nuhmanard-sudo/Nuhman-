@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { newMedia, newProject, newText, type TextItem } from '@/engine/model';
-import { addLayer, insertMain, patch, remove } from '@/engine/ops';
-import { canRedo, canUndo, edit, project, redo, seal, undo } from '@/ui/state';
+import { newMedia, newProject, newText, type Id, type Project, type TextItem } from '@/engine/model';
+import { addLayer, combine, copyOut, duplicateAll, insertMain, pasteIn, patch, remove, splitAll, uncombine } from '@/engine/ops';
+import { addTitle } from '@/ui/actions';
+import { canRedo, canUndo, edit, project, redo, revert, seal, states, undo } from '@/ui/state';
 
 const texts = () => project.value!.layers.map((l) => (l as TextItem).text);
 const write = (id: string, text: string) => edit((p) => patch<TextItem>(p, id, (i) => ({ ...i, text })), 'write' + id);
@@ -21,6 +22,37 @@ describe('going back and forward', () => {
     redo();
     expect([texts(), canRedo.value]).toEqual([['Happy Onam'], false]);
     undo();
+    expect(texts()).toEqual([]);
+  });
+  // a title often keeps one of its lines empty, and a copy of it brings a new empty text along
+  for (const [what, f] of [
+    ['duplicated', (p, ids) => duplicateAll(p, ids).p], ['pasted', (p, ids) => pasteIn(p, copyOut(p, ids), 5).p], ['cut at the line', (p) => splitAll(p, 2)],
+    ['put into one clip and taken out again', (p, ids) => { const c = combine(p, ids)!; return uncombine(c.p, c.id)!.p; }],
+  ] as [string, (p: Project, ids: Id[]) => Project][]) it(`loses nothing that came after a title with an empty line was ${what}`, () => {
+    addTitle('big-two');
+    const ids = project.value!.layers.map((l) => l.id);
+    write(ids[0], ''); seal(); edit((p) => f(p, ids));
+    for (const name of ['a', 'b', 'c']) edit((p) => ({ ...p, name }));
+    const end = project.value!; let n = 0;
+    while (canUndo.value) { undo(); n++; }
+    while (canRedo.value) { redo(); n--; }
+    expect(n).toBe(0);
+    expect(project.value).toBe(end);
+  });
+  it('keeps what else was done while a new text had no words yet', () => {
+    edit((p) => addLayer(p, newText('', 1, 2))); edit((p) => ({ ...p, name: 'Onam' }));
+    undo(); undo(); redo();
+    expect(project.value!.name).toBe('Onam');
+  });
+  it('knows after a gesture that was called off what could be done again before it', () => {
+    const a = newText('A', 0, 1);
+    edit((p) => addLayer(p, a)); edit((p) => remove(p, [a.id])); undo();
+    const was = project.value;
+    write(a.id, 'B'); write(a.id, 'C');
+    expect([canRedo.value, states().some((p) => !p.layers.length && p !== was)]).toEqual([false, true]); // its files are still needed
+    revert();
+    expect([project.value === was, canRedo.value]).toEqual([true, true]);
+    redo();
     expect(texts()).toEqual([]);
   });
   it('goes through everything else step by step', () => {

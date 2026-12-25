@@ -64,18 +64,21 @@ export function Timeline() {
   useLayoutEffect(() => { if (follow.peek()) go(now() * k); else see(); }, [k, total, width.value]);
   useEffect(() => pl?.time.subscribe((time) => { const el = sc.current; if (!el || !follow.peek()) return; const x = time * pps.peek(); if (Math.abs(el.scrollLeft - x) > 0.9) go(x); }), [pl]);
 
+  // a finger that lets go leaves the timeline where it slid to, and the player may have been at its new place before: then nobody hears of that
+  useEffect(() => follow.subscribe((on) => { if (on) go(now() * pps.peek()); }), []);
+
   // two fingers zoom around the line; the browser must not scroll or zoom the page meanwhile. A thumb that rests on the picture is no reason to let go of a handle
   useEffect(() => {
-    const el = sc.current!;
+    const el = sc.current!, all = el.parentElement!; // with the big plus button, which lies over the row of clips where a finger comes from to zoom out
     let d0 = 0, k0 = 0, at = 0;
     const gap = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    const start = (e: TouchEvent) => { if (e.touches.length === 2) { e.preventDefault(); if ([0, 1].every((n) => el.contains(e.touches[n].target as Node))) callOff?.(e.timeStamp); if (blockScroll) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
+    const start = (e: TouchEvent) => { if (e.touches.length < 3) d0 = 0; if (e.touches.length === 2) { e.preventDefault(); if ([0, 1].every((n) => all.contains(e.touches[n].target as Node))) callOff?.(e.timeStamp); if (blockScroll || callOff) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
     const mv = (e: TouchEvent) => { if (blockScroll) e.preventDefault(); if (d0 && e.touches.length === 2) { e.preventDefault(); zoom((k0 * gap(e)) / d0, at); } };
     const end = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0; };
     const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(pps.peek() * Math.exp(-e.deltaY * 0.01), now()); } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollHeight <= el.clientHeight + 2) { e.preventDefault(); el.scrollLeft += e.deltaY; } };
     const stop = (e: Event) => e.preventDefault();
-    el.addEventListener('touchstart', start, { passive: false }); el.addEventListener('touchmove', mv, { passive: false }); el.addEventListener('touchend', end); el.addEventListener('wheel', wheel, { passive: false }); el.addEventListener('gesturestart', stop);
-    return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', mv); el.removeEventListener('touchend', end); el.removeEventListener('wheel', wheel); el.removeEventListener('gesturestart', stop); };
+    all.addEventListener('touchstart', start, { passive: false }); all.addEventListener('touchmove', mv, { passive: false }); all.addEventListener('touchend', end); el.addEventListener('wheel', wheel, { passive: false }); all.addEventListener('gesturestart', stop);
+    return () => { all.removeEventListener('touchstart', start); all.removeEventListener('touchmove', mv); all.removeEventListener('touchend', end); el.removeEventListener('wheel', wheel); all.removeEventListener('gesturestart', stop); };
   }, [pl]);
 
   const scrolled = () => {
@@ -104,6 +107,7 @@ export function Timeline() {
         </div>
       </div>
       <i class="head" />
+      <MainAdd />
       {lift.value && <Lift p={p} />}
     </div>
   );
@@ -163,19 +167,32 @@ const ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
  */
 function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => void, done: (off: boolean) => void, slide = true) {
   const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, base = project.peek(), gone = () => !sc.isConnected || project.peek()?.id !== base?.id;
+  const EDGE = 44, sides = () => { const b = sc.getBoundingClientRect(); return [x - b.left, b.right - x]; };
   let x = x0, y = y0, raf = 0, own = 0, off = false; // `own`: what was scrolled here, and by nobody else
+  // What is taken near an edge goes nowhere by itself: the finger has to go on towards that edge, or away from it and back
+  let [l, r] = sides().map((d) => Math.min(EDGE, d - 4));
   least.value = sc.scrollWidth;
   const run = () => {
     if (gone()) return up();
-    const r = sc.getBoundingClientRect(), edge = 44, v = !slide ? 0 : x < r.left + edge ? x - r.left - edge : x > r.right - edge ? x - r.right + edge : 0;
+    const [dl, dr] = sides();
+    if (dl > EDGE) l = EDGE;
+    if (dr > EDGE) r = EDGE;
+    const v = !slide ? 0 : dl < l ? ((dl - l) * EDGE) / Math.max(l, 8) : dr < r ? ((r - dr) * EDGE) / Math.max(r, 8) : 0;
     if (v) { const was = sc.scrollLeft; sc.scrollLeft += v * 0.22; own += sc.scrollLeft - was; f(x - x0 + own, y - y0); }
     raf = requestAnimationFrame(run);
   };
   raf = requestAnimationFrame(run);
   const mv = (m: PointerEvent) => { if (m.pointerId !== id) return; if (gone()) return up(); x = m.clientX; y = m.clientY; f(x - x0 + own, y - y0); };
-  const up = (m?: PointerEvent) => { if (m && m.pointerId !== id) return; callOff = null; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up); dragged = performance.now(); done(off); least.value = 0; };
+  const back = () => { off = true; if (project.peek() !== base) revert(); };
+  const up = (m?: PointerEvent) => {
+    if (m && m.pointerId !== id) return;
+    // the phone took the finger for a gesture of its own, such as the one from the edge of the screen that goes back: what it did here until then was not meant
+    if (m?.type === 'pointercancel' && m.timeStamp - e.timeStamp < 250) back();
+    callOff = null; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up);
+    dragged = performance.now(); done(off); least.value = 0;
+  };
   window.addEventListener('pointermove', mv); for (const n of ENDS) window.addEventListener(n, up);
-  callOff = (at) => { if (blockScroll && Math.hypot(x - x0 + own, y - y0) > 4 && at - e.timeStamp > 200) return; off = true; if (project.peek() !== base) revert(); up(); };
+  callOff = (at) => { if (blockScroll && Math.hypot(x - x0 + own, y - y0) > 4 && at - e.timeStamp > 200) return; back(); up(); };
 }
 /** An item as it is now, if it is still there. */
 const still = (id: Id) => { const p = project.peek(); return p && find(p, id)?.item; };
@@ -232,8 +249,9 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
   const finish = (at?: number) => {
     drag.value = null; blockScroll = false; seal();
     const el = c.sc.current;
-    follow.value = true;
+    // the player goes where the timeline is, and not the other way round
     if (el) thePlayer()?.seek(at ?? el.scrollLeft / pps.peek());
+    follow.value = true;
     setTimeout(() => { held.current = false; }, 60);
   };
   const liftClip = (e: PointerEvent) => {
@@ -278,6 +296,8 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
     </div>
   );
 }
+
+const MainAdd = () => (panel.value ? null : <button type="button" class="plus" aria-label={t('add_clip')} onClick={() => addMediaFlow('main')}><Icon n="plus" s={24} w={2} /></button>);
 
 /** Keyframes: tap to go to one, drag to change when it happens. */
 function Keys({ i, c }: { i: AnyItem; c: Ctx }) {

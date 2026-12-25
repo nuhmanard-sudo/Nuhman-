@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { covers, duration, seenAt, type AnyItem } from '@/engine/model';
 import { keyAt, type KeySet } from '@/engine/ops';
 import { haptic } from '@/platform';
-import { addMediaFlow, deleteSel, keyHere, keySet, splitHere } from './actions';
+import { deleteSel, keyHere, keySet, splitHere } from './actions';
 import { copyItems, goToTime, groupSel, jump, markHere, pasteItems, step, trimTo } from './arrange';
 import { filming } from './camera';
 import { ExportScreen, exporting } from './export';
@@ -105,7 +105,6 @@ export function Editor() {
       {!p.photo && <Transport />}
       <section class="low" ref={low}>
         {p.photo ? <Layers /> : <Timeline />}
-        {!pan && !p.photo && <MainAdd />}
         <Toolbar />
         {Panel && <Panel key={pan!.id} />}
       </section>
@@ -139,5 +138,3 @@ function Step({ d }: { d: 1 | -1 }) {
   const wait = useRef(0), held = useRef(false), stop = () => clearTimeout(wait.current);
   return <button type="button" class="ib fr" aria-label={t(d < 0 ? 'frame_back' : 'frame_on')} onPointerDown={() => { held.current = false; stop(); wait.current = window.setTimeout(() => { held.current = true; thePlayer()?.pause(); jump(d); }, 420); }} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()} onClick={() => { if (!held.current) { thePlayer()?.pause(); step(d); } }}><Icon n={d < 0 ? 'stepl' : 'stepr'} s={18} /></button>;
 }
-
-const MainAdd = () => <button type="button" class="plus" aria-label={t('add_clip')} onClick={() => addMediaFlow('main')}><Icon n="plus" s={24} w={2} /></button>;
