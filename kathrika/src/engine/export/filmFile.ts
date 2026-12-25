@@ -98,13 +98,12 @@ let stays: boolean | undefined;
  */
 async function lasting(): Promise<boolean> {
   if (stays !== undefined) return stays;
+  if (!copiesAtOnce()) return folder().then(() => (stays = true), () => false); // its private windows have no such files
   const name = `${Date.now()}-0`, key = 'film-try', away = () => insist(async () => (await folder()).removeEntry(name).then(() => true, (e: Error) => e.name === 'NotFoundError')).then(() => { mine.delete(name); }); // this way of writing gets into Chrome's list
   mine.add(name);
   try {
     await listed(); // if it has not counted yet it does so now, before there is a film
-    const f = await (await folder()).getFileHandle(name, { create: true });
-    if (!f.createWritable) return (stays = true); // Safari, where private windows have no such files
-    const w = await f.createWritable();
+    const f = await (await folder()).getFileHandle(name, { create: true }), w = await f.createWritable();
     await w.write('1'); await w.close();
     await db.spare('kv', key, await f.getFile());
     await away();
@@ -133,6 +132,18 @@ export async function openFilm(name: string, type: string): Promise<Blob | null>
 }
 /** Nobody needs this film any more. If it lies in a file of its own that goes now, and the film cannot be read after that. */
 export async function letGo(b?: Blob | null): Promise<void> { await (b && behind.get(b)?.()); }
+/**
+ * Whether what is stored can be read at once without the file that it came from. Chrome copies, and hands out the copy. Safari copies too, but as long as the page knows the file it
+ * hands out that very file, and its copy only after the next start: a film whose file is taken away before that cannot be read any more (tried with its engine, 2.52, and iOS 26.5).
+ */
+export const copiesAtOnce = () => /Chrome\/\d/.test(navigator.userAgent);
+const beside = new Map<string, Blob>();
+/** When this window was opened, or the app. A page that is only loaded again is still the same one: Safari may go on for a while with what the page before it knew. */
+const began = (() => { try { return +(sessionStorage['kathrika.began'] ??= Date.now()); } catch { return Date.now(); } })();
+/** It is in the storage now, under this name. Its own file goes, or stays beside it until the next start or `unstored`. */
+export async function stored(b: Blob, name: string): Promise<void> { if (copiesAtOnce()) await letGo(b); else if (inFile(b)) beside.set(name, b); }
+/** What had this name has been taken out of the storage. */
+export function unstored(name: string): void { const b = beside.get(name); beside.delete(name); void letGo(b); }
 
 /** Where to put a film of about `size` bytes while it is made. Null when it is small enough for memory. */
 export const sinkFor = async (size: number): Promise<Sink | null> => (size > rules.from ? await filmFile({ small: size < rules.most ? size : 0 }) : null) ?? (size > rules.most ? blobTarget() : null);
@@ -188,8 +199,8 @@ export async function filmFile({ small = 0, again = false } = {}): Promise<FilmF
 }
 
 const PIECE = 4 << 20;
-/** Whether the storage takes a part of a larger file as it is, and copies nothing else. Chrome does. Safari may store all of the file behind it, and nobody could try that yet. */
-export const takesParts = () => /Chrome\/\d/.test(navigator.userAgent);
+/** Whether the storage takes a part of a larger file as it is, and copies nothing else. Chrome does. Safari stores all of the file behind it, and reads it from its beginning. */
+export const takesParts = copiesAtOnce;
 /** A part of a larger file, as something that can be stored: where `takesParts` says no, a file of its own, or a copy in memory on a page without files. `letGo` gives the file back. */
 export async function ownCopy(part: Blob, type: string): Promise<Blob> {
   if (takesParts()) return part.slice(0, part.size, type);
@@ -201,7 +212,7 @@ export async function ownCopy(part: Blob, type: string): Promise<Blob> {
   } catch (e) { await f.drop(); if (e instanceof FileLost) return inMemory(); throw e; }
 }
 
-/** Throws away what was left behind when the app was closed over it: files older than `age` ms. Says how many there were. */
+/** Throws away what was left behind when the app was closed over it: files older than `age` ms, and in Safari none of this window's own. Says how many there were. */
 export async function clearFilms(age = 0): Promise<number> {
   let n = 0;
   try {
@@ -209,7 +220,7 @@ export async function clearFilms(age = 0): Promise<number> {
     let all = 0;
     for await (const [x, f] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) {
       all += (await f.getFile()).size;
-      if (!mine.has(x) && !(Date.now() - parseInt(x) < age)) old.push(x);
+      if (!mine.has(x) && !(Date.now() - parseInt(x) < age) && (copiesAtOnce() || parseInt(x) < began)) old.push(x);
     }
     // when the browser has counted anew with these files, which it does now and then at a start, they are in its list and are taken off as a whole
     const known = old.length > 0 && (await listed()) >= all;

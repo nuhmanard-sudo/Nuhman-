@@ -12,19 +12,26 @@ vi.mock('mediabunny', async (real) => {
   };
 });
 
+const CHROME = 'Chrome/140', SAFARI = 'iPhone', none = () => Object.assign(new Error('none'), { name: 'NotFoundError' });
+/** A file as Safari gives it. What is stored of it is this very file until the next start: it can be read as long as that is there. `own` is the copy that comes to light then. */
+const tied = (b: Blob, there: () => boolean): Blob => {
+  const own = b.slice(0, b.size, b.type), only = <T,>(f: () => Promise<T>) => async () => { if (!there()) throw none(); return f(); };
+  return Object.assign(b, { own, slice: (...x: [number?, number?, string?]) => tied(own.slice(...x), there), arrayBuffer: only(() => own.arrayBuffer()), text: only(() => own.text()) });
+};
 /** The page's own folder, and the worker that writes into it. `held`: what another window of the browser has in its hands. `room.torn`: only half of the next piece fits. */
 const room = { torn: false };
-function folder(files: Map<string, Uint8Array<ArrayBuffer>>, held: string[] = []) {
+function folder(files: Map<string, Uint8Array<ArrayBuffer>>, held: string[] = [], browser = CHROME) {
   const dir = {
     getFileHandle: async (n: string, o?: { create?: boolean }) => {
-      if (!files.has(n)) { if (!o?.create) throw Object.assign(new Error('none'), { name: 'NotFoundError' }); files.set(n, new Uint8Array()); }
-      return { getFile: async () => new File([files.get(n)!], n) };
+      if (!files.has(n)) { if (!o?.create) throw none(); files.set(n, new Uint8Array()); }
+      const getFile = async () => { const f = new File([files.get(n)!], n); return browser === SAFARI ? tied(f, () => files.has(n)) : f; };
+      return { getFile, ...(browser === CHROME && { createWritable: async () => ({ write: async (x: string) => { files.set(n, new TextEncoder().encode(x)); }, close: async () => {} }) }) };
     },
     getDirectoryHandle: async () => dir, removeEntry: async (n: string) => { files.delete(n); },
     async *entries() { for (const n of [...files.keys()]) yield [n, await dir.getFileHandle(n)]; },
   };
   const locks = { request: async (_: string, job: () => Promise<void>) => job(), query: async () => ({ held: held.map((name) => ({ name })) }) };
-  vi.stubGlobal('navigator', { userAgent: 'test', locks, storage: { getDirectory: async () => dir, estimate: async () => ({}) } });
+  vi.stubGlobal('navigator', { userAgent: browser, locks, storage: { getDirectory: async () => dir, estimate: async () => ({}) } });
   vi.stubGlobal('Worker', class {
     onmessage: ((e: { data: object }) => void) | null = null;
     name = '';
@@ -39,12 +46,15 @@ function folder(files: Map<string, Uint8Array<ArrayBuffer>>, held: string[] = []
     terminate() {}
   });
 }
+/** What a window remembers until it is closed. */
+const windowOf = (it: Record<string, unknown>) => vi.stubGlobal('sessionStorage', it);
 beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const rest = (ms = 50) => vi.advanceTimersByTimeAsync(ms);
-async function app(kept: Rows, files: Map<string, Uint8Array<ArrayBuffer>>, left = 5e9, held: string[] = []) {
+async function app(kept: Rows, files: Map<string, Uint8Array<ArrayBuffer>>, left = 5e9, held: string[] = [], browser = CHROME) {
   vi.resetModules();
-  const phone = storage({ kept }); folder(files, held);
+  for (const [k, b] of kept.get('blobs') ?? []) kept.get('blobs')!.set(k, (b as { own?: Blob }).own ?? b); // after a start Safari hands out its copies
+  const phone = storage({ kept }); folder(files, held, browser);
   const D = await import('@/lib/db'), A = await import('@/engine/media/assets'), F = await import('@/engine/export/filmFile'), C = await import('@/engine/media/camera'), room = { left };
   D.roomRules({ left: async () => room.left });
   return { ...D, ...A, ...F, Roll: C.Roll, mend: C.mend, phone, room };
@@ -64,6 +74,31 @@ it('is copied, and its own file goes after that', async () => {
   expect([a.phone.of('assets')[take.id].film, a.phone.of('blobs')[take.id].size, a.copying.value]).toEqual([undefined, words.length, 0]);
   await rest(70e3); expect(files.size).toBe(0);
   expect((await a.blobOf(take.id)).size).toBe(words.length);
+});
+it('keeps its own file on an iPhone until the next start, because what is stored is read from it until then', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files, 5e9, [], SAFARI), take = await record(a);
+  await rest(70e3); expect([files.size, a.copying.value, (await (await a.blobOf(take.id)).arrayBuffer()).byteLength]).toEqual([1, 0, words.length]);
+  // the next start reads the copy, and then the file goes
+  const c = await app(kept, files, 5e9, [], SAFARI), loaded = c.loadAssets(); await rest(); await loaded; void c.clearFilms(0); await rest(6000);
+  expect([files.size, c.phone.of('assets')[take.id].film, (await (await c.blobOf(take.id)).arrayBuffer()).byteLength]).toEqual([0, undefined, words.length]);
+});
+it('keeps it also when the page was only loaded again, because then what is stored may still be read from it', async () => {
+  const kept: Rows = new Map(), files = new Map(), here = {}; windowOf(here);
+  const a = await app(kept, files, 5e9, [], SAFARI), take = await record(a), again = async () => { const c = await app(kept, files, 5e9, [], SAFARI), loaded = c.loadAssets(); await rest(); await loaded; void c.clearFilms(0); await rest(6000); return [files.size, (await (await c.blobOf(take.id)).arrayBuffer()).byteLength]; };
+  expect(await again()).toEqual([1, words.length]); expect(await again()).toEqual([1, words.length]);
+  windowOf({}); expect(await again()).toEqual([0, words.length]);
+});
+it('comes from its own file once more when the copy cannot be read after that start', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files, 5e9, [], SAFARI), take = await record(a);
+  const c = await app(kept, files, 5e9, [], SAFARI); kept.get('blobs')!.set(take.id, tied(new Blob(['#']), () => false));
+  const loaded = c.loadAssets(); await rest(); await loaded; void c.clearFilms(0); await rest(6000);
+  expect([files.size, (await (await c.blobOf(take.id)).arrayBuffer()).byteLength, c.phone.of('blobs')[take.id].size]).toEqual([1, words.length, words.length]);
+});
+it('gives its room back at once when it is deleted', async () => {
+  for (const browser of [CHROME, SAFARI]) {
+    const files = new Map(), a = await app(new Map(), files, 5e9, [], browser), take = await record(a); await rest(browser === CHROME ? 70e3 : 1000);
+    void a.deleteAsset(take.id); await rest(6000); expect([browser, files.size, a.phone.of('blobs')]).toEqual([browser, 0, {}]);
+  }
 });
 it('is found again when the app was closed before the copy was made', async () => {
   const kept: Rows = new Map(), files = new Map(), a = await app(kept, files), limit = a.room;

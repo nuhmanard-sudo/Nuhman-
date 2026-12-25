@@ -5,7 +5,7 @@
 import { signal } from '@preact/signals';
 import { EncodedPacketSink } from 'mediabunny';
 import { db, freeBytes, renewed } from '@/lib/db';
-import { letGo } from '../export/filmFile';
+import { letGo, stored, unstored } from '../export/filmFile';
 import { clamp, every, type Id, type Project } from '../model';
 import { Cancelled, onDuty } from '../stop';
 import { assets, blobOf, hdrIn, openInput, settled, urlOf, type Asset } from './assets';
@@ -106,6 +106,7 @@ async function work() {
       b = await make(a);
       if (!on || full || !assets.peek().has(id)) continue;
       await db.spare('blobs', keyOf(id), b);
+      void stored(b, keyOf(id)); b = null;
       copies.delete(id); // it is played from where it is stored
       lightened.value = { id };
     } catch (e) {
@@ -136,7 +137,7 @@ export async function dropCopies(): Promise<boolean> {
 async function clear() {
   todo = [];
   for (const [id, u] of copies) { copies.delete(id); const x = await u; if (x) { lightened.value = { id }; setTimeout(() => URL.revokeObjectURL(x), 20000); } }
-  for (const k of await db.keys('blobs')) if (k.startsWith('light:')) await db.del('blobs', k);
+  for (const k of await db.keys('blobs')) if (k.startsWith('light:')) { await db.del('blobs', k); unstored(k); }
 }
 /** Bytes that all copies take. */
 export async function lightSize(): Promise<number> {

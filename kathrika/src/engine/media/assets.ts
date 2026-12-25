@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { db, renewed } from '@/lib/db';
-import { filmName, forgetTake, inFile, letGo, openFilm, takeName } from '../export/filmFile';
+import { copiesAtOnce, filmName, forgetTake, inFile, letGo, openFilm, stored, takeName, unstored } from '../export/filmFile';
 import { uid, type Id, type MediaItem } from '../model';
 import { onDuty, within } from '../stop';
 import { parseCube, resample, type LutData } from '../color/lut';
@@ -67,7 +67,7 @@ export async function loadAssets(): Promise<boolean> {
   assets.value = m;
   // recordings of which no copy had been made yet when the app was closed
   if (there) for (const [a, film] of late) {
-    const f = there.has(a.id) ? null : await openFilm(film, a.mime);
+    const mine = there.has(a.id) && (await db.get<Blob>('blobs', a.id).catch(() => undefined)), f = mine && (await opens(mine)) ? null : await openFilm(film, a.mime);
     if (f) { copy(a, f); continue; }
     await forgetTake(film); setAsset(off(a));
     await db.put('assets', a.id, a).catch(() => {});
@@ -235,7 +235,7 @@ async function store(a: Asset, file: Blob): Promise<void> {
     if (gone()) return void letGo(file); // deleted in the meantime
     await db.stored('blobs', a.id);
     await forgetTake(takeName(file));
-    if (film && !gone()) await db.put('assets', a.id, a);
+    if (film && copiesAtOnce() && !gone()) await db.put('assets', a.id, a); // elsewhere the next start does it, once it has read the copy
   } catch {
     const other = await lost(file).catch(() => undefined);
     if (gone()) return;
@@ -244,6 +244,7 @@ async function store(a: Asset, file: Blob): Promise<void> {
     return store(a, other);
   }
   if (!(file instanceof File || inFile(file))) return;
+  if (inFile(file) && !copiesAtOnce()) return gone() ? letGo(file) : stored(file, a.id);
   const mine = await db.get<Blob>('blobs', a.id).catch(() => undefined);
   if (mine && blobs.has(a.id) && (await opens(mine))) { exchange(a.id, mine); setTimeout(() => void letGo(file), (60 + a.dur) * 1000); } // somebody may still be reading it, for its sound or its pictures
 }
@@ -265,6 +266,7 @@ export async function deleteAsset(id: Id) {
   if (u) URL.revokeObjectURL(u);
   loops.get(id)?.free?.();
   for (const c of [urls, blobs, pics, gone, luts, loops, looked, strips]) c.delete(id);
+  unstored(id); unstored('light:' + id);
   await Promise.all([db.del('assets', id), db.del('blobs', id), db.del('blobs', 'light:' + id), db.keys('kv').then((l) => Promise.all(l.filter((k) => k === 'watch:' + id || k === 'strip:' + id || k.startsWith(`cut:${id}:`)).map((k) => db.del('kv', k))))]).catch(() => {});
 }
 
