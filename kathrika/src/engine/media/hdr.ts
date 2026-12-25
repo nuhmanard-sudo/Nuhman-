@@ -93,7 +93,8 @@ function look(who: By): Promise<Seen | null> {
   let job = seen.get(who);
   if (!job) {
     seen.set(who, (job = (async () => {
-      await onScreen(who === 'player');
+      await onScreen();
+      if (who === 'player' && document.hidden) return null; // behind another app it shows nothing. A film that is being saved there must not wait for it
       for (const [clip, data] of Object.entries(CLIPS)) {
         const px = await by[who](new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'video/mp4' })).catch(() => null);
         if (px) return { clip, px, same: px.every((v, i) => Math.abs(v / 255 - BARS[Math.floor(i / 3)][i % 3]) < 0.045) };
@@ -106,7 +107,7 @@ function look(who: By): Promise<Seen | null> {
 }
 /**
  * Whether the numbers of a film reach the graphics chip as they are in the file, from the player and from the decoder: the preview shows the one, the finished film is made with the
- * other, and both have to look the same. Where one of them cannot be tried, the other one tells. The player can only be tried while the app is on the screen.
+ * other, and both have to look the same. Where one of them cannot be tried, the other one tells.
  */
 export const untouched = async (): Promise<boolean> => { const l = (await Promise.all([look('player'), look('decoder')])).filter((x) => x !== null); return !!l.length && l.every((x) => x.same); };
 

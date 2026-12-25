@@ -399,6 +399,21 @@ for (const [what, userAgent, act, right] of [['where a browser changes the colou
   check(all(out, (v, i) => near(v, (right ? TRUE : out.preview)[i], 7)) && (right || (out.preview[3][0] > 80 && out.preview[1][0] > 180)), `also ${what}`, told(out));
 }
 
+// Whoever has such a film saved and goes to another app at once: there a phone's player shows nothing, and nobody may wait for it. The clips lie there since yesterday, so it is not known yet
+const away = await browser.newPage({ userAgent: ANDROID }), ready = () => away.waitForFunction(() => window.K, null, { timeout: 60000 }); away.on('pageerror', (e) => errors.push(e.message));
+await away.goto(`${s.url}/tests/e2e/engine.html`); await ready();
+const two = await away.evaluate((l) => Promise.all(l.map(async (b, i) => (await K.assets.importFile(K.file(b, `clip${i}.mp4`, 'video/mp4'))).id)), [c.b64('count.mp4'), c.b64('bright.mp4')]); await away.reload(); await ready();
+const behind = await away.evaluate(async (ids) => {
+  const { assets, model: m, exp } = K, t0 = performance.now(); await assets.loadAssets();
+  for (const [k, v] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, k, { configurable: true, get: () => v });
+  document.dispatchEvent(new Event('visibilitychange'));
+  const r = await Promise.race([exp.exportProject(K.ops.insertMain(m.newProject({ w: 640, h: 360, fps: 30 }), ids.map((id) => m.newMedia(id, 1)), 0), { kind: 'video', short: 360, fps: 30, quality: 'high' }, () => {}, new AbortController().signal), new Promise((ok) => setTimeout(ok, 25000))]);
+  return r ? { b: await K.b64(r.blob), missing: r.missing, ms: Math.round(performance.now() - t0) } : null;
+}, two); await away.close();
+if (behind) writeFileSync(c.at('behind.mp4'), Buffer.from(behind.b, 'base64'));
+const there = behind && rgb(c.at('behind.mp4'), 1.5, 640, 360), four = there ? [0, 1, 2, 3].map((i) => [...there.subarray((216 * 640 + 80 + i * 160) * 3).subarray(0, 3)]) : [];
+check(!!behind && !behind.missing.length && four.every((v, i) => near(v, TRUE[i + 1], 9)), 'it gets into a film that is made behind another app', behind ? `${behind.ms} ms, ${behind.missing.join() || 'nothing'} missing, ${four.map((v) => v.join(' ')).join(', ')}` : 'it waited for the person to come back');
+
 /* ---- a nested project exports exactly, and plays */
 const ex = await page.evaluate(async () => { const r = await K.exp.exportProject(N, { kind: 'video', short: 360, fps: 30, quality: 'normal' }, () => {}, new AbortController().signal); return { b: await K.b64(r.blob), missing: r.missing }; });
 writeFileSync(c.at('nest.mp4'), Buffer.from(ex.b, 'base64'));

@@ -167,7 +167,7 @@ export class ExportFrames {
     });
     this.always = [...need];
     this.keep([]);
-    // that can be found out only while the app is on the screen, and it may be behind another one by the time such a clip comes
+    // the player tells it only while the app is on the screen, and that may be behind another one by the time such a clip comes
     for (const id of files) if (await hdrIn(id)) { await untouched(); break; }
     for (const m of shaky) await watchClip(m, { ...job, on: () => {} }).catch(() => {}); // normally known already
     if (cut) await this.cutouts(job);

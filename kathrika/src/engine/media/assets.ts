@@ -390,7 +390,8 @@ async function probeElement(id: Id, hdr?: Hdr): Promise<{ w: number; h: number; 
   await seekTo(el, Math.min(0.5, (el.duration || 1) * 0.2));
   const w = el.videoWidth, h = el.videoHeight;
   if (!w) throw new Error('video');
-  const r = { w, h, dur: Number.isFinite(el.duration) ? el.duration : 0, thumb: hdr ? await ordinary(el, hdr, w, h, (c) => cover(c, w, h)) : cover(el, w, h) };
+  const k = Math.min(1, 400 / Math.min(w, h)), small = [Math.round(w * k), Math.round(h * k)] as const; // a small picture needs no canvas of 4K
+  const r = { w, h, dur: Number.isFinite(el.duration) ? el.duration : 0, thumb: hdr ? await ordinary(el, hdr, ...small, (c) => cover(c, ...small)) : cover(el, w, h) };
   el.removeAttribute('src'); el.load();
   return r;
 }
