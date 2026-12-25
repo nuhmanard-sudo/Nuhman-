@@ -456,10 +456,10 @@ const GOES_ON = /^(?:[\p{Script=Latin}\p{M}\p{N}@_]|\+(?![a-z])|['’][a-z])/iu;
 const IN_NAME = /(?:(?:@|www\.|https?:)\S*|[_\p{Script=Latin}])$/iu;
 /** Short forms that have a vowel. */
 const SHORT = /^(?:mob|tel|nos|etc|govt|dept|approx)$/;
-/** Short forms in capitals that spell a word as well (CAA: ചായ, SIT: സീറ്റ്). In a title in capitals only this list tells them from one. AIR and CAT are words where one follows (AIR INDIA, but NEET AIR 45). */
-const FORMS = /^(?:AAP|ACCA|ADM|AED|AM[CU]|ANC|ASI|BEO|CA[AG]|CCU|CET|CGI|CI[AD]|CITU|COD|COO|CUET|DDE|DIY|DOP|EAM|ECI|ENT|ESI|FIR|GRE|IC[CT]|ICICI|IGI|IIT|INC|IPO|IS[IOST]|IT[CIR]|KA[ST]|MES|MGNREGA|MIT|NAAC|NICU|NIT|NOC|ODI|OEC|PAC|POV|PUC|SAARC|SAT|SI[PT]|SO[PS]|TET|TTE|UHD|UPA?|UTI|VAT|VIT|WHO|(?:AIR|CAT)(?!\s[A-Za-z]{2}))\b/;
-/** Words of two letters that are read in a title in capitals. Any other two are somebody's initials there (EP JAYARAJAN), and so are A and M without "I" (AM ARIFF). */
-const LITTLE = /^(?:GO|H[AO]|IF|N[IO]|OR|PO|SO|VA|Y[AO])$/, I_AM = /(?:^|[^A-Za-z])[Iഐ]\s+$/;
+/** Short forms in capitals that spell a word as well (CAA: ചായ, SIT: സീറ്റ്). In a title in capitals only this list tells them from one. AIR and CAT are that only before a number, and as long as one may still be typed (NEET AIR 45, but AIR INDIA and ON AIR), and who asks something is no WHO. */
+const FORMS = /^(?:AAP|ACCA|ADM|AED|AM[CU]|ANC|ASI|BEO|CA[AG]|CCU|CET|CGI|CI[AD]|CITU|COD|COO|CUET|DDE|DIY|DOP|EAM|ECI|ENT|ESI|FIR|GRE|IC[CT]|ICICI|IGI|IIT|INC|IPO|IS[IOST]|IT[CIR]|KA[ST]|MES|MGNREGA|MIT|NAAC|NICU|NIT|NOC|ODI|OEC|PAC|POV|PUC|SAARC|SAT|SI[PT]|SO[PS]|TET|TTE|UHD|UPA?|UTI|VAT|VIT|WHO(?!\s(?:IS|AM|AR))|(?:AIR|CAT)(?=[\s:#-]{1,2}$|[\s:#-]*\d))\b/;
+/** Words of two letters that are read in a title in capitals. Any other two are somebody's initials there (EP JAYARAJAN), and so are A and M without "I" (AM ARIFF) or "who" (WHO AM I). */
+const LITTLE = /^(?:GO|H[AO]|IF|N[IO]|OR|PO|SO|VA|Y[AO])$/, I_AM = /(?:^|[^A-Za-z])(?:[Iഐ]|WHO|ഹൂ)\s+$/, AM_I = /(?:^|[^A-Za-z])(?:AM|ആം)\s+$/;
 /**
  * Whether a word in capitals is `read` letter by letter. One of two or three letters mostly is (LED, 10 AM). But where the next word is in capitals too, it is part of a whole title in them,
  * and an ordinary word (ORU NALLA DIVASAM) like the longer ones; and some are said as a word wherever they stand (NEW).
@@ -479,7 +479,7 @@ export function staysEnglish(w: string, before: string, after: string, read: (w:
   return !/^[a-z]+$/.test(low) || GOES_ON.test(after) || IN_NAME.test(before) || SHORT.test(low)
     || (NO_VOWEL.test(low) && !LOANS.has(low)) || (n > 1 && w === w.toUpperCase() && inLetters(w, before, after, read))
     // initials with blanks between them (A R Rahman, Q & A): a vowel is a word of its own only in front of one in small letters (E lokam, but E Sreedharan), and "I" of any
-    || (n < 2 && w < 'a' && (!(w === 'I' ? /^\s+[A-Za-z]{2}/ : /^\s+[a-z]{2}/).test(after) || /(?:^|[^A-Za-z])[A-Z]\s$/.test(before)))
+    || (n < 2 && w < 'a' && !(w === 'I' && AM_I.test(before)) && (!(w === 'I' ? /^\s+[A-Za-z]{2}/ : /^\s+[a-z]{2}/).test(after) || /(?:^|[^A-Za-z])[A-Z]\s$/.test(before)))
     // marks, initials and numbers (A+, A. R. Rahman, M.A, A/C, No. 1, 10A), blood groups (O+ve), the hour (10 am), what somebody has studied (B.Tech)
     || ((n < 2 || w === 'No') && /^[+.:/&-]/.test(after)) || (n < 2 && /(?:\d|[a-z][./&])$/i.test(before)) || (low === 've' && /(?:^|[^a-z])(?:ab?|b|o)[+-]$/i.test(before))
     || (low === 'am' && /\d\s?$/.test(before)) || (/^(?:tech|com|ed|phil|pharm)$/.test(low) && /(?:^|[^a-z])[bdm]\.$/i.test(before));

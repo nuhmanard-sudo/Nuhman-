@@ -88,6 +88,9 @@ describe('Manglish typing', () => {
     expect(write('COD undu, SIP thudangam, WHO munnariyippu, KADAVANTHRA PO')).toBe('COD ഉണ്ട്, SIP തുടങ്ങാം, WHO മുന്നറിയിപ്പ്, കടവന്ത്ര PO');
     expect(write('CAA PROTEST, SIT ANWESHANAM, ADM NAVEEN, CITU SAMMELANAM, DI SHAJI, POV WHEN')).toBe('CAA പ്രൊടെസ്റ്റ്, SIT അന്വേഷണം, ADM നവീൻ, CITU സമ്മേളനം, DI ഷാജി, POV വെൻ');
     expect(write('AIR INDIA, NEET AIR 45, CAT 2026, LIFE IS BEAUTIFUL, HAPPY BIRTHDAY SIR, GATE EXAM')).toBe('എയർ ഇന്ത്യ, നീറ്റ് AIR 45, CAT 2026, ലൈഫ് ഈസ് ബ്യൂട്ടിഫുൾ, ഹാപ്പി ബർത്ത്ഡേ സർ, ഗേറ്റ് എക്സാം');
+    expect(write('BLACK CAT, FRESH AIR, LIVE ON AIR 🔴, “CAT”, CAT - PART 2, CAT & DOG, AIR 1, AIR: 12, DNA TEST, SEA VIEW')).toBe('ബ്ലാക്ക് ക്യാറ്റ്, ഫ്രഷ് എയർ, ലൈവ് ഓൺ എയർ 🔴, “ക്യാറ്റ്”, ക്യാറ്റ് - പാർട്ട് 2, ക്യാറ്റ് & ഡോഗ്, AIR 1, AIR: 12, DNA ടെസ്റ്റ്, സീ വ്യൂ');
+    expect(['', ' ', ': ', ' |'].map((after) => staysEnglish('AIR', 'NEET ', after, read))).toEqual([false, true, true, false]); // a number may still come
+    expect(write('WHO IS THIS, WHO AM I, HOW TO MAKE, DON BOSCO, PRICE LIST, OPENING SOON')).toBe('ഹൂ ഈസ് ദിസ്, ഹൂ ആം ഐ, ഹൗ ടു മേക്ക്, ഡോൺ ബോസ്കോ, പ്രൈസ് ലിസ്റ്റ്, ഓപ്പണിംഗ് സൂൺ');
     expect(write('sslc, mla Mla MLA, tv TV')).toBe('എസ്എസ്എൽസി, എംഎൽഎ എംഎൽഎ MLA, ടിവി TV');
     expect(write('ONAM ASHAMSAKAL, GRAND OPENING')).toBe('ഓണം ആശംസകൾ, ഗ്രാൻഡ് ഓപ്പണിംഗ്');
     expect(write('ORU NALLA DIVASAM, EE MAZHA, HAPPY NEW YEAR, BUY ONE GET ONE FREE')).toBe('ഒരു നല്ല ദിവസം, ഈ മഴ, ഹാപ്പി ന്യൂ ഇയർ, ബൈ വൺ ഗെറ്റ് വൺ ഫ്രീ');

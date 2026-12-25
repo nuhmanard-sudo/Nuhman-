@@ -95,9 +95,9 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   // the word being typed is shown in Malayalam on the picture straight away
   const last = m === 'manglish' ? LAST.exec(raw.value.slice(0, caret.value)) : null, pending = last && !last[2] ? last[1] : '';
   void words.value;
-  /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. */
-  const typed = (w: string, a: number) => {
-    const v = raw.peek(), b = a + w.length;
+  /** Whether the word `w` at `a` was typed now, to become Malayalam, and not chosen in English before. `done`: nothing comes behind the text any more, whatever blank there is at its end. */
+  const typed = (w: string, a: number, done = false) => {
+    const v = done ? raw.peek().trimEnd() : raw.peek(), b = a + w.length;
     return !english.current.has(w) && !kept.current.some(([x, y]) => x < b && y > a) && !staysEnglish(w, v.slice(Math.max(0, a - 80), a), v.slice(b, b + 3), (x) => manglish(x, 1)[0]);
   };
   /** `comes`: whether it will become the first of those that are offered. */
@@ -120,7 +120,7 @@ export function Writer({ text, now, set, rows = 2, hint }: { text: string; now()
   const finish = (all = false) => {
     const at = caret.peek(), from = all ? at : at - (LAST.exec(raw.peek().slice(0, at))?.[0].length ?? 0);
     // which ones is seen in the text as it was typed: a word in capitals stays or not by the next one, and the last is exchanged first
-    for (const g of [...raw.peek().matchAll(WORDS)].filter((g) => !(g.index >= from && g.index < at) && typed(g[0], g.index)).reverse()) {
+    for (const g of [...raw.peek().matchAll(WORDS)].filter((g) => !(g.index >= from && g.index < at) && typed(g[0], g.index, all)).reverse()) {
       const v = raw.peek(), c = caret.peek(), a = g.index, b = a + g[0].length;
       const w = manglish(g[0], 1)[0], end = a + (w?.length ?? 0);
       if (w) note(v.slice(0, a) + w + v.slice(b), c >= b ? c + end - b : Math.min(c, end), false, end);
