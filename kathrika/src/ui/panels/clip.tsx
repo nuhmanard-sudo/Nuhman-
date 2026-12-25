@@ -11,7 +11,7 @@ import { musicOver, rampToBeats, shapeFor } from '../actions';
 import { toSource, toView, type Part } from '@/engine/gl/map';
 import { Icon, VoiceArt } from '../icons';
 import { lang, t, type Str } from '../i18n';
-import { clipAtHead, edit, now, panel, pick, project, promptBox, say, seal, sel, selected, thePlayer, view } from '../state';
+import { alike, clipAtHead, edit, now, panel, pick, project, promptBox, say, seal, sel, selected, thePlayer, view } from '../state';
 import { Thumb } from '../thumbs';
 import { Cell, Chips, ColorRow, NoneCell, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
@@ -276,7 +276,7 @@ export function ChromaPanel() {
 
 const BLEND: [Blend, string, string][] = [['normal', 'Normal', 'സാധാരണ'], ['screen', 'Screen', 'സ്ക്രീൻ'], ['multiply', 'Multiply', 'മൾട്ടിപ്ലൈ'], ['overlay', 'Overlay', 'ഓവർലേ'], ['softlight', 'Soft light', 'സോഫ്റ്റ് ലൈറ്റ്'], ['hardlight', 'Hard light', 'ഹാർഡ് ലൈറ്റ്'], ['lighten', 'Lighten', 'തെളിയുക'], ['darken', 'Darken', 'ഇരുളുക'], ['add', 'Add', 'കൂട്ടുക'], ['dodge', 'Dodge', 'ഡോഡ്ജ്'], ['burn', 'Burn', 'ബേൺ'], ['linearburn', 'Linear burn', 'ലീനിയർ ബേൺ'], ['difference', 'Difference', 'വ്യത്യാസം'], ['exclusion', 'Exclusion', 'ഒഴിവാക്കൽ'], ['subtract', 'Subtract', 'കുറയ്ക്കുക'], ['hue', 'Hue', 'വർണ്ണം'], ['saturation', 'Saturation', 'കടുപ്പം'], ['color', 'Colour', 'നിറം'], ['luminosity', 'Luminosity', 'തെളിച്ചം']];
 type Placed = MediaItem | TextItem | StickerItem;
-const setTf = (i: Placed, d: Partial<Transform>, tag = '') => edit((p) => patch<Placed>(p, i.id, (x) => place(x, clamp(now() - x.start, 0, x.dur), d)), tag && tag + i.id);
+const setTf = (i: Placed, d: Partial<Transform>, tag = '') => edit((p) => alike(patch<Placed>(p, i.id, (x) => place(x, clamp(now() - x.start, 0, x.dur), d)), i.id), tag && tag + i.id);
 
 /** How much one can see through an item. Keyframes of its place hold this too, so it is read and changed where the line is. */
 export function Opacity({ i }: { i: Placed }) {

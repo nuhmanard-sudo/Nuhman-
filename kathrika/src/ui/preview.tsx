@@ -2,6 +2,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { covers, maskAt, seenAt, tfAt, type AdjustItem, type AnyItem, type FxItem, type Mask, type MediaItem, type StickerItem, tall, type TextItem, TF0, type Transform } from '@/engine/model';
+import { captionsOf } from '@/engine/captions';
 import { duplicate, patch, place, remove } from '@/engine/ops';
 import { swapCells } from '@/engine/collage';
 import { toHex } from '@/engine/color/lut';
@@ -109,7 +110,8 @@ function Touch({ k }: { k: number }) {
       if (target && covers(target, t0)) grab(target);
     } else if (pts.current.size === 2) {
       // what is chosen, as far as it can be seen at this moment. A locked one keeps the clip under it from moving, too
-      if (!g.current) { const t0 = seen(), here = cur && covers(cur, t0) ? cur : null, c = isPlaced(here) || isArea(here) ? here : here?.lock && 'tf' in here ? undefined : p.main.find((m) => isPlaced(m) && covers(m, t0)); if (c) grab(c); }
+      // and in the panel for all captions the one that is seen now stands for all of them
+      if (!g.current) { const t0 = seen(), here = cur && covers(cur, t0) ? cur : null, c = isPlaced(here) || isArea(here) ? here : here?.lock && 'tf' in here ? undefined : panel.peek()?.all ? captionsOf(p).find((m) => isPlaced(m) && covers(m, t0)) : p.main.find((m) => isPlaced(m) && covers(m, t0)); if (c) grab(c); }
       const s = g.current;
       if (s) { const [a, b] = [...pts.current.values()]; const live = project.peek()!, i = [...live.main, ...live.layers].find((x) => x.id === s.item.id) as Placed | Masked; s.two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, base: 'tf' in i ? { ...tfAt(i, now() - i.start) } : TF0, mask: s.mask && canMask(i) ? maskAt(i, now() - i.start) : undefined, pan: (i.kind === 'media' && i.pan) || PAN0 }; s.moved = true; if (sel.peek() !== s.item.id) sel.value = s.item.id; }
     }
@@ -150,8 +152,9 @@ function Touch({ k }: { k: number }) {
     }
     guides.value = {};
     seal();
-    // the finger may have taken hold of something that the open sheet has nothing for: it shows nothing then, and would only keep its place
-    if (panel.peek() && !document.querySelector('.low > .sheet')) panel.value = null;
+    // the finger may have taken hold of something that the open sheet has nothing for: it shows nothing then, and would only keep its place. The one for all captions is for nothing else
+    const i = selected.peek();
+    if (panel.peek() && (!document.querySelector('.low > .sheet') || (panel.peek()!.all && !(i?.kind === 'text' && i.cap)))) panel.value = null;
     if (pt && e.type === 'pointerup' && !s?.moved && Math.hypot(pt.x - pt.x0, pt.y - pt.y0) < 6) {
       const q = at(e), found = hit(p, seen(), q.x, q.y, 10 / k), cur = sel.peek(), other = swapping.peek();
       if (other) { swapping.value = null; if (found && isCell(found) && found.id !== other) { haptic(14); edit((x) => swapCells(x, other, found.id)); } g.current = null; return; }
@@ -234,7 +237,7 @@ function Handles({ k, mask }: { k: number; mask: boolean }) {
       {!main && !cell && (i.kind === 'text'
         ? <button type="button" class="hb" style={spot(1, -1)} aria-label={t('edit')} {...tap(() => { panel.value = { id: 'text' }; })}><Icon n="edit" s={14} w={2} /></button>
         : <button type="button" class="hb" style={spot(1, -1)} aria-label={t('flip')} {...tap(() => edit((q) => patch<Placed>(q, i.id, (x) => ({ ...x, tf: { ...x.tf, flipX: !x.tf.flipX } }))))}><Icon n="flipx" s={14} w={2} /></button>)}
-      {!main && !cell && <button type="button" class="hb" style={spot(-1, 1)} aria-label={t('duplicate')} {...tap(() => { const r = duplicate(project.peek()!, i.id, true); if (r) { edit(r.p); sel.value = r.id; } })}><Icon n="copy" s={14} w={2} /></button>}
+      {!main && !cell && <button type="button" class="hb" style={spot(-1, 1)} aria-label={t('duplicate')} {...tap(() => { const r = duplicate(project.peek()!, i.id, true); if (r) { edit(r.p); sel.value = r.id; if (panel.peek()?.all) panel.value = null; } })}><Icon n="copy" s={14} w={2} /></button>}
       {!cell && <button type="button" class="hb" style={spot(1, 1)} aria-label={t('scale')} onPointerDown={corner}><Icon n="rotate" s={14} w={2.2} /></button>}
       {i.kind === 'text' && h > 30 && <button type="button" class="hs tw" style={{ ...spot(1, 0), transform: `rotate(${b.rot}deg)` }} aria-label={t('text_width')} onPointerDown={side} />}
     </>

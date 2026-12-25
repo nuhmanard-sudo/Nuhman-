@@ -78,6 +78,7 @@ export function pasteItems() {
   // where the film is over, what belongs on its pictures goes onto the last ones, as something new does
   const r = pasteIn(p, { main, layers, audio, w: p.w, h: p.h }, isOver(p) && !main.length ? Math.max(0, duration(p) - long) : now());
   edit(r.p); adding.value = false; chooseMany(r.ids);
+  if (panel.peek()?.all) panel.value = null; // it is for the captions, and what was pasted is chosen now
   seekTo(r.p, r.ids);
 }
 export function copyLook() { lookFrom.value = selected.peek(); haptic(10); say('look_copied', undefined, 3600); }
