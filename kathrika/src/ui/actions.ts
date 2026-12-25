@@ -305,6 +305,7 @@ export function copySel() {
   const r = p && id ? duplicate(p, id) : null;
   if (!r) return;
   edit(r.p); sel.value = r.id;
+  if (panel.peek()?.all) panel.value = null; // it is for the captions, and a copy may lie aside of its line
   thePlayer()?.seek(find(r.p, r.id)!.item.start + 0.001);
 }
 export function toggleLayer() {

@@ -33,7 +33,7 @@ export function chooseMany(ids: Iterable<Id> | null) {
 export function chooseNone() { sel.value = null; multi.value = null; adding.value = false; }
 /** Open panel, with an optional starting tab. With `all` it is there for the look of all captions, and what is done to one of them is done to the others as well. */
 export const panel = signal<{ id: string; tab?: string; all?: boolean } | null>(null);
-export const alike = (p: Project, id: Id): Project => (panel.peek()?.all ? lookAlike(p, id) : p);
+export const alike = (p: Project, id: Id): Project => (panel.peek()?.all ? lookAlike(p, id, project.peek()) : p);
 /** A tap on words that are chosen already opens their panel. One that is open stays as it is: it may be the one for all lines. */
 export const openText = () => { if (panel.peek()?.id !== 'text') panel.value = { id: 'text' }; };
 /** Pixels per second on the timeline. */

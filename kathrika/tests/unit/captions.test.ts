@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { captionsOf, countWords, joinLines, lineAfter, lookAlike, replaceWords, splitLine, toTheEnd, withoutCaptions } from '@/engine/captions';
 import { duration, newAudio, newMedia, newProject, newText, type Project, type TextItem } from '@/engine/model';
-import { addAudio, addLayer, copyOut, duplicate, insertMain, pasteIn, split } from '@/engine/ops';
+import { addAudio, addLayer, copyOut, duplicate, insertMain, pasteIn, patch, split } from '@/engine/ops';
 
 const with3 = (): Project => [['one two three four', 1, 4], ['അഞ്ച് ആറ്', 5, 2], ['um', 8, 1]].reduce((p, [text, start, dur], n) => addLayer(p, newText(text as string, start as number, dur as number, { id: `t${n}`, cap: true })), newProject());
 const lines = (p: Project) => captionsOf(p).map((l) => [l.text, +l.start.toFixed(2), +l.dur.toFixed(2)]);
@@ -67,6 +67,14 @@ describe('caption lines', () => {
     expect([lines(q), captionsOf(q).map((l) => l.marks), q.layers.find((l) => l.id === 'title')]).toEqual([lines(p), [marks, undefined, undefined], p.layers.find((l) => l.id === 'title')]);
     // from a title, or from something that is not there, nothing is handed on
     expect([lookAlike(p, 'title'), lookAlike(p, 'gone')]).toEqual([p, p]);
+  });
+  it('keep their movement when something else was changed: a line that was cut in two moves in at its first part and out at its second', () => {
+    const p0 = with3(), fade = { id: 'fade', dur: 0.4 }, moves = (q: Project) => captionsOf(q).map((l) => [l.anim?.in?.id, l.anim?.out?.id]);
+    const { p, right } = split({ ...p0, layers: p0.layers.map((l) => ({ ...l, anim: { in: fade, out: fade } } as TextItem)) }, 't0', 3)!, change = (x: Partial<TextItem>) => lookAlike(patch<TextItem>(p, right, (i) => ({ ...i, ...x })), right, p);
+    const q = change({ style: { ...captionsOf(p)[0].style, font: 'chilanka' } });
+    expect([moves(p), moves(q), captionsOf(q).map((l) => l.style.font)]).toEqual([[['fade', undefined], [undefined, 'fade'], ['fade', 'fade'], ['fade', 'fade']], moves(p), Array(4).fill('chilanka')]);
+    // another movement is for all of them, and "Apply to all" hands on what the line has
+    expect([moves(change({ anim: { in: { id: 'pop', dur: 0.3 } } })), moves(lookAlike(p, right))]).toEqual([Array(4).fill(['pop', undefined]), Array(4).fill([undefined, 'fade'])]);
   });
   it('end with the film when they are new, which they do not make longer', () => {
     const p = insertMain(newProject(), [newMedia('color:#123456', 10)], 0), new5 = [[0, 5], [5, 10], [7, 14], [9.9, 12], [11, 13]].map(([start, end]) => ({ start, end, text: 'x' })), put = (q: Project, l: typeof new5) => l.reduce((r, c) => addLayer(r, newText(c.text, c.start, Math.max(0.3, c.end - c.start), { cap: true })), q);

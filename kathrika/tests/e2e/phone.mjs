@@ -595,7 +595,16 @@ FLOWS.sound = async () => {
     const id = await u.S(async (S) => { const { newText } = await import('/src/engine/model.ts'), { addLayer } = await import('/src/engine/ops.ts'), i = newText('TITLE', 0, 6, { tf: { x: 0, y: -0.12, scale: 1, rot: 0, opacity: 1 } }); S.edit((p) => addLayer(p, i)); return i.id; });
     await again(); const [tx, ty] = await u.S(async (S, id) => { const { boxOf } = await import('/src/ui/geometry.ts'), p = S.project.value, b = boxOf(p, p.layers.find((l) => l.id === id), S.thePlayer().time.value), r = document.querySelector('.touch').getBoundingClientRect(), k = r.width / p.w; return [r.left + b.cx * k, r.top + b.cy * k]; }, id); await page.mouse.move(tx, ty); await page.mouse.down(); await page.mouse.move(tx, ty - 30, { steps: 6 }); await page.mouse.up(); await u.wait(200);
     by.title = [await open(), await others(id) === was, await u.S((S, id) => S.sel.value === id && S.project.value.layers.find((l) => l.id === id).tf.y !== -0.12, id)]; await u.shot('beside'); await u.press('Undo'); await u.press('Undo');
-    check(JSON.stringify(by) === '{"copy":[0,true,4],"pasted":[0,4],"title":[0,true,true]}' && await others() === was, 'a copy of a line, and a title beside them, are not taken for all lines', JSON.stringify(by));
+    { // on a large screen the row of tools can be used beside the panel. There is no room behind the last line, so its copy lies aside
+      const small = page.viewportSize(); await u.none(); await u.seek(cues[2].start + 0.2); await u.tool('Captions'); await u.press('Style for all lines'); await page.setViewportSize({ width: 820, height: 1180 }); await u.wait(300);
+      await u.tool('Duplicate'); const copy = await u.S((S) => S.sel.value), l = await styled(); by.large = [await open(), kinds(l), await others(copy) === was, l.length]; await page.setViewportSize(small); await u.wait(300); await u.press('Undo');
+    }
+    check(JSON.stringify(by) === '{"copy":[0,true,4],"pasted":[0,4],"title":[0,true,true],"large":[0,2,true,4]}' && await others() === was, 'a copy of a line, and a title beside them, are not taken for all lines', JSON.stringify(by));
+    { // a line that is cut in two meanwhile (with S on a keyboard) moves in at its first part and out at its second, and what is changed for all lines leaves that
+      await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.map((l) => (l.cap ? { ...l, anim: { in: { id: 'fade', dur: 0.2 }, out: { id: 'fade', dur: 0.2 } } } : l)) }))); await again(); await page.keyboard.press('s'); await u.tab('Style'); await u.slide('Opacity', 0.7);
+      const l = (await styled()).sort((a, b) => a.start - b.start), moves = l.map((x) => `${x.anim?.in?.id ?? ''}/${x.anim?.out?.id ?? ''}`).join(' '); check(moves === 'fade/ /fade fade/fade fade/fade' && kinds(l) === 1 && near(l[3].tf.opacity, 0.7, 0.05), 'a line that is cut in two meanwhile does not take the movement of the others', `${moves}, ${l[3].tf.opacity}`);
+      for (let k = 0; k < 3; k++) await u.press('Undo');
+    }
     for (let k = 0; k < 2; k++) await u.S((S) => { S.undo(); }); check(JSON.stringify(await styled()) === JSON.stringify(plain), 'each of it was one step'); await again();
   }
   await page.locator('.touch').getByRole('button', { name: 'Edit', exact: true }).click(); await page.waitForSelector('.sheet textarea');

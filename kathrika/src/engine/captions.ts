@@ -43,10 +43,14 @@ export function joinLines(p: Project, a: Id, b: Id): Project {
   return move(q, a, x.start); // another text may stand where it is longer now
 }
 
-/** Gives all captions the look, the movement and the place of one of them. The words stay with their line, and so do the colours of single words. */
-export function lookAlike(p: Project, id: Id): Project {
-  const i = find(p, id)?.item;
-  return i?.kind !== 'text' || !i.cap ? p : { ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.cap && l.id !== id ? { ...l, style: i.style, blend: i.blend, karaoke: i.karaoke, anim: i.anim, tf: i.tf } : l)) };
+/**
+ * Gives all captions the look, the movement and the place of one of them. The words stay with their line, and so do the colours of single words.
+ * `was`: the film before something was changed on that one. Its movement is only handed on when it was that: a line that was cut in two moves in
+ * at the first part and out at the second.
+ */
+export function lookAlike(p: Project, id: Id, was?: Project | null): Project {
+  const i = find(p, id)?.item, old = was ? (find(was, id)?.item as TextItem | undefined) : undefined;
+  return i?.kind !== 'text' || !i.cap ? p : { ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.cap && l.id !== id ? { ...l, style: i.style, blend: i.blend, karaoke: i.karaoke, anim: old && old.anim === i.anim ? l.anim : i.anim, tf: i.tf } : l)) };
 }
 
 /** An empty line with the same look after another one: in the pause that follows, or, where there is none, in the second half of its time. */

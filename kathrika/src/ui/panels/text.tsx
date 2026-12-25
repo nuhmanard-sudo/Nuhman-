@@ -201,7 +201,7 @@ function Looks({ i }: { i: TextItem }) {
         <>
           <div class="grid wide">
             <button type="button" class="cell pickbig" onClick={() => void keepLook('text', { style: i.style, blend: i.blend, anim: i.anim })}><span class="cell-p"><Icon n="plus" s={26} /></span><TileName name={t('keep_look')} /></button>
-            {myLooks.value.text.map((d) => <Cell key={d.id} name={d.name} hold={() => void dropLook('text', d.id)} onClick={() => setText(i.id, (x) => ({ ...x, style: { ...structuredClone(d.style), width: x.style.width, vert: x.style.vert, wide: x.style.wide }, blend: d.blend, anim: d.anim ?? x.anim }))}><Thumb p={demos.get(d.id)!} w={106} h={60} /></Cell>)}
+            {myLooks.value.text.map((d) => <Cell key={d.id} name={d.name} hold={() => void dropLook('text', d.id)} onClick={() => setText(i.id, (x) => ({ ...x, style: { ...structuredClone(d.style), width: x.style.width, vert: x.style.vert, wide: x.style.wide }, blend: d.blend, anim: d.anim ? { ...d.anim } : x.anim }))}><Thumb p={demos.get(d.id)!} w={106} h={60} /></Cell>)}
           </div>
           <p class="hint">{t('my_look_hint')}</p>
         </>
