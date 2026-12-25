@@ -170,13 +170,15 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       c.restore();
       cell.under = uv(p, off);
     }
-    // In Safari several colours are laid over the letters: it gives them only to the first one when words are written in them. Elsewhere they are written in them, and emoji and fonts with colours of their own keep those
+    // In Safari several colours are laid over the letters: it gives them only to the first one when words are written in them. Elsewhere they are written in them, and emoji and fonts with colours of their own keep
+    // those. Only not in Cairo Play: a letter of it has the text's colour beside others, and Chrome takes black for that one when it is several
+    const first = st.fill.t === 'grad' ? st.fill.c[0] : undefined, laid = !!first && (beside() || L.runs.some((r) => r.font.includes('"k-cairo-play"')));
     const over = (style: CanvasGradient) => lay(c, style, mx - w / scale, my - h / scale, (w * 2) / scale, (h * 2) / scale);
     const letters = (style: string | CanvasGradient, one = false) => {
-      if (typeof style === 'string' || !beside()) each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
+      if (typeof style === 'string' || !laid) each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
       else {
         c.fillStyle = GREY; each((s, x, y, own) => { if (!own) c.fillText(s, x, y); }); over(style);
-        each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } else emoji(c, s, x, y); });
+        each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } else emoji(c, s, x, y, 'fillText', first); });
       }
       c.fillStyle = style;
       if (st.under) for (const line of new Set(g.draws.map((d) => d.line))) { // two columns can begin at the same height
@@ -186,13 +188,11 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     };
     const p = row[k++];
     begin(p);
-    // four fonts have colours of their own (Nupuram Color, and three with ink), over which none may be laid: only the parts of them that have none take the first one
-    const style = st.fill.t === 'grad' && beside() && /-(color|ink)$/.test(st.font) ? st.fill.c[0] : paint(c, st.fill, 0, 0, L.w, L.h);
+    const style = paint(c, st.fill, 0, 0, L.w, L.h);
     if (!st.hollow) letters(style);
     else if (!strokes.length) {
-      const laid = typeof style !== 'string' && beside();
       c.strokeStyle = laid ? GREY : style; c.lineWidth = L.px * 0.035; each((s, x, y) => c.strokeText(s, x, y));
-      if (laid) { over(style); each((s, x, y) => emoji(c, s, x, y, 'strokeText')); }
+      if (laid) { over(style as CanvasGradient); each((s, x, y) => emoji(c, s, x, y, 'strokeText', first)); }
     }
     // words with a colour of their own are filled in, also between hollow ones
     if (st.hollow) each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });
