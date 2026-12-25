@@ -233,7 +233,7 @@ function Item({ i, y, h, c, main }: { i: AnyItem; y: number; h: number; c: Ctx; 
       if (main) liftClip(m); else moveItem(m, ids);
     };
     window.addEventListener('pointermove', far); window.addEventListener('pointerdown', cancel, true); for (const n of ENDS) window.addEventListener(n, cancel);
-    hold.current = stays(280, () => { cancel(); begin(e); });
+    hold.current = stays(280, () => { cancel(); if (still(i.id)) begin(e); });
   };
   const moveItem = (e: PointerEvent, all: Id[]) => {
     const base = project.peek()!, ids = all.filter((id) => !find(base, id)?.item.lock), mine = new Set(ids), to = targets(base, mine), row = h + GAP;

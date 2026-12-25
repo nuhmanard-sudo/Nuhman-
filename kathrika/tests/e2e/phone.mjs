@@ -1695,6 +1695,12 @@ FLOWS.touch = async () => {
   check(bare && on === 'Pause' && await page.locator('.ed.full').count() === 0 && await page.locator('.ed').count() === 1, 'full screen shows only the picture, a tap plays it, back leaves', `${bare} ${on}`);
   await u.none(); await u.tool('Sound'); await page.goBack(); await u.wait(300); check(await page.locator('.sheet').count() === 0 && await page.locator('.ed').count() === 1, 'the back button closes a panel first');
   await page.goBack(); await page.waitForSelector('.hero'); check(true, 'then the project');
+  // the phone's own back button, while a finger still lies on a clip that would be picked up a moment later
+  const open = async () => { await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); await u.wait(800); }, line = () => u.S((S) => S.thePlayer().time.value);
+  await open(); await u.seek(0); await u.wait(400); const lies = await box('.ed .it.m');
+  await touch('touchStart', [[lies.x + 40, lies.y + lies.height / 2]]); await u.wait(60); await page.goBack(); await page.waitForSelector('.hero'); await u.wait(600); await touch('touchCancel', []); // lifted, it would tap what lies there now
+  await open(); await u.seek(0); await u.wait(400); await drag([w * 0.8, y + 150], [w * 0.3, y + 150]); await u.wait(700); const slid = await line();
+  check(slid > 1, 'a project that is closed with a finger on a clip leaves nothing behind: the next one can be swiped', `${slid.toFixed(2)}s`);
   return u;
 };
 
