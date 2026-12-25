@@ -13,7 +13,7 @@ import { t } from './i18n';
 import { Layers } from './layers';
 import { Preview, swapping } from './preview';
 import { Unkept } from './room';
-import { canRedo, canUndo, chooseNone, closePanel, closeProject, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
+import { atWork, canRedo, canUndo, chooseNone, closePanel, closeProject, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
@@ -108,10 +108,14 @@ export function Editor() {
         <Toolbar />
         {Panel && <Panel key={pan!.id} />}
       </section>
+      <Hold />
       {exporting.value && <ExportScreen />}
     </div>
   );
 }
+
+/** While a panel is at work, a tap beside it is no tap on the clips or the buttons there, which would close it: it asks, like every other way out. */
+const Hold = () => (atWork.value?.value ? <div class="hold" onClick={() => void closePanel()} /> : null);
 
 /** Whether this setting of an item can change over time. */
 const canKey = (i: AnyItem, set: KeySet) => (set === 'place' ? 'tf' in i : set === 'vol' ? 'vol' in i : set === 'mask' ? 'mask' in i && !!i.mask : i.kind === 'fx' || i.kind === 'adjust' || (i.kind === 'media' && !!(i.filter || i.adj || i.lut || i.fx?.length)));

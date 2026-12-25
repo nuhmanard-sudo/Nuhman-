@@ -331,16 +331,18 @@ export const ask = signal<Ask | null>(null);
 export const confirmBox = (title: string, ok: string, danger = false, no?: string) => new Promise<boolean>((r) => { ask.value = { title, ok, danger, no, done: (v) => r(v !== null) }; });
 export const promptBox = (title: string, value: string, ok = t('ok'), text?: string) => new Promise<string | null>((r) => { ask.value = { title, text, ok, input: { value }, done: r }; });
 
-/** Asks before something is stopped that has been at work for a while. The question goes away by itself when that is over meanwhile. False when it is to go on, or has ended. */
-export async function mayStop(runs: ReadonlySignal<unknown>): Promise<boolean> {
-  const yes = confirmBox(t('stop_film'), t('stop'), true, t('go_on')), mine = ask.peek()!;
-  const off = effect(() => { if (!runs.value) { if (ask.peek() === mine) ask.value = null; mine.done(null); } });
+/** Waits for the answer to the question that has just been asked. It goes away by itself when `known` gives the answer meanwhile. */
+export async function unless(yes: Promise<boolean>, known: () => boolean | undefined): Promise<boolean> {
+  const mine = ask.peek()!, off = effect(() => { const a = known(); if (a !== undefined) { if (ask.peek() === mine) ask.value = null; mine.done(a ? '' : null); } });
   try { return await yes; } finally { off(); }
 }
+/** Asks before something is stopped that has been at work for a while. False when it is to go on, or has ended meanwhile. */
+export const mayStop = (runs: ReadonlySignal<unknown>) => unless(confirmBox(t('stop_film'), t('stop'), true, t('go_on')), () => (runs.value ? undefined : false));
 
 /** What is at work in the open panel, and would end with it. */
 export const atWork = signal<ReadonlySignal<unknown> | null>(null);
-export async function closePanel() { const w = atWork.peek(); if (!w?.peek() || (await mayStop(w))) panel.value = null; }
+export const mayLeave = async () => { const w = atWork.peek(); return !w?.peek() || mayStop(w); };
+export async function closePanel() { if (await mayLeave()) panel.value = null; }
 
 /** Something that has to be read, and does not go away by itself. */
 export const tellBox = (title: string, text: string) => { ask.value = { title, text, ok: t('ok'), only: true, done: () => {} }; };
