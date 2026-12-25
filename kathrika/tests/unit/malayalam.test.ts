@@ -136,10 +136,21 @@ describe('detecting pasted FML code', () => {
       ['Cu IY tI«t¸mÄ Cu a\\kv \\ndªp', 'ഈ കഥ കേട്ടപ്പോൾ ഈ മനസ് നിറഞ്ഞു'], ['B hoSv Hcp In.ao. AIse 10mw \\nebnÂ', 'ആ വീട് ഒരു കി.മീ. അകലെ 10ാം നിലയിൽ'],
       // the dash that only says where a word may be divided goes, others stay
       ['km-ln-Xyw 2020-21 - 5000/- (0495-271234)', 'സാഹിത്യം 2020-21 - 5000/- (0495-271234)'],
+      // words of the code that only look like short English ones, also beside English
+      ['aWn¨n{X¯mgv do dneokv', 'മണിച്ചിത്രത്താഴ് റീ റിലീസ്'], ['hoW hnPb³', 'വീണ വിജയൻ'], ['Fsâ ]pXnb doÂ ImWpI', 'എന്റെ പുതിയ റീൽ കാണുക'], ['Miss You A½, Ft¸mgpw HmÀ¡pw', 'Miss You അമ്മ, എപ്പോഴും ഓർക്കും'],
+      // initials: those of a Malayalam name are code, those of an English one are not
+      ['Music: F. BÀ. dÒm³ kwKoXw', 'Music: എ. ആർ. റഹ്മാൻ സംഗീതം'], ['_Ôs¸SpI Contact: Rajesh K. 9847012345', 'ബന്ധപ്പെടുക Contact: Rajesh K. 9847012345'],
+      ['_Ôs¸SpI Contact: Rajesh C. 9847012345', 'ബന്ധപ്പെടുക Contact: Rajesh C. 9847012345'], ['_Ôs¸SpI Contact: Joseph C. George', 'ബന്ധപ്പെടുക Contact: Joseph C. George'], ['kwhn[m\\w Joseph K. hÀ¤okv', 'സംവിധാനം Joseph K. വർഗ്ഗീസ്'],
+      ['Fsâ \\mSv How do you do', 'എന്റെ നാട് How do you do'], ['Fsâ Nm\\Â Happy 10k family', 'എന്റെ ചാനൽ Happy 10k family'],
+      // short forms with dots and a slash, and links that have no other sign than their ending
+      ['tbmKyX: _n.Fkv.kn/Fw.Fkv.kn', 'യോഗ്യത: ബി.എസ്.സി/എം.എസ്.സി'], ['thKX 100 In.ao/aWn¡qÀ', 'വേഗത 100 കി.മീ/മണിക്കൂർ'], ['sI.inÂ] ]mSp¶p', 'കെ.ശിൽപ പാടുന്നു'], ['Fsâ t]Pv linktr.ee/anu_vlogs', 'എന്റെ പേജ് linktr.ee/anu_vlogs'],
+      // [ and ] are letters of the code
+      ['CXn\\mbn [mcmfw cq] sNehmbn', 'ഇതിനായി ധാരാളം രൂപ ചെലവായി'],
     ]) { expect(looksLikeLegacyText(code, list), code).toBe(true); expect(readLegacyText(code, list)).toBe(ml); }
     // but no word of the code itself is taken for one of them
-    const words = [...list.words.keys()].filter((w, i) => w.length > 2 && i % 23 === 0).map((w) => [toLegacyText(w), w]).filter(([s]) => !/[\u0D00-\u0D7F]/.test(s) && fromLegacyText(s) !== s);
-    expect(words.filter(([s]) => readLegacyText(s, list) !== fromLegacyText(s)).length).toBeLessThan(2);
+    const words = [...list.words.keys()].map((w) => toLegacyText(w)).filter((s) => !/[\u0D00-\u0D7F]/.test(s) && fromLegacyText(s) !== s);
+    expect(words.length).toBeGreaterThan(40000); expect(words.filter((s) => readLegacyText(s, list) !== fromLegacyText(s))).toEqual([]);
+    expect(words.filter((s) => readLegacyText(`Happy ${s}`, list) !== `Happy ${fromLegacyText(s)}`)).toEqual(['he', 'the', 'then']); // these are English there
   });
   test('leaves English, Manglish and other languages alone', () => {
     const lines = `Hello world|ente keralam|Café crème à la carte|Größe|100% [new]|മലയാളം|C# (2024)|the|The|then|the end|In the end|and then|Then and now

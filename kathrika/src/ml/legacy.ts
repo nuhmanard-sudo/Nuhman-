@@ -328,14 +328,14 @@ export function looksLikeLegacyText(text: string, list?: Weights | null): boolea
     if (!LETTER.test(word) || /^\W*(?:then?|hey)\W*$/.test(word)) continue; // വേല, വേലി and വല്യ, but far more often English
     words++;
     marks += marksIn(word);
-    if (list) sum += Math.max(-2.5, weight(word, list));
+    if (list) sum += speaks(word, list);
   }
   return list ? sum > 5.5 : marks > Math.max(4, words);
 }
 type Weights = Pick<MalayalamModel, 'words' | 'odd'>;
 const LETTER = /[A-Za-z\u00C0-\u00FE]/;
-/** Links, addresses, names with an @, tags and "10th" are never code, and neither is an [English aside]. Each part begins where a word does: looked for at every letter of a long text without blanks, they would keep the phone busy for minutes. */
-const LINK = /(?:https?:\/\/|www\.)\S+|(?<![^\s@])[^\s@]+@[^\s@.]+\.\S+|(?<!\S)[@#]\w[\w.]*|(?<![\w-]|[\w-]\.)[\w-]+(?:\.[\w-]+)*(?:\.(?:com|org|net|in)\b|\.[a-z]{2,}\/)\S*|\b\d+th\b/gi;
+/** Links, addresses, names with an @, tags and "10th" are never code, and neither is an [English aside]. Each part begins where a word does: looked for at every letter of a long text without blanks, they would keep the phone busy for minutes. Before a slash only what web addresses really end in counts: "B.Sc/M.Sc" has a dot and a slash in the code as well. */
+const LINK = /(?:https?:\/\/|www\.)\S+|(?<![^\s@])[^\s@]+@[^\s@.]+\.\S+|(?<!\S)[@#]\w[\w.]*|(?<![\w-]|[\w-]\.)[\w-]+(?:\.[\w-]+)*(?:\.(?:com|org|net|in)(?![\w\u00A1-\u00FE[\]\\^_`{|}])|\.(?:be|ly|me|gl|gle|co|io|app|page|link|info|gov|edu|tv|ee|watch|it|to|at|us|gg|gy|gd|ai|xyz|shop|store|online|site|live|bio|dev)\/)\S*|\b\d+th\b/gi;
 const ASIDE = /(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])/g;
 const marksIn = (word: string) => (word.match(/[\u00A1-\u00AC\u00AE-\u00BF[\]\\^_`{]/g) ?? []).length + (/^[^a-z\u00C0-\u00FE]*[a-z\u00C0-\u00FE][^A-Z]*[A-Z]/.test(word) ? 1 : 0);
 /** What no word of code is like: a sign that is typed before its letter has none after it ("this", "at"), one that is typed after it has none before it ("new"), or a vowel has a second one ("An"). Of three English words two are. */
@@ -347,13 +347,22 @@ function weight(word: string, list: Weights): number {
   for (const w of ml.match(/[\u0D00-\u0D7F]+/g) ?? []) sum += (w.length > 2 && list.words.has(w) ? 4 : 0) + 3 * (w.length + 1) - list.odd(w);
   return sum;
 }
+/** The same as one voice of many: an English word speaks against it, but one alone does not outweigh what is clear. */
+const speaks = (word: string, list: Weights) => Math.max(-2.5, weight(word, list));
+/** Neither a sign of the code nor a capital behind a small letter: no English word below has them, and a word of the code that looks like one mostly does. */
+const plain = (word: string) => !/[\u00A1-\u00FE[\]\\^_`{|}]|[a-z][A-Z]/.test(word);
 /** English words of which the weight knows too little, because they are so short. The first ones spell nothing in Malayalam, the others do: those are English beside another English word. */
-const LITTLE = /^\W*(?:adv|and|bank|by|can|case|date|day|do|end|even|have|how|join|key|love|low|name|no|now|on|only|sale|same|say|than|them|these|they|time|use)\W*$/i;
-const BESIDE = /^\W*(?:a|am|an|be|he|i|if|in|new|so|the|then|up|[a-z]\.|\d+k)\W*$/i;
+const LITTLE = /^\W*(?:adv|and|bank|by|can|case|date|day|end|even|have|how|join|key|love|low|name|no|now|on|only|sale|same|say|than|them|these|they|time|use)\W*$/i;
+const BESIDE = /^\W*(?:a|am|an|be|do|he|i|if|in|new|so|the|then|up|[a-z]\.|\d+k)\W*$/i;
+/** ഇ, എ, ഏ and ഒ are one letter in the code as well. Before a word of the code such an initial belongs to a Malayalam name, also behind an English word: "Music: A. R. Rahman". */
+const INITIAL = /^\W*[cfgh]\.\W*$/i;
 /** Text that has been found to be code as Malayalam. Links and English words that stand in it stay as they are. */
 export function readLegacyText(text: string, list: Weights): string {
-  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w) => w.search(ASIDE) === 0 || w.search(LINK) >= 0 || LITTLE.test(w) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
+  const parts = text.match(/(?<!\S)\[[\w .,'-]*\](?=$|[\s.,!?:;])|\S+|\s+/g) ?? [], stays = parts.map((w) => (w.search(ASIDE) === 0 && w.split(/\s+/).reduce((n, x) => n + speaks(x, list), 0) < 5.5) || w.search(LINK) >= 0 || (plain(w) && LITTLE.test(w)) || (LETTER.test(w) && !/[\u00A1-\u00FE[\]\\^_`{|}]/.test(w) && weight(w, list) < -5));
   const words = parts.map((w, i) => i).filter((i) => LETTER.test(parts[i]));
-  for (const l of [words, [...words].reverse()]) l.forEach((i, k) => { if (k && stays[l[k - 1]] && BESIDE.test(parts[i])) stays[i] = true; });
+  for (const l of [words, [...words].reverse()]) l.forEach((i, k) => {
+    const named = INITIAL.test(parts[i]) && LETTER.test(parts[i + 2] ?? '') && !stays[i + 2];
+    if (k && stays[l[k - 1]] && !named && plain(parts[i]) && BESIDE.test(parts[i])) stays[i] = true;
+  });
   return parts.map((w, i) => (stays[i] ? w : fromLegacyText(w))).join('');
 }
