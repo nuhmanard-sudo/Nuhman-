@@ -193,7 +193,10 @@ const u = {
     return { there: done.length > 0, says: `${done.join(', ') || 'nothing'} tapped, after ${Math.round((Date.now() - t0) / 1000)} s` };
   },
   async shared() {
-    const open = (await native("name == 'ActivityListView' OR label IN {'AirDrop', 'Save to Files', 'Copy'}")).length > 0, close = await native("type == 'XCUIElementTypeButton' AND (name == 'header.closeButton' OR label == 'Close') AND visible == 1");
+    const open = (await native("name == 'ActivityListView' OR label IN {'AirDrop', 'Save to Files', 'Copy'}")).length > 0;
+    // the page below has a "Close" of its own. Pressed, it would leave the finished film and bring the ad that a later step waits for
+    const own = await run(() => { const r = document.querySelector('.xp header .ib')?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; }).catch(() => null);
+    const close = (await native("type == 'XCUIElementTypeButton' AND (name == 'header.closeButton' OR label == 'Close') AND visible == 1")).filter(({ at }) => !own || !at || own[0] < at[0] || own[0] > at[0] + at[2] || own[1] < at[1] || own[1] > at[1] + at[3]);
     if (close.length) await close[0].tap(); else await mobile('dragFromToForDuration', { duration: 0.5, fromX: 195, fromY: 460, toX: 195, toY: 840 });
     await sleep(1500); return open;
   },
