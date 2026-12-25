@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { canCut, cutHere, cutInfo, cutKey, cutVersion, NOTHING_THERE } from '@/engine/cut/cut';
 import { trace } from '@/engine/gl/field';
 import { assetOf, isLoop } from '@/engine/media/assets';
-import { covers, seenAt, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
+import { covers, seenAt, srcSpan, srcTime, type Cut, type CutStroke, type Id, type MediaItem, type Project } from '@/engine/model';
 import { applyAll, find, patch } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { haptic } from '@/platform';
@@ -117,8 +117,15 @@ const clipNow = (id: Id) => { const i = project.peek() && find(project.peek()!, 
 const later = (f: () => Promise<unknown>) => { line = line.then(f).catch((e) => { if (!(e instanceof Cancelled)) { console.error(e); say('cut_fail', undefined, 6000); } }); return line; };
 /** The moment `s` of a film in the one that the clip has now: turned round meanwhile it is at another time, and another film, or what is only a piece of it, does not have it (-1). */
 const moment = (film: Id, s: number, now: Id) => { const a = assetOf(film)?.rev, b = assetOf(now)?.rev, t = a ? a.to - s : s; return (b?.of ?? now) !== (a?.of ?? film) || (b && t < b.from - 0.04) ? -1 : +(b ? b.to - t : t).toFixed(3); };
+const clipsNow = () => [...project.peek()!.main, ...project.peek()!.layers].filter((i): i is MediaItem => i.kind === 'media');
+/** What was cut off the clip `was` since only the clips in `then` were there: parts with other moments of the same stretch of the film, and with the cut-out that it has now. */
+const partsOf = (was: MediaItem, now: MediaItem, then: ReadonlySet<Id>) => {
+  const end = (i: MediaItem) => i.in + srcSpan(i), like = JSON.stringify(now.cut);
+  return clipsNow().filter((i) => !then.has(i.id) && i.asset === was.asset && now.asset === was.asset && JSON.stringify(i.cut) === like && i.in > was.in - 0.02 && end(i) < end(was) + 0.02 && (i.in > end(now) - 0.02 || end(i) < now.in + 0.02));
+};
 export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: number) {
-  const stop = new AbortController(), spot: Spot = { id, x, y, stop }, film = clipNow(id)?.asset ?? '';
+  const was = clipNow(id); if (!was) return;
+  const stop = new AbortController(), spot: Spot = { id, x, y, stop }, film = was.asset, then = new Set(clipsNow().map((i) => i.id));
   // laid into the cut-out as it is once the thing was found: while it was looked for, other things may have been set
   const taken = (c: Cut | undefined, s: number): Cut => ({ ...c, what: 'tap', at: [...((c?.what === 'tap' && c.at) || []), [+u.toFixed(3), +v.toFixed(3), +s.toFixed(3)]] });
   spots.value = [...spots.peek(), spot];
@@ -131,7 +138,8 @@ export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: num
       if (clipNow(id)?.asset !== i.asset) continue;
       if (share < 8e-4) return say('cut_none_tap', undefined, 3500);
       haptic(10);
-      return edit((p) => patch<MediaItem>(p, id, (m) => ({ ...m, cut: taken(m.cut, at) })));
+      const now = clipNow(id)!;
+      return edit((p) => [now, ...partsOf(was, now, then)].reduce((q, x) => patch<MediaItem>(q, x.id, (m) => ({ ...m, cut: taken(m.cut, at) })), p));
     }
   }).then(() => { spots.value = spots.peek().filter((x) => x !== spot); });
 }

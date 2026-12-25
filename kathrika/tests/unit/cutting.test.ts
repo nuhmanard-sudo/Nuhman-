@@ -123,6 +123,27 @@ describe('what somebody does while something is looked for', () => {
       expect(clip().cut?.at?.[0][2], `at ${s} s`).toBe(at);
     }
   });
+  it('gives a tap that waits also to the parts into which the clip is split meanwhile, but not to the same film when it is put in once more', async () => {
+    const all = () => S.project.peek()!.main.map((i) => i as MediaItem).map((i) => [i.id[0], +i.in.toFixed(2), i.cut?.at ?? i.cut?.what]), at = [[0.5, 0.5, 1.2], [0.7, 0.5, 1.2]];
+    for (const places of [[0.8], [1.2], [0.5, 1.3]]) {
+      open({}, { dur: 0.2, in: 1.6 }); const film = clip().asset;
+      const n = play.asked, go = hold();
+      P.tapOn('c0', 0.5, 0.5, 1.2, 0, 0); P.tapOn('c0', 0.7, 0.5, 1.2, 0, 0); await looking(n);
+      S.edit((p) => O.splitMany(p, 'c0', [...places, 1.8]).p);
+      // the last part gets a cut-out of its own, and there are new clips: the whole film once more, a later piece of it, and another film
+      S.edit((p) => O.patch<MediaItem>(p, p.main[places.length + 1].id, (i) => ({ ...i, id: 'last', cut: { what: 'people' } })));
+      S.edit((p) => O.insertMain(p, [M.newMedia(film, 2, { id: 'fresh' }), M.newMedia(film, 0.4, { id: 'z', in: 5 }), M.newMedia('another', 0.2, { id: 'y', in: 1.6 })], 9));
+      go(); await soon(() => expect(W.spots.value).toEqual([]));
+      expect(all(), `split at ${places}`).toEqual([...[0, ...places].map((t) => ['c', t, at]), ['l', 1.8, 'people'], ['c', 1.6, undefined], ['f', 0, undefined], ['z', 5, undefined], ['y', 1.6, undefined]]);
+    }
+    // split, and then the first part turned round: only that one still has the moment, at another time
+    open({}); play.turned = { back: { of: clip().asset, from: 0, to: 0.8 } };
+    const n = play.asked, go = hold();
+    P.tapOn('c0', 0.5, 0.5, 0.2, 0, 0); await looking(n);
+    S.edit((p) => O.patch<MediaItem>(O.splitMany(p, 'c0', [0.8]).p, 'c0', (i) => ({ ...i, asset: 'back' })));
+    go(); await soon(() => expect(W.spots.value).toEqual([]));
+    expect(all()).toEqual([['c', 0, [[0.5, 0.5, 0.6]]], ['c', 0.8, undefined]]);
+  });
   it('takes only one point away with two taps on it', async () => {
     open({ cut: { what: 'tap', at: [[0.2, 0.5, 1], [0.4, 0.5, 1], [0.6, 0.5, 1]] } });
     const [q] = clip().cut!.at!;
