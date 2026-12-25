@@ -26,6 +26,10 @@ describe('Manglish typing', () => {
     expect(first.share, first.miss.join('\n')).toBeGreaterThan(0.6);
     expect(five.share, five.miss.join('\n')).toBeGreaterThan(0.86);
   });
+  test('sounds are heard that people write without their h, with another one or shorter', () => {
+    const wanted = 'kadha കഥ|adhava അഥവാ|sugam സുഖം|sugham സുഖം|megam മേഘം|akhosham ആഘോഷം|adikam അധികം|budi ബുദ്ധി|avasta അവസ്ഥ|albhutham അത്ഭുതം|njagal ഞങ്ങൾ|ashamsagal ആശംസകൾ'.split('|').map((s) => s.split(' '));
+    expect(wanted.map(([typed]) => [typed, suggest(typed, model, 1)[0]])).toEqual(wanted);
+  });
   test('English words and names are written as they sound', () => {
     const wrong = [...LOANS].filter(([en, ml]) => suggest(en[0].toUpperCase() + en.slice(1), model, 1)[0] !== ml);
     expect([wrong, [...LOANS].filter(([en, ml]) => !/^[a-z]+$/.test(en) || !/^[\u0D00-\u0D7F]+$/.test(ml))]).toEqual([[], []]);
