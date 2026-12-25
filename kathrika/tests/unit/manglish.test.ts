@@ -58,6 +58,9 @@ describe('Manglish typing', () => {
     const wrong = [...LOANS].filter(([en, ml]) => suggest(en[0].toUpperCase() + en.slice(1), model, 1)[0] !== ml);
     expect([wrong, [...LOANS].filter(([en, ml]) => !/^[a-z]+$/.test(en) || !/^[\u0D00-\u0D7F]+$/.test(ml))]).toEqual([[], []]);
   });
+  test('any word can be typed, also one that has a meaning for the program', () => {
+    for (const w of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'proto']) expect(suggest(w, model, 5)[0], w).toMatch(/^[\u0D00-\u0D7F]+$/);
+  });
   test('short forms, names and addresses stay as they are typed, and a title in capitals is read all the same', () => {
     const read = (w: string) => suggest(w, model, 1)[0];
     const write = (t: string) => t.replace(/[A-Za-z]+(?:['’][A-Za-z]+)*/g, (w, at: number) => (staysEnglish(w, t.slice(0, at), t.slice(at + w.length, at + w.length + 3), read) ? w : read(w)));

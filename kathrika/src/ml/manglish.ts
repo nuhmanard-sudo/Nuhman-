@@ -323,7 +323,7 @@ interface State extends Look {
 const LM_WEIGHT = 0.62;
 const BEAM = 40;
 /** A word that is one vowel: what it is typed for by people who write Malayalam in English letters, the most frequent first. */
-const ALONE: Record<string, string> = { a: 'ആ എ അ', e: 'ഈ എ ഇ ഏ', i: 'ഐ ഈ ഇ', o: 'ഓ ഒ', u: 'യു ഉ ഊ' };
+const ALONE = new Map([['a', 'ആ എ അ'], ['e', 'ഈ എ ഇ ഏ'], ['i', 'ഐ ഈ ഇ'], ['o', 'ഓ ഒ'], ['u', 'യു ഉ ഊ']]);
 /** An English word of the table with a Malayalam ending: what it costs, and how much the letter guesser has to say about it. */
 const LOAN_ODD = 0.3, LOAN_COST = 6;
 const look = (model: MalayalamModel, l: Look, code: number): Look => ({ past: after(l.past, code), odd: l.odd + LM_WEIGHT * model.cost(l.past, code) });
@@ -345,7 +345,8 @@ const WAKES: Record<string, string> = { 'ൻ': 'ന', 'ൺ': 'ണ', 'ർ': 'റ'
 export function suggest(word: string, model: MalayalamModel, limit = 5): string[] {
   const src = tidy(word).replace(/[^A-Za-z]/g, '');
   if (!src || src.length > 28) return [];
-  if (ALONE[src.toLowerCase()]) return ALONE[src.toLowerCase()].split(' ').slice(0, limit);
+  const alone = ALONE.get(src.toLowerCase());
+  if (alone) return alone.split(' ').slice(0, limit);
   const n = src.length;
   const beams: Map<string, State>[] = Array.from({ length: n + 1 }, () => new Map());
 
