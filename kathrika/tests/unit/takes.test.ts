@@ -2,6 +2,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { storage, type Rows } from './storage';
 
+// pictures cannot be opened here. `play.whole`: they can, and what is written into the new file then
+const play = vi.hoisted(() => ({ whole: null as Uint8Array<ArrayBuffer> | null }));
+vi.mock('mediabunny', async (real) => {
+  const m = await real<typeof import('mediabunny')>();
+  return {
+    ...m, Input: function (o: ConstructorParameters<typeof m.Input>[0]) { return play.whole ? { getPrimaryVideoTrack: async () => ({ codec: 'avc' }), dispose() {} } : new m.Input(o); },
+    Conversion: { init: async (o: { output: { target: { _writable: WritableStream } } }) => ({ isValid: true, utilizedTracks: [{ type: 'video' }], execute: async () => { const w = o.output.target._writable.getWriter(); await w.write({ data: play.whole, position: 0 }); await w.close(); } }) },
+  };
+});
+
 /** The page's own folder, and the worker that writes into it. `held`: what another window of the browser has in its hands. */
 function folder(files: Map<string, Uint8Array<ArrayBuffer>>, held: string[] = []) {
   const dir = {
@@ -96,6 +106,17 @@ it('is left to the window in which it is being made', async () => {
   const kept: Rows = new Map(), files = new Map(), a = await app(kept, files); await filming(a);
   const b = await app(kept, files, 5e9, notes(kept) as string[]), found = b.lostTakes(); await rest();
   expect([await found, notes(kept).length, files.size]).toEqual([[], 1, 1]);
+});
+it('stays in the hands of the one who is filming, also in a browser that knows no locks', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files), roll = await filming(a), found = a.lostTakes(); await rest();
+  expect([await found, notes(kept).length, files.size]).toEqual([[], 1, 1]);
+  const all = roll.end('video/mp4'); await rest(); expect((await all).size).toBe(2 * words.length);
+});
+it('is found again when the app was closed after it had been made whole, and before it was copied', async () => {
+  const kept: Rows = new Map(), files = new Map(), a = await app(kept, files), roll = await filming(a), end = roll.end('video/mp4'); await rest(); const b = await end;
+  play.whole = new TextEncoder().encode(words + '!'); const job = a.mend(b); await rest(500); play.whole = null;
+  expect([(await job).size, notes(kept).length, files.size]).toEqual([words.length + 1, 1, 1]); // the first file has gone, and its note too
+  const c = await app(kept, files), found = c.lostTakes(); await rest(); expect((await found).map((x) => [x.size, x.type])).toEqual([[words.length + 1, 'video/mp4']]);
 });
 it('is given up when the app was closed over it twice more, and leaves nothing behind when it is thrown away', async () => {
   const kept: Rows = new Map(), files = new Map(), a = await app(kept, files); await filming(a);

@@ -586,6 +586,9 @@ FLOWS.sound = async () => {
   await pad.fill('first lyne\nsecond lyne'); await u.press('Spread evenly'); await page.waitForSelector('.cues'); await pen.click(); await pad.focus(); await page.keyboard.press('Control+End'); await page.keyboard.type('x'); await page.keyboard.press('Backspace'); await back.click();
   await page.locator('.cues textarea').nth(1).fill('second line'); await pen.click(); const right = [await pad.inputValue()]; await page.keyboard.press('Control+End'); await pad.fill(`${right[0]}\nthird line`); await back.click(); await page.locator('.cues textarea').first().fill('first line'); await u.done(); await u.tool('Captions'); right.push(await pad.inputValue());
   check(right[0] === 'first lyne\nsecond line' && right[1] === 'first line\nsecond line\nthird line', 'and the field has the words as they were mended in the list, with what was written since', JSON.stringify(right));
+  // more lines than anybody could read in that film go on after it. A few that take their place are over the film again, and not over what the many had taken
+  const spread = async (n) => { await pad.fill(Array.from({ length: n }, (_, k) => `line ${k + 1}`).join('\n')); await u.press('Spread evenly'); await page.waitForSelector('.cues'); const l = (await lines()).at(-1); return l.start + l.dur; }, many = await spread(40); await pen.click(); const few = await spread(3); await pen.click();
+  check(near(many, 48, 0.1) && near(few, p.main[0].dur, 0.1), 'lines are spread over the film as it is without them', `${many.toFixed(2)}, ${few.toFixed(2)} of ${p.main[0].dur.toFixed(2)}`);
   await back.click(); await u.press('Clear'); await pad.fill('ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി'); await u.press('Spread evenly'); await page.waitForSelector('.cues');
   const srt = await u.saved(() => u.press('Save SRT'), 'out.srt'), txt = readFileSync(srt.file, 'utf8');
   check((txt.match(/-->/g) ?? []).length === 3 && txt.includes('രണ്ടാം വരി'), 'are saved as SRT', srt.name);
@@ -913,12 +916,21 @@ FLOWS.behind = async () => {
   // it is not saved, so it is not thrown away without a word
   await page.goBack(); q = await asked(); check(q === 'This is not saved yet. Leave without it? Cancel Leave', 'a finished film that is not saved is not thrown away without a word', q); await u.press('Cancel', page.locator('.veil')); check(await page.locator('.xp-a').count() === 1, 'and stays when the person thinks better of it');
   await page.locator('.xp-m .tx').click(); q = await asked(); await u.press('Cancel', page.locator('.veil')); check(q === 'This is not saved yet. Leave without it? Cancel Leave' && await page.locator('.xp-a').count() === 1, 'nor for other settings', q);
-  await page.evaluate(() => { window.Capacitor.Plugins.Kathrika.saveToGallery = async () => ({ uri: 'content://gallery/9' }); }); await page.locator('.xp-a .btn.pri').click(); await page.waitForSelector('.xp-a .btn.pri:has-text("Saved")'); await page.goBack(); check(await u.count('.xp', 0) && await page.locator('.veil').count() === 0 && await page.locator('.ed').count() === 1, 'saved, the page closes at once');
+  await u.press('Share'); await u.wait(400); await page.goBack(); q = await asked(); await u.press('Cancel', page.locator('.veil')); check(/^This is not saved yet/.test(q), 'the sheet with the other apps says nothing about what was done in it, so the film does not count as sent', q);
+  // on its way to the gallery while the next film is made already
+  const hold = () => page.evaluate(() => { const kept = new Promise((ok) => { window.keep = ok; }); window.Capacitor.Plugins.Kathrika.saveToGallery = async () => { await kept; return { uri: 'content://gallery/9' }; }; });
+  await hold(); await page.locator('.xp-a .btn.pri').click(); await page.locator('.xp-m .tx').click(); await u.press('Leave', page.locator('.veil')); await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 60000 });
+  await page.evaluate(() => window.keep()); await page.waitForSelector('.xp-a .btn.pri:enabled'); await u.wait(300); const next = (await foot()).at(-1); await page.goBack(); q = await asked(); await u.press('Cancel', page.locator('.veil'));
+  check(next !== 'Saved' && /^This is not saved yet/.test(q), 'a film counts as saved when it was saved itself, not when the one before it was', `${next} | ${q}`);
+  await page.locator('.xp-a .btn.pri').click(); await page.waitForSelector('.xp-a .btn.pri:has-text("Saved")'); await page.goBack(); check(await u.count('.xp', 0) && await page.locator('.veil').count() === 0 && await page.locator('.ed').count() === 1, 'saved, the page closes at once');
   // stopped when every picture is written already and only the end of the file is missing
   await page.evaluate(() => { const { flush } = VideoEncoder.prototype; VideoEncoder.prototype.flush = async function () { await flush.call(this); if (+/\d+/.exec(document.querySelector('.xp-r')?.textContent ?? '')?.[0] > 90) { window.ending = true; await new Promise((r) => setTimeout(r, 1500)); } }; });
   await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await page.locator('.xp-f .btn.pri').click(); await page.waitForFunction(() => window.ending, null, { timeout: 60000 }); await way();
   await page.goBack(); await u.press('Stop', page.locator('.veil')); await u.wait(2600); said = await told();
   check(await page.locator('.xp').count() === 0 && said.at(-1).on === false && !said.at(-1).title && !(await way()).length, 'stopped at the very end, nobody hears of a film that is not there', JSON.stringify(said.at(-1)));
+  // somebody wants to leave while it is still on its way to the gallery
+  await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t'); await page.locator('.xp-f .btn.pri').click(); await page.waitForSelector('.xp-a', { timeout: 60000 }); await hold(); await page.locator('.xp-a .btn.pri').click(); await page.goBack(); q = await asked(); await page.evaluate(() => window.keep());
+  check(/^This is not saved yet/.test(q) && await u.count('.xp', 0) && await page.locator('.veil').count() === 0, 'the question about leaving goes away when the film has got there meanwhile, and the page closes', q);
   return { ...u, errors: u.errors.filter((e) => !/Out of memory|Error: no\b/.test(e)) };
 };
 
@@ -1191,6 +1203,7 @@ FLOWS.speech = async () => {
   const at = async (what) => { const b = await page.locator(what).first().boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await u.wait(200); }, went = [], first0 = (await u.project()).main[0].id;
   for (const [what, act] of Object.entries({ picture: () => at('.pv'), 'view options': () => at('.tp [aria-label="View and timing"]'), Export: () => at('.top .btn.pri'), arrow: () => at('.top [aria-label="Back"]'), 'back in the sheet': () => at('.sheet .sa:has-text("Back")') })) { await act(); const q = await wants(); if (q !== first) went.push(`${what}: ${q}`); else await u.press('Go on'); if (!await busy()) went.push(`${what} ends it`); }
   await u.S((S, id) => { S.sel.value = id; }, first0); await page.keyboard.press('Delete'); await page.keyboard.press('Control+z'); if (!await busy() || (await u.project()).main[0]?.id !== first0) went.push('a key deletes the clip'); await u.S((S) => { S.sel.value = null; });
+  let leaves = ''; page.once('dialog', (d) => { leaves = d.type(); void d.dismiss(); }); await page.evaluate(() => { setTimeout(() => location.reload()); }); await u.wait(600); if (leaves !== 'beforeunload' || !await busy()) went.push(`the page is loaded anew without a word${leaves}`);
   await page.evaluate(async () => { window.read = 0; void (await import('/src/ui/receive.ts')).receive(async () => { window.read++; return []; }); });
   await at('.tp .play'); if (!await u.S((S) => S.thePlayer().playing.value) || await page.locator('.veil').count() || !await busy()) went.push('it cannot be played'); await at('.tp .play'); await u.wait(700);
   check(!went.length && await page.evaluate(() => window.read) === 0, 'every other way out asks as well, the film can be played meanwhile, and what another app shares waits', went.join(' | '));

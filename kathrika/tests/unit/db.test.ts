@@ -210,6 +210,15 @@ describe('an older version and a newer one', () => {
     await vi.advanceTimersByTimeAsync(200); await Promise.all([again, newer]);
     expect([waiting.value, p.of('projects')]).toEqual(['', { a: { id: 'a', n: 2 } }]);
   });
+  it('and when there is room again before the older one has heard that nothing can be thrown away', async () => {
+    const { phone: p, db, roomRules, waiting } = await start(), v = (n: number) => ({ id: 'a', n });
+    let left = 1e6;
+    roomRules({ left: async () => left, giveUp: () => new Promise((r) => { setTimeout(() => r(false), 30); }) });
+    const old = db.put('projects', 'a', v(1));
+    await vi.advanceTimersByTimeAsync(1); left = 50e6; await db.put('projects', 'a', v(2));
+    await vi.advanceTimersByTimeAsync(50); await old;
+    expect([await db.get('projects', 'a'), waiting.value, p.of('projects')]).toEqual([v(2), '', { a: v(2) }]);
+  });
   it('does not bring back what was deleted while it was still being stored', async () => {
     const { phone: p, db, roomRules } = await start();
     roomRules({ left: () => new Promise((r) => { setTimeout(() => r(5e9), 20); }) }); // a phone that needs a moment for its answer
@@ -247,7 +256,7 @@ it('whatever happens in between, what came last is stored in the end', async () 
     const r = chance(play), { phone: p, db, roomRules, waiting } = await start(), last = new Map<string, unknown>(), jobs: Promise<unknown>[] = [], some = (n: number) => Math.floor(r() * n);
     let left = 50e6, aside = false, wait = 0;
     const later = async <T>(v: T) => { const ms = wait; if (ms) await new Promise((ok) => { setTimeout(ok, ms); }); return v; };
-    roomRules({ left: () => later(left), giveUp: async () => { if (r() < 0.6) return false; left += 10e6; return later(true); }, reserve: async () => { if (!aside) return false; aside = false; left += 10e6; return later(true); } });
+    roomRules({ left: () => later(left), giveUp: async () => { if (r() < 0.6) return later(false); left += 10e6; return later(true); }, reserve: async () => { if (!aside) return later(false); aside = false; left += 10e6; return later(true); } });
     for (let step = 1; step <= 30; step++) {
       const k = 'ab'[some(2)], what = some(9);
       if (what < 4) { const v = { id: k, n: step }; last.set(k, v); jobs.push(db.put('projects', k, v)); } else if (what === 4) { last.delete(k); jobs.push(db.del('projects', k).catch(() => {})); }
@@ -281,6 +290,12 @@ describe('something that is damaged', () => {
     const got = db.most('projects').then(() => 'read', () => 'fails');
     await vi.advanceTimersByTimeAsync(5000);
     expect(await got).toBe('fails');
+  });
+  it('nor when the list of what is there can still be had, and is empty', async () => {
+    const { phone: p, db } = await start();
+    await db.put('projects', 'a', { id: 'a' }); p.damaged.add('projects/a');
+    const all = vi.spyOn(db, 'keys').mockResolvedValue([]);
+    await expect(db.most('projects')).rejects.toThrow('large IndexedDB value'); all.mockRestore();
   });
 });
 
