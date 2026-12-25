@@ -319,6 +319,8 @@ interface State extends Look {
 
 const LM_WEIGHT = 0.62;
 const BEAM = 40;
+/** A word that is one vowel: what it is typed for by people who write Malayalam in English letters, the most frequent first. */
+const ALONE: Record<string, string> = { a: 'ആ എ അ', e: 'ഈ എ ഇ ഏ', i: 'ഐ ഈ ഇ', o: 'ഓ ഒ', u: 'യു ഉ ഊ' };
 /** An English word of the table with a Malayalam ending: what it costs, and how much the letter guesser has to say about it. */
 const LOAN_ODD = 0.3, LOAN_COST = 6;
 const look = (model: MalayalamModel, l: Look, code: number): Look => ({ past: after(l.past, code), odd: l.odd + LM_WEIGHT * model.cost(l.past, code) });
@@ -340,6 +342,7 @@ const WAKES: Record<string, string> = { 'ൻ': 'ന', 'ൺ': 'ണ', 'ർ': 'റ'
 export function suggest(word: string, model: MalayalamModel, limit = 5): string[] {
   const src = tidy(word).replace(/[^A-Za-z]/g, '');
   if (!src || src.length > 28) return [];
+  if (ALONE[src.toLowerCase()]) return ALONE[src.toLowerCase()].split(' ').slice(0, limit);
   const n = src.length;
   const beams: Map<string, State>[] = Array.from({ length: n + 1 }, () => new Map());
 
@@ -450,14 +453,17 @@ const IN_NAME = /(?:(?:@|www\.|https?:)\S*|[_\p{Script=Latin}])$/iu;
 /** Short forms that have a vowel. */
 const SHORT = /^(?:mob|tel|nos|etc|govt|dept|approx)$/;
 /** Short forms in capitals that spell a word as well (IT: ഇത്). In a title in capitals only this list tells them from one. */
-const FORMS = /^(?:A[DIRV]|AMC|ANC|ASI|CA|CID|DA|ED|ENT|ESI|EV|FIR|ICC|IIT|INC|IS[IO]|IT[CI]?|IV|MES|NIT|O[PT]|TA|UP|VAT)$/;
+const FORMS = /^(?:A[DIRV]|AAP|AIR|AMC|ANC|ASI|CA[AT]?|CI[AD]|COD|DA|DIY|ED|ENT|ESI|EV|FIR|GAIL|GATE|GRE|ICC|ICT|IIT|INC|IPO|IS[IOT]|IT[CI]?|IV|KAS|MES|NIT|NOC|ODI|O[PT]|PAC|PUC|SIP|TA|TET|UHD|UP|UPA|VAT|VIT|WHO)$/;
+/** Words of two letters that are read in a title in capitals. Any other two are somebody's initials there (EP JAYARAJAN), and so are A and M without "I" (AM ARIFF). */
+const LITTLE = /^(?:D[AI]|GO|H[AO]|IF|N[IO]|OR|PO|SO|VA|Y[AO])$/, I_AM = /(?:^|[^A-Za-z])[Iഐ]\s+$/;
 /**
  * Whether a word in capitals is `read` letter by letter. One of two or three letters mostly is (LED, 10 AM). But where the next word is in capitals too, it is part of a whole title in them,
  * and an ordinary word (ORU NALLA DIVASAM) like the longer ones; and some are said as a word wherever they stand (NEW).
  */
-function inLetters(w: string, after: string, read: (w: string) => string | undefined): boolean {
+function inLetters(w: string, before: string, after: string, read: (w: string) => string | undefined): boolean {
   const letters = spelt(w);
-  return FORMS.test(w) || read(w) === letters || (w.length < 4 && !/^\s[A-Z]{2}/.test(after) && (LOANS.get(w.toLowerCase()) ?? letters) === letters);
+  const loan = LOANS.get(w.toLowerCase());
+  return FORMS.test(w) || read(w) === letters || (w.length < 3 && (w === 'AM' ? !I_AM.test(before) : !loan && !LITTLE.test(w))) || (w.length < 4 && !/^\s[A-Z]{2}/.test(after) && (loan ?? letters) === letters);
 }
 
 /**
@@ -467,9 +473,9 @@ function inLetters(w: string, after: string, read: (w: string) => string | undef
 export function staysEnglish(w: string, before: string, after: string, read: (w: string) => string | undefined): boolean {
   const low = w.toLowerCase(), n = w.length;
   return !/^[a-z]+$/.test(low) || GOES_ON.test(after) || IN_NAME.test(before) || SHORT.test(low)
-    || (NO_VOWEL.test(low) && !LOANS.has(low)) || (n > 1 && w === w.toUpperCase() && inLetters(w, after, read))
-    // initials with blanks between them (A R Rahman, Q & A): a vowel is a word of its own only in front of one (E lokam)
-    || (n < 2 && w < 'a' && (!/^\s+[A-Za-z]{2}/.test(after) || /(?:^|[^A-Za-z])[A-Z]\s$/.test(before)))
+    || (NO_VOWEL.test(low) && !LOANS.has(low)) || (n > 1 && w === w.toUpperCase() && inLetters(w, before, after, read))
+    // initials with blanks between them (A R Rahman, Q & A): a vowel is a word of its own only in front of one in small letters (E lokam, but E Sreedharan), and "I" of any
+    || (n < 2 && w < 'a' && (!(w === 'I' ? /^\s+[A-Za-z]{2}/ : /^\s+[a-z]{2}/).test(after) || /(?:^|[^A-Za-z])[A-Z]\s$/.test(before)))
     // marks, initials and numbers (A+, A. R. Rahman, M.A, A/C, No. 1, 10A), blood groups (O+ve), the hour (10 am), what somebody has studied (B.Tech)
     || ((n < 2 || w === 'No') && /^[+.:/&-]/.test(after)) || (n < 2 && /(?:\d|[a-z][./&])$/i.test(before)) || (low === 've' && /(?:^|[^a-z])(?:ab?|b|o)[+-]$/i.test(before))
     || (low === 'am' && /\d\s?$/.test(before)) || (/^(?:tech|com|ed|phil|pharm)$/.test(low) && /(?:^|[^a-z])[bdm]\.$/i.test(before));

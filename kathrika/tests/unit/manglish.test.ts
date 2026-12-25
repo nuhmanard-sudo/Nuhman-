@@ -60,8 +60,13 @@ describe('Manglish typing', () => {
       '#kerala_vibes @kerala.vibes me@onam.in www.onam.in https://onam.in/a?b=c', 'onam2025 @onam kerala_', "don't it’s", 'café']) expect(write(s)).toBe(s);
     expect(write('ente 2 kg ari, Rs 100')).toBe('എന്റെ 2 kg അരി, Rs 100');
     expect(write('Dr. Anil, A. R. Rahman')).toBe('Dr. അനിൽ, A. R. റഹ്മാൻ');
-    expect(write('A R Rahman, U A Khader, vitamin A, I puzha, nee E lokam')).toBe('A R റഹ്മാൻ, U A ഖാദർ, വിറ്റാമിൻ A, ഇ പുഴ, നീ എ ലോകം');
-    expect(write('e, E, u, U')).toBe('എ, E, ഉ, U');
+    expect(write('A R Rahman, U A Khader, vitamin A, nee E lokam, A kutty')).toBe('A R റഹ്മാൻ, U A ഖാദർ, വിറ്റാമിൻ A, നീ ഈ ലോകം, ആ കുട്ടി');
+    expect(write('E Sreedharan, A Vijayaraghavan')).toBe('E ശ്രീധരൻ, A വിജയരാഘവൻ');
+    expect(write('I love you, I Love You, I LOVE YOU')).toBe('ഐ ലവ് യു, ഐ ലവ് യു, ഐ ലവ് യു');
+    expect(write('a, e, i, o, u, E, U')).toBe('ആ, ഈ, ഐ, ഓ, യു, E, U');
+    expect(write('EP JAYARAJAN, EK NAYANAR, AN SHAMSEER, AM ARIFF')).toBe('EP ജയരാജൻ, EK നായനാർ, AN ഷംസീർ, AM ആരിഫ്');
+    expect(write('MADE IN KERALA, REST IN PEACE, PO MONE, VA MONE, NO ENTRY, I AM HAPPY, ഐ AM HAPPY')).toBe('മെയ്ഡ് ഇൻ കേരള, റെസ്റ്റ് ഇൻ പീസ്, പോ മോനെ, വാ മോനെ, നോ എൻട്രി, ഐ ആം ഹാപ്പി, ഐ ആം ഹാപ്പി');
+    expect(write('GATE exam, AIR INDIA, COD undu, SIP thudangam, WHO munnariyippu, KADAVANTHRA PO')).toBe('GATE എക്സാം, AIR ഇന്ത്യ, COD ഉണ്ട്, SIP തുടങ്ങാം, WHO മുന്നറിയിപ്പ്, കടവന്ത്ര PO');
     expect(write('sslc, mla Mla MLA, tv TV')).toBe('എസ്എസ്എൽസി, എംഎൽഎ എംഎൽഎ MLA, ടിവി TV');
     expect(write('ONAM ASHAMSAKAL, GRAND OPENING')).toBe('ഓണം ആശംസകൾ, ഗ്രാൻഡ് ഓപ്പണിംഗ്');
     expect(write('ORU NALLA DIVASAM, EE MAZHA, HAPPY NEW YEAR, BUY ONE GET ONE FREE')).toBe('ഒരു നല്ല ദിവസം, ഈ മഴ, ഹാപ്പി ന്യൂ ഇയർ, ബൈ വൺ ഗെറ്റ് വൺ ഫ്രീ');
