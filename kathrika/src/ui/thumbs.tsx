@@ -35,7 +35,8 @@ const LOOK = { live: true, lut: lutOf };
 
 /**
  * Goes up when the graphics chip was taken away and is back. What was painted on small canvases went with it, and what they were painted from. Chrome tells each of them, Safari only
- * those that a drawer has, such as the preview. Whoever paints one and leaves it as it is reads this, and paints it once more.
+ * those that a drawer has, such as the preview. Whoever paints one reads this, and paints it once more. It is the canvas's `key` as well: in Chromes from 2025 one that was on the page then takes
+ * nothing any more for good, though it says that all is well, while a new one works at once.
  */
 export const repaint = signal(0);
 let soon: ReturnType<typeof setTimeout>;
@@ -183,9 +184,9 @@ export function Thumb({ p, w, h, at = 0, loop, from = 0 }: { p: Project; w: numb
     eye?.observe(cv);
     wake();
     return () => { jobs.delete(j); eye?.unobserve(cv); };
-  }, [p, at, loop, from, w, h]);
+  }, [p, at, loop, from, w, h, repaint.value]);
   const k = Math.min(2, window.devicePixelRatio || 1);
-  return <canvas ref={ref} width={Math.round(w * k)} height={Math.round(h * k)} style={{ width: w, height: h }} />;
+  return <canvas key={repaint.value} ref={ref} width={Math.round(w * k)} height={Math.round(h * k)} style={{ width: w, height: h }} />;
 }
 
 /** Stickers draw straight into their own little canvas. */
@@ -209,7 +210,7 @@ export function StickerThumb({ id, s, text, color }: { id: string; s: number; te
     return () => { on = false; cancelAnimationFrame(id2); io.disconnect(); off(); };
   }, [id, s, text, color, repaint.value]);
   const k = Math.min(2, window.devicePixelRatio || 1);
-  return <canvas ref={ref} width={s * k} height={s * k} style={{ width: s, height: s }} />;
+  return <canvas key={repaint.value} ref={ref} width={s * k} height={s * k} style={{ width: s, height: s }} />;
 }
 
 /* ------------------------------------------------------------------ pictures of the person's own clips */
@@ -225,8 +226,10 @@ export function snapOf(p: Project, m: MediaItem | null, plain = true): string {
     let g: Compositor;
     try { g = maker(); } catch { return m.asset; }
     g.resize(220, 220);
-    g.render({ ...p, w: 220, h: 220, bg: { t: 'color', c: '#000000' }, main: [bare], layers: [] }, t, pl.frames.provider, { lut: lutOf });
-    if (g.g.gone) return m.asset;
+    let none = false;
+    const frames: FrameProvider = (x, s, q) => { const f = pl.frames.provider(x, s, q); if (x.id === m.id) none ||= !f?.src && !f?.scene && !f?.sub; return f; };
+    g.render({ ...p, w: 220, h: 220, bg: { t: 'color', c: '#000000' }, main: [bare], layers: [] }, t, frames, { lut: lutOf });
+    if (g.g.gone || none) return m.asset; // a photo that is still being decoded, or a video of which nothing has come yet, would be black, and this picture stays
     const c = document.createElement('canvas');
     c.width = c.height = 220;
     c.getContext('2d')!.drawImage(g.canvas, 0, 0);

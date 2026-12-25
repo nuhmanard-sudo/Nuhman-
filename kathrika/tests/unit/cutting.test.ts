@@ -29,7 +29,7 @@ vi.mock('@/engine/cut/find', () => ({
 }));
 vi.mock('@/ui/state', async () => {
   const { signal, computed } = await import('@preact/signals'), project = signal<Project | null>(null), sel = signal<string | null>(null), levels = signal<{ host: Project }[]>([]);
-  return { project, sel, selected: computed(() => project.value?.main.find((i) => i.id === sel.value) ?? null), levels, whole: () => levels.peek()[0]?.host ?? project.peek(), panel: signal(null), now: () => 0, keepSoon() {}, lit() {}, say: (s: string) => void play.said.push(s), edit: (f: (p: Project) => Project) => { project.value = f(project.peek()!); }, thePlayer: () => null };
+  return { project, sel, selected: computed(() => project.value?.main.find((i) => i.id === sel.value) ?? null), levels, whole: () => levels.peek()[0]?.host ?? project.peek(), panel: signal(null), now: () => 0, keepSoon() {}, lit() {}, setCoverMaker() {}, say: (s: string) => void play.said.push(s), edit: (f: (p: Project) => Project) => { project.value = f(project.peek()!); }, thePlayer: () => null };
 });
 
 let S: typeof import('@/ui/state'), W: typeof import('@/ui/cutting'), P: typeof import('@/ui/panels/cutout'), C: typeof import('@/engine/cut/cut'), O: typeof import('@/engine/ops'), M: typeof import('@/engine/model');

@@ -51,7 +51,7 @@ function Sample({ id, c, c2 }: { id: string; c: string; c2?: string }) {
     const p = twoPoint(id) ? (id === 'line' ? [-13, 6, 13, -6] : [-12, -7, 12, 7]) : Array.from({ length: 25 }, (_, n) => { const u = n / 24; return [(u - 0.5) * 27, Math.sin(u * 6.6) * (id === 'arrow' ? 3 : 6)]; }).flat();
     drawStroke(x, { p, w: id === 'high' ? 3.4 : 2.6, c, c2, pen: id });
   }, [id, c, c2, repaint.value]);
-  return <canvas ref={ref} width={112} height={72} />;
+  return <canvas key={repaint.value} ref={ref} width={112} height={72} />;
 }
 
 export function DrawPanel() {
@@ -92,7 +92,7 @@ export function DrawPad({ k, p }: { k: number; p: Project }) {
   };
   const end = (keep: boolean) => { const s = line.current; line.current = null; if (s && keep) add({ ...s, p: s.p.map((v) => +v.toFixed(2)) }); show(); };
   return (
-    <canvas class="paint pad" ref={cv}
+    <canvas class="paint pad" key={repaint.value} ref={cv}
       onPointerDown={(e) => { if (e.isPrimary === false) return; e.stopPropagation(); thePlayer()?.pause(); cv.current!.setPointerCapture(e.pointerId); const o = pen.peek(), [x, y] = at(e), w = o.w / f.scale; line.current = o.rub ? { p: [x, y], w: w * 1.6, rub: true } : { p: [x, y], w, c: o.c, pen: o.id, ...(o.c2 ? { c2: o.c2 } : {}) }; show(); }}
       onPointerMove={(e) => {
         const s = line.current;

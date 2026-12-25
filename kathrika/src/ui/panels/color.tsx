@@ -10,6 +10,7 @@ import { addColorLayer, importAll } from '../actions';
 import { Icon } from '../icons';
 import { t, type Str } from '../i18n';
 import { edit, project, say, seal, selected, thePlayer } from '../state';
+import { repaint } from '../thumbs';
 import { Chips, chooseFiles, Seg, Sheet, Slider, Strip } from '../widgets';
 
 const BASIC: [keyof Adjust & Str, number][] = [['exp', -100], ['con', -100], ['bri', -100], ['sat', -100], ['vib', -100], ['temp', -100], ['tint', -100], ['hi', -100], ['sh', -100], ['wh', -100], ['bl', -100], ['hue', -100], ['fade', 0], ['sharp', 0], ['nr', 0], ['clar', -100], ['dehaze', -100], ['vig', -100], ['grain', 0], ['glow', 0]];
@@ -173,6 +174,6 @@ function Scopes() {
     pl.onFrame = later;
     later();
     return () => { pl.onFrame = undefined; clearTimeout(wait); };
-  }, []);
-  return <canvas class="scope" ref={ref} width={600} height={150} />;
+  }, [repaint.value]);
+  return <canvas class="scope" key={repaint.value} ref={ref} width={600} height={150} />;
 }

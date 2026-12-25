@@ -11,6 +11,7 @@ import { Icon } from '../icons';
 import { nameOf, t } from '../i18n';
 import { wordsIn } from '../malayalam';
 import { edit, now, project, say, seal, selected, thePlayer } from '../state';
+import { repaint } from '../thumbs';
 import { Cell, NoneCell, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
 const KEYED = { x: 'mx', y: 'my', w: 'mw', h: 'mh', rot: 'mr', feather: 'mf' } as const;
@@ -200,7 +201,7 @@ function Paint({ i, m, w, h, turn }: { i: Masked; m: Mask; w: number; h: number;
     x.restore();
   };
   return (
-    <canvas class="paint" ref={cv}
+    <canvas class="paint" key={repaint.value} ref={cv}
       onPointerDown={(e) => { if (e.isPrimary === false) return; e.stopPropagation(); thePlayer()?.pause(); cv.current!.setPointerCapture(e.pointerId); const [x, y] = at(e); line.current = { p: [x, y], w: tip.peek().w / m.h, ...(tip.peek().rub ? { rub: true } : {}) }; draw(); }}
       onPointerMove={(e) => { const s = line.current; if (!s || !cv.current!.hasPointerCapture(e.pointerId)) return; e.stopPropagation(); for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const [x, y] = at(q), n = s.p.length; if (Math.hypot((x - s.p[n - 2]) * w, (y - s.p[n - 1]) * h) > 2) s.p.push(+x.toFixed(4), +y.toFixed(4)); } draw(); }}
       onPointerUp={(e) => { const s = line.current; if (!s) return; e.stopPropagation(); line.current = null; if (s.rub && !m.strokes?.length) { draw(); return say('m_brush_hint'); } setMask(i.id, { strokes: [...(m.strokes ?? []), s] }, ''); draw(); }}

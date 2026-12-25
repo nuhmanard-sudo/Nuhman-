@@ -361,7 +361,7 @@ function useStrip(w: number, h: number, x: number, draw: (c: CanvasRenderingCont
     c.translate(-from, 0);
     draw(c, from, to);
   }, [from, to, h, w, repaint.value, ...deps]);
-  return <canvas ref={ref} style={{ left: from, width: Math.max(0, to - from), height: h }} />;
+  return <canvas key={repaint.value} ref={ref} style={{ left: from, width: Math.max(0, to - from), height: h }} />;
 }
 
 function Film({ i, w, h, x }: { i: MediaItem; w: number; h: number; x: number }) {

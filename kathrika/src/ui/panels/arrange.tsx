@@ -13,7 +13,7 @@ import { Icon } from '../icons';
 import { t, type Str } from '../i18n';
 import { openCover } from '../jobs';
 import { chosenIds, edit, lookFrom, now, panel, prefs, project, say, seal, setPref, thePlayer, type Prefs } from '../state';
-import { drawCover } from '../thumbs';
+import { drawCover, repaint } from '../thumbs';
 import { allTools, ToolButton, type Group } from '../toolbar';
 import { IconBtn, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
@@ -107,7 +107,7 @@ export function CoverPanel() {
   return (
     <Sheet title={t('cover')} onReset={c ? () => edit((q) => ({ ...q, cover: undefined })) : undefined}>
       <div class={`cov ${c ? 'has' : ''}`}>
-        {c && <canvas ref={pic} />}
+        {c && <canvas key={repaint.value} ref={pic} />}
         <div>
           <p class="hint">{t(c?.sub ? 'cover_own' : 'cover_hint')}</p>
           <Slider label={t('time')} value={Math.min(time, end)} min={0} max={Math.max(0.1, end)} step={1 / p.fps} onInput={(v) => { pl?.pause(); pl?.seek(Math.min(v, end - 0.01)); }} fmt={(v) => clock(v, true, p.fps)} />

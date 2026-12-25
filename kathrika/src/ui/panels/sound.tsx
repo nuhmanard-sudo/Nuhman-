@@ -48,7 +48,6 @@ export function SilencePanel() {
     return l.map(([a, b]) => [at(a), at(b)] as [number, number]);
   }, [db, level.value, min.value, pad.value]);
   const lost = keep && i ? i.dur - keep.reduce((s, [a, b]) => s + b - a, 0) : 0, gaps = keep && i ? keep.length + 1 - +(keep[0]?.[0] < 0.05) - +(keep[keep.length - 1]?.[1] > i.dur - 0.05) : 0, can = !!keep?.length && lost > 0.05;
-  void repaint.value; // painted anew also when the chip was taken away
   useEffect(() => {
     const c = cv.current;
     if (!c || !db || !i) return;
@@ -64,7 +63,7 @@ export function SilencePanel() {
   if (!i || !('vol' in i)) return null;
   return (
     <Sheet title={t('silence')}>
-      {bad.value ? <p class="hint bad">{t('err_codec')}</p> : <canvas class="scope wv" ref={cv} onClick={(e) => thePlayer()?.seek(i.start + (e.offsetX / e.currentTarget.clientWidth) * i.dur)} />}
+      {bad.value ? <p class="hint bad">{t('err_codec')}</p> : <canvas class="scope wv" key={repaint.value} ref={cv} onClick={(e) => thePlayer()?.seek(i.start + (e.offsetX / e.currentTarget.clientWidth) * i.dur)} />}
       <p class="hint">{!keep ? t('preparing_sound') : can ? `${gaps} × · ${lost.toFixed(1)}s ${t('silence_off')}` : t('silence_0')}</p>
       <Slider label={t('quiet_level')} value={level.value} min={0} max={100} def={30} onInput={(v) => { level.value = v; }} />
       <Slider label={t('quiet_min')} value={min.value} min={0.15} max={3} step={0.05} def={0.5} unit="s" onInput={(v) => { min.value = v; }} />

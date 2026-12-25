@@ -13,6 +13,7 @@ import { fileWay, sourceSize } from '../geometry';
 import { Icon, type IconName } from '../icons';
 import { t, type Str } from '../i18n';
 import { edit, panel, project, say, selected, thePlayer } from '../state';
+import { repaint } from '../thumbs';
 import { Cell, ColorRow, NoneCell, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
 type Tab = 'keep' | 'back' | 'edge' | 'brush';
@@ -212,7 +213,7 @@ function Strokes({ k, p, i, time }: Pad) {
   };
   return (
     <>
-      <canvas class="paint" ref={cv}
+      <canvas class="paint" key={repaint.value} ref={cv}
         onPointerDown={(e) => { if (e.isPrimary === false) return; e.stopPropagation(); thePlayer()?.pause(); cv.current!.setPointerCapture(e.pointerId); line.current = at(e); draw(); }}
         onPointerMove={(e) => { const l = line.current; if (!l || !cv.current!.hasPointerCapture(e.pointerId)) return; e.stopPropagation(); for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const [x, y] = at(q), n = l.length; if (Math.hypot(x - l[n - 2], y - l[n - 1]) * k > 2) l.push(x, y); } draw(); }}
         onPointerUp={(e) => { e.stopPropagation(); lift(); }}
