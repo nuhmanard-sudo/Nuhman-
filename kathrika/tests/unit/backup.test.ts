@@ -1,5 +1,5 @@
 /** Backups on phones on which something is wrong: they say what is missing, and bring back what is in them. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Asset } from '@/engine/media/assets';
 import type { Project } from '@/engine/model';
 import { fault, storage, type Rows } from './storage';
@@ -135,6 +135,17 @@ describe('opening a backup', () => {
     const stored = async (agent: string) => { vi.stubGlobal('navigator', { userAgent: agent }); const b = await app(); expect((await b.takeIn(await b.openParcel(z), none)).lost).toEqual([]); return Promise.all(['xone', 'xtwo'].map(async (id) => { const f: Blob = b.phone.of('blobs')[id]; return [await f.text(), f.type, behind.get(f) === z]; })); };
     expect(await stored('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')).toEqual([['inside xone', 'video/mp4', false], ['inside xtwo', 'video/mp4', false]]);
     expect(await stored('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36')).toEqual([['inside xone', 'video/mp4', true], ['inside xtwo', 'video/mp4', true]]); // copied by the browser, and without a second room for it
+  });
+  it('copies each clip on its way there: with room for the largest one twice, and no copy stays behind', async () => {
+    const a = await app(), copies: Blob[] = [], gone: unknown[] = []; let full = 9;
+    for (const id of ['xa', 'xb']) await put(a, id, {}, new Blob([new Uint8Array(5e6)])); await a.film('p1', 'Wedding', ['xa', 'xb']);
+    const { file: z } = await a.backup(null, none), bring = async (free: number) => { const b = await app(); b.roomRules({ left: async () => free }); return { ...b, got: await b.takeIn(await b.openParcel(z), none).then((g) => g.lost, (e: Error) => e.message) }; };
+    vi.doMock('@/engine/export/filmFile', async (real) => ({ ...(await real<object>()), takesParts: () => false, letGo: async (b: Blob) => { gone.push(b); }, ownCopy: async (b: Blob, type: string) => { if (copies.length === full) throw new (await import('@/engine/stop')).NoRoom(); copies.push(b.slice(0, b.size, type)); return copies.at(-1)!; } }));
+    onTestFinished(() => { vi.doUnmock('@/engine/export/filmFile'); });
+    expect([(await bring(112e6)).got, copies.length]).toEqual(['no room', 0]); // enough where nothing is copied
+    expect([(await bring(120e6)).got, copies.length, gone.length]).toEqual([[], 2, 2]);
+    full = 3; const b = await bring(120e6); // the second of them does not fit any more
+    expect([b.got, copies.length, gone.length, [...b.assets.peek().keys()], b.phone.of('blobs'), await b.names()]).toEqual(['no room', 3, 3, [], {}, []]);
   });
   it('reads and writes long videos piece by piece', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Chrome/140.0.0.0' });
