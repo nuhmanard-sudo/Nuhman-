@@ -289,7 +289,7 @@ FLOWS.camera = async () => {
   await u.home(); const films = () => u.S(async () => [...(await import('/src/engine/media/assets.ts')).assets.value.values()].filter((a) => a.kind === 'video').map((a) => ({ id: a.id, name: a.name, dur: a.dur }))), had = (await films()).map((a) => a.id);
   await page.evaluate(async () => {
     (await import('/src/engine/export/filmFile.ts')).rules.from = 1000;
-    const Real = MediaRecorder; window.pieces = 0; window.MediaRecorder = class extends Real { constructor(...x) { super(...x); this.addEventListener('dataavailable', (e) => { if (e.data.size) window.pieces++; }); } };
+    const Real = MediaRecorder; window.pieces = 0; window.MediaRecorder = class extends Real { constructor(...x) { super(...x); let n = 0; this.addEventListener('dataavailable', (e) => { if (e.data.size) window.pieces = Math.max(window.pieces, ++n); }); } }; // of one of them: a plainer one may run beside it
   });
   await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])'); await page.locator('.cam-go').click();
   await page.waitForFunction(() => window.pieces > 3, null, { timeout: 40000 }); await u.wait(400); // one a second, on a busy machine later
