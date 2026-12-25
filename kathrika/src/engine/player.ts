@@ -44,6 +44,11 @@ export class Player {
   private nodes = new Set<AudioBufferSourceNode>();
   private t0 = 0; private c0 = 0; private w0 = 0;
   private audioClock = false;
+  /** Where the clock of the sound stood when it was last seen to move, and when that was. */
+  private beat = -1; private beatAt = 0;
+  /** The start of playing for which the sound card was made anew. */
+  private other = 0;
+  private taped = false;
   private sent = 0;
   private list: ReturnType<typeof sounds> = [];
   private retry = 0;
@@ -177,6 +182,7 @@ export class Player {
     this.wake();
     if (!this.ctx || !this.out) return null;
     const d = this.ctx.createMediaStreamDestination();
+    this.taped = true;
     this.out.disconnect();
     this.out.connect(d);
     return d.stream.getAudioTracks()[0] ?? null;
@@ -202,8 +208,30 @@ export class Player {
     this.t0 = from;
     this.c0 = (ctx?.currentTime ?? 0) + 0.05;
     this.w0 = performance.now() + 50;
+    this.beat = -1;
     this.sent = Math.round(from * SR);
     this.feed();
+  }
+  /**
+   * The clock of the sound can stand still although the phone says that it runs: after a call, for example, or when the system has ended the part of the phone that plays. The line would
+   * stand with it for good. The picture goes on by itself then, and the sound joins it with a sound card made anew. If that one stands still too, there is no sound until somebody taps
+   * "play" again. A recording stays as it is: its sound comes from this very card. `gap`: ms since the last picture. Where the whole page stood still, the clock may have stood with it.
+   */
+  private listen(ms: number, gap: number) {
+    const { ctx, turn } = this;
+    if (!ctx || !this.audioClock || this.taped) return;
+    if (ctx.currentTime !== this.beat || gap > 500) { this.beat = ctx.currentTime; this.beatAt = ms; }
+    if (ms - this.beatAt < 2000) return;
+    console.warn('the clock of the sound stands still');
+    this.stopNodes();
+    this.audioClock = false; this.t0 = this.time.peek(); this.w0 = ms;
+    this.ctx = this.out = null;
+    void ctx.close().catch(() => {});
+    if (this.other === turn) return;
+    this.other = turn;
+    this.wake();
+    const card = this.ctx as AudioContext | null;
+    void card?.resume().then(() => { if (this.on(turn) && this.ctx === card && card.state === 'running') this.begin(this.now()); }, () => {});
   }
 
   private now(): number {
@@ -255,6 +283,7 @@ export class Player {
     const now = performance.now(), gap = now - this.drawn;
     if (gap < 10) return; // sixty pictures a second are plenty, on screens that show twice as many too
     const end = this.until ?? duration(p);
+    this.listen(now, gap);
     const t = this.now();
     if (t >= end) {
       if (this.loop && end > 0.2) { this.begin(0); this.time.value = 0; return; }

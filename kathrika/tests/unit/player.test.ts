@@ -14,14 +14,17 @@ vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
 } }));
 
 class Card {
-  static nodes: { on: boolean }[] = [];
+  static nodes: { on: boolean }[] = []; static all: Card[] = [];
+  /** Where the clock of this one stands still, although it says that it runs. `stand`: that of every new one does. */
+  still?: number; static stand = false;
   state = 'suspended'; outputLatency = 0.02; destination = {}; private from = 0;
-  get currentTime() { return this.state === 'running' ? performance.now() / 1000 - this.from : 0; }
+  constructor() { Card.all.push(this); if (Card.stand) this.still = 0; }
+  get currentTime() { return this.still ?? (this.state === 'running' ? performance.now() / 1000 - this.from : 0); }
   resume() { return new Promise<void>((r) => setTimeout(() => { if (this.state !== 'running') { this.from = performance.now() / 1000; this.state = 'running'; } r(); }, slow.card * 1000)); }
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
   createBuffer() { return { copyToChannel() {} }; }
   createBufferSource() { const n = { on: false, connect() {}, disconnect() {}, start() { n.on = true; }, stop() { n.on = false; } }; Card.nodes.push(n); return n; }
-  close() { return Promise.resolve(); }
+  close() { this.state = 'closed'; return Promise.resolve(); }
 }
 
 beforeEach(() => {
@@ -31,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 16));
   vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
   vi.stubGlobal('AudioContext', Card);
-  Card.nodes = []; slow.clip = {}; slow.card = 0;
+  Card.nodes = []; Card.all = []; Card.stand = false; slow.clip = {}; slow.card = 0;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -97,6 +100,30 @@ test('a sound that gets ready while the next playback waits for its clip is not 
   expect(heard()).toBe(0);
   await pass(1000);
   expect(heard()).toBeGreaterThan(0);
+  pl.dispose();
+});
+
+test('a sound card whose clock stands still does not hold the line, and another one takes over', async () => {
+  const { pl } = await open(), [first] = [(void pl.play(0), await pass(1500), Card.all[0])], at = pl.time.peek();
+  expect(at).toBeGreaterThan(1);
+  first.still = first.currentTime;
+  await pass(4000);
+  expect(pl.time.peek()).toBeGreaterThan(at + 1.5);
+  expect([Card.all.length, first.state, heard() > 0]).toEqual([2, 'closed', true]);
+  const now = pl.time.peek(); await pass(2000);
+  expect(pl.time.peek()).toBeCloseTo(now + 2, 1);
+  pl.dispose();
+});
+
+test('when no sound card runs, the picture plays without sound, and the next tap on "play" asks for another one', async () => {
+  const { pl } = await open();
+  Card.stand = true;
+  void pl.play(0); await pass(10000);
+  expect(pl.time.peek()).toBeGreaterThan(5);
+  expect([Card.all.length, heard()]).toEqual([2, 0]);
+  Card.stand = false;
+  pl.pause(); void pl.play(0); await pass(1500);
+  expect([pl.time.peek() > 1, heard() > 0]).toEqual([true, true]);
   pl.dispose();
 });
 
