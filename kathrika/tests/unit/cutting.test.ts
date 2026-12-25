@@ -225,6 +225,16 @@ describe('what was worked out', () => {
     await start(); S.project.value = pieces();
     expect(await lacking()).toBe(1);
   });
+  it('stays when the project is closed the next day, while one more tap is being worked out', async () => {
+    S.project.value = pieces(); await done();
+    await start(); S.project.value = pieces(); await done(); // everything is there, and nobody has had to ask what is needed
+    play.asked = 0; set({ at: [[0.5, 0.5, 4], [0.3, 0.5, 4]] }, 1);
+    const p = S.project.peek()!;
+    for (let k = 0; k < 2000 && play.asked < 6; k++) await vi.advanceTimersByTimeAsync(5);
+    S.project.value = null; await done();
+    await start(); S.project.value = p;
+    expect(await lacking()).toBe(1);
+  });
   it('goes when nobody needs it any more, the oldest first', async () => {
     S.project.value = M.newProject({ main: pieces().main.slice(0, 1) });
     for (let k = 1; k < 13; k++) { set({ at: [[k / 100, 0.5, 1]] }); await done(); }

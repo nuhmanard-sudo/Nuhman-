@@ -121,12 +121,13 @@ export function cutRules(f: typeof duty) {
   duty = f;
   lit(() => !!cutting.value);
   // the project that was just closed still counts: what is stopped by that is stored a moment later
-  let l: string[] = [];
-  needIs(() => { const p = whole(); if (p) { l = []; every(p, (i) => { if (i.kind === 'media') l.push(...cutKeys(i)); }); } return l; });
+  let last: ReturnType<typeof whole> = null;
+  needIs(() => { const l: string[] = []; if (last) every(last, (i) => { if (i.kind === 'media') l.push(...cutKeys(i)); }); return l; });
   const touch = (e: Event) => { if (e.type !== 'pointermove' || (e as PointerEvent).buttons) touched = performance.now(); };
   for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(e, touch, { capture: true, passive: true });
   effect(() => {
     void project.value; void levels.value; void paused.value; void asked.value;
+    last = whole() ?? last;
     changed = performance.now();
     if (run && !wanted()) run.stop.abort();
     clearTimeout(timer);
