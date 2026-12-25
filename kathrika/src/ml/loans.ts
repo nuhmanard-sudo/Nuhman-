@@ -166,7 +166,7 @@ confidence കോൺഫിഡൻസ്|horror ഹൊറർ|label ലേബൽ|we
 dragon ഡ്രാഗൺ|dutch ഡച്ച്|remote റിമോട്ട്|telephone ടെലിഫോൺ|columbia കൊളംബിയ|rugby റഗ്ബി|disney ഡിസ്നി|angle ആംഗിൾ|mill മിൽ|currency കറൻസി|hook ഹുക്ക്|hunt ഹണ്ട്|hunter ഹണ്ടർ
 hunting ഹണ്ടിംഗ്|programming പ്രോഗ്രാമിംഗ്|heritage ഹെറിറ്റേജ്|ambassador അംബാസഡർ|corruption കറപ്ഷൻ|heroes ഹീറോസ്|impression ഇംപ്രഷൻ|wolf വുൾഫ്|agriculture അഗ്രികൾച്ചർ
 agricultural അഗ്രികൾച്ചറൽ|commonwealth കോമൺവെൽത്ത്|fame ഫെയിം|came കെയിം|progress പ്രോഗ്രസ്|progressive പ്രോഗ്രസീവ്|conservation കൺസർവേഷൻ|mechanic മെക്കാനിക്|mechanical മെക്കാനിക്കൽ
-mechanism മെക്കാനിസം|satellite സാറ്റലൈറ്റ്|frozen ഫ്രോസൺ|punch പഞ്ച്|tissue ടിഷ്യു|virtual വെർച്വൽ|bite ബൈറ്റ്|jazz ജാസ്|laboratory ലബോറട്ടറി|agenda അജണ്ട|cape കേപ്പ്|summit സമ്മിറ്റ്
+mechanism മെക്കാനിസം|satellite സാറ്റലൈറ്റ്|santa സാന്താ|frozen ഫ്രോസൺ|punch പഞ്ച്|tissue ടിഷ്യു|virtual വെർച്വൽ|bite ബൈറ്റ്|jazz ജാസ്|laboratory ലബോറട്ടറി|agenda അജണ്ട|cape കേപ്പ്|summit സമ്മിറ്റ്
 warrior വാരിയർ|carrier കാരിയർ|career കരിയർ|fool ഫൂൾ|philippines ഫിലിപ്പീൻസ്|ton ടൺ|knight നൈറ്റ്|slip സ്ലിപ്പ്|firing ഫയറിംഗ്|quest ക്വസ്റ്റ്|request റിക്വസ്റ്റ്|radiation റേഡിയേഷൻ
 barry ബാരി|cooper കൂപ്പർ|federation ഫെഡറേഷൻ|guardian ഗാർഡിയൻ|spectrum സ്പെക്ട്രം|aids എയ്ഡ്സ്|danny ഡാനി|inspector ഇൻസ്പെക്ടർ|inspection ഇൻസ്പെക്ഷൻ|carl കാൾ|copyright കോപ്പിറൈറ്റ്
 divine ഡിവൈൻ|nelson നെൽസൺ|neutral ന്യൂട്രൽ|treasury ട്രഷറി|baker ബേക്കർ|baking ബേക്കിംഗ്|brush ബ്രഷ്|casual കാഷ്വൽ|discipline ഡിസിപ്ലിൻ|mario മാരിയോ|syndrome സിൻഡ്രോം|ultra അൾട്രാ|bobby ബോബി

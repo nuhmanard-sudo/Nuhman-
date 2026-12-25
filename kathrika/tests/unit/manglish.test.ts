@@ -88,7 +88,7 @@ describe('Manglish typing', () => {
   });
   test('a word that the app knows is known with its endings too', () => {
     // family, feasts and food, with what the list does not have of them
-    reads('molum മോളും|monum മോനും|monte മോന്റെ|monu മോന്|molkku മോൾക്ക്|aniyanum അനിയനും|ettante ഏട്ടന്റെ|ettanaanu ഏട്ടനാണ്|nattukarkkum നാട്ടുകാർക്കും|pirannalaanu പിറന്നാളാണ്|sammanathinte സമ്മാനത്തിന്റെ|sandhyayude സന്ധ്യയുടെ|thiruvathirayude തിരുവാതിരയുടെ|kaliyundu കളിയുണ്ട്|ruchiyano രുചിയാണോ|mazhakkala മഴക്കാല|labhamano ലാഭമാണോ');
+    reads('molum മോളും|monum മോനും|monte മോന്റെ|monu മോനു|molkku മോൾക്ക്|aniyanum അനിയനും|ettante ഏട്ടന്റെ|ettanaanu ഏട്ടനാണ്|nattukarkkum നാട്ടുകാർക്കും|pirannalaanu പിറന്നാളാണ്|sammanathinte സമ്മാനത്തിന്റെ|sandhyayude സന്ധ്യയുടെ|thiruvathirayude തിരുവാതിരയുടെ|kaliyundu കളിയുണ്ട്|ruchiyano രുചിയാണോ|mazhakkala മഴക്കാല|labhamano ലാഭമാണോ');
     // a verb by one of its forms
     reads('marikkatha മരിക്കാത്ത|snehikkatha സ്നേഹിക്കാത്ത|kazhikkatha കഴിക്കാത്ത|nilkkatha നിൽക്കാത്ത|kittiyappol കിട്ടിയപ്പോൾ|paranjalum പറഞ്ഞാലും');
     // people and places go on with ര, things with റ
