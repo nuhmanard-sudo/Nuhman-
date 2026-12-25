@@ -1,6 +1,6 @@
 /**
- * A sheet beside the picture, for words that Safari draws wrongly. Written in several colours, only the first letter of a word is there (seen with iOS 26.5). And every letter throws a
- * light or a shadow of its own there, which adds up to far too much where wide outlines lie over each other. Chrome does both right, and faster without a sheet.
+ * A sheet beside the picture, for words that Safari draws wrongly. Written in several colours, only the first letter of a word is there (seen with iOS 26.5). And the outline of every letter
+ * throws a light or a shadow of its own there, which adds up to twice as much where wide ones lie over each other. Chrome does both right, and faster without a sheet.
  */
 type Ctx = CanvasRenderingContext2D;
 
@@ -12,7 +12,7 @@ let paper: Ctx | undefined;
 /** What `draw` puts on an empty sheet. It is there until the next one is asked for. */
 export function sheet(w: number, h: number, draw: (c: Ctx) => void): HTMLCanvasElement {
   const c = (paper ??= document.createElement('canvas').getContext('2d')!), e = c.canvas;
-  if (e.width < w || e.height < h) { e.width = Math.max(e.width, w); e.height = Math.max(e.height, h); } else c.clearRect(0, 0, w, h);
+  if (e.width < w || e.height < h) { e.width = Math.max(e.width, w); e.height = Math.max(e.height, h); } else c.clearRect(0, 0, e.width, e.height); // all of it: in Safari what lies beside the part that is taken throws its light as well
   c.save(); draw(c); c.restore();
   return e;
 }
