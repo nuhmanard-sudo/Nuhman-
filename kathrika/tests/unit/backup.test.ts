@@ -28,12 +28,13 @@ describe('making a backup', () => {
     await vi.advanceTimersByTimeAsync(20e3);
     expect([await got, await one]).toEqual(['fails', 'fails']);
   });
-  it('fails when the lists, or the project itself, cannot be read', async () => {
-    const a = await app();
-    await a.film('p1', 'Wedding', ['scene:rain']); await a.addStickers(['xs1']);
+  it('names a list that cannot be read, and fails when that is so for the project itself', async () => {
+    const a = await app(), { t } = await import('@/ui/i18n');
+    await a.film('p1', 'Wedding', ['scene:rain']); await a.addStickers(['xs1']); await a.changeTemplates(() => [{ id: 't1', name: 'Onam', p: a.newProject() }]);
     a.phone.damaged.add('kv/stickers');
-    await expect(a.backup(null, none)).rejects.toThrow();
-    expect((await a.backup(['p1'], none)).unread).toBe(0);
+    const all = await a.backup(null, none), o = await a.openParcel(all.file);
+    expect([all.lost, o.b.projects.length, o.b.templates!.length]).toEqual([[t('sticker')], 1, 1]);
+    expect((await a.backup(['p1'], none)).lost).toEqual([]);
     a.phone.damaged.add('projects/p1'); await expect(a.backup(['p1'], none)).rejects.toThrow(); await expect(a.backup(['gone'], none)).rejects.toThrow();
   });
   it('goes on without a damaged project, and says how many are missing', async () => {
@@ -50,6 +51,13 @@ describe('making a backup', () => {
     a.phone.damaged.add('blobs/xbad'); a.phone.kept.get('blobs')!.delete('xnone');
     const { file: z, lost } = await a.backup(['p1'], none), o = await a.openParcel(z);
     expect([lost.sort(), o.b.assets.map((x) => x.id), o.b.projects.length]).toEqual([['temple.mp4', 'song.mp3', t('file_unknown')].sort(), ['xgood'], 1]);
+  });
+  it('brings the original of a piece that runs backwards, but not where it is most of the file', async () => {
+    const a = await app(), back = (id: string, of: string) => put(a, id, { size: 25e6, rev: { of, from: 900, to: 910 } });
+    await put(a, 'xwedding', { size: 2.6e9 }); await back('xb1', 'xwedding'); await put(a, 'xkite', { size: 60e6 }); await back('xb2', 'xkite'); await put(a, 'xclip', { size: 40e6 });
+    await a.film('p1', 'Reel', ['xb1', 'xb2', 'xclip']);
+    const { file: z, lost } = await a.backup(['p1'], none), o = await a.openParcel(z);
+    expect([lost, o.b.assets.map((x) => x.id).sort()]).toEqual([[], ['xb1', 'xb2', 'xclip', 'xkite']]);
   });
   it('leaves out a file that breaks while it is being read, and is a good one apart from that', async () => {
     const a = await app(), bad = new Blob(['x'.repeat(50)]), slice = bad.slice.bind(bad);

@@ -16,16 +16,17 @@ export interface Kept<T> {
 
 export function kept<T>(key: string, none: T, read = (v: T): T => v): Kept<T> {
   const now = signal(none);
-  let steps: ((old: T) => T)[] = [], known = false, line: Promise<void> = Promise.resolve();
+  let steps: ((old: T) => T)[] = [], known = false, vain = 0, line: Promise<void> = Promise.resolve();
   const take = async () => {
     const v = await db.get<T>('kv', key), todo = steps;
     now.value = todo.reduce((l, f) => f(l), v === undefined ? none : read(v));
-    known = true;
+    known = true; vain = 0;
     if (!todo.length) return;
     steps = [];
     await db.put('kv', key, now.peek()).catch((e: unknown) => { steps = [...todo, ...steps]; throw e; });
   };
   const next = () => { const job = line.then(take); line = job.catch(() => {}); return job; };
-  effect(() => { void renewed.value; if (!shut.value && (!known || steps.length)) void next().catch(() => {}); });
+  // Reading a damaged list makes the storage open anew each time, which is what this waits for: so it asks three times and then leaves it until somebody needs the list
+  effect(() => { void renewed.value; if (!shut.value && (!known || steps.length) && vain < 3) { vain++; void next().catch(() => {}); } });
   return { now, change: (step) => { steps.push(step); now.value = step(now.peek()); return next().then(() => true, () => false); }, whole: () => next().then(() => now.peek()) };
 }

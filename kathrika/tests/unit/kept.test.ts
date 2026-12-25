@@ -10,6 +10,13 @@ const app = async () => { vi.resetModules(); const { newProject } = await import
 const names = (l: { id: string }[]) => l.map((x) => x.id);
 
 describe('own templates, looks and stickers', () => {
+  it('do not keep the phone busy for ever when one of the lists is damaged', async () => {
+    const kept: Rows = new Map(); storage({ kept }); const day1 = await app(); await day1.changeTemplates(() => [day1.t('t1')]); await day1.addStickers(['xs1']);
+    const p = storage({ kept }); p.damaged.add('kv/templates');
+    const b = await app(); await rest(5000); const first = p.opened; await rest(60e3);
+    expect([first < 12, p.opened - first, b.myStickers.value]).toEqual([true, 0, ['xs1']]);
+    p.damaged.clear(); p.quit(); await rest(5000); expect(await b.allTemplates().then(names)).toEqual(['t1']); // readable again: whoever needs it gets it
+  });
   it('are there after the next start', async () => {
     const kept: Rows = new Map(); storage({ kept });
     const a = await app();

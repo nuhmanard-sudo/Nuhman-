@@ -11,7 +11,7 @@ import { db, freeBytes, roomFor } from '@/lib/db';
 import { openZip, packZip, type ZipEntry } from '@/lib/zip';
 import { loadMyFonts, myFonts, type MyFont } from './fontstore';
 import { t } from './i18n';
-import { addLooks, addStickers, allLooks, allStickers, type ColorLook, type Looks, type TextLook, type TransLook } from './mine';
+import { addLooks, addStickers, allLooks, allStickers, myLooks, myStickers, type ColorLook, type Looks, type TextLook, type TransLook } from './mine';
 import { allTemplates, changeTemplates, fontsOf, made, ownTemplates, unbin, withSources, type Letters, type OwnTemplate } from './projects';
 import { loadDrafts } from './state';
 
@@ -31,17 +31,23 @@ const wrap = (p: Omit<Parcel, 'app' | 'v'>, files: ZipEntry[], on?: (share: numb
 /** A backup, and what is missing in it because it could not be read: the names of files, and how many projects. */
 export interface Packed { file: Blob; lost: string[]; unread: number }
 /** Everything the given projects need in one file: photos, videos, sounds and added fonts too. Without `ids`: all projects, templates and looks. Fails when it cannot tell what there is: a
- *  backup without somebody's work must not look like a good one. */
+ *  backup without somebody's work must not look like a good one. One damaged list, though, is named among what is missing, and keeps nobody from saving all the rest. */
 export async function backup(ids: Id[] | null, on: (share: number) => void): Promise<Packed> {
   const got = ids ? { list: await Promise.all(ids.map((id) => db.get<Project>('projects', id))), lost: [] } : await db.most<Project>('projects'), projects = got.list.filter((p) => !!p && (!!ids || !p.trash)) as Project[];
   if ((ids && projects.length < ids.length) || !(await loadAssets())) throw new Error('not everything is there');
-  const [templates, looks, stickers] = ids ? [] : await Promise.all([allTemplates(), allLooks(), allStickers()]), from = [...projects, ...(templates ?? []).map((x) => x.p)];
-  const need = new Set(from.flatMap((p) => [...assetIds(p)])), shown = new Set(from.flatMap((p) => [...shownIds(p)])), letters = new Set(from.flatMap((p) => [...fontsOf(p)])), thumbs: Record<Id, string> = {}, files: ZipEntry[] = [], here: Asset[] = [], lost: string[] = [];
+  const lost: string[] = [], most = <T>(l: Promise<T>, known: { peek(): T }, name: string) => l.catch((e: unknown) => { console.warn(e); lost.push(name); return known.peek(); });
+  const [templates, looks, stickers] = ids ? [] : await Promise.all([most(allTemplates(), ownTemplates, t('my_templates')), most(allLooks(), myLooks, t('my_looks')), most(allStickers(), myStickers, t('sticker'))]), from = [...projects, ...(templates ?? []).map((x) => x.p)];
+  const need = new Set(from.flatMap((p) => [...assetIds(p)])), shown = new Set(from.flatMap((p) => [...shownIds(p)])), letters = new Set(from.flatMap((p) => [...fontsOf(p)])), thumbs: Record<Id, string> = {}, files: ZipEntry[] = [], here: Asset[] = [];
   for (const l of looks?.color ?? []) if (l.lut) need.add(l.lut.asset);
   for (const id of stickers ?? []) need.add(id);
   for (const p of projects) { const s = await db.get<string>('kv', 'thumb:' + p.id).catch(() => undefined); if (s) thumbs[p.id] = s; }
+  // With the original a piece that plays backwards can be turned round again. It comes along where it does not make the file much larger: the whole wedding is too much for ten seconds of it
+  const sizeOf = (id: Id) => (made(id) ? assets.peek().get(id)?.size ?? 0 : 0), whole = [...withSources(new Set(need))].filter((id) => !need.has(id)).sort((a, b) => sizeOf(a) - sizeOf(b));
+  let sum = [...need].reduce((n, id) => n + sizeOf(id), 0);
+  const upto = Math.min(sum * 1.5 + 50e6, 3.9e9);
+  for (const id of whole) if ((sum += sizeOf(id)) <= upto) need.add(id);
   const unknown = t('file_unknown');
-  for (const id of withSources(need)) {
+  for (const id of need) {
     if (!made(id)) continue;
     const a = assets.peek().get(id), b = a && (await blobOf(id).catch(() => null));
     if (a && b) { here.push(a); files.push({ name: `files/${id}`, data: b }); } else if (a || shown.has(id)) lost.push(a?.name || unknown);
