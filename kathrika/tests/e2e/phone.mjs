@@ -1549,6 +1549,11 @@ FLOWS.templates = async () => {
     const down = page.mouse.down(); await u.wait(620); await Promise.all([down, page.mouse.up()]); await u.wait(400);
     check(await stars() === 1 && await page.locator('.tgrid').count() === 1, 'also when the phone was busy just then'); if (await stars()) { await u.hold(page.locator('.tgrid .tcard').nth(2)); }
   }
+  { // the menu key asks for the same as a finger that stays: as often as it is pressed, once when it is held down, and also right after a finger
+    const card = page.locator('.tgrid .tcard').nth(2), l = [], see = async () => { await u.wait(150); l.push(await card.locator('.cell-s').count()); }; await card.focus();
+    for (let k = 0; k < 3; k++) { await page.keyboard.press('ContextMenu'); await see(); } for (let k = 0; k < 4; k++) await page.keyboard.down('ContextMenu'); await page.keyboard.up('ContextMenu'); await see();
+    check(l.join() === '1,0,1,0' && await page.locator('.tgrid').count() === 1, 'and so does the menu key, each time it is pressed', l.join());
+  }
   await page.locator('.page .shf .chips button').first().click(); await u.wait(400); check(await page.locator('.tgrid .tcard').count() === 1, 'favourites have their own list');
   await page.locator('.tgrid .tcard').first().click(); await page.waitForSelector('.tview'); await u.wait(1500); await u.shot('preview');
   const play = await u.S((S) => S.thePlayer().time.value);
@@ -1630,6 +1635,9 @@ FLOWS.touch = async () => {
   const k1 = await u.S((S) => S.pps.value);
   check(k1 > k0 * 1.5, 'two fingers zoom the timeline', `${k0} to ${k1.toFixed(0)}`);
   await u.S((S) => { S.pps.value = 60; }); await u.seek(1);
+  // the button for one frame goes to the next cut when a finger stays on it, and one frame on with a key right after that
+  { const b = page.getByRole('button', { name: 'One frame on' }), at = () => u.S((S) => S.thePlayer().time.value), l = []; await u.hold(b); l.push(await at()); await b.focus(); for (let k = 0; k < 2; k++) { await page.keyboard.press('Enter'); await u.wait(150); l.push(await at()); } await b.click(); await u.wait(150); l.push(await at());
+    check(near(l[0], 6, 0.05) && l.slice(1).every((x, k) => near(x - l[k], 1 / 30, 0.012)), 'a key goes on by a frame also after a finger has held that button', l.map((x) => x.toFixed(3)).join(' ')); await u.seek(1); }
   // a finger moves text, two fingers turn and enlarge it
   await u.tool('Text'); await u.tab('Phone keyboard'); await page.locator('.sheet textarea').fill('കേരളം'); await u.done();
   const hd = await box('.hd'), cx = hd.x + hd.width / 2, cy = hd.y + hd.height / 2;

@@ -144,5 +144,5 @@ function Transport() {
 /** One frame per tap. Held down, it goes to the next cut. */
 function Step({ d }: { d: 1 | -1 }) {
   const wait = useRef(0), held = useRef(false), stop = () => clearTimeout(wait.current);
-  return <button type="button" class="ib fr" aria-label={t(d < 0 ? 'frame_back' : 'frame_on')} onPointerDown={() => { held.current = false; stop(); wait.current = window.setTimeout(() => { held.current = true; thePlayer()?.pause(); jump(d); }, 420); }} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()} onClick={() => { if (!held.current) { thePlayer()?.pause(); step(d); } }}><Icon n={d < 0 ? 'stepl' : 'stepr'} s={18} /></button>;
+  return <button type="button" class="ib fr" aria-label={t(d < 0 ? 'frame_back' : 'frame_on')} onPointerDown={() => { held.current = false; stop(); wait.current = window.setTimeout(() => { held.current = true; thePlayer()?.pause(); jump(d); }, 420); }} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()} onClick={(e) => { const was = held.current && e.detail /* a key taps without a finger, and so did not hold */; held.current = false; if (!was) { thePlayer()?.pause(); step(d); } }}><Icon n={d < 0 ? 'stepl' : 'stepr'} s={18} /></button>;
 }

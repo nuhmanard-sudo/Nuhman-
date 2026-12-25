@@ -124,10 +124,11 @@ export function useHold(hold: (() => void) | undefined, tap: () => void) {
     held.current = true; hold!();
   };
   useEffect(() => end, []);
-  const onClick = () => tap();
+  const onClick = () => { held.current = false; tap(); };
   if (!hold) return { onClick };
   return {
     onClick,
+    onKeyDown: (e: KeyboardEvent) => { if (!e.repeat) held.current = false; }, // the menu key asks for it as often as it is pressed
     onPointerDown: (e: PointerEvent) => { end(); held.current = false; if (e.button === 0) { from.current = { x: e.clientX, y: e.clientY, t: e.timeStamp }; timer.current = window.setTimeout(fire, HOLD); } },
     onPointerMove: (e: PointerEvent) => { if (Math.hypot(e.clientX - from.current.x, e.clientY - from.current.y) > 9) end(); },
     // a phone that was busy hears of the finger late, but knows when it came
