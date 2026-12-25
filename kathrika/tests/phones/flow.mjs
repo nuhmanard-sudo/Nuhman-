@@ -746,6 +746,10 @@ export async function use(u) {
   if (u.ownGallery) await part("the phone's own gallery", home, async () => {
     if (own) await from('Gallery');
     await ready();
+    // opened by mistake and closed again: nothing in the app may wait for a choice that never comes, and it has to open the next time too
+    const went = await u.elsewhere('.hero');
+    if (went.startsWith(u.ownGallery)) check(await u.until(() => !!document.querySelector('.hero') && !document.querySelector('.veil, .ed'), undefined, 8000).catch(() => false), "the phone's gallery can be left without choosing anything");
+    else console.log('     the gallery did not come to the front in time:', went);
     let chosen = await u.pick('.hero', 'clip.mp4');
     if (!chosen) { console.log('     that did not get anywhere, so it is opened once more'); await home(); chosen = await u.pick('.hero', 'clip.mp4'); }
     check(chosen, "a clip can be chosen in the phone's gallery");
