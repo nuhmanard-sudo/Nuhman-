@@ -7,7 +7,7 @@ import { hex, toHex } from '@/engine/color/lut';
 import { haptic } from '@/platform';
 import { Icon, type IconName } from './icons';
 import { catOf, t } from './i18n';
-import { ask, busy, closePanel, seal, toast } from './state';
+import { ask, busy, closePanel, covered, seal, toast } from './state';
 import { pick } from './state';
 
 type Kids = { children?: ComponentChildren };
@@ -240,8 +240,10 @@ function Picker({ value, onPick }: { value: string; onPick(c: string): void }) {
 /* ------------------------------------------------------------------ overlays */
 
 export function Overlays() {
-  const a = ask.value, b = busy.value, to = toast.value;
-  const field = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), end = (v: string | null) => { ask.value = null; a!.done(v); };
+  const a = ask.value, b = busy.value, to = toast.value, on = covered.value;
+  const field = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), had = useRef<HTMLElement | null>(null), end = (v: string | null) => { ask.value = null; a!.done(v); };
+  // What lies behind is out of reach meanwhile (app.tsx). Afterwards a keyboard goes on where it was; who only taps would see a ring there, and has no use for it
+  useLayoutEffect(() => { const e = document.activeElement as HTMLElement | null; if (on) had.current = e?.matches(':focus-visible') ? e : null; else if (e === document.body) had.current?.focus({ preventScroll: true }); }, [on]);
   useLayoutEffect(() => {
     if (!a) return;
     if (field.current) field.current.select(); else box.current!.focus({ preventScroll: true }); // a screen reader reads it out, and the Tab key goes on from here

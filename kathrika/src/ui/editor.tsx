@@ -14,7 +14,7 @@ import { t } from './i18n';
 import { Layers } from './layers';
 import { Preview, swapping } from './preview';
 import { Unkept } from './room';
-import { ask, atWork, canRedo, canUndo, chooseNone, closePanel, closeProject, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
+import { atWork, canRedo, canUndo, chooseNone, closePanel, closeProject, covered, edit, full, glError, leave, levels, multi, panel, pick, project, promptBox, redo, say, sel, selected, thePlayer, undo } from './state';
 import { clock, Timeline } from './timeline';
 import { Toolbar } from './toolbar';
 import { IconBtn } from './widgets';
@@ -64,7 +64,7 @@ export function Editor() {
   }, [pan?.id, sel.value]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek() || wanted.peek() || filming.peek() || ask.peek()) return;
+      if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]') || !pl || exporting.peek() || wanted.peek() || filming.peek() || covered.peek()) return;
       const cmd = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       if (atWork.peek()?.peek() && (cmd || !/^( |Escape|Arrow.*)$/.test(e.key))) return; // the film may be watched meanwhile, and Escape asks
       if (e.key === ' ') { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); pl.toggle(); }

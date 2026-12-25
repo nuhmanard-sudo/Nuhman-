@@ -216,6 +216,12 @@ FLOWS.edit = async () => {
   check(!!(await u.project()).main[1].filter?.id, 'a filter on one clip');
   const shows = await page.evaluate(() => [...document.querySelectorAll('.it.m')].filter((e) => /Filters/.test(e.querySelector('.sg')?.getAttribute('aria-label'))).map((e) => e.classList.contains('on')));
   check(shows.join() === 'true', 'and only that clip shows it', shows.join());
+  // a job that lies over the screen: no key reaches what is behind it, and who only taps sees no ring anywhere afterwards
+  const clips = (await u.project()).main.length, met = []; await u.none(); await u.clip(1); await u.S((S) => { S.busy.value = { text: 'x' }; }); await u.wait(100);
+  await page.keyboard.press('Delete'); await page.keyboard.press(' '); const went = [(await u.project()).main.length - clips, await u.S((S) => S.thePlayer().playing.value)];
+  for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); met.push(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement.closest('.veil'))); }
+  await u.S((S) => { S.busy.value = null; }); await u.wait(100); went.push(await page.locator(':focus-visible').count(), await page.locator('[inert]').count());
+  check(went.join() === '0,false,0,0' && !met.includes(false), 'nothing behind a job can be reached with keys', `${went.join()} ${met.join()}`);
   await u.none(); await u.seek(0); await u.tool('Sound'); await page.waitForSelector('.snds .snd'); await page.locator('.snds .snd .add').first().click(); await u.until((S) => S.project.value.audio.length === 1);
   check((await u.project()).audio[0].asset.startsWith('music:'), 'music from the library', (await u.project()).audio[0].asset);
   await u.none(); await u.shot('timeline');
@@ -1223,7 +1229,11 @@ FLOWS.speech = async () => {
   const met = []; for (let i = 0; i < 24; i++) { await page.keyboard.press('Tab'); met.push(await page.evaluate(() => { const e = document.activeElement; return e === document.body ? '' : e.closest('.sheet') ? 'panel' : (e.getAttribute('aria-label') ?? e.textContent).trim(); })); }
   const reached = [...new Set(met)].filter(Boolean).sort().join(); if (reached !== 'One frame back,One frame on,Play,panel') went.push(`the Tab key reaches ${reached}`);
   await page.keyboard.press('Escape'); const asks = await wants(); await page.keyboard.press(' '); const plays = await u.S((S) => S.thePlayer().playing.value); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); const goesOn = await u.count('.veil', 0);
-  await page.keyboard.press('Escape'); await wants(); await page.keyboard.press('Escape'); if (asks !== first || plays || !goesOn || !await u.count('.veil', 0) || !await busy()) went.push(`keys and the question: ${asks} ${plays} ${goesOn}`);
+  // nothing behind the question can be reached with it, and afterwards the keyboard is where it was
+  await page.evaluate(() => { window.was = document.activeElement; }); await page.keyboard.press('Escape'); await wants();
+  for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); if (!await page.evaluate(() => document.activeElement === document.body || !!document.activeElement.closest('.veil'))) went.push('the Tab key leaves the question'); }
+  await page.keyboard.press('Escape'); if (asks !== first || plays || !goesOn || !await u.count('.veil', 0) || !await busy()) went.push(`keys and the question: ${asks} ${plays} ${goesOn}`);
+  if (!await page.evaluate(() => window.was !== document.body && document.activeElement === window.was)) went.push(`after the question the keyboard is at ${await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80))}`);
   let leaves = ''; page.once('dialog', (d) => { leaves = d.type(); void d.dismiss(); }); await page.evaluate(() => { setTimeout(() => location.reload()); }); await u.wait(600); if (leaves !== 'beforeunload' || !await busy()) went.push(`the page is loaded anew without a word${leaves}`);
   await page.evaluate(async () => { window.read = 0; void (await import('/src/ui/receive.ts')).receive(async () => { window.read++; return []; }); });
   await at('.tp .play'); if (!await u.S((S) => S.thePlayer().playing.value) || await page.locator('.veil').count() || !await busy()) went.push('it cannot be played'); await at('.tp .play'); await u.wait(700);

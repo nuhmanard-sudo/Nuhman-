@@ -13,7 +13,7 @@ import { clock } from './clock';
 import { filesHere, right, seeRight, wanted } from './files';
 import { Icon } from './icons';
 import { lang, t } from './i18n';
-import { busy, say, thePlayer } from './state';
+import { busy, covered, say, thePlayer } from './state';
 import { IconBtn, Seg, Strip, useHold } from './widgets';
 
 /** What the back button does here. */
@@ -216,7 +216,7 @@ export function Gallery() {
   const others = <div class="gal-o"><button type="button" class="btn" onClick={elsewhere('gallery')}><Icon n="image" s={20} />{t('gal_phone')}</button><button type="button" class="btn" onClick={elsewhere('files')}><Icon n="file" s={20} />{t('files')}</button></div>;
 
   return (
-    <div class="gal" role="dialog" aria-modal="true" aria-label={t('gallery')} tabIndex={-1} ref={page}>
+    <div class="gal" role="dialog" aria-modal="true" aria-label={t('gallery')} tabIndex={-1} ref={page} inert={covered.value}>
       <header class="top">
         <IconBtn n="close" label={t('close')} off={taking.value} onClick={() => w.done([])} />
         {open ? <button type="button" class="gal-t" aria-expanded={listing.value} aria-label={`${t('gal_folders')}: ${folder.value?.name ?? t('all')}`} onClick={() => { listing.value = !listing.value; }}><b dir="auto">{folder.value?.name ?? t('gallery')}</b><Icon n={listing.value ? 'up' : 'down'} s={18} /></button> : <b>{t('gallery')}</b>}

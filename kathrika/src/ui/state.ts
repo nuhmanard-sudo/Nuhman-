@@ -349,4 +349,6 @@ export const tellBox = (title: string, text: string) => { ask.value = { title, t
 
 /** Long job with a progress bar over the editor. */
 export const busy = signal<{ text: string; done?: number; stop?: () => void } | null>(null);
+/** A question or a job lies over the screen: nothing behind it can be reached, by keys and by a screen reader either. */
+export const covered = computed(() => !!(ask.value || busy.value));
 lit(() => !!busy.value);
