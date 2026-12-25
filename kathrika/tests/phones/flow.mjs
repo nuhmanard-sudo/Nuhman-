@@ -485,6 +485,8 @@ export async function use(u) {
   };
   /** How long a film from the phone's gallery is, in seconds. */
   const lasts = (file) => +(/duration=(\d+)/.exec(file)?.[1] / 1000 || /([\d.]+) s,/.exec(file)?.[1] || 0);
+  /** The button that puts a film into the phone's gallery. The phone may ask first, and one that is very busy asks minutes after the tap: `until` answers it then. */
+  const saved = async () => { await u.tap('.xp-a .btn.pri'); await u.allow?.(); return check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, u.late ? 240000 : 40000).catch(() => false), 'the app says it is saved'); };
   let long = 0, took = '';
   await part("a finished video in the phone's gallery", editor, async () => {
     await open('.xp', '.top .btn.pri'); await u.tap('.xp .seg button', '480p').catch(() => {}); await u.shot('export');
@@ -498,9 +500,7 @@ export async function use(u) {
     took = `${Math.round((Date.now() - t0) / 1000)} s`;
     if (!check(!!made, 'the video is made', `${made || bad}, ${took}`)) return;
     await sleep(1200); await u.shot('exported');
-    await u.tap('.xp-a .btn.pri'); await u.allow?.();
-    check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved');
-    await sleep(800); await u.shot('saved');
+    await saved(); await sleep(800); await u.shot('saved');
     const file = await u.gallery();
     long = lasts(file);
     check(!!file, 'and the phone has it', file);
@@ -545,8 +545,7 @@ export async function use(u) {
     for (let i = 0; i < 10 && !await u.until(there, '.xp-a, .xp-e', 30000).catch(() => false); i++) await seen(`after ${Math.round((Date.now() - t0) / 1000)} s`);
     const made = await u.run(() => (document.querySelector('.xp-a') ? document.querySelector('.xp-b .hint').textContent : document.querySelector('.xp-e')?.textContent ?? ''));
     if (!check(await u.run(there, '.xp-a'), 'an export goes on when the app is back', `${was} when it was left, ${then} after 8 s in another app, ${made}, ${Math.round((Date.now() - t0) / 1000)} s`)) return;
-    await u.tap('.xp-a .btn.pri'); await u.allow?.();
-    check(await u.until(() => document.querySelector('.xp-a .btn.pri')?.textContent === 'Saved', undefined, 40000).catch(() => false), 'the app says it is saved'); await sleep(800);
+    await saved(); await sleep(800);
     const file = await u.gallery();
     check(long > 0 && Math.abs(lasts(file) - long) < 0.2, 'and nothing is missing in the film', file || 'the phone has no new film');
     await right('the film that waited for the app'); await lies(); await goOn(); await goes();
@@ -562,7 +561,7 @@ export async function use(u) {
     const found = await u.until(there, '.it.m .sg', 120000).catch(() => false);
     check(found, 'the phone finds what stands out in a video', `${took()}${found ? '' : `, it says: ${await u.run(() => window.said.join(' | '))}`}`);
     let told = Date.now();
-    for (; found && Date.now() - t0 < 420000; await sleep(1500)) {
+    for (; found && Date.now() - t0 < 900000; await sleep(1500)) {
       const now = await u.run(() => document.querySelector('.cutp b')?.textContent ?? '');
       if (!now) break;
       if (Date.now() - told > 20000) { console.log(`     after ${took()}: ${now}`); told = Date.now(); }
@@ -806,10 +805,10 @@ export async function use(u) {
     if (u.side) await u.run(() => { try { localStorage.setItem('kathrika.trial.side', 'always'); } catch { /* then the film is upright */ } });
     try {
     await u.tap('.trl-b .btn', 'Short test'); await u.until(there, '.trl-n', 20000).catch(() => {});
-    for (let told = Date.now(), was = '', last = 'nothing'; Date.now() - t0 < 1500000; await sleep(3000)) {
+    for (let told = Date.now(), was = '', last = 'nothing'; Date.now() - t0 < 2700000; await sleep(3000)) {
       const says = await now();
       if (!says) break;
-      // two questions in a row without an answer: the page stands still or is gone, and asking on for 25 minutes tells nothing more
+      // two questions in a row without an answer: the page stands still or is gone, and asking on for three quarters of an hour tells nothing more
       if (/stands still|page is gone/.test(says) && /stands still|page is gone/.test(was)) throw new Error(`${says}; the last that it said: ${last}`);
       if (!says.startsWith('no answer')) last = `${says} after ${since()}`; // where it was when a simulated phone fell over
       if (says.replace(/ \d+%$/, '') !== was.replace(/ \d+%$/, '') || Date.now() - told > 60000) { console.log(`     after ${since()}: ${says}`); told = Date.now(); was = says; }

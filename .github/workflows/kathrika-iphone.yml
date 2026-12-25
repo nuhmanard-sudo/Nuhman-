@@ -46,7 +46,7 @@ jobs:
     # GitHub gives up when it has no free Mac of a kind within a quarter of an hour. With macos-26, which has Apple's chip, that happened twenty times in a row.
     # This one has Intel's. It is slower, but is mostly free at once. When it does not come either, the jobs below ask for other kinds.
     runs-on: macos-26-intel
-    timeout-minutes: 180
+    timeout-minutes: 260
     # A Mac that never came must not make the whole run red when another kind of Mac does the work: the last job gives the verdict.
     continue-on-error: true
     outputs: &began
@@ -108,7 +108,7 @@ jobs:
             ARCHS="$(uname -m)" GCC_TREAT_WARNINGS_AS_ERRORS=0 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
           echo "HELPER=$RUNNER_TEMP/helper" >> "$GITHUB_ENV"
       - name: Edit, export, save, share
-        timeout-minutes: 160 # 82 minutes on a slow Mac, before the song, the captions and the app's own test of the phone were added
+        timeout-minutes: 220 # it took 132 minutes on a very slow Mac, where several waits had run out before their time
         run: |
           mkdir -p phone
           nohup "$RUNNER_TEMP/appium/node_modules/.bin/appium" --keep-alive-timeout 3600 --log phone/appium.txt --log-level error:debug > /dev/null 2>&1 &
@@ -133,7 +133,7 @@ jobs:
     needs: [clip, ios]
     if: ${{ !cancelled() && needs.clip.result == 'success' && needs.ios.outputs.began != 'yes' }}
     runs-on: macos-15-intel
-    timeout-minutes: 180
+    timeout-minutes: 260
     continue-on-error: true
     outputs: *began
     defaults: *inside
@@ -144,7 +144,7 @@ jobs:
     needs: [clip, ios, ios-second]
     if: ${{ !cancelled() && needs.clip.result == 'success' && needs.ios.outputs.began != 'yes' && needs.ios-second.outputs.began != 'yes' }}
     runs-on: macos-26
-    timeout-minutes: 180
+    timeout-minutes: 260
     continue-on-error: true
     outputs: *began
     defaults: *inside

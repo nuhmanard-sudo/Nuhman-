@@ -89,10 +89,13 @@ async function run(f, ...a) {
   if (r.e) throw new Error(r.e);
   return r.v;
 }
+/**
+ * Reads something of the page. On a busy Mac the phone's own question comes long after the tap that led to it, and nobody waits for it any more. The page cannot be asked before
+ * that has an answer: it gets it here, and nothing was read this time.
+ */
+const read = (f, ...a) => run(f, ...a).catch(async (e) => { if (!/alert open/.test(e.message)) throw e; log('the phone asks late'); await u.allow(); return null; });
 async function until(f, a, ms = 20000) {
-  // On a busy Mac the phone's own question comes long after the tap that led to it, and nobody waits for it any more. The page cannot be asked before it has an answer
-  const late = async (e) => { if (!/alert open/.test(e.message)) throw e; log('the phone asks late'); await u.allow(); };
-  for (const t0 = Date.now(); Date.now() - t0 < ms * 3; await sleep(300)) { const v = await run(f, ...(a === undefined ? [] : [a])).catch(late); if (v) return v; } // simulated phones are slow
+  for (const t0 = Date.now(); Date.now() - t0 < ms * 3; await sleep(300)) { const v = await read(f, ...(a === undefined ? [] : [a])); if (v) return v; } // simulated phones are slow
   throw new Error(`waited in vain for ${a ?? f}`);
 }
 /** Does something with the phone itself instead of the page. */
@@ -117,10 +120,10 @@ const u = {
   /** Where that is on the screen, once it can be touched. */
   async spot(sel, text) {
     let at = null;
-    for (let i = 0; i < 40 && !at; i++) { at = await run(FIND, sel, text ?? ''); if (!at) await sleep(250); }
+    for (let i = 0; i < 40 && !at; i++) { at = await read(FIND, sel, text ?? ''); if (!at) await sleep(250); }
     if (!at) throw new Error(`nothing to tap: ${sel} ${text ?? ''}`);
     await sleep(250); // it may have scrolled into view
-    return (await run(FIND, sel, text ?? '') ?? at).slice(0, 2).map(Math.round);
+    return (await read(FIND, sel, text ?? '') ?? at).slice(0, 2).map(Math.round);
   },
   async type(words) {
     const [field] = await native("type IN {'XCUIElementTypeTextView', 'XCUIElementTypeTextField'} AND visible == 1");
@@ -129,21 +132,25 @@ const u = {
   },
   /** The menu of a file field, then Photos: the clip, and the button that says yes. True when the editor opens. */
   async pick(sel) {
-    await u.tap(sel); await sleep(2500); await u.shot('menu');
-    const there = () => run(() => !!document.querySelector('.ed')), t0 = Date.now(), done = [];
     // A phone that was only just switched on can take minutes to open its picker. So each look takes in all that can be there by then, and the furthest is tapped.
     const YES = ['Add', 'Done', 'Choose', 'Select'], ITEM = "(type IN {'XCUIElementTypeImage', 'XCUIElementTypeCell'} AND (label CONTAINS[c] 'video' OR name == 'PXGGridLayout-Info'))";
+    // the page below has buttons with such names as well ("Select" above the projects)
+    const page = await run((l) => [...document.querySelectorAll('button')].filter((b) => l.includes(b.getAttribute('aria-label') ?? b.textContent.trim())).map((b) => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }), [...YES, 'Cancel']);
+    const its = ({ kind, at }) => kind !== 'Button' || !at || !page.some(([x, y]) => x > at[0] && x < at[0] + at[2] && y > at[1] && y < at[1] + at[3]);
+    await u.tap(sel); await sleep(2500); await u.shot('menu');
+    const there = () => run(() => !!document.querySelector('.ed')), t0 = Date.now(), done = [];
     let all = '', clip = false, idle = 0, open = 0, news = Date.now();
-    for (; Date.now() - t0 < 720000 && Date.now() - news < 300000 && !await there(); await sleep(2000)) { // where nothing has happened for five minutes, nothing will
-      const l = await native(`visible == 1 AND ((type == 'XCUIElementTypeButton' AND ((enabled == 1 AND label IN {'Photo Library', ${YES.map((n) => `'${n}'`).join(', ')}}) OR label == 'Cancel')) OR ${ITEM})`), items = l.filter((x) => x.kind !== 'Button');
+    for (; Date.now() - t0 < 1200000 && Date.now() - news < 480000 && !await there(); await sleep(2000)) { // where nothing has happened for eight minutes, nothing will
+      const l = (await native(`visible == 1 AND ((type == 'XCUIElementTypeButton' AND ((enabled == 1 AND label IN {'Photo Library', ${YES.map((n) => `'${n}'`).join(', ')}}) OR label IN {'Cancel', 'Photos', 'Collections', 'Albums'})) OR ${ITEM})`)).filter(its), items = l.filter((x) => x.kind !== 'Button');
       const now = l.map((x) => `${x.kind} ${x.says}`).join(' | ');
       if (now !== all) { news = Date.now(); log('the phone shows:', (all = now).slice(0, 600) || 'nothing of its own'); }
       const cancel = l.findIndex((x) => x.says === 'Cancel'), yes = clip && l.find((x, i) => x.kind === 'Button' && YES.includes(x.says) && i > cancel), film = !clip && (items.find((x) => /video/i.test(x.says)) ?? items[0]), menu = !items.length && cancel < 0 && l.find((x) => x.says === 'Photo Library');
       const next = yes || film || menu;
       if (!next) {
         if (clip && ++idle > 2) { clip = false; idle = 0; } // the tap on the clip had no effect
-        // Every iOS has other names for what can be chosen. It is always a row of squares, so without a name some of these places are tapped
-        else if (!clip && cancel >= 0 && ++open > 1) {
+        // Every iOS has other names for what can be chosen. It is always a row of squares, so without a name some of these places are tapped. The frame with "Cancel" is there long
+        // before the photos are: the two tabs above them come with them
+        else if (!clip && cancel >= 0 && ++open > (l.some((x) => /^(Photos|Collections|Albums)$/.test(x.says)) ? 1 : 6)) {
           const in_ = await native("type IN {'XCUIElementTypeButton', 'XCUIElementTypeImage', 'XCUIElementTypeCell', 'XCUIElementTypeStaticText', 'XCUIElementTypeOther'}", 400), k = in_.findIndex((x) => x.says === 'Cancel'), own = in_.slice(k + 1).filter((x) => x.at);
           const tiles = own.filter(({ kind, at: [, y, w, h] }) => kind !== 'StaticText' && w > 80 && w < 215 && Math.abs(w - h) < 50 && y > 90);
           log(`what the picker shows, ${tiles.length} squares:`, own.map((x) => `${x.kind} ${x.says.slice(0, 40)} ${x.at}`).join(' | ').slice(0, 2500));
