@@ -50,6 +50,44 @@ function drawn(draw: () => void) {
   };
 }
 
+/** Where the letters are put on the picture that `draw` makes, in its own pixels. */
+function put(draw: () => void) {
+  let at = [0, 0, 1];
+  const held: number[][] = [], all: { s: string; x: number; y: number }[] = [], tools = {
+    save: () => held.push(at), restore: () => { at = held.pop()!; }, translate: (x: number, y: number) => { at = [at[0] + x * at[2], at[1] + y * at[2], at[2]]; }, scale: (k: number) => { at = [at[0], at[1], at[2] * k]; },
+    fillText: (s: string, x: number, y: number) => all.push({ s, x: at[0] + x * at[2], y: at[1] + y * at[2] }),
+  };
+  Object.assign(pen, tools);
+  try { draw(); } finally { for (const k in tools) delete pen[k]; }
+  return all;
+}
+
+describe('the picture of a text', () => {
+  const SIZES = [0.134, 0.27, 0.51, 1, 1.83];
+  for (const unit of ['all', 'line', 'word', 'char'] as const) it(`has its letters where they belong, whatever its size: ${unit}`, () => {
+    const st = style({ width: 0.5, size: 13 }), L = layoutText('Today gAVe Tog', st, 1000, 1000);
+    let middles: number[][] | undefined;
+    for (const size of SIZES) {
+      let made!: ReturnType<typeof buildSprite>;
+      const all = put(() => { made = buildSprite(L, st, unit, size); }), { cells, canvas } = made, runs = unit === 'char' ? L.syls : L.runs;
+      expect(L.lines.length).toBeGreaterThan(1); expect(all).toHaveLength(runs.length);
+      for (const c of cells) {
+        const of = runs.filter((r) => unit === 'all' || (unit === 'line' ? r.line === c.line : unit === 'word' ? r.word === c.word : r === L.syls[c.i])), [u0, v0, u1, v1] = c.fill!;
+        for (const r of of) {
+          const p = all[runs.indexOf(r)], x = c.cx + L.w / 2 + ((p.x / canvas.width - u0) / (u1 - u0) - 0.5) * c.w, y = c.cy + L.h / 2 + ((p.y / canvas.height - v0) / (v1 - v0) - 0.5) * c.h;
+          expect([p.s, x, y]).toEqual([r.s, expect.closeTo(r.x, 5), expect.closeTo(L.lines[r.line].y, 5)]);
+          // browsers put letters on whole pixels, each in its own way: here they stand on one already
+          if (r.line === of[0].line) expect(p.y).toBeCloseTo(Math.round(p.y), 6);
+        }
+        const lines = of.map((r) => L.lines[r.line]);
+        expect(c.cy + L.h / 2, 'it turns and grows around the middle of its letters').toBeCloseTo((lines[0].y - lines[0].asc + lines.at(-1)!.y + lines.at(-1)!.desc) / 2, 5);
+      }
+      const now = cells.map((c) => [c.cx, c.cy, (c.b - c.a) * c.w, (c.a + c.b) / 2]);
+      middles ??= now; expect(now).toEqual(middles.map((m) => m.map((v) => expect.closeTo(v, 5))));
+    }
+  });
+});
+
 describe('letters that are drawn one by one', () => {
   it('stand where the whole word has them', () => {
     for (const s of ['Today', 'WAVAY', 'TTo AVA']) {

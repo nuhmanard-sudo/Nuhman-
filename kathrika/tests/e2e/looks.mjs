@@ -18,7 +18,7 @@ const all = Object.keys(got), wrong = all.filter((id) => got[id][0] === '!');
 check(all.length === names.length && !wrong.length, `each of ${names.length} looks can be drawn`, wrong.slice(0, 20).map((id) => `${id}: ${got[id].slice(1)}`).join(' | '));
 if (process.env.KEEP && !wrong.length) { writeFileSync(FILE, `{\n${all.map((id) => `${JSON.stringify(id)}: ${JSON.stringify(got[id])}`).join(',\n')}\n}\n`); console.log(`kept in ${FILE}`); }
 else {
-  // another graphics driver is at most 1.3 off, another version of the browser 0.1
+  // another graphics driver is at most 1.3 off, another version of the browser 1.1: each has its own way with small letters
   const { bad, gone } = await page.evaluate(([got, far, most]) => ({ bad: looks.measure(looks.want, got).filter(looks.tooFar(far, most)).map((x) => `${x.id}: ${x.why}`), gone: Object.keys(looks.want).filter((id) => id !== 'default' && !(id in got)) }), [got, 2, 8]);
   check(!bad.length, 'and looks as before', bad.slice(0, 30).join(' | '));
   check(!gone.length, 'none has gone', gone.slice(0, 30).join(' | '));

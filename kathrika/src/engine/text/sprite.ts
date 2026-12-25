@@ -119,21 +119,23 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
   const c = canvas.getContext('2d')!;
   c.textBaseline = 'alphabetic'; c.textAlign = 'left';
   c.lineJoin = 'round'; c.lineCap = 'round'; c.miterLimit = 2;
-  const uv = (p: { x: number; y: number; w: number; h: number }): UV => [p.x / canvas.width, p.y / canvas.height, (p.x + p.w) / canvas.width, (p.y + p.h) / canvas.height];
+  const uv = (p: { x: number; y: number; w: number; h: number }, off = 0): UV => [p.x / canvas.width, (p.y + off) / canvas.height, (p.x + p.w) / canvas.width, (p.y + off + p.h) / canvas.height];
 
   const cells: Cell[] = groups.map((g, i) => {
-    const row = place[i];
-    const side = pad + g.dx!, gx = g.x - side, gy = g.y0 - pad - g.dy!;
+    const row = place[i], { w, h } = row[0], half = (g.w * scale) / w / 2;
+    // A piece turns and grows around the middle of its letters, whatever whole pixels its picture fills. And browsers put letters on whole pixels, not all of them on the same ones:
+    // here the first line stands on one from the start, so a title that grows does not jump whenever its picture is made anew
+    const mx = g.x + g.w / 2, my = (g.y0 + g.y1) / 2, foot = h / 2 + (g.draws[0].y - my) * scale, off = Math.round(foot) - foot;
     const begin = (p: { x: number; y: number; w: number; h: number }) => {
       c.save();
       c.beginPath(); c.rect(p.x, p.y, p.w, p.h); c.clip();
-      c.translate(p.x + 1, p.y + 1); c.scale(scale, scale); c.translate(-gx, -gy);
+      c.translate(p.x + w / 2, p.y + h / 2 + off); c.scale(scale, scale); c.translate(-mx, -my);
     };
     const each = (f: (s: string, x: number, y: number, own?: string) => void, dx = 0, dy = 0) => { for (const d of g.draws) { c.font = d.font; c.direction = d.rtl ? 'rtl' : 'ltr'; f(d.s, d.x + dx, d.y + dy, d.c); } };
     let k = 0;
     const cell: Cell = {
-      cx: gx + row[0].w / scale / 2 - 1 / scale - L.w / 2, cy: gy + row[0].h / scale / 2 - 1 / scale - L.h / 2, w: row[0].w / scale, h: row[0].h / scale,
-      i, line: g.line, word: g.word, rot: 0, rtl: g.rtl, at: g.at, n: g.n, a: side / (row[0].w / scale), b: (side + g.w) / (row[0].w / scale), tall: g.y1 - g.y0, low: g.y2 - g.y1,
+      cx: mx - L.w / 2, cy: my - L.h / 2, w: w / scale, h: h / scale,
+      i, line: g.line, word: g.word, rot: 0, rtl: g.rtl, at: g.at, n: g.n, a: 0.5 - half, b: 0.5 + half, tall: g.y1 - g.y0, low: g.y2 - g.y1,
     };
     if (hasUnder) {
       const p = row[k++];
@@ -170,7 +172,7 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
       for (const s of strokes) { c.strokeStyle = s.c; c.lineWidth = s.w * 2 * L.px; each((t, x, y) => c.strokeText(t, x, y)); }
       if (st.hollow) { c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; each((t, x, y) => c.fillText(t, x, y)); c.globalCompositeOperation = 'source-over'; }
       c.restore();
-      cell.under = uv(p);
+      cell.under = uv(p, off);
     }
     const letters = (style: string | CanvasGradient, one = false) => {
       each((s, x, y, own) => { c.fillStyle = (!one && own) || style; c.fillText(s, x, y); });
@@ -187,8 +189,8 @@ export function buildSprite(L: Layout, st: TextStyle, unit: Unit, scale: number,
     // words with a colour of their own are filled in, also between hollow ones
     if (st.hollow) each((s, x, y, own) => { if (own) { c.fillStyle = own; c.fillText(s, x, y); } });
     c.restore();
-    cell.fill = uv(p);
-    if (hiColor) { const q = row[k++]; begin(q); letters(hiColor, true); c.restore(); cell.hi = uv(q); }
+    cell.fill = uv(p, off);
+    if (hiColor) { const q = row[k++]; begin(q); letters(hiColor, true); c.restore(); cell.hi = uv(q, off); }
     return cell;
   });
 
