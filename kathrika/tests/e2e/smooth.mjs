@@ -99,6 +99,21 @@ check(split.back.every((x) => x === 'never'), 'a clip that was split twice goes 
 check(split.off.every((x) => x < 4.5), 'when playing begins just before a cut the next clip is in step at once', `at most ${split.off.join(', ')} pictures away`);
 check(!split.small.some(Boolean), 'a pause does not blur the picture', `${split.small.join(', ')} small pictures`);
 
+/* ---- while a finger pulls the timeline the preview goes along, slowly and fast */
+const pull = await page.evaluate(async () => {
+  const { model: m, ops, player } = K, p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), [m.newMedia(A.count, 5.9)], 0), g = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true }), out = [];
+  player.setProject(p); player.seek(1); await wait(1200);
+  for (const v of [0.5, 2, 6]) {
+    const from = 0.4, to = Math.min(5.4, from + v * 3), log = []; player.seek(from); await wait(700);
+    player.onFrame = () => { g.drawImage(player.comp.canvas, 0, 0, 320, 180); log.push([player.time.value, count({ px: g.getImageData(0, 0, 320, 180).data, w: 320, h: 180 })]); };
+    for (let t = from, t0 = performance.now(); t < to;) { await new Promise((r) => requestAnimationFrame(r)); t = Math.min(to, from + ((performance.now() - t0) / 1000) * v); player.seek(t); }
+    const n = log.length; await wait(700); player.onFrame = undefined;
+    out.push({ v, far: +Math.max(...log.slice(0, n).map(([t, k]) => Math.abs(k / 30 - t))).toFixed(2), n: new Set(log.slice(0, n).map(([, k]) => k)).size, rest: Math.abs(log.at(-1)[1] / 30 - to) });
+  }
+  return out;
+});
+check(pull.every((x) => x.far < 0.8 && x.rest < 0.05), 'while a finger pulls the timeline the preview goes along, and stops at the right picture', pull.map((x) => `${x.v} s of film a second: ${x.n} pictures, at most ${x.far} s away`).join('; '));
+
 /* ---- the film has the colours of the preview, also for files that do not name theirs */
 for (const [n, t] of [['small.mp4', 'video/mp4'], ['small.webm', 'video/webm'], ['count.mp4', 'video/mp4']]) {
   const far = await page.evaluate(async ([n, t, b]) => {

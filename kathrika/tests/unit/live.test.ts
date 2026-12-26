@@ -187,6 +187,20 @@ test('at a pause the picture on the screen stays until the right one is there. O
   live.dispose();
 });
 
+test('and while a finger pulls the timeline the preview goes along, also when no picture of the video is ever drawn, because the next one is wanted already when it comes', async () => {
+  const clip = newMedia('v', 50, { id: 'a' }), p = newProject({ main: [clip] }), live = new LiveFrames(() => {}), see = (t: number) => { live.sync(p, t, false); return live.provider(clip, t, p); };
+  see(4); await Promise.resolve(); await Promise.resolve(); see(4); film.arrive(); film.picture(4); let on = 4; expect(see(4)?.src).toBe(film);
+  const off: number[] = [];
+  for (let t = 4; t < 9; t += 1 / 60) {
+    film.readyState = 1; const f = see(t)!; // on its way, as Chrome tells it
+    if (f.key.startsWith('st:')) on = +f.key.split(':')[2] + 0.5;
+    off.push(Math.abs(on - t));
+    if (off.length % 4 === 0) { film.readyState = 4; film.arrive(); film.picture(t - 0.02); }
+  }
+  expect(Math.max(...off)).toBeLessThan(0.55);
+  live.dispose();
+});
+
 test('while somebody pulls the timeline the picture under the finger comes first, and the clip behind the cut gets to its place when that one is there', async () => {
   const one = newMedia('v', 4, { id: 'a', in: 10 }), two = newMedia('v', 3, { id: 'b', start: 4, in: 40 }), p = newProject({ main: [one, two] }), live = new LiveFrames(() => {}), at = () => films.map((f) => +f.currentTime.toFixed(2));
   const rest = async (t: number) => { for (let i = 0; i < 3; i++) { live.sync(p, t, false); await Promise.resolve(); await Promise.resolve(); for (const f of films) f.arrive(); } };

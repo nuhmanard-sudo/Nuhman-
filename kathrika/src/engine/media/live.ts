@@ -36,6 +36,8 @@ interface Slot {
   hdr?: Light;
   /** What was shown last. It stays on the screen while the element changes to another copy of the same video. */
   last?: FrameIn;
+  /** The time of that picture in the file. While a finger pulls the timeline others come and go (`at`) that nobody gets to see, because the video is on its way to the next place already. */
+  place?: number;
 }
 
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -103,7 +105,7 @@ export class LiveFrames {
     if (s && !s.fresh && (s.el.readyState >= 2 || (s.hop && s.seen === s.ver))) {
       s.seen = s.ver;
       const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, hdr: s.hdr };
-      s.last = f; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = !s.seeking;
+      s.last = f; s.place = s.at; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = !s.seeking;
       if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
       if (m.cut) f.cut = cutAt(m, s.at ?? s.el.currentTime);
       // the coming picture is already here, so the fade runs one picture behind
@@ -115,7 +117,7 @@ export class LiveFrames {
     let k = -1;
     for (let d = 0; st && k < 0 && d < st.frames.length; d++) k = [i - d, i + d].find((n) => st.frames[n]) ?? -1;
     const at = k < 0 ? Infinity : (k + 0.5) * st!.step;
-    if (s?.last?.key === 'v:' + m.id && !s.broken && (s.fresh || s.hop || Math.abs((s.at ?? 1e9) - srcT) <= Math.max(0.5, Math.abs(at - srcT)))) return { ...s.last, src: undefined, exact: false };
+    if (s?.last?.key === 'v:' + m.id && !s.broken && (s.fresh || s.hop || Math.abs((s.place ?? 1e9) - srcT) <= Math.max(0.5, Math.abs(at - srcT)))) return { ...s.last, src: undefined, exact: false };
     if (k >= 0) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: st!.frames[k], ver: 1, exact: !!s?.broken, cut: cutAt(m, at) };
     return { key: 'none', w: a.w, h: a.h, exact: false };
   };
