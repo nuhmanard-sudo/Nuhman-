@@ -1614,11 +1614,29 @@ FLOWS.voice = async () => {
   await page.evaluate(() => { const Real = MediaRecorder; let first = ''; window.MediaRecorder = class extends Real { constructor(s, o) { super(s, o); first ||= o.mimeType; this.dumb = o.mimeType === first; window.dumb = first; } set ondataavailable(f) { super.ondataavailable = this.dumb ? null : f; } }; });
   await open(); await red(); await on(); await u.wait(1700); await red(); a = await kept(3);
   check(a.dur > 0.9, 'nothing is lost when a recorder writes nothing', `${await page.evaluate(() => window.dumb)}: ${a.dur.toFixed(2)} s`);
+  // where a voice lies: the microphone hears a short tone at the moment when the picture of second T is on the screen, and there it has to be heard in the film
+  const tone = async (T, out, play) => {
+    await u.none(); await u.S((S) => S.edit((p) => ({ ...p, audio: [] }))); await u.seek(1); await open();
+    await page.evaluate(async (out) => {
+      const S = await import('/src/ui/state.ts'), pl = S.thePlayer(), c = new AudioContext(), to = c.createMediaStreamDestination(); await c.resume(); window.mouth = [c, to];
+      navigator.mediaDevices.getUserMedia = async () => { await new Promise((f) => setTimeout(f, 300)); return to.stream; };
+      pl.wake(); Object.defineProperty(pl.ctx, 'outputLatency', { configurable: true, get: () => out });
+    }, out);
+    if (play) { await page.locator('.tp .play').click(); await u.wait(700); }
+    await red(); await on(); await u.S((S, T) => new Promise((done) => {
+      const pl = S.thePlayer(), [c, to] = window.mouth, f = () => { if (pl.time.peek() < T || !pl.playing.peek()) return requestAnimationFrame(f); const o = c.createOscillator(); o.frequency.value = 900; o.connect(to); o.start(); o.stop(c.currentTime + 0.06); window.said = pl.time.peek(); done(); }; f();
+    }), T);
+    await u.wait(500); await red(); const v = await kept(1);
+    return page.evaluate(async ([id, start, from]) => { const { ensurePcm } = await import('/src/engine/audio/pcm.ts'), p = await ensurePcm(id), s = p.ch[0], k = s.findIndex((x) => Math.abs(x * (p.gain ?? 1)) > 3000); void window.mouth[0].close(); return Math.round((start + k / p.sr - from - window.said) * 1000); }, [v.asset, v.start, v.in]);
+  };
+  const lies = []; for (const [out, play] of [[0.03, false], [0.03, true], [0.25, false], [0.25, true]]) lies.push([`${out} s${play ? ', the film plays' : ''}`, await tone(3, out, play)]);
+  check(lies.every(([, ms]) => Math.abs(ms) < 90), 'a voice lies where it was spoken, also with wireless earphones and when the film was playing already', lies.map(([n, ms]) => `${n}: ${ms} ms`).join('; '));
+  await u.none(); await u.S((S) => S.edit((p) => ({ ...p, audio: [] }))); await u.seek(1); await open(); await red(); await on(); await u.wait(900); await red(); a = await kept(1);
   // a voice is played once it is ready, not before
   await u.none(); await u.S((S, id) => { S.sel.value = id; }, a.id); await u.wait(200); await u.tool('Voice');
   await u.S((S, id) => { const pl = S.thePlayer(); window.began = []; pl.playing.subscribe((v) => { if (v) window.began.push(pl.heard(id)); }); }, a.id);
   await page.locator('.sheet .grid .cell').nth(3).click(); await u.until(() => window.began.length > 0, undefined, 20000);
-  check((await page.evaluate(() => window.began)).join() === 'true' && !!(await u.project()).audio[2].voice, 'a voice is tried out when its sound is ready'); await u.S((S) => S.thePlayer().pause()); await u.none();
+  check((await page.evaluate(() => window.began)).join() === 'true' && !!(await u.project()).audio[0].voice, 'a voice is tried out when its sound is ready'); await u.S((S) => S.thePlayer().pause()); await u.none();
   // the end of the last clip, with the line at the end of the film
   const cdp = await u.ctx.newCDPSession(page), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
   await u.S((S) => { S.edit((p) => ({ ...p, audio: [] })); S.pps.value = 80; }); const was = (await u.project()).main[0].dur;

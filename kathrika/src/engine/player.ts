@@ -35,7 +35,7 @@ export class Player {
   /** Stops here instead of at the end, for previewing one item. */
   until: number | null = null;
   onFrame?: () => void;
-  /** Plays without sound, for speaking over the picture. */
+  /** Plays without sound, for speaking over the picture. It needs no sound card then: the line goes by the page's own clock, and nothing that happens to the sound of the phone holds it. */
   set silent(on: boolean) { this.hush = on; if (this.out) this.out.gain.value = on ? 0 : 1; }
   private hush = false;
 
@@ -159,7 +159,7 @@ export class Player {
     this.ready.clear();
     this.frames.sync(p, from, false);
     this.frames.prime();
-    this.wake();
+    if (!this.hush) this.wake();
     // give freshly shown videos a moment so sound does not run ahead of the picture
     for (let i = 0; i < 25 && this.on(turn) && this.frames.waiting(p, from); i++) { this.frames.sync(p, from, false); this.redraw(); await sleep(40); }
     if (!this.on(turn)) return;
@@ -218,6 +218,7 @@ export class Player {
 
   private async start(from: number) {
     this.stopNodes();
+    if (this.hush) return this.begin(from);
     const { ctx, turn } = this, up = ctx ? this.awake(ctx, turn).catch(() => false) : Promise.resolve(false);
     // a film that is recorded waits longer, or its first sounds would be missing
     const ok = await Promise.race([up, sleep(this.taped ? 5000 : 500)]);
@@ -235,7 +236,7 @@ export class Player {
    * Goes on from here, with sound when the sound card is awake. The line stands still until the first sound comes out of the speaker, and the videos with it: they are told how long.
    * `goes`: the picture is under way already. Then the sound begins where the line will be at that moment, and nothing stands still.
    */
-  private begin(from: number, goes = false, awake = this.ctx?.state === 'running' && this.ctx.currentTime > this.sure) {
+  private begin(from: number, goes = false, awake = !this.hush && this.ctx?.state === 'running' && this.ctx.currentTime > this.sure) {
     const { ctx } = this;
     this.stopNodes();
     this.audioClock = awake;
@@ -250,6 +251,8 @@ export class Player {
     this.feed();
     if (this.p) this.frames.sync(this.p, from, true, this.still);
   }
+  /** When the line is at this second, in ms of the page's own clock. Only right while it plays. */
+  passes(t: number): number { return this.w0 + (t - this.t0) * 1000; }
   /** Seconds until the line begins to move, or goes on. While the clock of the sound stands nobody knows. */
   private get still(): number { return this.asleep ? 1 : Math.max(0, (this.w0 - performance.now()) / 1000 + this.from - this.t0); }
   /** Notes where the clock of the sound is. */
@@ -263,8 +266,8 @@ export class Player {
   }
   /** The sound card says that it runs, but its clock stands, as when the phone changes over from its speaker to earphones. */
   private get asleep(): boolean { return this.audioClock && performance.now() - this.beatAt > 120 + this.leap * 1000; }
-  /** How late a sound comes out of the speaker, as with wireless earphones. The line waits for it. Nobody waits for one that is silent, because somebody speaks to the film, or goes into a recorder. */
-  private get lag(): number { return this.hush || this.taped ? 0 : this.ctx?.outputLatency || this.ctx?.baseLatency || 0; }
+  /** How late a sound comes out of the speaker, as with wireless earphones. The line waits for it. Nobody waits for a sound that goes into a recorder. */
+  private get lag(): number { return this.taped ? 0 : this.ctx?.outputLatency || this.ctx?.baseLatency || 0; }
   /**
    * The clock of the sound can stand still although the phone says that it runs, as when the system has ended the part of the phone that plays. Nothing is heard from such a sound card any
    * more. It is given up here when its clock has stood for so long (`after`, in ms), and this says true. A phone that says that it has taken the sound away, for a call or because the
@@ -285,7 +288,7 @@ export class Player {
   }
   /** While it plays the line would stand still with that clock for good. The picture goes on by itself then, and the sound joins it with another sound card. If that one stands still too, there is no sound until somebody taps "play" again. */
   private listen(ms: number, gap: number) {
-    if (!this.stuck(ms, 2000, gap)) return;
+    if (this.hush || !this.stuck(ms, 2000, gap)) return;
     const { turn } = this;
     this.audioClock = false; this.t0 = this.from = this.time.peek(); this.w0 = ms;
     if (this.other === turn) return;

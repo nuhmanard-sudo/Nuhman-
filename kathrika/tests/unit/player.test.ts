@@ -179,6 +179,20 @@ test('the picture waits for a sound that comes late out of the earphones, but no
   expect(heard).toBeCloseTo(0.3, 1); expect(spoken).toBeLessThan(0.1); expect(recorded).toBeLessThan(0.1);
 });
 
+test('a film to which somebody speaks goes by the clock of the page, whatever becomes of the sound of the phone, and says when it was where', async () => {
+  const goes = async (how: (card: { state: string; still?: number } | undefined) => void) => {
+    Card.all = []; const { pl } = await open(); void pl.play(0); await pass(1000); how(Card.all[0]); await pass(500);
+    pl.pause(); pl.silent = true; const t0 = performance.now(); await pl.play(3); const began = pl.passes(3), l: number[] = [];
+    for (let i = 0; i < 40; i++) { await pass(50); l.push(pl.time.peek() - 3 - (performance.now() - began) / 1000); } // against what it said, at every look
+    const cards = Card.all.length; pl.dispose();
+    return [began - t0 < 60, Math.max(...l.map(Math.abs)) < 0.02, cards];
+  };
+  expect(await goes(() => {})).toEqual([true, true, 1]);
+  expect(await goes((c) => { c!.state = 'interrupted'; })).toEqual([true, true, 1]); // an iPhone that has just turned to its microphone
+  expect(await goes((c) => { c!.still = 1; })).toEqual([true, true, 1]);
+  slow.card = 1.2; expect(await goes(() => {})).toEqual([true, true, 1]);
+});
+
 test('the preview is never dark: its size, which empties it, is changed together with its picture. Also where a slow phone draws it smaller while it plays', async () => {
   const { pl, c } = await open(), el = c.canvas as unknown as { width: number }; let w = el.width, sizes = 0, empty = false, dark = 0;
   Object.defineProperty(el, 'width', { get: () => w, set: (v: number) => { w = v; sizes++; empty = true; } });
@@ -252,6 +266,8 @@ test('a film that has no sound for a while keeps the speaker awake, or it would 
   const { pl } = await open(), last = () => performance.now() / 1000 - (Card.all[0] as unknown as { loud: number }).loud;
   void pl.play(0); await pass(15000);
   expect(last()).toBeLessThan(1);
+  pl.pause(); pl.silent = true; void pl.play(0); await pass(15000); // somebody speaks to it: nothing is to be heard
+  expect(last()).toBeGreaterThan(9);
   pl.dispose();
 });
 

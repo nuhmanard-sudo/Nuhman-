@@ -194,21 +194,23 @@ function Stuck() {
 
 /* ------------------------------------------------------------------ recording */
 
-/** Puts what was said into the film at the moment it was said, also when the screen it was recorded on has been closed by then. `ahead`: so many seconds were recorded before the film began to play. */
+/** Puts what was said into the film at the moment it was said, also when the screen it was recorded on has been closed by then. `ahead`: so many seconds were recorded before the film began to play, or after it where that is less than nothing. */
 async function keepVoice(b: Blob, film: string, from: number, ahead: number) {
   try {
     const n = [...assets.peek().values()].filter((a) => /^(Voice|ശബ്ദം) \d+$/.test(a.name)).length + 1, a = await importFile(b, `${lang.peek() === 'ml' ? 'ശബ്ദം' : 'Voice'} ${n}`);
     if (project.peek()?.id !== film) return; // it lies with the person's own sounds
-    const skip = a.dur - ahead > 0.3 ? ahead : 0;
+    const skip = ahead > 0 && a.dur - ahead > 0.3 ? ahead : 0;
     thePlayer()?.seek(from);
-    addSound(a.id, a.name, a.dur - skip, { in: skip, fadeOut: undefined, vol: 1 });
+    addSound(a.id, a.name, a.dur - skip, { in: skip, start: from + Math.max(0, -ahead), fadeOut: undefined, vol: 1 });
     return true;
   } catch { say('err_unreadable'); }
 }
 /** Whether somebody is speaking into the microphone. */
 export const speaking = signal(false);
+/** `moves`: when the film left the second `from`, in ms of the page's own clock. Not there where it does not play. */
+interface Voice { r: Recording; film: string; from: number; moves?: number }
 function Recorder() {
-  const rec = useRef<{ r: Recording; film: string; from: number; ahead: number } | null>(null), busy = useRef(false), here = useRef(true), on = speaking, level = useSignal(0), sec = useSignal(0);
+  const rec = useRef<Voice | null>(null), busy = useRef(false), here = useRef(true), on = speaking, level = useSignal(0), sec = useSignal(0);
   /** The recording ends and is kept: at the button, when the microphone is gone, and when the person closes the screen because they have said everything. */
   const finish = async () => {
     const x = rec.current, pl = thePlayer();
@@ -217,7 +219,7 @@ function Recorder() {
     if (pl) { pl.pause(); pl.silent = false; }
     if (performance.now() - x.r.began < 400) return x.r.cancel(); // touched by mistake
     busy.current = true; // the second tap of a double tap must not begin another one
-    try { if ((await keepVoice(await x.r.stop(), x.film, x.from, x.ahead)) && here.current) panel.value = null; } finally { busy.current = false; }
+    try { if ((await keepVoice(await x.r.stop(), x.film, x.from, x.moves ? (x.moves - x.r.began) / 1000 : 0)) && here.current) panel.value = null; } finally { busy.current = false; }
   };
   useEffect(() => () => { here.current = false; void finish(); }, []);
   useEffect(() => {
@@ -234,15 +236,16 @@ function Recorder() {
     if (rec.current) return finish();
     if (busy.current) return; // the phone still asks, or wakes the microphone, or the last one is being kept
     busy.current = true;
+    thePlayer()?.pause(); // a film that plays goes on without its sound once the microphone is there, from where it was at this tap
     let r: Recording;
     try { r = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); } finally { busy.current = false; }
     const p = project.peek(), pl = thePlayer();
     if (!here.current || !p || !pl) return r.cancel();
     // like the button for playing, it begins anew where the film is over
-    const x = (rec.current = { r, film: p.id, from: isOver(p) ? 0 : now(), ahead: 0 });
+    const x: Voice = (rec.current = { r, film: p.id, from: isOver(p) ? 0 : now() });
     on.value = true;
     void r.done.then(() => { if (rec.current === x) { say('mic_cut', undefined, 6000); void finish(); } });
-    if (duration(p) - x.from > 0.2) { pl.silent = true; await pl.play(x.from); if (pl.playing.peek()) x.ahead = (performance.now() - r.began) / 1000 + 0.05; }
+    if (duration(p) - x.from > 0.2) { pl.pause(); pl.silent = true; await pl.play(x.from); if (pl.playing.peek()) x.moves = pl.passes(x.from); }
   };
   return (
     <div class="rec">
