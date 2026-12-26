@@ -16,6 +16,8 @@ import { moments, Pace, type Moment } from './ahead';
 
 /** Sound is mixed in pieces of this many samples: at once as far as `SOON` seconds from now, then a piece with every picture until `AHEAD` is reached. */
 const CHUNK = Math.round(SR * 0.15), SOON = 0.4, AHEAD = 1.3;
+/** So quiet that nobody hears it, but not silent: it keeps the speaker awake. */
+const HUSH = 1e-5;
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 /** The most points on the short side of the preview, its share of what fits on the screen, and the points of the screen that count for one of CSS. */
@@ -43,12 +45,15 @@ export class Player {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private nodes = new Set<AudioBufferSourceNode>();
-  private t0 = 0; private c0 = 0; private w0 = 0;
+  /** The line's second `t0` is heard when the clock of the sound shows `c0`, and lies at `w0` of the page's own clock. Before `from`, where playing began, the line never goes. */
+  private t0 = 0; private c0 = 0; private w0 = 0; private from = 0;
   private audioClock = false;
-  /** Where the clock of the sound stood when it was last seen to move, and when that was. */
-  private beat = -1; private beatAt = 0;
+  /** Where the clock of the sound stood when it was last seen to move, when that was, and when somebody looked last. `leap`: so many seconds it goes in one step, on some phones a fraction of a picture and with some earphones maybe several. */
+  private beat = -1; private beatAt = 0; private seen = 0; private leap = 0;
   /** The start of playing for which the sound card was made anew. */
   private other = 0;
+  /** When the speaker got something to play last, and what the clock of the sound has to show until it goes for good. */
+  private loud = 0; private sure = 0;
   private taped = false;
   private sent = 0;
   private list: ReturnType<typeof sounds> = [];
@@ -69,6 +74,7 @@ export class Player {
     g.onRestore = () => { onRestore?.(); decodeAnew(); this.redraw(); }; // the canvas is empty when the graphics chip was taken away and comes back
     this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), cutVersion.subscribe(() => this.redraw()), ...[lightened, moved].map((s) => s.subscribe((x) => { if (x) this.frames.renew(x.id); })), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
     document.addEventListener('visibilitychange', this.hidden);
+    document.addEventListener('pointerdown', this.rouse, true);
   }
   private hidden = () => { if (document.hidden) this.pause(); else this.redraw(); };
 
@@ -152,7 +158,7 @@ export class Player {
     this.pace.begin();
     this.ready.clear();
     this.resize();
-    this.frames.sync(p, from, true);
+    this.frames.sync(p, from, false);
     this.frames.prime();
     this.wake();
     // give freshly shown videos a moment so sound does not run ahead of the picture
@@ -165,7 +171,7 @@ export class Player {
   }
 
   private wake() {
-    this.stuck(performance.now(), 1000); // here somebody has just tapped, and another one may start. Earphones that wake up let the clock wait too: they get their time, or quick taps would cost them their sound card
+    this.stuck(performance.now(), 1400); // here somebody has just tapped, and another one may start. Earphones that wake up let the clock wait too: they get their time, or quick taps would cost them their sound card
     if (!this.ctx) {
       try {
         speaker();
@@ -176,6 +182,28 @@ export class Player {
       } catch { this.ctx = null; }
     }
     if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+    this.rouse();
+  }
+  /**
+   * A phone lets its speaker sleep when nothing was heard for half a minute, and wireless earphones do the same. The next sound has to wake them, which takes up to half a second: the clock of
+   * the sound goes on for a moment, and stands then until they are awake. A film would begin and stop again at once. So a finger that touches the screen wakes them already, with something
+   * that nobody can hear, and mostly they are awake when it taps "play".
+   */
+  private rouse = () => {
+    const { ctx } = this, ms = performance.now();
+    if (!ctx || !this.p) return;
+    if (ctx.state !== 'running' || ms - this.loud > 25000) this.sure = ctx.currentTime + 0.1;
+    if (ctx.state !== 'running' || this.taped || ms - this.loud < 5000) return;
+    const b = ctx.createBuffer(1, 1, SR), n = ctx.createBufferSource();
+    b.getChannelData(0)[0] = HUSH;
+    n.buffer = b; n.connect(ctx.destination); n.start();
+    this.loud = ms;
+  };
+  /** Waits until the sound card is awake: it says so a while before its clock goes, and nothing is heard until then. False when nobody needs it any more. */
+  private async awake(ctx: AudioContext, turn: number): Promise<boolean> {
+    if (ctx.state !== 'running') await ctx.resume();
+    for (const c = Math.max(ctx.currentTime, this.sure); this.on(turn) && this.ctx === ctx; await sleep(4)) { this.look(performance.now()); if (ctx.currentTime > c) return true; }
+    return false;
   }
 
   /** Sound of this player as a track, for recording. Silent on the speakers. */
@@ -191,28 +219,53 @@ export class Player {
 
   private async start(from: number) {
     this.stopNodes();
-    const { ctx, turn } = this;
-    if (ctx && ctx.state !== 'running') {
-      const up = ctx.resume().catch(() => {});
-      await Promise.race([up, sleep(350)]);
-      if (!this.on(turn)) return;
-      // earphones that have to wake up take longer: the picture goes on, and the sound joins it when it can
-      if ((ctx.state as string) !== 'running') void up.then(() => { if (this.on(turn) && !this.audioClock && ctx.state === 'running') void this.start(this.now()); });
-    }
-    this.begin(from);
+    const { ctx, turn } = this, up = ctx ? this.awake(ctx, turn).catch(() => false) : Promise.resolve(false);
+    // a film that is recorded waits longer, or its first sounds would be missing
+    const ok = await Promise.race([up, sleep(this.taped ? 5000 : 500)]);
+    if (!this.on(turn)) return;
+    // some earphones take longer: the picture goes on, and the sound joins it when it can
+    if (!ok) this.join(up);
+    this.begin(from, false, !!ok);
   }
-  /** Goes on from here at once, with sound when the sound card is awake. */
-  private begin(from: number) {
+  /** The picture goes on without its sound. That comes in as soon as its card is awake. */
+  private join(up: Promise<boolean>) {
+    const { turn } = this;
+    void up.then((ok) => { if (ok && this.on(turn) && !this.audioClock) this.begin(this.now(), true); }, () => {});
+  }
+  /**
+   * Goes on from here, with sound when the sound card is awake. The line stands still until the first sound comes out of the speaker, and the videos with it: they are told how long.
+   * `goes`: the picture is under way already. Then the sound begins where the line will be at that moment, and nothing stands still.
+   */
+  private begin(from: number, goes = false, awake = this.ctx?.state === 'running' && this.ctx.currentTime > this.sure) {
     const { ctx } = this;
     this.stopNodes();
-    this.audioClock = ctx?.state === 'running';
-    this.t0 = from;
+    this.audioClock = awake;
+    const wait = 0.05 + (this.audioClock ? this.lag : 0);
+    this.from = from;
+    this.t0 = goes ? from + wait : from;
     this.c0 = (ctx?.currentTime ?? 0) + 0.05;
-    this.w0 = performance.now() + 50;
-    this.beat = -1;
-    this.sent = Math.round(from * SR);
+    this.w0 = performance.now() + wait * 1000;
+    this.look(performance.now());
+    this.beatAt = this.seen;
+    this.sent = Math.round(this.t0 * SR);
     this.feed();
+    if (this.p) this.frames.sync(this.p, from, true, this.still);
   }
+  /** Seconds until the line begins to move, or goes on. While the clock of the sound stands nobody knows. */
+  private get still(): number { return this.asleep ? 1 : Math.max(0, (this.w0 - performance.now()) / 1000 + this.from - this.t0); }
+  /** Notes where the clock of the sound is. */
+  private look(ms: number) {
+    const c = this.ctx?.currentTime ?? 0;
+    if (c !== this.beat) {
+      if (this.beat >= 0) this.leap = Math.max(Math.min(0.25, c - this.beat - (ms - this.seen) / 1000), this.leap * 0.9);
+      this.beat = c; this.beatAt = ms;
+    }
+    this.seen = ms;
+  }
+  /** The sound card says that it runs, but its clock stands, as when the phone changes over from its speaker to earphones. */
+  private get asleep(): boolean { return this.audioClock && performance.now() - this.beatAt > 120 + this.leap * 1000; }
+  /** How late a sound comes out of the speaker, as with wireless earphones. The line waits for it. Nobody waits for one that is silent, because somebody speaks to the film, or goes into a recorder. */
+  private get lag(): number { return this.hush || this.taped ? 0 : this.ctx?.outputLatency || this.ctx?.baseLatency || 0; }
   /**
    * The clock of the sound can stand still although the phone says that it runs, as when the system has ended the part of the phone that plays. Nothing is heard from such a sound card any
    * more. It is given up here when its clock has stood for so long (`after`, in ms), and this says true. A phone that says that it has taken the sound away, for a call or because the
@@ -221,9 +274,10 @@ export class Player {
    */
   private stuck(ms: number, after: number, gap = 0): boolean {
     const { ctx } = this;
-    if (!ctx || this.taped) return false;
-    if (ctx.currentTime !== this.beat || gap > 500 || ctx.state !== 'running') { this.beat = ctx.currentTime; this.beatAt = ms; }
-    if (ms - this.beatAt < after) return false;
+    if (!ctx) return false;
+    this.look(ms);
+    if (gap > 500 || ctx.state !== 'running') this.beatAt = ms;
+    if (this.taped || ms - this.beatAt < after) return false;
     console.warn('the clock of the sound stands still');
     this.stopNodes();
     this.ctx = this.out = null;
@@ -232,26 +286,24 @@ export class Player {
   }
   /** While it plays the line would stand still with that clock for good. The picture goes on by itself then, and the sound joins it with another sound card. If that one stands still too, there is no sound until somebody taps "play" again. */
   private listen(ms: number, gap: number) {
-    if (!this.audioClock || !this.stuck(ms, 2000, gap)) return;
+    if (!this.stuck(ms, 2000, gap)) return;
     const { turn } = this;
-    this.audioClock = false; this.t0 = this.time.peek(); this.w0 = ms;
+    this.audioClock = false; this.t0 = this.from = this.time.peek(); this.w0 = ms;
     if (this.other === turn) return;
     this.other = turn;
     this.wake();
     const card = this.ctx as AudioContext | null;
-    void card?.resume().then(() => { if (this.on(turn) && this.ctx === card && card.state === 'running') this.begin(this.now()); }, () => {});
+    if (card) this.join(this.awake(card, turn));
   }
 
   private now(): number {
-    const wall = this.t0 + (performance.now() - this.w0) / 1000;
-    if (!this.audioClock || !this.ctx) return Math.max(this.t0, wall);
-    // the line waits for a sound that comes late out of the speaker, as with wireless earphones. Nobody waits for one that is silent, because somebody speaks to the film, or goes into a recorder
-    const lag = this.hush || this.taped ? 0 : this.ctx.outputLatency || this.ctx.baseLatency || 0;
-    const heard = this.t0 + (this.ctx.currentTime - this.c0) - lag;
-    // the audio clock moves in steps; glide on the wall clock and lean towards it
-    const err = heard - wall;
-    if (Math.abs(err) > 0.12) this.w0 -= err * 1000; else this.w0 -= err * 40;
-    return Math.max(this.t0, this.t0 + (performance.now() - this.w0) / 1000);
+    const ms = performance.now(), wall = () => this.t0 + (ms - this.w0) / 1000;
+    if (this.audioClock && this.ctx) {
+      const err = this.t0 + (this.ctx.currentTime - this.c0) - this.lag - wall();
+      // the audio clock moves in steps, and with some earphones in coarse ones; glide on the wall clock and lean towards it
+      this.w0 -= err * (Math.abs(err) > 0.12 + this.leap || this.asleep ? 1000 : 40);
+    }
+    return Math.max(this.from, wall());
   }
 
   private feed() {
@@ -265,6 +317,7 @@ export class Player {
       const [l, r] = mix(this.list, this.sent, n);
       const b = ctx.createBuffer(2, n, SR);
       b.copyToChannel(l as Float32Array<ArrayBuffer>, 0); b.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
+      if (!this.taped) { b.getChannelData(0)[0] += HUSH; this.loud = performance.now(); } // a film can be silent for a while, and must not stop where its sound begins again
       const node = ctx.createBufferSource();
       node.buffer = b;
       node.connect(out);
@@ -303,7 +356,7 @@ export class Player {
       return;
     }
     this.drawn = now;
-    this.time.value = t;
+    this.time.value = this.from = t; // it never goes back: when the sound comes later than it was thought, line and picture wait for it where they are
     this.feed();
     if (this.sharp === 'auto' && this.pace.add(gap)) this.resize(); // before drawing, because it empties the canvas
     this.draw(t, true);
@@ -386,7 +439,7 @@ export class Player {
   private draw(t: number, playing: boolean) {
     const p = this.p;
     if (!p) return;
-    this.frames.sync(p, t, playing);
+    this.frames.sync(p, t, playing, playing ? this.still : 0);
     let ok = false;
     try { ok = this.comp.render(p, t, this.frames.provider, { lut: lutOf, lazy: playing, ...this.opts }); } catch (e) { console.error(e); ok = true; }
     this.onFrame?.();
@@ -400,6 +453,7 @@ export class Player {
     release(this);
     this.off.forEach((f) => f());
     document.removeEventListener('visibilitychange', this.hidden);
+    document.removeEventListener('pointerdown', this.rouse, true);
     clearTimeout(this.retry);
     clearTimeout(this.resting);
     clearTimeout(this.asking);

@@ -61,6 +61,22 @@ const again = await page.evaluate(async () => {
 });
 check(Math.min(...again.map((x) => x.ms)) < 180, 'after a pause the picture moves as soon as somebody taps "play"', again.map((x) => `${x.ms} ms, at most ${x.behind} pictures behind`).join('; '));
 
+/* ---- wireless earphones give out the sound late, and a sound card that sleeps has to wake up first: the picture begins together with the sound */
+const late = await page.evaluate(async () => {
+  const { model: m, ops, player } = K, p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), [m.newMedia(A.count, 6)], 0), out = [], wake = AudioContext.prototype.resume;
+  player.setProject(p); await wait(1500);
+  for (const [secs, nap] of [[0.25, 0], [0.4, 0], [0, 300]]) {
+    player.seek(0.6); const { ctx } = player; if (secs) Object.defineProperty(ctx, 'outputLatency', { configurable: true, value: secs });
+    if (nap) { await ctx.suspend(); ctx.resume = () => wait(nap).then(() => wake.call(ctx)); }
+    await wait(1200); const log = [];
+    player.onFrame = () => { if (player.playing.value) log.push([player.time.value, count(player.comp.pixels(p, player.time.value, player.frames.provider, {}, 320))]); };
+    void player.play(); await wait(2200); player.pause(); player.onFrame = undefined; delete ctx.outputLatency; delete ctx.resume;
+    out.push({ name: secs ? `${secs} s late` : `awake after ${nap} ms`, ahead: +Math.max(...log.map(([t, n]) => n - t * 30)).toFixed(1), back: log.filter(([, n], i) => i && n < log[i - 1][1]).length, end: log.at(-1)[0] });
+  }
+  return out;
+});
+check(late.every((x) => x.ahead < 4 && !x.back && x.end > 1.5), 'a sound that comes late, as with wireless earphones, begins together with its picture', late.map((x) => `${x.name}: at most ${x.ahead} pictures ahead${x.back ? `, back ${x.back} times` : ''}`).join('; '));
+
 /* ---- the film has the colours of the preview, also for files that do not name theirs */
 for (const [n, t] of [['small.mp4', 'video/mp4'], ['small.webm', 'video/webm'], ['count.mp4', 'video/mp4']]) {
   const far = await page.evaluate(async ([n, t, b]) => {

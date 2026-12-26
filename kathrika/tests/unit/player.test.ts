@@ -5,37 +5,46 @@ import { newMedia, newProject } from '../../src/engine/model';
 import { chip } from './chip';
 
 /** Seconds until the clips at a place can be seen, and until the sound card has woken up. */
-const slow = vi.hoisted(() => ({ clip: {} as Record<number, number>, card: 0 }));
+const slow = vi.hoisted(() => ({ clip: {} as Record<number, number>, card: 0, told: [] as { on: boolean; still: number; t: number }[] }));
 vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
   size = [760, 1350]; later = () => null;
   provider = (m: { asset: string }) => ({ key: m.asset, w: 1920, h: 1080, src: { id: m.asset }, ver: 1, still: true });
-  sync() {} prime() {} pauseAll() {} renew() {} dispose() {}
+  sync(_: unknown, t: number, on: boolean, still = 0) { slow.told.push({ on, still, t }); } prime() {} pauseAll() {} renew() {} dispose() {}
   waiting(_: unknown, from: number) { return performance.now() / 1000 < (slow.clip[from] ?? 0); }
 } }));
 
 class Card {
-  static nodes: { on: boolean }[] = []; static all: Card[] = []; static late = 0.02;
-  /** Where the clock of this one stands still, although it says that it runs. `stand`: that of every new one does. `wakes`: so many seconds pass before it begins, as with earphones that sleep. */
-  still?: number; static stand = false; static wakes = 0;
+  static nodes: { on: boolean; buffer?: { length: number } }[] = []; static all: Card[] = []; static late = 0.02;
+  /** So many seconds the speaker needs to wake up when nothing was played for half a minute. The clock goes on for a moment and stands then until it is awake, as in Chrome on Android. */
+  static sleeps = 0; private loud = 0; private halts: [number, number][] = [];
+  halt(sec: number, after = 0) { const a = performance.now() / 1000 + after; this.halts.push([a, a + sec]); }
+  /** Where the clock of this one stands still, although it says that it runs. `stand`: that of every new one does. `wakes`: so many seconds pass before it begins, as with earphones that sleep. `steps`: it moves on only every so many seconds. */
+  still?: number; static stand = false; static wakes = 0; static steps = 0;
   state = 'suspended'; outputLatency = Card.late; destination = {}; private from = 0;
   constructor() { Card.all.push(this); if (Card.stand) this.still = 0; }
-  get currentTime() { return this.still ?? (this.state === 'running' ? Math.max(0, performance.now() / 1000 - this.from) : 0); }
+  get currentTime() { const now = performance.now() / 1000, t = this.state === 'running' ? Math.max(0, now - this.from - this.halts.reduce((s, [a, b]) => s + Math.max(0, Math.min(now, b) - a), 0)) : 0; return this.still ?? (Card.steps ? Math.floor(t / Card.steps) * Card.steps : t); }
   resume() { return new Promise<void>((r) => setTimeout(() => { if (this.state !== 'running') { this.from = performance.now() / 1000 + Card.wakes; this.state = 'running'; } r(); }, slow.card * 1000)); }
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
   createMediaStreamDestination() { return { stream: { getAudioTracks: () => [{}] } }; }
-  createBuffer() { return { copyToChannel() {} }; }
-  createBufferSource() { const n = { on: false, connect() {}, disconnect() {}, start() { n.on = true; }, stop() { n.on = false; } }; Card.nodes.push(n); return n; }
+  createBuffer(_: number, length: number) { const d = new Float32Array(length); return { length, copyToChannel(x: Float32Array) { x.forEach((v, i) => { d[i] ||= v; }); }, getChannelData: () => d }; }
+  createBufferSource() {
+    const played = () => { const now = performance.now() / 1000; if (Card.sleeps && now - this.loud > 30) this.halt(Card.sleeps, 0.04); this.loud = now; };
+    const n = { on: false, buffer: undefined as ReturnType<Card['createBuffer']> | undefined, connect() {}, disconnect() {}, start() { n.on = true; if (n.buffer?.getChannelData().some(Boolean)) played(); }, stop() { n.on = false; } }; Card.nodes.push(n); return n;
+  }
   close() { this.state = 'closed'; return Promise.resolve(); }
 }
+
+/** Whom the screen tells that a finger touches it. */
+const touched = new Set<() => void>();
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 0, toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
   vi.stubGlobal('window', globalThis);
-  vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('document', { hidden: false, addEventListener(k: string, f: () => void) { if (k === 'pointerdown') touched.add(f); }, removeEventListener(_: string, f: () => void) { touched.delete(f); } });
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 16));
   vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
   vi.stubGlobal('AudioContext', Card);
-  Card.nodes = []; Card.all = []; Card.stand = false; Card.wakes = 0; Card.late = 0.02; slow.clip = {}; slow.card = 0;
+  Card.nodes = []; Card.all = []; Card.stand = false; Card.wakes = 0; Card.sleeps = 0; Card.steps = 0; Card.late = 0.02; slow.clip = {}; slow.card = 0; slow.told = [];
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -46,7 +55,8 @@ const open = async () => {
   return { pl, c };
 };
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-const heard = () => Card.nodes.filter((n) => n.on).length;
+/** What is on now. The one sample that wakes the speaker is not heard. */
+const heard = () => Card.nodes.filter((n) => n.on && n.buffer!.length > 1).length;
 
 test('whoever is started last plays on, also when an earlier start still waits for its clip', async () => {
   const { pl } = await open();
@@ -77,7 +87,7 @@ test('a sound card that needs long joins the playback that is on by then', async
   const { pl } = await open();
   slow.card = 0.9;
   void pl.play(0);
-  await pass(500); // the picture has gone on without it
+  await pass(700); // the picture has gone on without it
   expect(pl.time.peek()).toBeGreaterThan(0.05);
   expect(heard()).toBe(0);
   pl.pause(); void pl.play(8);
@@ -156,7 +166,7 @@ test('a sound card is heard also when the iPhone is set to silent, but one that 
   const [a, b] = [await open(), await open()], { microphone } = await import('../../src/engine/audio/session');
   void a.pl.play(0); await pass(100);
   expect(session.type).toBe('playback');
-  const free = microphone(); b.pl.silent = true; void b.pl.play(0); await pass(100);
+  const free = microphone(); b.pl.silent = true; void b.pl.play(0); await pass(300);
   expect([session.type, b.pl.time.peek() > 0]).toEqual(['play-and-record', true]);
   free(); expect(session.type).toBe('playback');
   a.pl.dispose(); b.pl.dispose();
@@ -164,9 +174,84 @@ test('a sound card is heard also when the iPhone is set to silent, but one that 
 
 test('the picture waits for a sound that comes late out of the earphones, but not when nobody hears it: while somebody speaks to the film, and while it is recorded', async () => {
   Card.late = 0.25;
-  const after = async (how: (pl: Awaited<ReturnType<typeof open>>['pl']) => void) => { const { pl } = await open(); how(pl); void pl.play(0); await pass(2000); const t = pl.time.peek(); pl.dispose(); return 2 - t; };
+  const after = async (how: (pl: Awaited<ReturnType<typeof open>>['pl']) => void) => { const { pl } = await open(); how(pl); void pl.play(0); await pass(500); pl.pause(); void pl.play(0); await pass(2000); const t = pl.time.peek(); pl.dispose(); return 2 - t; };
   const [heard, spoken, recorded] = [await after(() => {}), await after((pl) => { pl.silent = true; }), await after((pl) => { pl.tap(); })];
   expect(heard).toBeCloseTo(0.3, 1); expect(spoken).toBeLessThan(0.1); expect(recorded).toBeLessThan(0.1);
+});
+
+test('the videos are told how long the line still waits for its sound, and it goes when that time is over', async () => {
+  for (const late of [0.02, 0.1, 0.25]) {
+    Card.late = late; const { pl } = await open(); slow.told = [];
+    void pl.play(4); await pass(1000);
+    const l = slow.told.filter((x) => x.on), n = l.findIndex((x) => x.still < 0.001);
+    expect(l[0].still).toBeCloseTo(late + 0.05, 2);
+    expect(l.slice(0, n).every((x, i) => x.t === 4 && x.still < (l[i - 1]?.still ?? 1))).toBe(true); // it stands, and the time gets less
+    expect([l[n].t < 4.03, l[n + 2].t > 4.01, l.slice(n).every((x) => x.still === 0)]).toEqual([true, true, true]);
+    pl.dispose();
+  }
+});
+
+test('while the clock of the sound stands for a moment, line and videos stand where they are, and go on with it. Nothing goes back', async () => {
+  const { pl } = await open(); void pl.play(0); await pass(1500);
+  const line = [pl.time.peek()]; Card.all[0].halt(0.7); slow.told = [];
+  for (let i = 0; i < 100; i++) { await pass(16); line.push(pl.time.peek()); }
+  const stood = line.filter((t, i) => i && t === line[i - 1]).length * 16, told = slow.told.map((x) => x.still);
+  expect(line.every((t, i) => !i || t >= line[i - 1])).toBe(true);
+  expect([stood > 620, stood < 760]).toEqual([true, true]);
+  expect(pl.time.peek()).toBeCloseTo(line[0] + 1.6 - 0.7, 1);
+  expect(told.slice(told.indexOf(1), told.lastIndexOf(1)).every((x) => x === 1)).toBe(true); // and no video is told to go meanwhile
+  expect(told.at(-1)).toBe(0);
+  pl.dispose();
+});
+
+test.each([0.01, 0.05, 0.1, 0.16, 0.22])('a clock that moves in steps of %s s, as with some earphones, is not taken for one that stands', async (steps) => {
+  Card.steps = steps; const { pl } = await open(); void pl.play(0); while (!pl.time.peek()) await pass(8);
+  slow.told = []; const line: number[] = []; for (let i = 0; i < 200; i++) { await pass(16); line.push(pl.time.peek()); }
+  expect(slow.told.every((x) => !x.still)).toBe(true); // the videos run without a halt, and so does the line
+  const far = line.slice(1).map((t, i) => t - line[i]);
+  expect([Math.min(...far) > 0.008, Math.max(...far) < 0.024]).toEqual([true, true]);
+  Card.all[0].halt(0.8); await pass(700); const at = pl.time.peek(); await pass(90); // and one that does stand is known all the same
+  expect(pl.time.peek()).toBe(at);
+  pl.dispose();
+});
+
+test('a finger on the screen wakes the speaker, which sleeps after half a minute of silence, and the film goes on once it has begun', async () => {
+  const { pl } = await open(); void pl.play(0); await pass(1000); pl.pause(); Card.sleeps = 0.3;
+  /** ms from the tap until the line goes, and for how long it stands after that. */
+  const begin = async (tap = 90) => {
+    for (const f of touched) f();
+    await pass(tap);
+    const l: number[] = []; void pl.play(0); for (let i = 0; i < 90; i++) { await pass(10); l.push(pl.time.peek()); }
+    pl.pause(); const n = l.findIndex((t) => t > 0); return { after: n * 10, stood: Math.max(...l.slice(n).map((t, i, a) => a.findIndex((x, k) => k > i && x > t) - i)) * 10 };
+  };
+  await pass(40000); const slept = await begin();
+  expect([slept.after > 200, slept.after < 450, slept.stood < 40]).toEqual([true, true, true]);
+  await pass(40000); const quick = await begin(20); // the clock still goes on when the finger has left the screen
+  expect([quick.after < 550, quick.stood < 40]).toEqual([true, true]);
+  await pass(20000); const awake = await begin();
+  expect([awake.after < 110, awake.stood < 40]).toEqual([true, true]);
+  // whoever goes on editing keeps it awake
+  for (let i = 0; i < 6; i++) { await pass(20000); for (const f of touched) f(); }
+  await pass(20000); const edited = await begin();
+  expect([edited.after < 110, edited.stood < 40]).toEqual([true, true]);
+  pl.dispose(); expect(touched.size).toBe(0);
+});
+
+test('a film that has no sound for a while keeps the speaker awake, or it would stop where the sound begins again', async () => {
+  const { pl } = await open(), last = () => performance.now() / 1000 - (Card.all[0] as unknown as { loud: number }).loud;
+  void pl.play(0); await pass(15000);
+  expect(last()).toBeLessThan(1);
+  pl.dispose();
+});
+
+test('a sound that joins the picture later does not make it stand still', async () => {
+  Card.late = 0.25; const { pl } = await open();
+  slow.card = 0.9; void pl.play(0); await pass(600);
+  const line = [pl.time.peek()]; for (let i = 0; i < 40; i++) { await pass(50); line.push(pl.time.peek()); }
+  const steps = line.slice(1).map((t, i) => t - line[i]);
+  expect(heard()).toBeGreaterThan(0);
+  expect([Math.min(...steps) > 0.025, Math.max(...steps) < 0.075]).toEqual([true, true]);
+  pl.dispose();
 });
 
 test('when no sound card runs, the picture plays without sound, and the next tap on "play" asks for another one', async () => {

@@ -26,6 +26,8 @@ interface Slot {
   hop?: boolean; seen?: number;
   /** When it was told to play, until its first picture comes. */
   asked?: number;
+  /** Was started from a tap once, and may start by itself from then on. */
+  free?: boolean;
   /** Plays the small copy. */
   light?: boolean;
   /** It has more light than a screen shows: how its pictures come. */
@@ -130,8 +132,8 @@ export class LiveFrames {
     return f;
   };
 
-  /** Lines the video elements up with the timeline. Call before every draw. */
-  sync(p: Project, t: number, playing: boolean) {
+  /** Lines the video elements up with the timeline. Call before every draw. `still`: seconds until the line begins to move, which waits for a sound that comes late out of the speaker. */
+  sync(p: Project, t: number, playing: boolean, still = 0) {
     this.tick++;
     this.playing = playing;
     if (this.sides?.p !== p || this.sides.size !== this.size) this.sides = new Sides(p, this.size);
@@ -139,7 +141,7 @@ export class LiveFrames {
     const all = shown(p, t, LEAD).filter((s) => assetOf(s.m.asset)?.kind === 'video'), now = all.filter((s) => !s.wait), ids = new Set(now.map((s) => s.m.id));
     for (const { m, at, k } of now) {
       const s = this.slot(m, srcTime(m, at), ids, true);
-      if (s) this.drive(s, m, at, k, playing);
+      if (s) this.drive(s, m, at, k, playing, still);
     }
     for (const { m, wait, k } of all.filter((s) => s.wait).sort((a, b) => a.wait - b.wait)) {
       // the second half of a split clip carries on in the element that is already playing
@@ -148,7 +150,7 @@ export class LiveFrames {
       const s = this.slot(m, m.in, ids, false);
       if (!s) continue;
       const v = speedNow(m, 0) * k, run = v > 16 ? 0 : Math.min(m.in, RUN * v);
-      if (playing && v <= 16 && wait <= run / v + this.lag + 0.04) { this.rate(s, v); this.start(s); } else { if (!s.el.paused) s.el.pause(); this.seek(s, m.in - run); }
+      if (playing && v <= 16 && wait + still <= run / v + this.lag + 0.04) { this.rate(s, v); this.start(s); } else { if (!s.el.paused) s.el.pause(); this.seek(s, m.in - run); }
     }
     for (const s of this.slots) if (s.used !== this.tick && !s.el.paused) s.el.pause();
   }
@@ -163,11 +165,11 @@ export class LiveFrames {
     return !s || (!s.broken && (s.fresh || s.el.readyState < 2));
   }
 
-  /** Phones only let videos start inside a tap, so every element is started once from there. */
+  /** Phones only let videos start inside a tap, so every element is started once from there. It stops at once, and does not move from its place. */
   prime() {
     // an iPhone that saves power only plays those that were started from a tap once
     if (IOS) while (this.slots.length < MAX) this.create();
-    for (const s of this.slots) if (s.el.paused && !s.broken) s.el.play().then(() => { if (s.used !== this.tick) s.el.pause(); }, () => {});
+    for (const s of this.slots) if (!s.free && s.el.paused && !s.broken) { s.el.play().then(() => { s.free = true; }, (e) => { s.free = e?.name !== 'NotAllowedError'; }); s.el.pause(); }
   }
 
   private slot(m: MediaItem, at: number, now: ReadonlySet<Id>, must: boolean): Slot | null {
@@ -258,17 +260,18 @@ export class LiveFrames {
     el.currentTime = t + 0.0005;
   }
 
-  private drive(s: Slot, m: MediaItem, local: number, k: number, playing: boolean) {
-    const { el } = s, at = srcTime(m, local), real = speedNow(m, local) * k;
+  private drive(s: Slot, m: MediaItem, local: number, k: number, playing: boolean, still: number) {
+    const { el } = s, at = srcTime(m, local), real = speedNow(m, local) * k, sp = clamp(real, 0.07, 16), off = el.currentTime - at, near = Math.max(1, sp);
     s.hop = playing && real > 16;
-    if (!playing) { if (!el.paused) el.pause(); this.seek(s, at); return; }
+    // While the line waits for its sound, a video that went on would have to be slowed down afterwards, or would jump back: it starts as much earlier than the line as it needs to get going.
+    // Where it is a few pictures ahead, because nobody knew that the sound comes late, it stays there until the line comes
+    if (!playing || (still && still + Math.max(0, off) / sp > this.lag)) { if (!el.paused) el.pause(); if (!playing || s.fresh || off < -0.03 * near || off > 0.2 * near) this.seek(s, at); return; }
     if (el.readyState < 1 || s.broken) { s.next = at; return; }
-    const sp = clamp(real, 0.07, 16), off = el.currentTime - at;
     // no browser plays this fast: jump from picture to picture, each a little ahead for the time the jump takes
     if (s.hop) { if (!el.paused) el.pause(); if (!s.seeking && (s.fresh || s.seen === s.ver)) this.seek(s, Math.min(at + 0.05 * real, srcTime(m, m.dur))); return; }
-    if (s.fresh || Math.abs(off) > 0.28 * Math.max(1, sp)) { if (!s.seeking) this.seek(s, at + (s.fresh ? 0 : 0.04 * sp)); }
+    if (s.fresh || Math.abs(off) > 0.28 * near) { if (!s.seeking) this.seek(s, at + (s.fresh ? 0 : 0.04 * sp)); }
     // small drifts are caught up by running slightly faster or slower
-    const nudge = Math.abs(off) > 0.045 * Math.max(1, sp) ? clamp(-off * 1.2, -0.18, 0.18) : 0;
+    const nudge = Math.abs(off) > 0.045 * near ? clamp(-off * 1.2, -0.18, 0.18) : 0;
     this.rate(s, sp * (1 + nudge));
     this.start(s);
   }

@@ -77,6 +77,31 @@ test('a video begins to move at once, however long it has stood: it is asked for
   } finally { vi.useRealTimers(); }
 });
 
+test('while the line waits for a sound that comes late, the videos stand, and start as much earlier as they need to get going', async () => {
+  const one = newMedia('v', 3, { id: 'a' }), two = newMedia('v', 3, { id: 'b', start: 3, in: 20 }), p = newProject({ main: [one, two] }), live = new LiveFrames(() => {}), see = (t: number, on: boolean, still = 0) => { live.sync(p, t, on, still); return live.provider(one, t, p); };
+  see(1, false); await Promise.resolve(); await Promise.resolve();
+  see(1, false); film.arrive();
+  live.prime(); expect(film.paused).toBe(true); // started from the tap, and stopped at once
+  await Promise.resolve();
+  const at = [0.3, 0.2, 0.12, 0.08, 0].map((still) => { see(1, true, still); return film.paused; });
+  expect(at).toEqual([true, true, true, false, false]);
+  expect(film.currentTime).toBeCloseTo(1, 2);
+  live.dispose();
+});
+
+test('a video that went on before anybody knew that the sound is late does not jump back: it stands until the line has come to it', async () => {
+  const clip = newMedia('v', 20, { id: 'a' }), p = newProject({ main: [clip] }), live = new LiveFrames(() => {}), see = (t: number, on: boolean, still = 0) => { live.sync(p, t, on, still); return [film.paused, Math.round(film.currentTime * 100) / 100]; };
+  see(1, false); await Promise.resolve(); await Promise.resolve();
+  see(1, false); film.arrive();
+  expect(see(1, true)).toEqual([false, 1]);
+  film.picture(1.1);
+  expect([see(1.02, true, 1), see(1.02, true, 0.05), see(1.03, true)]).toEqual([[true, 1.1], [true, 1.1], [false, 1.1]]);
+  // one that is at quite another place goes to the right one, and one that is behind as well
+  film.currentTime = 1.5; expect(see(1.04, true, 1)).toEqual([true, 1.04]); film.arrive();
+  film.currentTime = 0.9; expect(see(1.04, true, 1)).toEqual([true, 1.04]);
+  live.dispose();
+});
+
 test('in smooth slow motion a picture fades into the next one, but never out of one from another place', async () => {
   const clip = newMedia('v', 200, { id: 'a', speed: 0.2, smooth: true }), p = newProject({ main: [clip] }), live = new LiveFrames(() => {});
   const see = (t: number) => { live.sync(p, t / 0.2, true); return live.provider(clip, t, p)?.mix; };
