@@ -417,7 +417,7 @@ FLOWS.send = async () => {
   // a logo on top, the sound of a video, words in a font of their own
   await page.evaluate(async ({ logo, hall, font }) => {
     const [S, O, A, M, F] = await Promise.all(['ui/state', 'engine/ops', 'ui/actions', 'engine/model', 'ui/fontstore'].map((x) => import(`/src/${x}.ts`))), file = (b64, name, type) => new File([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))], name, { type });
-    const [a, b] = await A.importAll([file(logo, 'My logo.png', 'image/png'), file(hall, 'Wedding hall.mp4', 'video/mp4')]), { added: [f] } = await F.addFontFiles([file(font, 'Our own font.ttf', 'font/ttf')], () => {}), p = S.project.value;
+    const [a, b] = await A.importAll([file(logo, 'My logo.png', 'image/png'), file(hall, 'Wedding hall.mp4', 'video/mp4')], A.SEEN), { added: [f] } = await F.addFontFiles([file(font, 'Our own font.ttf', 'font/ttf')], () => {}), p = S.project.value;
     S.edit({ ...O.addLayer(O.addLayer(p, M.newMedia(a.id, 6, { tf: { x: 0.3, y: -0.35, scale: 0.3, rot: 0, opacity: 1 } })), M.newText('കേരളം', 1, 3, { style: { ...M.newText('x', 0, 1).style, font: f.id } })), name: 'Trip: ഓണം', audio: [M.newAudio(b.id, b.name, 0, 4)] }, 'made'); S.seal();
   }, { logo: c.b64('ball.png'), hall: c.b64('flat.mp4'), font: font.toString('base64') });
   await u.wait(700); await u.back();
