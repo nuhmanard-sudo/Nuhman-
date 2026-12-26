@@ -51,12 +51,21 @@ it('a voice is whole, also where the phone writes nothing with the recorder that
   const a = await voice(); await adv(1100); const got = a.stop(); await adv(100); const b = await got;
   expect([b.type, b.size]).toEqual(['audio/webm', 15]); // two pieces on the way and one at the end, which comes after the other recorder has said that it is over
 });
+/** How long after it was asked to begin a recording of 4 s begins, by what the app thinks: the phone says "begun" after so many ms, and the file is as long as `dur` says. */
+const said = async (after: number, dur: (all: number) => number) => { word = after; const a = await voice(); await adv(4000); const all = performance.now() - a.began, got = a.stop(); await adv(100); await got; return a.first(dur(all) / 1000) - a.began; };
 it('and it begins when it was asked to, not when the phone gets round to saying so', async () => {
-  const said = async (after: number, dur: (all: number) => number) => { word = after; const a = await voice(); await adv(4000); const all = performance.now() - a.began, got = a.stop(); await adv(100); await got; return a.first(dur(all) / 1000) - a.began; };
+  Object.assign(navigator, { vendor: 'Google Inc.' });
   expect(await said(52, (all) => all - 40)).toBe(0); // the last packet is always missing
   expect(await said(260, (all) => all - 40)).toBe(0); // a phone that is busy with the film that starts
   const late = await said(370, (all) => all - 320); expect(late).toBeGreaterThanOrEqual(220); expect(late).toBeLessThanOrEqual(300); // the microphone woke up 300 ms later
   expect(await said(52, (all) => all - 900)).toBe(52); // something is missing at its end: it has not begun after the word of it
+});
+it('an iPhone says so before any sound has come: there it begins where the length of the file says', async () => {
+  for (const after of [1, 40, 150]) {
+    expect(await said(after, (all) => all - 40)).toBe(0);
+    for (const off of [100, 300, 500]) { const at = await said(after, (all) => all - off - 40); expect(at).toBeGreaterThanOrEqual(off - 80); expect(at).toBeLessThanOrEqual(off); }
+    expect(await said(after, (all) => all - 900)).toBe(500); // something is missing in it: not after its first piece has come
+  }
 });
 it('the camera that is opened last keeps its microphone when an earlier one comes after all, as when somebody taps "switch" at once', async () => {
   const { open, closeCamera } = await camera(); wake = 600;

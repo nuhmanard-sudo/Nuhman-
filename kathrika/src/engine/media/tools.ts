@@ -129,14 +129,14 @@ export async function startRecording(level: (v: number) => void): Promise<Record
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const live = stream, kinds = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].filter((t) => MediaRecorder.isTypeSupported(t));
-    let end = () => {}, takes: { r: MediaRecorder; parts: Blob[]; over?: boolean }[] = [], word = 0, last = 0;
+    let end = () => {}, takes: { r: MediaRecorder; parts: Blob[]; over?: boolean }[] = [], word = 0, got = 0, last = 0;
     // made at once, not at the tap: a recorder that ended by itself says so only once
     const done = new Promise<Blob>((ok) => { end = () => { last ||= performance.now(); off(); const t = takes.find((x) => x.parts.length) ?? takes[0]; ok(new Blob(t.parts, { type: (t.r.mimeType || 'audio/webm').split(';')[0] })); }; });
     const stop = (r: MediaRecorder) => { try { if (r.state !== 'inactive') r.stop(); } catch { /* it has ended */ } };
     const halt = () => { last ||= performance.now(); for (const t of takes) stop(t.r); window.setTimeout(end, 4000); };
     const begin = (mimeType?: string) => {
       const r = new MediaRecorder(live, { mimeType, audioBitsPerSecond: 160000 }), t: (typeof takes)[0] = { r, parts: [] };
-      r.ondataavailable = (e) => { if (!e.data.size) return; t.parts.push(e.data); if (t === takes[0] && takes[1]) { const [, spare] = takes; takes = [t]; stop(spare.r); } };
+      r.ondataavailable = (e) => { if (!e.data.size) return; got ||= performance.now(); t.parts.push(e.data); if (t === takes[0] && takes[1]) { const [, spare] = takes; takes = [t]; stop(spare.r); } };
       r.onstop = () => { t.over = true; if (takes.every((x) => x.over)) end(); }; // `state` would not do: it changes for all of them at once, and the last piece of one comes after the word of the other
       r.onstart = () => { word ||= performance.now(); };
       r.onerror = () => stop(r);
@@ -147,8 +147,9 @@ export async function startRecording(level: (v: number) => void): Promise<Record
     let why: unknown; const began = performance.now();
     for (const k of kinds.length ? [kinds[0], ...kinds.filter((x) => x.slice(0, 10) !== kinds[0].slice(0, 10)).slice(0, 1)] : [undefined]) try { begin(k); } catch (e) { why = e; }
     if (!takes.length) throw why;
-    // a recorder says that it has begun with its first packet of sound, 60 ms later, and later still where the page is busy, as when a film starts. Whether the microphone was awake at once is seen by the length: 80 ms may be missing at the end
-    const r: Recording = { began, first: (dur) => Math.max(began, Math.min(word || Infinity, last - dur * 1000 - 80)), done, stop: () => { halt(); return done; }, cancel: () => { end = () => {}; halt(); off(); } };
+    // A recorder says that it has begun with its first packet of sound, 60 ms later, and later still where the page is busy, as when a film starts. On iPhones it says so before any sound has come:
+    // there only what it has written tells. Whether the microphone was awake at once is seen by the length: 80 ms may be missing at the end
+    const r: Recording = { began, first: (dur) => Math.max(began, Math.min((/Apple/.test(navigator.vendor) ? got : word) || Infinity, last - dur * 1000 - 80)), done, stop: () => { halt(); return done; }, cancel: () => { end = () => {}; halt(); off(); } };
     for (const t of live.getTracks()) t.onended = halt;
     const an = (ctx = new AudioContext()).createAnalyser(), buf = new Float32Array(1024);
     ctx.createMediaStreamSource(live).connect(an);
