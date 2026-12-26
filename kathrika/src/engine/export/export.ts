@@ -319,16 +319,22 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
     const parts: Blob[] = [];
     tape.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
     const ended = new Promise<void>((r) => { tape.onstop = () => r(); });
-    player.until = to;
-    await player.play(from);
-    if (stop.aborted) throw new Cancelled(); // it takes a moment until the clips play
+    let going = false;
+    /** Plays from there on. It takes a moment until the clips play, and a player that is left for another app meanwhile stands still: then once more, when the app is back on the screen. */
+    const go = async (t: number) => {
+      going = true;
+      for (let n = -1; !player.playing.peek() && n !== timesAway();) { await onScreen(true); if (stop.aborted) break; n = timesAway(); player.until = to; await player.play(t); }
+      going = false;
+      if (stop.aborted) throw new Cancelled();
+    };
+    await go(from);
     tape.start(1000);
     await new Promise<void>((ok, no) => {
       const u = player.time.subscribe((t) => on({ stage: 'render', done: (t - from) / (to - from), left: to - t }));
       // the player stops while another app is on the screen, and the recording has to wait as well
-      const turn = () => { if (document.hidden) { if (tape.state === 'recording') tape.pause(); } else if (tape.state === 'paused') void player.play(player.time.peek()).then(() => tape.resume(), no); };
-      const v = player.playing.subscribe((x) => { if (!x && !document.hidden && tape.state !== 'paused') end(ok); });
+      const turn = () => { if (document.hidden) { if (tape.state === 'recording') tape.pause(); } else if (tape.state === 'paused' && !going) void go(player.time.peek()).then(() => tape.resume(), no); };
       const end = (then: () => void) => { u(); setTimeout(() => v()); document.removeEventListener('visibilitychange', turn); then(); };
+      const v = player.playing.subscribe((x) => { if (!x && !document.hidden && tape.state !== 'paused') end(ok); });
       document.addEventListener('visibilitychange', turn);
       stop.addEventListener('abort', () => end(() => no(new Cancelled())), { once: true });
       tell = () => end(() => no(new Error('gpu'))); if (dark) tell(); // it may have happened while the clips were waited for
