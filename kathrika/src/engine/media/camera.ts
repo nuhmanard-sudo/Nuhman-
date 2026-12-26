@@ -118,6 +118,7 @@ interface Take { type: string; r: MediaRecorder; roll: Roll; over: Promise<void>
  *  nothing comes from the first. `halt` is called when it cannot go on: the phone is full, or the recorder has broken off. What is there by then stays, and `stop` gives it. */
 export function film(c: Camera, halt: (why: 'full' | 'cut') => void = () => {}): { stop(): Promise<Blob>; drop(): void } {
   let main!: Take, spare: Take | undefined, watch = 0, done = false;
+  const began = performance.now();
   const away = (t?: Take) => { if (!t) return; t.r.ondataavailable = t.r.onerror = null; try { t.r.stop(); } catch { /* it has stopped by itself */ } t.roll.drop(); };
   const alone = () => { away(spare); spare = undefined; }, without = (t: Take) => { if (c.kinds.length > 1) c.kinds = c.kinds.filter((k) => k !== t.type); };
   const begin = (type: string): Take => {
@@ -152,7 +153,8 @@ export function film(c: Camera, halt: (why: 'full' | 'cut') => void = () => {}):
       c.filming = false;
       const take = all.find((t) => !t.roll.empty);
       for (const t of all) if (t !== take) away(t);
-      if (!take) { without(main); throw new Error(`nothing was filmed as ${main.type}`); } // the next recording is not lost as well
+      // the next recording is not lost as well. But two quick taps say nothing about a recorder: hardly any has written something by then, and the good one of this phone would be given up for a plainer one
+      if (!take) { if (performance.now() - began > 1500) without(main); else void tryKinds(c); throw new Error(`nothing was filmed as ${main.type}`); }
       if (take.type === c.kinds[0]) prove(c.stream, take.type); else void tryKinds(c);
       return mend(await take.roll.end((take.r.mimeType || take.type).split(';')[0]));
     },

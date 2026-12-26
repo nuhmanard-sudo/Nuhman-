@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 /** Milliseconds until the phone gives a camera or microphone, until a recorder says that it has begun, and until it says that it has ended. */
 let wake = 0, word = 0, slow = 0, type = '';
+/** Milliseconds until a recorder has something to write. */
+let warm = 0;
 /** The kinds of sound the phone says yes to, and the one of which it then writes nothing. */
 let kinds: string[] = [], dumb = '';
 interface Track { kind: string; readyState: string; stop(): void }
@@ -12,16 +14,16 @@ const adv = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const now = () => [type, mics.some((m) => m.readyState === 'live')];
 const RECORDS = ['play-and-record', true], QUIET = ['playback', false];
 beforeEach(() => {
-  mics = []; type = 'auto'; wake = 150; word = 52; slow = 60; kinds = ['audio/mp4']; dumb = ''; vi.resetModules();
+  mics = []; type = 'auto'; wake = 150; word = 52; slow = 60; warm = 0; kinds = ['audio/mp4']; dumb = ''; vi.resetModules();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
   vi.stubGlobal('window', globalThis); vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
   vi.stubGlobal('AudioContext', class { createAnalyser() { return { getFloatTimeDomainData() {} }; } createMediaStreamSource() { return { connect() {} }; } close() { return Promise.resolve(); } });
   vi.stubGlobal('MediaRecorder', class {
     static isTypeSupported = (t: string) => kinds.includes(t);
-    state = 'inactive'; mimeType; every = 0; ondataavailable?: (e: { data: Blob }) => void; onstart?: () => void; onstop?: () => void;
+    state = 'inactive'; mimeType; every = 0; from = 0; ondataavailable?: (e: { data: Blob }) => void; onstart?: () => void; onstop?: () => void;
     constructor(_: unknown, o: { mimeType: string }) { this.mimeType = o.mimeType; }
-    give() { if (this.mimeType !== dumb) this.ondataavailable?.({ data: new Blob(['voice']) }); }
-    start(ms: number) { this.state = 'recording'; this.every = window.setInterval(() => this.give(), ms); setTimeout(() => this.onstart?.(), word); }
+    give() { if (this.mimeType !== dumb && performance.now() - this.from >= warm) this.ondataavailable?.({ data: new Blob(['voice']) }); }
+    start(ms: number) { this.state = 'recording'; this.from = performance.now(); this.every = window.setInterval(() => this.give(), ms); setTimeout(() => this.onstart?.(), word); }
     stop() { this.state = 'inactive'; clearInterval(this.every); setTimeout(() => { this.give(); this.onstop?.(); }, this.mimeType === dumb ? 1 : slow); }
   });
   const track = (kind: string): Track => { const t: Track & { getSettings(): object } = { kind, readyState: 'live', stop() { t.readyState = 'ended'; }, getSettings: () => ({ width: 1920, height: 1080 }) }; if (kind === 'audio') mics.push(t); return t; };
@@ -77,6 +79,13 @@ it('nor does a camera that comes when its screen is closed take it from a voice'
   const { open, closeCamera } = await camera(); wake = 3000;
   const late = open(); await adv(100); closeCamera(null); wake = 100;
   await voice(); await adv(3000); closeCamera(await late); expect(now()).toEqual(RECORDS);
+});
+it('two quick taps on the red button do not take the good recorder of a phone away, and one that writes nothing for longer goes', async () => {
+  Object.assign(navigator, { vendor: 'Google Inc.' }); kinds = ['video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus'];
+  const { open } = await camera(), { film } = await import('@/engine/media/camera'), p = open(); await adv(700); const c = await p;
+  const after = async (ms: number) => { const f = film(c); await adv(ms); const got = f.stop().then(() => 'a film', (e: Error) => e.message); await adv(100); return [await got, c.kinds[0]]; };
+  warm = 400; expect(await after(200)).toEqual(['nothing was filmed as video/mp4', 'video/mp4']);
+  warm = 1e9; expect(await after(2000)).toEqual(['nothing was filmed as video/mp4', 'video/webm;codecs=vp9,opus']);
 });
 it('a camera that is refused leaves the sound as it was wanted', async () => {
   const { open } = await camera();
