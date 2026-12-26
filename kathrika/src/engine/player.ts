@@ -453,6 +453,7 @@ export class Player {
 
   dispose() {
     this.pause();
+    this.p = null; // the picture that this has just asked for would make new videos, and look for them for ever
     release(this);
     this.off.forEach((f) => f());
     document.removeEventListener('visibilitychange', this.hidden);

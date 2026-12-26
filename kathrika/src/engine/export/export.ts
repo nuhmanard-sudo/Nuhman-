@@ -323,7 +323,7 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
     /** Plays from there on. It takes a moment until the clips play, and a player that is left for another app meanwhile stands still: then once more, when the app is back on the screen. */
     const go = async (t: number) => {
       going = true;
-      for (let n = -1; !player.playing.peek() && n !== timesAway();) { await onScreen(true); if (stop.aborted) break; n = timesAway(); player.until = to; await player.play(t); }
+      for (let n = -1; !player.playing.peek() && n !== timesAway();) { await onScreen(true); if (stop.aborted) break; n = timesAway(); player.until = to; await player.play(Math.max(from, Math.min(t, to - 0.04))); } // a player begins anew at the very end of the film
       going = false;
       if (stop.aborted) throw new Cancelled();
     };

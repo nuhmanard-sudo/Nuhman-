@@ -65,6 +65,17 @@ test.each([['before the clips can play', 200, 5000], ['only for a moment, before
   expect(await film(async () => { await vi.advanceTimersByTimeAsync(away); cover(true); await vi.advanceTimersByTimeAsync(back); expect(tapes[0].state).not.toBe('recording'); cover(false); })).toMatch(/^a film/);
   expect(taped()).toEqual([true, true, true]);
 });
+test('whoever leaves the app in the last moment of it does not get the film twice', async () => {
+  expect(await film(async () => { while (!tapes[0] || (seen.at(-1) ?? 0) < 1.975) await vi.advanceTimersByTimeAsync(4); cover(true); await vi.advanceTimersByTimeAsync(3000); cover(false); })).toMatch(/^a film after 5/);
+  expect(seen.filter((t, i) => t < (seen[i - 1] ?? 0) - 0.05)).toEqual([]);
+});
+test('once it was cancelled nothing goes on drawing', async () => {
+  const stop = new AbortController(), end = vi.fn(), { exportProject } = await import('../../src/engine/export/export');
+  void exportProject(newProject({ main: [newMedia('pic', 2)] }), { kind: 'video', short: 480, fps: 30, quality: 'normal' }, () => {}, stop.signal).catch(end);
+  await vi.advanceTimersByTimeAsync(1000); expect(made[0].drawn().length).toBeGreaterThan(0);
+  stop.abort(); await vi.advanceTimersByTimeAsync(5000);
+  expect([end.mock.calls.length, made[0].drawn().length]).toEqual([1, 0]);
+});
 test('a chip that is taken away meanwhile ends it, and nothing begins to play in an empty room when they are back', async () => {
   expect(await film(async () => { await vi.advanceTimersByTimeAsync(1000); cover(true); await vi.advanceTimersByTimeAsync(2000); made[0].lose(); await vi.advanceTimersByTimeAsync(2000); cover(false); })).toBe('gpu after 3.0 s');
   expect(Card.made).toBe(1);

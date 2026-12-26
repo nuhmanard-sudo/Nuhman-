@@ -215,6 +215,12 @@ test('the preview is never dark: its size, which empties it, is changed together
   pl.dispose();
 });
 
+test('a player that is done with draws nothing more, also when it was playing', async () => {
+  const { pl, c } = await open(); void pl.play(0); await pass(1000);
+  pl.dispose(); slow.told = []; c.drawn(); await pass(5000);
+  expect([slow.told.length, c.drawn().length]).toEqual([0, 0]);
+});
+
 test('the videos are told how long the line still waits for its sound, and it goes when that time is over', async () => {
   for (const late of [0.02, 0.1, 0.25]) {
     Card.late = late; const { pl } = await open(); slow.told = [];
