@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TEMPLATES } from '@/data/templates';
 import { TITLES } from '@/data/titles';
+import { goodProject } from '@/engine/check';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
 import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke, type TextItem } from '@/engine/model';
@@ -261,6 +262,10 @@ describe('something new', () => {
     expect(duration(put(film(), 10, () => addOver([photo])))).toBe(10); expect(made().start + made().dur).toBeCloseTo(10);
     // stickers put in one after the other do not lie on top of each other
     put(film(), 10, () => { addSticker('heart'); addSticker('heart'); }); const [a, b] = project.peek()!.layers as StickerItem[]; expect([a.tf.x, a.tf.y]).not.toEqual([b.tf.x, b.tf.y]);
+  });
+  it('a ready-made title on a film of a tenth of a second is kept as it was made', () => {
+    const plain = (p: Project) => JSON.parse(JSON.stringify(p)) as Project;
+    for (const d of TITLES) { const p = put(film({ dur: 0.1 }), 0, () => addTitle(d.id)); expect(p.layers.length, d.id).toBeGreaterThan(0); expect(goodProject(plain(p)), d.id).toEqual(plain(p)); }
   });
   it('does so in a split screen, too, which has nothing on its main track', () => {
     const split = (): Project => tidy({ ...newProject({ w: 1080, h: 1920 }), ...collageOf([newMedia('tall', 7, { id: 'a' }), newMedia('tall', 7, { id: 'b' })]) }), ends = () => project.peek()!.layers.filter((l) => l.id !== 'a' && l.id !== 'b').map((l) => l.start + l.dur);
