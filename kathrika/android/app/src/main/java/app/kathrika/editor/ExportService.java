@@ -133,6 +133,7 @@ public class ExportService extends Service {
             .setProgress(100, Math.max(0, percent), percent < 0)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE) // since version 12 Android would wait up to ten seconds with it, and whoever leaves the app looks for it at once
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .build();
