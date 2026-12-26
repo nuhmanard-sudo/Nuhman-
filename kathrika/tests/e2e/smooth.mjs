@@ -77,9 +77,9 @@ const late = await page.evaluate(async () => {
 });
 check(late.every((x) => x.ahead < 4 && !x.back && x.end > 1.5), 'a sound that comes late, as with wireless earphones, begins together with its picture', late.map((x) => `${x.name}: at most ${x.ahead} pictures ahead${x.back ? `, back ${x.back} times` : ''}`).join('; '));
 
-/* ---- a clip that was split twice goes on as if nothing had been cut, and a start just before a cut does not leave the next clip behind */
+/* ---- a clip that was split twice goes on as if nothing had been cut, a start just before a cut does not leave the next clip behind, and a pause does not blur the picture */
 const split = await page.evaluate(async () => {
-  const { model: m, ops, player } = K, film = (...l) => ops.insertMain(m.newProject({ w: 1280, h: 720 }), l.map(([from, dur], i) => m.newMedia(A.count, dur, { id: 's' + i, in: from })), 0), out = { back: [], off: [] };
+  const { model: m, ops, player } = K, film = (...l) => ops.insertMain(m.newProject({ w: 1280, h: 720 }), l.map(([from, dur], i) => m.newMedia(A.count, dur, { id: 's' + i, in: from })), 0), out = { back: [], off: [], small: [] };
   const play = async (p, from, ms) => {
     player.setProject(p); player.seek(from); await wait(1200); const log = [];
     player.onFrame = () => { if (player.playing.value) log.push([player.time.value, count(player.comp.pixels(p, player.time.value, player.frames.provider, {}, 320))]); };
@@ -88,13 +88,16 @@ const split = await page.evaluate(async () => {
   for (let i = 0; i < 3; i++) {
     const p = film([0, 2], [2, 0.6], [2.6, 3]), l = await play(p, 1.3, 2100), jump = l.find(([, n], k) => k && n < l[k - 1][1]);
     out.back.push(jump ? `at ${jump[0].toFixed(2)} s` : 'never');
-    player.pause();
+    // the picture on the screen while the video goes to where the line stands
+    player.pause(); const keys = [], t = player.time.value, c = p.main.find((x) => t < x.start + x.dur); for (const end = performance.now() + 400; performance.now() < end;) { keys.push(player.frames.provider(c, m.srcTime(c, t - c.start), p)?.key ?? ''); await new Promise((r) => requestAnimationFrame(r)); }
+    out.small.push(keys.filter((k) => !k.startsWith('v:')).length);
   }
   for (const before of [0.03, 0.06, 0.12]) out.off.push(+Math.max(...(await play(film([0, 1], [3, 2]), 1 - before, 700)).filter(([t]) => t >= 1.02).map(([t, n]) => Math.abs((2 + t) * 30 - n))).toFixed(1));
   player.pause(); return out;
 });
 check(split.back.every((x) => x === 'never'), 'a clip that was split twice goes on at its cuts, and no picture comes twice', split.back.join(', '));
 check(split.off.every((x) => x < 4.5), 'when playing begins just before a cut the next clip is in step at once', `at most ${split.off.join(', ')} pictures away`);
+check(!split.small.some(Boolean), 'a pause does not blur the picture', `${split.small.join(', ')} small pictures`);
 
 /* ---- the film has the colours of the preview, also for files that do not name theirs */
 for (const [n, t] of [['small.mp4', 'video/mp4'], ['small.webm', 'video/webm'], ['count.mp4', 'video/mp4']]) {

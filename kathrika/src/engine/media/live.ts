@@ -108,13 +108,13 @@ export class LiveFrames {
       if (m.smooth && this.playing && s.after && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
       return f;
     }
-    if (s?.fresh && s.last?.key === 'v:' + m.id) return { ...s.last, src: undefined, exact: false };
-    // a small frame from the timeline strip beats a black flash while the real one loads
-    const st = stripOf(m.asset);
-    if (st) {
-      const i = clamp(Math.floor(srcT / st.step), 0, st.frames.length - 1);
-      for (let d = 0; d < st.frames.length; d++) for (const k of [i - d, i + d]) { const f = st.frames[k]; if (f) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: f, ver: 1, exact: !!s?.broken, cut: cutAt(m, (k + 0.5) * st.step) }; }
-    }
+    // while the real picture loads a small one from the strip in the timeline beats a black flash. But the one on show stays when it is as near to this place, as at every pause: a small one is a blur
+    const st = stripOf(m.asset), i = st ? clamp(Math.floor(srcT / st.step), 0, st.frames.length - 1) : 0;
+    let k = -1;
+    for (let d = 0; st && k < 0 && d < st.frames.length; d++) k = [i - d, i + d].find((n) => st.frames[n]) ?? -1;
+    const at = k < 0 ? Infinity : (k + 0.5) * st!.step;
+    if (s?.last?.key === 'v:' + m.id && !s.broken && (s.fresh || s.hop || Math.abs((s.at ?? 1e9) - srcT) <= Math.max(0.5, Math.abs(at - srcT)))) return { ...s.last, src: undefined, exact: false };
+    if (k >= 0) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: st!.frames[k], ver: 1, exact: !!s?.broken, cut: cutAt(m, at) };
     return { key: 'none', w: a.w, h: a.h, exact: false };
   };
 

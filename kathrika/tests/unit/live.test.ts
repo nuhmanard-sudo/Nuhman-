@@ -24,6 +24,8 @@ class Film {
   since = 0;
   load() {} setAttribute() {} removeAttribute() {} remove() {} append() {}
   arrive() { this.heard.seeked(); }
+  /** Its file cannot be read any more. */
+  fail() { this.readyState = 1; this.heard.error(); }
   /** The phone has ended the process that plays, and loads the video once more by itself. */
   empty() { this.readyState = 0; this.currentTime = 0; for (const k of ['emptied', 'loadstart']) this.heard[k]?.(); }
   loaded() { this.readyState = 4; this.heard.loadeddata(); }
@@ -156,10 +158,29 @@ describe('at the cuts', () => {
     const p = newProject({ main: [piece('a', 0, 3, 1, { speed }), piece('b', 3, 3, 1 + 3 * speed)] });
     expect(wrong((await play(p, 0.5, 5, undefined, 0.3, 0.94)).filter((x) => x.clip === 'b'))).toBe('');
   });
+  test('and one that is too fast to be played goes from picture to picture, without a blur between them', async () => {
+    const p = newProject({ main: [piece('a', 0, 2, 1, { speed: 20 })] }), l = await play(p, 0.2, 1.8);
+    expect(l.filter((x) => x.off === 'small' || x.off === 'nothing').length).toBe(0);
+    expect(new Set(l.map((x) => x.at)).size).toBeGreaterThan(15);
+  });
   test.each([0.02, 0.05, 0.1, 0.2, 0.3, 0.6])('to another place in the file: also when playing begins %s s before one', async (before) => {
     const p = newProject({ main: [piece('a', 0, 4, 10), piece('b', 4, 3, 40)] });
     expect(wrong(await play(p, 4 - before, 6, undefined, 0.08))).toBe('');
   });
+});
+
+test('at a pause the picture on the screen stays until the right one is there. Only for a place that is far away a small one of the timeline is shown meanwhile', async () => {
+  const clip = newMedia('v', 50, { id: 'a' }), p = newProject({ main: [clip] }), live = new LiveFrames(() => {}), see = (t: number, on = false) => { live.sync(p, t, on); const f = live.provider(clip, t, p); return [f?.key.split(':')[0], f?.src instanceof Film, f?.exact]; };
+  see(4); film.readyState = 1; await Promise.resolve(); await Promise.resolve();
+  expect(see(4)).toEqual(['st', false, false]); // nothing else is there yet
+  film.readyState = 4; film.arrive(); see(4, true); film.picture(4.1); expect(see(4.07, true)).toEqual(['v', true, true]);
+  // the video goes back by a picture, and has nothing to show until it is there
+  film.readyState = 1; expect(see(4.07)).toEqual(['v', false, false]);
+  film.readyState = 4; film.arrive(); expect(see(4.07)).toEqual(['v', true, true]);
+  film.readyState = 1; expect(see(9)).toEqual(['st', false, false]);
+  // whose file cannot be read any more: the small ones are all there is, and nobody has to wait for anything
+  film.readyState = 4; film.arrive(); film.picture(9); see(9); film.fail(); expect(see(9.1)).toEqual(['st', false, true]);
+  live.dispose();
 });
 
 test('while somebody pulls the timeline the picture under the finger comes first, and the clip behind the cut gets to its place when that one is there', async () => {
