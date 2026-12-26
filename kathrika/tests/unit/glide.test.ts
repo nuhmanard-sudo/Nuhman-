@@ -38,7 +38,9 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('a tap beside a list that still glides after a flick', () => {
-  const at = (more = {}) => ({ isPrimary: true, pointerType: 'touch', pointerId: 1, clientX: 50, clientY: 60, timeStamp: performance.now(), defaultPrevented: false, ...more });
+  /** Every finger has a number of its own. */
+  let finger = 1;
+  const at = (more = {}) => ({ isPrimary: true, pointerType: 'touch', pointerId: finger, clientX: 50, clientY: 60, timeStamp: performance.now(), defaultPrevented: false, ...more });
   /** A list with a button in it and a bar that stays in its place, and beside it a button with a picture on it, one that is switched off, and a field. */
   async function open() {
     vi.stubGlobal('MouseEvent', class { isTrusted = false; detail = 0; constructor(readonly type: string, init: object) { Object.assign(this, init); } });
@@ -53,27 +55,37 @@ describe('a tap beside a list that still glides after a flick', () => {
     const path = (b: El | null): unknown[] => (b ? [b, ...path(b.parentNode)] : [{ name: 'the window' }]);
     return {
       put, inside, beside, icon, field, off, back, kind, listen, said, glides: (what: El = list) => page.scroll({ target: what }), row, plays: () => page.scroll({ target: maker.createElement('div') }),
-      /** The browser tells the button itself. It has a finger, or a key. */
-      word: (detail = 1, isTrusted = true) => { let on = true; page.click({ isTrusted, detail, stopPropagation: () => { on = false; }, preventDefault() {} }); if (on) said.push('browser'); },
-      tap: async (b: El, ms = 60, up = {}, down = {}) => { under = b; const l = path(b); page.pointerdown({ ...at(down), target: b, composedPath: () => l }); await adv(ms); page.pointerup(at({ ...down, ...up })); },
+      /** A click that is not made in `glide.ts`: the browser's own, which names the finger, or that of a key or of the page itself. */
+      word: (pointerId: number | undefined) => { let on = true; page.click({ pointerId, stopPropagation: () => { on = false; }, preventDefault() {} }); if (on) said.push('browser'); },
+      /** Says which finger it was. */
+      tap: async (b: El, ms = 60, up = {}, down: Partial<PointerEvent> = {}) => { under = b; const l = path(b), id = finger = down.pointerId ?? finger + 1; page.pointerdown({ ...at(down), target: b, composedPath: () => l }); await adv(ms); page.pointerup(at({ pointerId: id, ...down, ...up })); return id; },
     };
   }
   it('reaches the button, although Chrome keeps it to itself', async () => {
     const e = await open(); e.glides(); await adv(100); await e.tap(e.beside); expect(e.said).toEqual([]); await adv(300);
     expect(e.said).toEqual(['beside']);
-    // what follows is no word about that tap: another tap at once, a click that the page itself makes, and one without a finger later on
-    await e.tap(e.beside); e.word(); expect(e.said.slice(1)).toEqual(['browser']);
-    e.glides(); await e.tap(e.beside); await adv(100); e.word(1, false); expect(e.said.slice(2)).toEqual(['beside', 'browser']);
-    e.glides(); await e.tap(e.beside); await adv(900); e.word(); expect(e.said.slice(4)).toEqual(['beside', 'browser']);
-    // two in the twinkling of an eye are one
-    e.glides(); await e.tap(e.beside); await adv(30); await e.tap(e.beside); e.word(); await adv(500); expect(e.said.slice(6)).toEqual(['browser']);
+    // what follows is no word about that tap: another tap at once, a click that the page itself makes, and a key
+    e.word(await e.tap(e.beside)); expect(e.said.slice(1)).toEqual(['browser']);
+    e.glides(); await e.tap(e.beside); await adv(100); e.word(undefined); e.word(-1); expect(e.said.slice(2)).toEqual(['beside', 'browser', 'browser']);
+    e.glides(); await e.tap(e.beside); await adv(30); e.word(-1); await adv(100); expect(e.said.slice(5)).toEqual(['browser', 'beside']);
+    // two in the twinkling of an eye are two
+    e.glides(); await e.tap(e.beside, 30); await adv(20); await e.tap(e.beside, 30); await adv(500); expect(e.said.slice(7)).toEqual(['beside', 'beside']);
   });
-  it.each([5, 40, 90, 400])('is one tap where the browser tells of it itself, %s ms after the finger has gone', async (late) => {
-    const e = await open(); e.glides(); await e.tap(e.beside); await adv(late); e.word(); await adv(500);
+  it.each([5, 40, 90, 400, 2000])('is one tap where the browser tells of it itself, %s ms after the finger has gone', async (late) => {
+    const e = await open(); e.glides(); const id = await e.tap(e.beside); await adv(late); e.word(id); await adv(500);
     expect(e.said).toEqual([late < 60 ? 'browser' : 'beside']);
-    // the next one is a tap of its own, also right after it, and so is a key
-    await e.tap(e.beside); e.word(); await adv(500); expect(e.said.slice(1)).toEqual(['browser']);
-    e.glides(); await e.tap(e.beside); await adv(100); e.word(0); expect(e.said.slice(2)).toEqual(['beside', 'browser']);
+    // the next one is a tap of its own, also right after it
+    e.word(await e.tap(e.beside)); await adv(500); expect(e.said.slice(1)).toEqual(['browser']);
+  });
+  it.each([5, 50, 80, 140, 300])('counts every one of many quick taps once, on a phone that tells of each %s ms after its finger has gone', async (late) => {
+    const e = await open();
+    for (let i = 0; i < 6; i++) { e.glides(); const id = await e.tap(e.beside, 45); setTimeout(() => e.word(id), late); await adv(85); }
+    await adv(500); expect(e.said).toEqual(Array(6).fill(late < 60 ? 'browser' : 'beside'));
+  });
+  it('knows the next tap of a pen from the last one, although a pen keeps its number', async () => {
+    const e = await open(), pen = { pointerType: 'pen', pointerId: 7 }; e.glides(); await e.tap(e.beside, 60, {}, pen); await adv(700); expect(e.said).toEqual(['beside']);
+    e.word(await e.tap(e.beside, 60, {}, pen)); await adv(500); expect(e.said.slice(1)).toEqual(['browser']);
+    e.glides(); await e.tap(e.beside, 20, {}, pen); await adv(20); await e.tap(e.beside, 20, {}, pen); await adv(30); e.word(7); await adv(500); expect(e.said.slice(2)).toEqual(['browser']);
   });
   it('reaches what lies under the finger, also where that is drawn anew meanwhile, but nothing that has only come there since', async () => {
     const e = await open(); e.glides(); await e.tap(e.icon); await adv(300); expect(e.said).toEqual(['icon']);
@@ -97,10 +109,10 @@ describe('a tap beside a list that still glides after a flick', () => {
     vi.stubGlobal('navigator', { userAgent: IPHONE }); const { tapsBeside } = await import('@/ui/glide'); tapsBeside(); expect(page).toEqual({});
   });
   it('only stops the glide when it is in the list, and is nothing where a finger stays, strays, comes as the second one or is taken away', async () => {
-    const e = await open(), none = async (f: () => Promise<void> | void) => { e.glides(); await f(); await adv(600); expect(e.said).toEqual([]); };
+    const e = await open(), none = async (f: () => unknown) => { e.glides(); await f(); await adv(600); expect(e.said).toEqual([]); };
     await none(() => e.tap(e.inside)); await none(() => { e.plays(); return e.tap(e.inside); }); // while the film plays, the timeline moves as well
     await none(() => e.tap(e.beside, 450)); await none(() => e.tap(e.beside, 60, { clientX: 80 })); await none(() => e.tap(e.beside, 60, {}, { isPrimary: false }));
-    await none(() => e.tap(e.beside, 60, { pointerId: 2 })); await none(async () => { const gone = e.tap(e.beside); page.pointercancel(at()); await gone; });
+    await none(() => e.tap(e.beside, 60, { pointerId: 99 })); await none(async () => { const gone = e.tap(e.beside); page.pointercancel(at()); await gone; });
     await none(() => e.tap(e.beside, 60, {}, { pointerType: 'mouse' })); // the right button of a mouse is no tap, and of the left one the browser always tells
     await none(async () => { await adv(700); await e.tap(e.beside); }); // nothing glides any more
     await none(() => e.tap(e.off)); await none(() => { e.glides(e.row); return e.tap(e.kind); }); // a row that glides by itself in the bar that stays
