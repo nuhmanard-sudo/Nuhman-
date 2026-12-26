@@ -117,10 +117,13 @@ const u = {
   async tap(sel, text) { const [x, y] = await u.spot(sel, text); await mobile('tap', { x, y }); await sleep(700); },
   /** A finger that stays for as long as people hold something. */
   async hold(sel, text) { const [x, y] = await u.spot(sel, text); await mobile('touchAndHold', { x, y, duration: 0.9 }); await sleep(700); },
-  /** A flick from one place to another, and a tap at once, while what was flicked still glides: all in one message, because it would stand before a second one gets there. */
+  /**
+   * A flick from one place to another, and a tap while what was flicked still glides: all in one message, because it would stand before a second one gets there. The page takes tenths of a
+   * second here to answer a finger, and a flick that is over by then moves nothing. So this one takes its time. What it moves glides on for more than a second.
+   */
   async flick([x0, y0], [x1, y1], [x, y]) {
     const to = (a, b, duration = 0) => ({ type: 'pointerMove', duration, x: Math.round(a), y: Math.round(b) }), down = { type: 'pointerDown', button: 0 }, up = { type: 'pointerUp', button: 0 }, wait = (duration) => ({ type: 'pause', duration });
-    const actions = [to(x0, y0), down, ...[1, 2, 3, 4, 5].map((k) => to(x0 + ((x1 - x0) * k) / 5, y0 + ((y1 - y0) * k) / 5, 12)), up, wait(120), to(x, y), down, wait(60), up];
+    const actions = [to(x0, y0), down, ...Array.from({ length: 12 }, (_, k) => to(x0 + ((x1 - x0) * (k + 1)) / 12, y0 + ((y1 - y0) * (k + 1)) / 12, 16)), up, wait(350), to(x, y), down, wait(90), up];
     await outside(() => ask('POST', '/actions', { actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions }] })); await sleep(700);
   },
   /** Where that is on the screen, once it can be touched. */

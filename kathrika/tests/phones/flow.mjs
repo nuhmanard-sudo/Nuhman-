@@ -203,7 +203,7 @@ export const WATCH = () => {
   if (window.touched) return;
   window.touched = [];
   document.addEventListener('change', (e) => { const l = [...(e.target.files ?? [])]; window.picked = l[0] ?? window.picked; }, true);
-  for (const what of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'click']) document.addEventListener(what, (e) => window.touched.push([what, String(e.target.closest('[class]')?.className).slice(0, 40), Math.round(performance.now()), Math.round(performance.now() - e.timeStamp)]), true);
+  for (const what of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'click']) document.addEventListener(what, (e) => window.touched.push([what, String(e.target.closest('[class]')?.className).slice(0, 40), Math.round(performance.now()), Math.round(performance.now() - e.timeStamp), e.isTrusted ? e.pointerId : null]), true);
 };
 /** In the page: what it was, how long reading and showing it takes, and what the app says about it. */
 const PICKED = async () => {
@@ -296,20 +296,20 @@ const STRIP = () => { const r = document.querySelector('.adr > div')?.getBoundin
 const count = (sel) => document.querySelectorAll(sel).length;
 /**
  * In the page: how the timeline moves, what is tapped and how long the film plays, from now on. The next call ends that, and tells whether the timeline still glided when "play" was tapped, how much
- * of it was left then, for how many ms the film played, and the rest in words, counted from that tap.
+ * of it was left then, for how many ms the film played, and the rest in words, counted from that tap. In brackets: when the phone says that it was, where the page hears of it much later.
  */
 const GLIDE = () => {
   if (window.glide) { const f = window.glide; window.glide = undefined; return f(); }
   const el = document.querySelector('.tl-s'), t0 = performance.now(), slid = [], told = [], KINDS = ['pointerdown', 'pointerup', 'pointercancel', 'click'];
   let played = 0, last = t0, frame = 0;
-  const at = () => Math.round(performance.now() - t0), slide = (e) => { if (e.target === el) slid.push([at(), Math.round(el.scrollLeft)]); }, hear = (e) => told.push([at(), e.type, !!e.target.closest?.('.tp')]);
+  const at = () => Math.round(performance.now() - t0), slide = (e) => { if (e.target === el) slid.push([at(), Math.round(el.scrollLeft)]); }, hear = (e) => told.push([at(), e.type, !!e.target.closest?.('.tp'), Math.round(e.timeStamp - t0)]);
   const look = () => { const n = performance.now(); if (document.querySelector('.tp .play[aria-label="Pause"]')) played += n - last; last = n; frame = requestAnimationFrame(look); };
   addEventListener('scroll', slide, true); for (const k of KINDS) addEventListener(k, hear, true); look();
   window.glide = () => {
     cancelAnimationFrame(frame); removeEventListener('scroll', slide, true); for (const k of KINDS) removeEventListener(k, hear, true);
     const tap = told.find(([, k, play]) => k === 'pointerdown' && play)?.[0], before = slid.filter(([t]) => t <= tap), after = slid.filter(([t]) => t > tap && t < tap + 700);
     if (tap === undefined) return { glided: false, played: Math.round(played), says: `no finger came to "play": ${JSON.stringify(told)}` };
-    return { glided: tap - (before.at(-1)?.[0] ?? -9999) < 250, left: el.scrollWidth - el.clientWidth - (before.at(-1)?.[1] ?? 0), played: Math.round(played), says: `${told.map(([t, k]) => `${k} ${t - tap}`).join(', ')}; the timeline before it ${before.slice(-6).map(([t, x]) => `${t - tap}: ${x}`).join(', ')}; after it ${after.filter((_, i) => i < 12 || i % 6 === 0).map(([t, x]) => `${t - tap}: ${x}`).join(', ')}` };
+    return { glided: tap - (before.at(-1)?.[0] ?? -9999) < 250, left: el.scrollWidth - el.clientWidth - (before.at(-1)?.[1] ?? 0), played: Math.round(played), says: `${told.map(([t, k, , by]) => `${k} ${t - tap}${t - by > 30 ? ` (${by - tap})` : ''}`).join(', ')}; the timeline before it ${before.slice(-6).map(([t, x]) => `${t - tap}: ${x}`).join(', ')}; after it ${after.filter((_, i) => i < 12 || i % 6 === 0).map(([t, x]) => `${t - tap}: ${x}`).join(', ')}` };
   };
 };
 const there = (sel) => !!document.querySelector(sel);
@@ -572,6 +572,9 @@ export async function use(u) {
       if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
     }
     check(r.played > 700 || (r.glided && r.left <= 100), 'it plays with one tap', `for ${r.played} ms${r.glided ? '' : ', but the timeline stood already'}. ${r.says}`);
+    // where the phone's own word about a tap comes late, the page knows it by the finger that it names. An iPhone needs none of that
+    const [all, none] = await u.run(() => { const l = window.touched, own = l.filter(([what, , , , id]) => what === 'click' && id !== null); return [own.length, own.filter(([, , , , id]) => !l.some(([what, , , , x]) => what === 'pointerdown' && x === id)).length]; }), says = `${none} of ${all} clicks name no finger`;
+    if (u.behind) check(all && !none, 'the phone says of each of its clicks which finger it was', says); else console.log(`     ${says}`);
   });
 
   /** Whether the finished film shows what it should. */
