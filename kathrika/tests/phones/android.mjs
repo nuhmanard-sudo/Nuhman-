@@ -462,10 +462,11 @@ try {
   // the pictures are not always at hand, so the page says in words what it shows
   console.log('     on the screen:', JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200))));
 }
-// Other programs of the phone fall over as well: the one that reads the screen for this test, when the app is closed under it, or Google's picker for photos. That is no crash
-// of the app. Each one says who it is; the web view's own programs work for this app alone, and whoever does not say it counts as the app
+// Other programs of the phone fall over as well: the one that reads the screen for this test, when the app is closed under it, Google's picker for photos, or the simulated phone's own
+// video decoder. That is no crash of the app. Each one says who it is, by its name or by where it lies; the web view's own programs work for this app alone, and whoever does not say it
+// counts as the app
 const told = sh("logcat -d -b crash | head -600 || true").split('\n').filter((l) => l && !l.startsWith('---------')), pid = (l) => l.match(/^\S+ +\S+ +(\d+)/)?.[1], others = new Map();
-for (const l of told) { const who = l.includes('FATAL EXCEPTION: UiAutomation') ? 'the reader of the screen' : /(?:Process: |>>> )([\w.:]+)/.exec(l)?.[1]; if (who && !who.startsWith(APP) && !/webview/i.test(who)) others.set(pid(l), who); }
+for (const l of told) { const who = l.includes('FATAL EXCEPTION: UiAutomation') ? 'the reader of the screen' : /(?:Process: |>>> )([\w.:@/-]+)/.exec(l)?.[1]; if (who && !who.startsWith(APP) && !/webview/i.test(who)) others.set(pid(l), who); }
 if (others.size) console.log('     fell over meanwhile:', [...others].map(([p, who]) => `${who} (${told.filter((l) => pid(l) === p).map((l) => l.replace(/^.*?: /, '')).slice(0, 4).join(' | ').slice(0, 300)})`).join('; '));
 const crash = told.filter((l) => !others.has(pid(l))).slice(0, 60).join('\n'), ends = ended(6);
 if (ends) console.log('     the phone has ended:\n' + ends);
