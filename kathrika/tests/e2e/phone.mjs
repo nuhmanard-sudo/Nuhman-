@@ -1607,11 +1607,12 @@ FLOWS.voice = async () => {
   });
   const open = async () => { await u.none(); await u.tool('Sound'); await u.tab('Record'); await page.waitForSelector('.rec button'); }, red = () => page.locator('.rec button').click(), live = () => page.evaluate(() => window.mics.filter((s) => s.active).length);
   const on = () => page.waitForSelector('.rec button.on'), kept = (n) => u.until((S, n) => S.project.value.audio.length === n, n, 20000).then(() => u.project()).then((p) => p.audio[n - 1]);
-  await u.seek(1); await open(); await red(); await page.waitForTimeout(120); await red(); await on(); await u.wait(1700); await u.shot('recording');
+  const clock = () => page.evaluate(() => performance.now() / 1000);
+  await u.seek(1); await open(); const t0 = await clock(); await red(); await page.waitForTimeout(120); await red(); await on(); await u.wait(1700); await u.shot('recording');
   const two = await page.evaluate(() => window.mics.length);
-  await u.done(); let a = await kept(1); // "Done" in place of the red button: they have said everything
+  await u.done(); const long = await clock() - t0; let a = await kept(1); // "Done" in place of the red button: they have said everything
   const pl = await u.S((S) => { const pl = S.thePlayer(); return { hush: pl.hush, on: pl.playing.value }; });
-  check(two === 1 && a.dur > 0.9 && a.dur < 2.6 && near(a.start, 1, 0.05) && !pl.hush && !pl.on && await live() === 0, 'a voice is kept when its screen is closed with Done, two taps start one recorder', `${two} started, ${a.dur.toFixed(2)} s from ${a.start.toFixed(2)}, in ${a.in.toFixed(2)}`);
+  check(two === 1 && a.dur > 0.9 && a.dur < long && near(a.start, 1, 0.05) && !pl.hush && !pl.on && await live() === 0, 'a voice is kept when its screen is closed with Done, two taps start one recorder', `${two} started, ${a.dur.toFixed(2)} of ${long.toFixed(2)} s from ${a.start.toFixed(2)}, in ${a.in.toFixed(2)}`);
   await u.S((S) => { S.thePlayer().seek(2); }); await open(); await red(); await u.done(); await u.wait(900);
   check(await live() === 0 && !(await u.S((S) => S.thePlayer().hush)) && (await u.project()).audio.length === 1, 'closed before the microphone was there: it goes off, and the film has its sound');
   await open(); await red(); await on(); await u.wait(1500); await page.evaluate(() => window.mics.at(-1).getTracks().forEach((t) => t.stop())); a = await kept(2);
@@ -1694,14 +1695,16 @@ FLOWS.touch = async () => {
   await page.evaluate(() => { window.heard = []; document.addEventListener('click', (e) => { const b = e.target.closest('button,.it'); window.heard.push(b?.getAttribute('aria-label') ?? b?.textContent ?? ''); }, true); addEventListener('scroll', () => { window.slid = performance.now(); }, true); });
   const tap = async (q) => { const b = await box(q), p = [[b.x + b.width / 2, b.y + b.height / 2]]; await touch('touchStart', p); await u.wait(50); await touch('touchEnd', []); };
   {
-    /** What the page has heard of, and whether it plays, after a flick and a tap on something while it glides, or after the tap alone. */
+    /** Whether the film plays, where it is, and where the line stands in the timeline. */
+    const now = () => u.S((S) => { const pl = S.thePlayer(); return [pl.playing.value, pl.time.value, document.querySelector('.tl-s').scrollLeft / S.pps.value]; });
+    /** What the page has heard of, and what `now` says a moment later and once more, after a flick and a tap on something while it glides, or after the tap alone. A slow computer may need a second and more until a film goes on. */
     const after = async (q, still = true) => {
       const from = await u.S((S) => { window.heard = []; return S.thePlayer().time.value; }); let moved = false;
       if (still) moved = await glides();
-      await tap(q); await u.wait(400); const one = await u.S((S) => [S.thePlayer().playing.value, S.thePlayer().time.value]); await u.wait(500);
-      return { from, moved, one, two: await u.S((S) => [S.thePlayer().playing.value, S.thePlayer().time.value]), heard: await page.evaluate(() => window.heard), line: await u.S((S) => document.querySelector('.tl-s').scrollLeft / S.pps.value) };
+      await tap(q); await u.wait(400); const one = await now(); if (one[0]) await u.until((S, t) => S.thePlayer().time.value > t + 0.3, one[1], 6000).catch(() => {}); else await u.wait(500);
+      return { from, moved, one, two: await now(), heard: await page.evaluate(() => window.heard) };
     };
-    const p = await after('.tp .play'); check(p.moved && p.heard.join() === 'Play' && p.one[0] && p.two[0] && p.two[1] - p.one[1] > 0.3 && p.one[1] > p.from + 1.5 && near(p.line, p.two[1], 0.1), '"play" tapped while the timeline still glides after a flick plays, once', JSON.stringify(p));
+    const p = await after('.tp .play'); check(p.moved && p.heard.join() === 'Play' && p.one[0] && p.two[0] && p.two[1] - p.one[1] > 0.3 && p.one[1] > p.from + 1.5 && near(p.two[2], p.two[1], 0.1), '"play" tapped while the timeline still glides after a flick plays, once', JSON.stringify(p));
     const s = await after('.tp .play', false); check(s.heard.join() === 'Pause' && !s.one[0] && !s.two[0], 'and stops with one tap while the film moves the timeline', JSON.stringify(s)); await u.seek(1);
     const l = await after('.tool:has(span:text-is("Sound"))'); check(l.moved && l.heard.join() === 'Sound' && await page.locator('.sheet').count() === 1, 'a tool opens that way too', JSON.stringify(l)); await u.shot('glide');
     // a field of a panel, while the row of kinds above it glides, and out of it again
