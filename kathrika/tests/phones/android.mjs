@@ -27,6 +27,12 @@ const lines = (c, like) => sh(`${c} 2> /dev/null || true`).split('\n').filter((l
 
 /* ---- the page inside the app, through the web view's own debugging door */
 let ws, last = 0, shots = 0, frozen = false;
+const gone = () => { try { return frozen || execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } };
+/** After something went wrong: ends the test with 3 when it was the phone itself that went away or stands still. One that falls over still seems to be there for a moment, so it is asked for some seconds. */
+const stays = () => {
+  for (let i = 0; i < 5; i++) if (!gone()) execFileSync('sleep', ['2']); else { check(false, 'the phone stays on', frozen ? 'its screen stands still' : 'it went away in the middle of the test'); process.exit(3); }
+};
+process.on('uncaughtException', (e) => { stays(); console.error(e); process.exit(1); });
 const waits = new Map(), errors = [];
 const send = (method, params = {}) => new Promise((ok, no) => { if (ws.readyState !== WebSocket.OPEN) return no(new Error('the page is gone')); const id = ++last; waits.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
 const connect = (url) => new Promise((ok, no) => {
@@ -308,7 +314,7 @@ const u = {
   closings: true,
   async restart() { ws.close(); sh(`am force-stop ${APP}`); await sleep(800); await start(); },
   /** Whether the phone itself does not answer any more. One whose screen stands still says that it is there, but gives no picture of it: the test once waited for one until GitHub ended it. */
-  gone() { try { return frozen || execFileSync('adb', ['get-state'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'device'; } catch { return true; } },
+  gone,
   films: true,
   /** How much memory the app and its page take. A phone closes the page that takes too much. */
   weight() {
@@ -459,7 +465,7 @@ try {
   if (process.env.FULL === '1' || sh('getprop ro.boot.qemu') === '1' || /^emulator-/.test(adb('get-serialno').trim())) await full().finally(tidy);
   else console.log('     (a real phone is not filled to the brim, so whether the projects stay then was not tried. FULL=1 does it all the same)');
 } catch (e) {
-  if (u.gone()) { check(false, 'the phone stays on', frozen ? 'its screen stands still' : 'it went away in the middle of the test'); process.exit(frozen ? 3 : 1); } // nothing more can be asked
+  stays(); // or nothing more can be asked
   check(false, 'every step can be taken', e.message.slice(0, 300)); await u.shot('stuck').catch(() => {}); console.log('     in front:', front());
   // the pictures are not always at hand, so the page says in words what it shows
   console.log('     on the screen:', JSON.stringify(await run(SEEN).catch((x) => String(x.message).slice(0, 200))));

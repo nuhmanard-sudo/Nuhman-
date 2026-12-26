@@ -290,9 +290,9 @@ jobs:
           try() { ADS=$ads VOICE=1 ACCURATE=$accurate PACE=$accurate SIDE=$side node tests/phones/android.mjs "app/${{ matrix.apk }}" phone app/gallery.apk; }
           try && exit 0; how=$?
           # A check that fails is the app's or the test's, and stays failed. But GitHub's simulated phone also falls over by itself now and then, in the
-          # middle of heavy drawing ("bad color buffer handle", and its program is gone), or its screen stands still for good, and not even a picture of it
-          # can be had, or it says again and again that its own system does not respond (both are 3). Then, and only then, the whole test is run once more,
-          # on a phone as it comes from the factory. What the first one left is kept beside it
+          # middle of heavy drawing ("bad color buffer handle", and its program is gone), or it hangs and cannot be reached any more, or its screen stands
+          # still for good, and not even a picture of it can be had, or it says again and again that its own system does not respond (all are 3). Then, and
+          # only then, the whole test is run once more, on a phone as it comes from the factory. What the first one left is kept beside it
           if [ $how = 3 ]; then pkill -9 qemu || true; sleep 5; fi
           if pgrep qemu > /dev/null; then exit 1; fi
           echo "::warning::The simulated phone itself fell over, stood still or did not respond any more in the middle of the test. The whole test is run once more on a fresh one."
