@@ -76,8 +76,9 @@ export function Timeline() {
     const el = sc.current!, all = el.parentElement!; // with the big plus button, which lies over the row of clips where a finger comes from to zoom out
     let d0 = 0, k0 = 0, at = 0, turned = -Infinity;
     const gap = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    const start = (e: TouchEvent) => { if (e.touches.length < 3) d0 = 0; if (e.touches.length === 2) { e.preventDefault(); if ([0, 1].every((n) => all.contains(e.touches[n].target as Node))) callOff?.(e.timeStamp); if (blockScroll || callOff) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
-    const mv = (e: TouchEvent) => { if (pl?.playing.peek() && el.contains(e.target as Node)) pl.pause(); if (blockScroll) e.preventDefault(); if (d0 && e.touches.length === 2) { e.preventDefault(); zoom((k0 * gap(e)) / d0, at); } };
+    const keep = (e: Event) => { if (e.cancelable) e.preventDefault(); }; // a second finger may come when the browser has begun to scroll with the first one: that it does to the end
+    const start = (e: TouchEvent) => { if (e.touches.length < 3) d0 = 0; if (e.touches.length === 2) { keep(e); if ([0, 1].every((n) => all.contains(e.touches[n].target as Node))) callOff?.(e.timeStamp); if (blockScroll || callOff) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
+    const mv = (e: TouchEvent) => { if (pl?.playing.peek() && el.contains(e.target as Node)) pl.pause(); if (blockScroll) keep(e); if (d0 && e.touches.length === 2) { keep(e); zoom((k0 * gap(e)) / d0, at); } };
     const end = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0; };
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(pps.peek() * Math.exp(-e.deltaY * 0.01), now()); return; }
