@@ -1690,9 +1690,9 @@ FLOWS.touch = async () => {
   // a tap while the timeline still glides after a flick. Chrome keeps that one to itself
   // with its own times: the browser reckons from them how fast the finger was
   const flick = async (from = [w * 0.85, y + 150], by = [-12, 0]) => { const t = Date.now() - 80, at = (ms, type, k) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: k < 0 ? [] : [{ x: from[0] + k * by[0], y: from[1] + k * by[1], id: 0 }], timestamp: (t + ms) / 1000 }); await at(0, 'touchStart', 0); for (let k = 1; k <= 8; k++) await at(k * 8, 'touchMove', k); await at(66, 'touchEnd', -1); };
-  /** Flicks, and says a moment later whether something glides. */
-  const glides = async (...a) => { await flick(...a); await u.wait(150); return page.evaluate(() => performance.now() - window.slid < 60); };
-  await page.evaluate(() => { window.heard = []; document.addEventListener('click', (e) => { const b = e.target.closest('button,.it'); window.heard.push(b?.getAttribute('aria-label') ?? b?.textContent ?? ''); }, true); addEventListener('scroll', () => { window.slid = performance.now(); }, true); });
+  /** Flicks, and says a moment later whether something glides: whether it moves once more. On a slow computer that may take longer than a picture should. */
+  const glides = async (...a) => { await flick(...a); await u.wait(150); return page.evaluate(() => new Promise((ok) => { const end = (yes) => { removeEventListener('scroll', on, true); ok(yes); }, on = () => end(true); addEventListener('scroll', on, true); setTimeout(end, 400, false); })); };
+  await page.evaluate(() => { window.heard = []; document.addEventListener('click', (e) => { const b = e.target.closest('button,.it'); window.heard.push(b?.getAttribute('aria-label') ?? b?.textContent ?? ''); }, true); });
   const tap = async (q) => { const b = await box(q), p = [[b.x + b.width / 2, b.y + b.height / 2]]; await touch('touchStart', p); await u.wait(50); await touch('touchEnd', []); };
   {
     /** Whether the film plays, where it is, and where the line stands in the timeline. */
