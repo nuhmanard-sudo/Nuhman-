@@ -194,12 +194,13 @@ function Stuck() {
 
 /* ------------------------------------------------------------------ recording */
 
-/** Puts what was said into the film at the moment it was said, also when the screen it was recorded on has been closed by then. `ahead`: so many seconds were recorded before the film began to play, or after it where that is less than nothing. */
-async function keepVoice(b: Blob, film: string, from: number, ahead: number) {
+/** Puts what was said into the film at the moment it was said, also when the screen it was recorded on has been closed by then. */
+async function keepVoice(b: Blob, { r, film, from, moves }: Voice) {
   try {
     const n = [...assets.peek().values()].filter((a) => /^(Voice|ശബ്ദം) \d+$/.test(a.name)).length + 1, a = await importFile(b, `${lang.peek() === 'ml' ? 'ശബ്ദം' : 'Voice'} ${n}`);
     if (project.peek()?.id !== film) return; // it lies with the person's own sounds
-    const skip = ahead > 0 && a.dur - ahead > 0.3 ? ahead : 0;
+    // so many seconds were recorded before the film began to play, or after it where that is less than nothing
+    const ahead = moves ? (moves - r.first(a.dur)) / 1000 : 0, skip = ahead > 0 && a.dur - ahead > 0.3 ? ahead : 0;
     thePlayer()?.seek(from);
     addSound(a.id, a.name, a.dur - skip, { in: skip, start: from + Math.max(0, -ahead), fadeOut: undefined, vol: 1 });
     return true;
@@ -219,7 +220,7 @@ function Recorder() {
     if (pl) { pl.pause(); pl.silent = false; }
     if (performance.now() - x.r.began < 400) return x.r.cancel(); // touched by mistake
     busy.current = true; // the second tap of a double tap must not begin another one
-    try { if ((await keepVoice(await x.r.stop(), x.film, x.from, x.moves ? (x.moves - x.r.began) / 1000 : 0)) && here.current) panel.value = null; } finally { busy.current = false; }
+    try { if ((await keepVoice(await x.r.stop(), x)) && here.current) panel.value = null; } finally { busy.current = false; }
   };
   useEffect(() => () => { here.current = false; void finish(); }, []);
   useEffect(() => {

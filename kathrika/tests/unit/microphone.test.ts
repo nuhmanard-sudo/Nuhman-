@@ -1,8 +1,8 @@
 /** What an iPhone is told about the sound while camera and voice recorder come and go. It takes the microphone away from everybody as soon as it hears "playback". The phone is played. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-/** Milliseconds until the phone gives a camera or microphone, and until a recorder says that it has ended. */
-let wake = 0, slow = 0, type = '';
+/** Milliseconds until the phone gives a camera or microphone, until a recorder says that it has begun, and until it says that it has ended. */
+let wake = 0, word = 0, slow = 0, type = '';
 /** The kinds of sound the phone says yes to, and the one of which it then writes nothing. */
 let kinds: string[] = [], dumb = '';
 interface Track { kind: string; readyState: string; stop(): void }
@@ -12,16 +12,16 @@ const adv = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const now = () => [type, mics.some((m) => m.readyState === 'live')];
 const RECORDS = ['play-and-record', true], QUIET = ['playback', false];
 beforeEach(() => {
-  mics = []; type = 'auto'; wake = 150; slow = 60; kinds = ['audio/mp4']; dumb = ''; vi.resetModules();
+  mics = []; type = 'auto'; wake = 150; word = 52; slow = 60; kinds = ['audio/mp4']; dumb = ''; vi.resetModules();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
   vi.stubGlobal('window', globalThis); vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
   vi.stubGlobal('AudioContext', class { createAnalyser() { return { getFloatTimeDomainData() {} }; } createMediaStreamSource() { return { connect() {} }; } close() { return Promise.resolve(); } });
   vi.stubGlobal('MediaRecorder', class {
     static isTypeSupported = (t: string) => kinds.includes(t);
-    state = 'inactive'; mimeType; every = 0; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void;
+    state = 'inactive'; mimeType; every = 0; ondataavailable?: (e: { data: Blob }) => void; onstart?: () => void; onstop?: () => void;
     constructor(_: unknown, o: { mimeType: string }) { this.mimeType = o.mimeType; }
     give() { if (this.mimeType !== dumb) this.ondataavailable?.({ data: new Blob(['voice']) }); }
-    start(ms: number) { this.state = 'recording'; this.every = window.setInterval(() => this.give(), ms); }
+    start(ms: number) { this.state = 'recording'; this.every = window.setInterval(() => this.give(), ms); setTimeout(() => this.onstart?.(), word); }
     stop() { this.state = 'inactive'; clearInterval(this.every); setTimeout(() => { this.give(); this.onstop?.(); }, this.mimeType === dumb ? 1 : slow); }
   });
   const track = (kind: string): Track => { const t: Track & { getSettings(): object } = { kind, readyState: 'live', stop() { t.readyState = 'ended'; }, getSettings: () => ({ width: 1920, height: 1080 }) }; if (kind === 'audio') mics.push(t); return t; };
@@ -50,6 +50,13 @@ it('a voice is whole, also where the phone writes nothing with the recorder that
   kinds = ['audio/mp4', 'audio/webm']; dumb = 'audio/mp4';
   const a = await voice(); await adv(1100); const got = a.stop(); await adv(100); const b = await got;
   expect([b.type, b.size]).toEqual(['audio/webm', 15]); // two pieces on the way and one at the end, which comes after the other recorder has said that it is over
+});
+it('and it begins when it was asked to, not when the phone gets round to saying so', async () => {
+  const said = async (after: number, dur: (all: number) => number) => { word = after; const a = await voice(); await adv(4000); const all = performance.now() - a.began, got = a.stop(); await adv(100); await got; return a.first(dur(all) / 1000) - a.began; };
+  expect(await said(52, (all) => all - 40)).toBe(0); // the last packet is always missing
+  expect(await said(260, (all) => all - 40)).toBe(0); // a phone that is busy with the film that starts
+  const late = await said(370, (all) => all - 320); expect(late).toBeGreaterThanOrEqual(220); expect(late).toBeLessThanOrEqual(300); // the microphone woke up 300 ms later
+  expect(await said(52, (all) => all - 900)).toBe(52); // something is missing at its end: it has not begun after the word of it
 });
 it('the camera that is opened last keeps its microphone when an earlier one comes after all, as when somebody taps "switch" at once', async () => {
   const { open, closeCamera } = await camera(); wake = 600;

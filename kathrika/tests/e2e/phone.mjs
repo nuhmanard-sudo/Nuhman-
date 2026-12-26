@@ -1624,8 +1624,9 @@ FLOWS.voice = async () => {
   const tone = async (T, out, play) => {
     await u.none(); await u.S((S) => S.edit((p) => ({ ...p, audio: [] }))); await u.seek(1); await open();
     await page.evaluate(async (out) => {
-      const S = await import('/src/ui/state.ts'), pl = S.thePlayer(), c = new AudioContext(), to = c.createMediaStreamDestination(); await c.resume(); window.mouth = [c, to];
-      navigator.mediaDevices.getUserMedia = async () => { await new Promise((f) => setTimeout(f, 300)); return to.stream; };
+      const S = await import('/src/ui/state.ts'), pl = S.thePlayer(), c = new AudioContext(), to = c.createMediaStreamDestination(), quiet = c.createConstantSource(); await c.resume(); window.mouth = [c, to];
+      quiet.offset.value = 0; quiet.connect(to); quiet.start(); // a microphone goes on where nothing is said, this one would give nothing at all
+      window.real ??= navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = async () => { await new Promise((f) => setTimeout(f, 300)); return to.stream; };
       pl.wake(); Object.defineProperty(pl.ctx, 'outputLatency', { configurable: true, get: () => out });
     }, out);
     if (play) { await page.locator('.tp .play').click(); await u.wait(700); }
@@ -1636,7 +1637,8 @@ FLOWS.voice = async () => {
     return page.evaluate(async ([id, start, from]) => { const { ensurePcm } = await import('/src/engine/audio/pcm.ts'), p = await ensurePcm(id), s = p.ch[0], k = s.findIndex((x) => Math.abs(x * (p.gain ?? 1)) > 3000); void window.mouth[0].close(); return Math.round((start + k / p.sr - from - window.said) * 1000); }, [v.asset, v.start, v.in]);
   };
   const lies = []; for (const [out, play] of [[0.03, false], [0.03, true], [0.25, false], [0.25, true]]) lies.push([`${out} s${play ? ', the film plays' : ''}`, await tone(3, out, play)]);
-  check(lies.every(([, ms]) => Math.abs(ms) < 90), 'a voice lies where it was spoken, also with wireless earphones and when the film was playing already', lies.map(([n, ms]) => `${n}: ${ms} ms`).join('; '));
+  check(lies.every(([, ms]) => Math.abs(ms) < (process.env.CI ? 90 : 40)), 'a voice lies where it was spoken, also with wireless earphones and when the film was playing already', lies.map(([n, ms]) => `${n}: ${ms} ms`).join('; '));
+  await page.evaluate(() => { navigator.mediaDevices.getUserMedia = window.real; });
   await u.none(); await u.S((S) => S.edit((p) => ({ ...p, audio: [] }))); await u.seek(1); await open(); await red(); await on(); await u.wait(900); await red(); a = await kept(1);
   // a voice is played once it is ready, not before
   await u.none(); await u.S((S, id) => { S.sel.value = id; }, a.id); await u.wait(200); await u.tool('Voice');
