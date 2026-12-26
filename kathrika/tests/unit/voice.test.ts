@@ -68,11 +68,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-/** The editor with a film of one photo, or of words alone. */
-async function open(sec: number, words = false) {
+/** The editor with a film of one photo, or of words alone. `over`: another photo lies over the end of the first, and goes on so many seconds longer. */
+async function open(sec: number, words = false, over = 0) {
   const { h, render } = await import('preact'), S = await import('@/ui/state'), M = await import('@/engine/model'), O = await import('@/engine/ops'), { assets } = await import('@/engine/media/assets'), { Editor } = await import('@/ui/editor');
   assets.value = new Map([['pic', { id: 'pic', kind: 'image', name: 'pic', mime: '', size: 1, w: 1920, h: 1080, dur: 0, audio: false, created: 0 }]]);
-  S.openProject(words ? O.addLayer(M.newProject(), M.newText('words', 0, sec)) : O.insertMain(M.newProject(), [M.newMedia('pic', sec, { id: 'c' })], 0));
+  const film = words ? O.addLayer(M.newProject(), M.newText('words', 0, sec)) : O.insertMain(M.newProject(), [M.newMedia('pic', sec, { id: 'c' })], 0);
+  S.openProject(over ? O.addLayer(film, M.newMedia('pic', over + 2, { id: 'o', start: sec - 2 })) : film);
   const root = maker.createElement('body'), pl = S.thePlayer()!, red = () => root.querySelector('.rec')?.button('Record'), on = () => red()?.attrs.class === 'on';
   render(h(() => (S.screen.value === 'edit' ? h(Editor, null) : null), null), root as unknown as Element); await adv(500);
   return {
@@ -114,6 +115,10 @@ it('behind the end of the film a sentence may be finished, but the voice ends wh
 it('a film that is over goes back to its beginning at the tap, and is made ready while the phone wakes its microphone', async () => {
   const e = await open(10); e.pl.seek(10); phone.wake = 1000; phone.clip = 600; e.S.panel.value = { id: 'sound', tab: 'rec' }; await adv(100);
   e.red()!.tap(); await adv(100); expect(e.pl.time.peek()).toBe(0);
+});
+it('begun where a film is over that ends with a photo laid over it, it lies under the film as well, and not behind its end, where nobody hears it', async () => {
+  const e = await open(8, false, 1); e.pl.seek(9); await e.speak(5000); expect(e.pl.playing.peek()).toBe(true); e.red()!.tap(); await adv(500);
+  expect(e.audio().map((a) => [a.start, Math.round(a.dur)])).toEqual([[0, 5]]);
 });
 it('a song that the phone stops by itself, as when the earphones are pulled out, is over for the app too: the screen may go dark, and one tap plays it again', async () => {
   await open(10); const { hearing, listen } = await import('@/ui/listen'); expect(phone.lamps).toBe(0);

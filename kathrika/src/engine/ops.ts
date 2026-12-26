@@ -1,6 +1,6 @@
 /** Every edit, as a pure function from one project to the next. Undo is simply keeping the old one. */
 import {
-  clamp, compId, covers, cutAnew, duration, ease, every, FASTEST, freeLane, kfValue, lerp, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, rampAt, SLOWEST, srcSpan, srcTime, strengthAt, TF0, tfAt, timeOf, transDur, uid,
+  clamp, compId, covers, cutAnew, duration, ease, every, FASTEST, freeLane, kfValue, lerp, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, rampAt, SLOWEST, soundsLast, srcSpan, srcTime, strengthAt, TF0, tfAt, timeOf, transDur, uid,
   type AnyItem, type AudioItem, type Cut, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type NamedEase, type Project, type TextItem, type Transform, type TransRef,
 } from './model';
 import { tidy } from './collage';
@@ -430,14 +430,14 @@ export function pasteIn(p: Project, c: Copied, t: number, index = insertIndex(p,
 }
 /** Whether the film ends with its pictures. */
 export const filmOnly = (p: Project) => p.main.length > 0 && duration(p) < mainEnd(p) + 0.01;
-/** Where a copy of `dur` seconds begins that comes behind something ending at `end`: on the last pictures of the film, rather than on black after them. */
-const behind = (p: Project, end: number, dur: number) => (filmOnly(p) ? Math.max(0, Math.min(end, mainEnd(p) - dur)) : end);
+/** Where a copy of `dur` seconds begins that comes behind something ending at `end`: on the last pictures of the film, rather than on black after them. `sound`: it is only to be heard, so it has to lie in the film. */
+const behind = (p: Project, end: number, dur: number, sound: boolean) => (filmOnly(p) || (sound && !soundsLast(p)) ? Math.max(0, Math.min(end, duration(p) - dur)) : end);
 /** Copies of several items, placed right behind them. */
 export function duplicateAll(p: Project, ids: Id[]): { p: Project; ids: Id[] } {
   const s = new Set(ids), mine = all(p).filter((i) => s.has(i.id));
   if (!mine.length) return { p, ids: [] };
   const last = p.main.reduce((m, c, i) => (s.has(c.id) ? i : m), -1), end = Math.max(...mine.map((i) => i.start + i.dur));
-  const c = copyOut(p, ids), t = last < 0 ? behind(p, end, end - Math.min(...mine.map((i) => i.start))) : end;
+  const c = copyOut(p, ids), t = last < 0 ? behind(p, end, end - Math.min(...mine.map((i) => i.start)), mine.every((i) => i.kind === 'audio')) : end;
   return pasteIn(p, t < end - EPS ? { ...c, layers: c.layers.map(aside) } : c, t, last + 1);
 }
 
@@ -583,7 +583,7 @@ export function duplicate(p: Project, id: Id, over = false): { p: Project; id: I
   if (!f) return null;
   const c = { ...anew(structuredClone(f.item)), group: undefined } as AnyItem;
   if (f.where === 'main') { delete (c as MediaItem).trans; return { p: settle(p, put(p, f, f.item, c)), id: c.id }; }
-  c.start = over ? f.item.start : behind(p, f.item.start + f.item.dur, f.item.dur);
+  c.start = over ? f.item.start : behind(p, f.item.start + f.item.dur, f.item.dur, f.where === 'audio');
   return { p: f.where === 'audio' ? addAudio(p, c as AudioItem) : addLayer(p, c.start < f.item.start + f.item.dur - EPS ? aside(c as LayerItem) : (c as LayerItem)), id: c.id };
 }
 

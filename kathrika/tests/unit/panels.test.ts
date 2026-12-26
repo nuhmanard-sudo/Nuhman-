@@ -4,7 +4,7 @@ import { TITLES } from '@/data/titles';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
 import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke, type TextItem } from '@/engine/model';
-import { addAudio, addLayer, all, combine, compIdOf, find, hasKeys, insertMain, patch, place, setCanvas, toggleKey, uncombine } from '@/engine/ops';
+import { addAudio, addLayer, all, combine, compIdOf, duplicate, duplicateAll, find, hasKeys, insertMain, patch, place, setCanvas, toggleKey, uncombine } from '@/engine/ops';
 import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
 import { boxOf, cutTo, onCanvas, SHAPES } from '@/ui/geometry';
@@ -279,6 +279,17 @@ describe('something new', () => {
     expect(at(10, 'music:calm', 30)).toEqual([0, 10]); expect(at(9.9, 'own', 200)).toEqual([0, 10]);
     expect(at(4, 'music:calm', 30)).toEqual([4, 6]); expect(at(4, 'sfx:pop', 2)).toEqual([4, 2]);
     expect(at(0, 'own', 200, newProject())).toEqual([0, 200]);
+  });
+  it('is heard as well where the film ends with something that lies over its clips, also when it was copied', () => {
+    const at = (t: number, id: string, dur: number, p: Project) => { put(p, t, () => { addSound(id, 'n', dur); }); const { start, dur: d } = made(); return [start, d]; };
+    const photo = addLayer(film(), newMedia('tall', 3, { id: 'over', start: 8 })), words = addLayer(film({ dur: 8 }), { ...newText('a', 6, 5), id: 't' }), alone = addLayer(newProject(), newMedia('tall', 11, { id: 'over' }));
+    for (const p of [photo, words, alone]) {
+      expect(duration(p)).toBe(11); expect(at(11, 'music:calm', 30, p)).toEqual([0, 11]); expect(at(10.9, 'own', 200, p)).toEqual([0, 11]); expect(at(11, 'sfx:pop', 2, p)).toEqual([9, 2]); expect(at(8, 'sfx:pop', 2, p)).toEqual([8, 2]);
+      project.value = addAudio(film(), { ...newAudio('sfx:pop', 'n', 2, 1), id: 'a' }); chooseMany(['a']); copyItems(); chooseNone(); put(p, 11, pasteItems); expect(project.peek()!.audio.map((a) => [a.start, a.dur])).toEqual([[10, 1]]);
+      const last = addAudio(p, { ...newAudio('sfx:pop', 'n', 9, 2), id: 'a' }); for (const q of [duplicate(last, 'a')!.p, duplicateAll(last, ['a']).p]) expect(q.audio.map((a) => a.start)).toEqual([9, 9]);
+    }
+    // under words alone a sound makes the film longer, as it always did
+    const poem = addLayer(newProject(), { ...newText('a', 0, 5), id: 't' }); expect(at(5, 'own', 30, poem)).toEqual([5, 30]); expect(duration(project.peek()!)).toBe(35);
   });
 });
 

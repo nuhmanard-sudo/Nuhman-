@@ -8,7 +8,7 @@ import { assets, deleteAsset, type Asset, importFile } from '@/engine/media/asse
 import { startRecording, type Recording } from '@/engine/media/tools';
 import { duration } from '@/engine/model';
 import { canRecord, fetchJson, haptic, NetError, stayAwake } from '@/platform';
-import { addSound, importAll, isOver, SOUNDS } from '../actions';
+import { addSound, importAll, isMute, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, nameOf, t, type Str } from '../i18n';
 import { heard, hearFrom, hearing, hearLen, hearWait, hush, listen, soundError } from '../listen';
@@ -246,12 +246,12 @@ function Recorder() {
     if (busy.current) return; // the phone still asks, or wakes the microphone, or the last one is being kept
     busy.current = true;
     // A film that plays goes on without its sound once the microphone is there, from where it was at this tap. One that is over begins anew, like with the button for playing, and is made ready until then
-    const film = project.peek(); if (film && isOver(film)) thePlayer()?.seek(0); else thePlayer()?.pause();
+    const film = project.peek(); if (film && isMute(film)) thePlayer()?.seek(0); else thePlayer()?.pause();
     let r: Recording;
     try { r = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); } finally { busy.current = false; }
     const p = project.peek(), pl = thePlayer();
     if (!here.current || !p || !pl || document.hidden) return r.cancel(); // or the person is gone
-    const x: Voice = (rec.current = { r, film: p.id, from: isOver(p) ? 0 : now() });
+    const x: Voice = (rec.current = { r, film: p.id, from: isMute(p) ? 0 : now() });
     speaking.value = x; on.value = true;
     void r.done.then(() => { if (rec.current === x) { say('mic_cut', undefined, 6000); void finish(); } });
     if (duration(p) - x.from > 0.2) { pl.pause(); pl.silent = x.plays = true; await pl.play(x.from); if (pl.playing.peek()) x.moves = pl.passes(x.from); }

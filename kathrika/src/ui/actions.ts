@@ -1,6 +1,6 @@
 /** What the buttons do. Each one reads the current project and selection, so any part of the screen can call it. */
 import {
-  areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, seenAt, srcSpan, srcTime, TEXT0, timeOf, uid,
+  areaMask, clamp, covers, duration, MIN_DUR, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, RATIOS, seenAt, soundsLast, srcSpan, srcTime, TEXT0, timeOf, uid,
   type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type TextItem,
 } from '@/engine/model';
 import {
@@ -222,6 +222,8 @@ export function spot(want = 3, least = 1): { start: number; dur: number } {
 }
 /** Whether the line stands at the end of a film that ends with its pictures. */
 export const isOver = (p: Project) => filmOnly(p) && duration(p) - now() <= 0.4;
+/** Whether nobody would hear a sound that begins at the line, because the film is over there. Also where it ends with something that lies over the clips. */
+export const isMute = (p: Project) => !soundsLast(p) && duration(p) - now() <= 0.4;
 const put = (item: LayerItem) => { edit((p) => addLayer(p, item)); sel.value = item.id; thePlayer()?.pause(); };
 
 export function addText(preset?: string, text = '') {
@@ -265,7 +267,7 @@ export const addColorLayer = (over: Partial<ReturnType<typeof newAdjust>>) => { 
 export function addSound(asset: Id, name: string, dur: number, over: Partial<AudioItem> = {}) {
   const p = project.peek()!, end = duration(p), long = asset.startsWith('music:') || dur > 20;
   // nobody hears what begins where the film is over: a song begins with the film then, and a short sound ends with it
-  const from = !isOver(p) ? now() : long ? 0 : Math.max(0, end - dur);
+  const from = !isMute(p) ? now() : long ? 0 : Math.max(0, end - dur);
   // songs stop with the video instead of running past it
   const d = long && end > from + 0.5 ? (asset.startsWith('music:') ? end - from : Math.min(dur, end - from)) : dur;
   const i = newAudio(asset, name, from, Math.max(MIN_DUR, d), long ? { fadeOut: d === dur ? undefined : 0.8, vol: p.main.some((m) => assetOf(m.asset)?.audio && !m.muted) ? 0.6 : 1, ...over } : over);
