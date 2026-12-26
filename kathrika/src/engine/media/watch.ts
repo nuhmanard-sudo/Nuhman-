@@ -45,8 +45,17 @@ export async function look(id: Id, from: number, to: number, side: number, begin
       }
     }
   } catch (e) { if (e instanceof Cancelled || stop.aborted) throw e; }
-  const el = await videoElement(id), fps = clamp(a.fps ?? 30, 10, 60), f = begin();
-  try { fresh(); for (let t = from; t < Math.min(to, el.duration);) { await seekTo(el, t, true); if (await see(el, t, f)) t += 1 / fps; else fresh(); } } finally { el.removeAttribute('src'); el.load(); }
+  let el = await videoElement(id);
+  const fps = clamp(a.fps ?? 30, 10, 60), f = begin(), end = Math.min(to, el.duration), off = () => { el.removeAttribute('src'); el.load(); };
+  try {
+    fresh();
+    for (let t = from; t < end;) {
+      // on an iPhone the player goes with the chip and is loaded once more by itself. It has no length meanwhile, and a jump that was under way is never answered: a new one takes over
+      if (was !== timesDark()) { fresh(); off(); el = await videoElement(id); }
+      try { await seekTo(el, t, true); } catch (e) { if (was === timesDark()) throw e; continue; }
+      if (await see(el, t, f)) t += 1 / fps;
+    }
+  } finally { off(); }
 }
 
 /** A Track that says whether camera movement was measured or only light and cuts. */

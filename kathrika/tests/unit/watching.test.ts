@@ -4,7 +4,7 @@ import type { MediaItem } from '@/engine/model';
 import type { Track } from '@/engine/media/motion';
 
 /** A film with 30 pictures a second, of which each needs 12 ms. How light they are goes up slowly; some may be black. From `goneAt` on, in ms, everything that has been painted on until then is empty and takes nothing more; the app hears of it 20 ms later. */
-const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), now: 0, goneAt: Infinity, black: [9, 9], /** No decoder can read the film: only a player can. */ player: false, given: 0, long: 2 }));
+const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), now: 0, goneAt: Infinity, black: [9, 9], /** No decoder can read the film: only a player can. */ player: false, /** It goes with the chip, as on an iPhone. */ goes: false, /** What the phone has to do before each picture, in ms. */ busy: 0, given: 0, long: 2 }));
 interface Sheet { width: number; height: number; light: number | null; born: number; getContext(): { drawImage(from: Pick<Sheet, 'light' | 'born'>): void } }
 const paper = vi.hoisted(() => (): Sheet => {
   const c = { width: 0, height: 0, light: null as number | null, born: play.now, getContext: () => ({
@@ -19,8 +19,8 @@ vi.mock('@/lib/db', () => ({ db: { get: async (_: string, k: string) => play.kep
 vi.mock('@/engine/media/assets', () => ({
   assetOf: (id: string) => ({ id, kind: 'video', w: 1920, h: 1080, dur: play.long, fps: 30 }), blobOf: async () => new Blob([]), openInput: (b: Blob) => b,
   videoIn: async () => (play.player ? null : { canDecode: async () => true, getFirstTimestamp: async () => 0 }),
-  videoElement: async () => ({ duration: play.long, light: 0, born: Infinity, removeAttribute() {}, load() {} }),
-  seekTo: async (el: Sheet, t: number) => { await wait(12); play.given++; el.light = lightAt(t); },
+  videoElement: async () => { const el = { light: 0, born: play.goes ? play.now : Infinity, get gone() { return el.born < play.goneAt && play.now >= play.goneAt; }, get duration() { return el.gone ? NaN : play.long; }, removeAttribute() {}, load() {} }; return el; },
+  seekTo: async (el: Sheet & { gone: boolean }, t: number) => { await wait(12); if (el.gone) { await wait(12000); throw new Error('no answer'); } play.given++; el.light = lightAt(t); },
 }));
 vi.mock('@/engine/media/pictures', () => ({ canvasesIn: (_v: unknown, _w: number, _h: number, pool = 0) => { // as the decoder's own: `pool` canvases are used over and over
   const ring: Sheet[] = []; let n = 0;
@@ -31,7 +31,7 @@ vi.mock('@/engine/media/pictures', () => ({ canvasesIn: (_v: unknown, _w: number
 
 beforeEach(() => {
   vi.resetModules(); vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-  Object.assign(play, { now: 0, goneAt: Infinity, black: [9, 9], player: false, given: 0, long: 2 }); play.kept.clear();
+  Object.assign(play, { now: 0, goneAt: Infinity, black: [9, 9], player: false, goes: false, busy: 0, given: 0, long: 2 }); play.kept.clear();
   vi.stubGlobal('document', { hidden: false, addEventListener() {}, createElement: paper });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -41,8 +41,8 @@ async function watch(goneAt = Infinity) {
   const W = await import('@/engine/media/watch'), S = await import('@/engine/stop'), m = { kind: 'media', id: 'c', asset: 'film', in: 0, dur: play.long, speed: 1, flicker: true } as unknown as MediaItem;
   play.goneAt = goneAt;
   let done = 0;
-  const job = W.watchClip(m, { on() {}, stop: new AbortController().signal }).then(() => { done = play.now; });
-  for (; !done && play.now < 9000; play.now++) { if (play.now === goneAt + 20) S.wentDark(); await vi.advanceTimersByTimeAsync(1); }
+  const job = W.watchClip(m, { on() {}, stop: new AbortController().signal, ...(play.busy && { rest: async () => { await wait(play.busy); } }) }).then(() => { done = play.now; });
+  for (; !done && play.now < 20000; play.now++) { if (play.now === goneAt + 20) S.wentDark(); await vi.advanceTimersByTimeAsync(1); }
   await job;
   return { took: done, all: (play.kept.get('watch:film') as Track[])[0] };
 }
@@ -56,6 +56,16 @@ it.each([['a decoder', false], ['only a player', true]])('no empty picture count
     vi.resetModules(); play.kept.clear(); play.now = 0;
     const { all } = await watch(at);
     expect(rounded(all), `gone after ${at} ms`).toEqual(times); expect([...all.light], `gone after ${at} ms`).toEqual([...right.light]);
+  }
+});
+it('nor does it end half-way when the player goes with it, before a picture, while it jumps or while something else is done', async () => {
+  Object.assign(play, { player: true, goes: true, busy: 30 });
+  const { all: right } = await watch();
+  expect(rounded(right)).toEqual(times);
+  for (const at of [3, 217, 460, 477, 1500]) { // a jump takes 12 ms, and 30 more go by before the picture is looked at: the first two are in a jump
+    vi.resetModules(); play.kept.clear(); play.now = 0;
+    const { all, took } = await watch(at);
+    expect(rounded(all), `gone after ${at} ms`).toEqual(times); expect([...all.light], `gone after ${at} ms`).toEqual([...right.light]); expect(took).toBeLessThan(at < 300 ? 16000 : 4000);
   }
 });
 it('a film that is black for a while is watched as it is, and hardly any longer', async () => {
