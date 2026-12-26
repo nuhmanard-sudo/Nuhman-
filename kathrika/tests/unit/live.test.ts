@@ -6,7 +6,8 @@ import { newMedia, newProject, shown, type MediaItem, type Project } from '../..
 
 vi.mock('../../src/engine/media/light', () => ({ playUrl: () => Promise.resolve({ url: 'blob:film', light: false }) }));
 /** The small pictures of the timeline, one a second. */
-vi.mock('../../src/engine/media/assets', async (real) => ({ ...(await real<typeof import('../../src/engine/media/assets')>()), stripOf: () => ({ step: 1, frames: Array.from({ length: 60 }, (_, i) => ({ small: i })), aspect: 16 / 9 }) }));
+const strip = vi.hoisted(() => ({ step: 1, frames: Array.from({ length: 60 }, (_, small) => ({ small })) as ({ small: number } | undefined)[], aspect: 16 / 9 }));
+vi.mock('../../src/engine/media/assets', async (real) => ({ ...(await real<typeof import('../../src/engine/media/assets')>()), stripOf: () => strip }));
 
 /** A video element whose pictures come when the test says so. */
 class Film {
@@ -314,6 +315,18 @@ describe('while a finger pulls the timeline', () => {
     expect(live.provider(p.main[0] as MediaItem, 21.5, p)).toMatchObject({ key: 'v:a', src: undefined });
     film.readyState = 4; film.arrive(); expect(live.waiting(p, 21.5)).toBe(false);
   });
+});
+
+test('where more videos lie side by side than there are elements for them, the last ones keep their small pictures, and nobody waits for better ones', async () => {
+  const p = newProject({ layers: Array.from({ length: 9 }, (_, i) => newMedia('v', 5, { id: 'c' + i, lane: i })) }), live = new LiveFrames(() => {});
+  for (let i = 0; i < 3; i++) { live.sync(p, 2, false); await Promise.resolve(); await Promise.resolve(); for (const f of films) f.arrive(); }
+  const all = () => p.layers.map((m) => live.provider(m as MediaItem, 2.5, p)!), late = () => all().filter((f) => f.exact === false).length;
+  expect([films.length, all().filter((f) => f.src instanceof Film).length, all().filter((f) => f.key.startsWith('st:')).length]).toEqual([6, 6, 3]);
+  expect(late()).toBe(0); // or it would be drawn again and again
+  expect(live.waiting(p, 2)).toBe(false); // or every tap on "play" would take a second longer
+  const small = strip.frames[2]; strip.frames[2] = undefined; expect(late()).toBe(3); // the small one that belongs there is still being made
+  strip.frames[2] = small; expect(late()).toBe(0);
+  live.dispose();
 });
 
 test('while somebody pulls the timeline the picture under the finger comes first, and the clip behind the cut gets to its beginning when that one has got somewhere', async () => {

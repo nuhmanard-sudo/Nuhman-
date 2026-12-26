@@ -100,10 +100,10 @@ export class LiveFrames {
   /** Points of the preview when it is drawn in full. Photos are read for this size. */
   size: readonly [w: number, h: number] = [760, 1350];
   private sides: Sides | null = null;
-  /** The small picture of the timeline that is nearest to this place in the file, and its time there. */
+  /** The small picture of the timeline that is nearest to this place in the file, its time there, and whether it is the last word: they are made one after the other, and a nearer one may still come. */
   private small(asset: Id, srcT: number) {
     const st = stripOf(asset), i = st ? clamp(Math.floor(srcT / st.step), 0, st.frames.length - 1) : 0;
-    for (let d = 0; st && d < st.frames.length; d++) for (const k of [i - d, i + d]) { const src = st.frames[k]; if (src) return { k, src, at: (k + 0.5) * st.step }; }
+    for (let d = 0; st && d < st.frames.length; d++) for (const k of [i - d, i + d]) { const src = st.frames[k]; if (src) return { k, src, at: (k + 0.5) * st.step, last: !d }; }
     return null;
   }
   private side(m: MediaItem): number { return this.sides && assetOf(m.asset)?.kind === 'image' ? Math.min(LIVE_SIDE, this.sides.of(m)) : LIVE_SIDE; }
@@ -133,7 +133,7 @@ export class LiveFrames {
     // the one on the screen stays, as at every pause. Where a clip was split, or something was cut out of it, that is still the one of the piece before
     if (on && !s!.broken && (s!.hop || near(s!.place!, 0.8))) { s!.on = this.draws; return { ...s!.last!, src: undefined, exact: false }; }
     small ??= this.small(m.asset, srcT);
-    if (small) return { key: `st:${m.asset}:${small.k}`, w: a.w, h: a.h, src: small.src, ver: 1, exact: !!s?.broken, cut: cutAt(m, small.at) };
+    if (small) return { key: `st:${m.asset}:${small.k}`, w: a.w, h: a.h, src: small.src, ver: 1, exact: s ? s.broken : small.last, cut: cutAt(m, small.at) }; // where more videos lie side by side than there are elements, nothing better comes for the last ones
     return { key: 'none', w: a.w, h: a.h, exact: false };
   };
 
@@ -204,7 +204,7 @@ export class LiveFrames {
   private late(m: MediaItem): boolean {
     if (assetOf(m.asset)?.kind !== 'video') return false;
     const s = this.slots.find((x) => x.item === m.id);
-    return !s || (!s.broken && (s.fresh || s.seeking || s.then !== undefined || s.el.readyState < 2));
+    return !!s && !s.broken && (s.fresh || s.seeking || s.then !== undefined || s.el.readyState < 2);
   }
 
   /** Phones only let videos start inside a tap, so every element is started once from there. It stops at once, and does not move from its place. */
