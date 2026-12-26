@@ -165,6 +165,25 @@ const PLAYED = () => {
   const l = window.clockwork, a = l[0], b = l.at(-1), film = [...document.querySelectorAll('video')].some((v) => v.getAttribute('src'));
   return { from: a?.[1] ?? 'nothing', to: b?.[1] ?? 'nothing', pictures: l.length > 1 ? Math.round(((l.length - 1) * 1000) / (b[0] - a[0])) : 0, taken: film ? window.taken : null, firsts: window.firsts.map((t) => Math.round(t - (a?.[0] ?? t))) };
 };
+/**
+ * In the page: how the clock of the app's sound card goes in the first two seconds after the next touch. A phone lets its speaker sleep when nothing was heard for half a minute, and the clock
+ * stands while it wakes up. Has to be called once before the app plays anything, to know its sound card, and gives what came of the last touch.
+ */
+const SPEAKER = () => {
+  if (!window.cards) { const A = AudioContext, l = (window.cards = []); window.AudioContext = function (o) { const c = new A(o); if (o?.latencyHint) l.push(c); return c; }; window.AudioContext.prototype = A.prototype; }
+  const c = window.cards.at(-1), was = window.woke; window.woke = undefined;
+  if (c && !was) addEventListener('pointerdown', () => {
+    const t0 = performance.now(), l = [[0, c.currentTime]]; let busy = 0, last = t0;
+    const n = setInterval(() => {
+      const t = performance.now(); busy = Math.max(busy, t - last); last = t;
+      if (c.currentTime !== l.at(-1)[1]) l.push([t - t0, c.currentTime]);
+      if (t - t0 < 2000) return;
+      clearInterval(n); const [ms, from] = l.slice(1).map((x, i) => [x[0] - l[i][0], l[i][0]]).sort((a, b) => b[0] - a[0])[0] ?? [2000, 0];
+      window.woke = `the clock of the sound stood for ${Math.round(ms)} ms at most, from ${Math.round(from)} ms after the touch. The page itself was busy for up to ${Math.round(busy)} ms, and the sound is heard ${Math.round((c.outputLatency || c.baseLatency || 0) * 1000)} ms late`;
+    }, 4);
+  }, { capture: true, once: true });
+  return was;
+};
 /** In the page: how long the phone's decoder needs for one picture, asked in each way that an app can ask it. `frame` is that picture, in H.264. */
 const DECODES = async (frame) => {
   const data = Uint8Array.from(atob(frame), (c) => c.charCodeAt(0)), out = {};
@@ -518,7 +537,12 @@ export async function use(u) {
     check(fine(play), what, `${play.from} to ${play.to}, ${play.pictures} pictures a second${play.taken === null ? '' : `, ${play.taken} in all from the video, the first after ${play.firsts.join(', ')} ms`}`);
     if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
   };
-  await part('playing', editor, () => plays('it plays', 'playing'));
+  await part('playing', editor, async () => {
+    await u.run(SPEAKER); await plays('it plays', 'playing');
+    // as after a while of editing: the phone has let its speaker sleep
+    await sleep(36000); await u.run(SPEAKER); await plays('it plays again after half a minute of silence');
+    console.log('      ', await u.run(SPEAKER) ?? 'nothing is known about the clock of the sound');
+  });
 
   /** Whether the finished film shows what it should. */
   const right = async (what) => {
