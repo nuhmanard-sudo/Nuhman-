@@ -38,6 +38,17 @@ Dialogue: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 0{\\p0}\n`;
     // a mark at the beginning is enough: letters alone have no empty bytes
     expect(await readText(new Blob([Uint8Array.from([0xff, 0xfe, ...[...'കേരളം'].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])])]))).toBe('കേരളം');
   });
+  it('a photo, a film, a song or a Word document that was chosen by mistake is no text', async () => {
+    let seed = 7; const noise = (n: number, zeros = 0) => Array.from({ length: n }, () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31 < zeros ? 0 : (seed >> 12) & 255)), word = (s: string) => [...s].map((c) => c.charCodeAt(0)), none = async (...b: number[]) => readText(new Blob([Uint8Array.from(b)]));
+    expect(await none(0xff, 0xd8, 0xff, 0xe0, 0, 16, ...word('JFIF'), 0, 1, 1, ...noise(30000))).toBeUndefined();
+    expect(await none(0, 0, 0, 0x18, ...word('ftypmp42'), 0, 0, 0, 0, ...word('mp42isom'), ...noise(3000, 0.6), ...noise(30000))).toBeUndefined(); // looks like two bytes a letter
+    expect(await none(...word('ID3'), 3, 0, 0, 0, 0, 0, 0, ...noise(8000), 0xff, 0xfb, 0x90, 0x64, ...noise(8000))).toBeUndefined();
+    expect(await none(0x50, 0x4b, 3, 4, 20, 0, 6, 0, 8, 0, 0, 0, 0x21, 0, ...noise(400, 0.1), ...noise(9000))).toBeUndefined();
+    expect(await none(...word('%PDF-1.7\n1 0 obj\n<</Type/Catalog/Pages 2 0 R/Lang(ml-IN)>>\nendobj\nstream\n'.repeat(20)), ...noise(20000))).toBeUndefined();
+    let read = 0; expect(await readText({ size: 2e9, arrayBuffer: async () => { read++; return new ArrayBuffer(0); } } as Blob)).toBeUndefined(); expect(read).toBe(0); // a film of 2 GB does not even come into the memory
+    // what old programs leave in a text is no reason to refuse it
+    for (const s of ['hello\x1a', '\f1\r\n00:00:01,000 --> 00:00:02,000\r\nകേരളം\r\n\0', 'കേ\uFFFDരളം', '\uF061\uF062\uF063 symbols of Word', '🫩🪉 new faces']) expect(await readText(new Blob([s]))).toBe(s);
+  });
   it('FML code keeps its brackets, which are letters', () => {
     const words = 'പ്രധാനപ്പെട്ട ധനം', code = toLegacyText(words);
     expect(code).toMatch(/[[\]{}]/);

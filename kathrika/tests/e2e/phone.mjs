@@ -670,6 +670,8 @@ FLOWS.sound = async () => {
   await u.files(['in.srt'], () => u.press('Open caption file')); await u.wait(500);
   const read = (await u.project()).layers.filter((l) => l.cap);
   check(read.length === 2 && read.some((l) => l.text === 'വീണ്ടും\nകാണാം'), 'and read from a file', `${read.length}`);
+  const wrong = []; for (const f of ['photo.jpg', 'count.mp4', 'phone.mov', 'song.mp3']) { await u.S((S) => { S.toast.value = null; }); await u.files([f], () => u.press('Open caption file')); wrong.push(await u.until((S) => S.toast.value?.text)); }
+  check(wrong.every((x) => x === 'This file type cannot be opened') && JSON.stringify((await u.project()).layers.filter((l) => l.cap)) === JSON.stringify(read), 'a photo, a film or a song that was chosen by mistake is not read as text', wrong.join(' | '));
   // a file from an old program: one byte for every letter, typed for the FML fonts, and its last line stays longer than the film
   const film = (await u.project()).main[0].dur, at = (t) => `00:00:0${Math.floor(t)},${String(Math.round((t % 1) * 1000)).padStart(3, '0')}`, caps = async () => (await u.project()).layers.filter((l) => l.cap).sort((a, b) => a.start - b.start);
   writeFileSync(c.at('old.srt'), `1\n${at(0.5)} --> ${at(1.5)}\n<i>Fsâ tIcfw F{X kpµcw</i>\n\n2\n${at(film - 1)} --> ${at(film + 2)}\n{]nbs¸«htc, kzmKXw\n`, 'latin1');

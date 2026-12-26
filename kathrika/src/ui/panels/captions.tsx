@@ -44,7 +44,11 @@ export function CaptionsPanel() {
     if (cues.length) { setCaptions(toTheEnd(cues, q, true)); made(kept.is.text === s ? 'times' : undefined); } else { type(ml ?? s); page.value = 'write'; }
     if (ml) say('fml_found', { label: t('keep_code'), run: () => void take(s, true) });
   };
-  const open = async () => { const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false), s = f && (await readText(f)); if (s?.trim()) await take(s); };
+  const open = async () => {
+    const [f] = await chooseFiles('.srt,.lrc,.vtt,.ass,.ssa,.txt,text/plain,application/x-subrip', false); if (!f) return;
+    const s = await readText(f).catch(() => ''); // it may have been deleted meanwhile, or lie somewhere on the net
+    if (s?.trim()) await take(s); else say(s === undefined ? 'err_unknown' : 'err_unreadable');
+  };
   /** Lines that have their times with them need neither to be tapped nor to be spread. */
   const timed = () => { const s = text.peek(), l = parseCues(s).length; if (l) void take(s); return !!l; };
   const even = () => {
