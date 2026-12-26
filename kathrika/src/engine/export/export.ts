@@ -308,7 +308,8 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
   await loadFonts(fontsIn(p));
   const canvas = document.createElement('canvas');
   const player = new Player(canvas, { size: [w, h] });
-  let rec: MediaRecorder | null = null;
+  let rec: MediaRecorder | null = null, dark = false, tell = () => {};
+  canvas.addEventListener('webglcontextlost', () => { dark = true; tell(); }); // what is recorded from then on is black, also when the chip comes back
   try {
     player.setProject(p);
     const stream = (canvas as HTMLCanvasElement & { captureStream(f?: number): MediaStream }).captureStream(o.fps);
@@ -330,9 +331,7 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
       const end = (then: () => void) => { u(); setTimeout(() => v()); document.removeEventListener('visibilitychange', turn); then(); };
       document.addEventListener('visibilitychange', turn);
       stop.addEventListener('abort', () => end(() => no(new Cancelled())), { once: true });
-      // without a graphics chip only black would be recorded from here on
-      const dark = () => end(() => no(new Error('gpu')));
-      canvas.addEventListener('webglcontextlost', dark, { once: true }); if (player.comp.g.gone) dark();
+      tell = () => end(() => no(new Error('gpu'))); if (dark) tell(); // it may have happened while the clips were waited for
     });
     tape.stop();
     await within(60000, ended, 'the recorder');
