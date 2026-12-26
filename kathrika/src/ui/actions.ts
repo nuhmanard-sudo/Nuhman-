@@ -120,8 +120,8 @@ export async function beatVideo(plan: BeatPlan) {
   if (own) busy.value = { text: t('find_beats') };
   try {
     let { name, beats } = await beatsFor(plan);
-    // speech or a song without drums: change the picture at an even pace all the same
-    if (beats.length < 5) { say('no_beats'); beats = Array.from({ length: Math.floor((assetOf(plan.music)?.dur ?? 0) * 2) + 1 }, (_, k) => k / 2); }
+    // speech or a song without drums: change the picture at an even pace all the same, and at least once under a sound of a second
+    if (beats.length < 5) { say('no_beats'); beats = Array.from({ length: Math.max(6, Math.floor((assetOf(plan.music)?.dur ?? 0) * 2) + 1) }, (_, k) => k / 2); }
     seal(); edit((p) => makeBeat(p, plan, sources(plan.clips), beats, name)); seal();
     sel.value = null; pl?.seek(0); void pl?.play();
   } catch { say('err_unreadable'); } finally { if (own) busy.value = null; }
