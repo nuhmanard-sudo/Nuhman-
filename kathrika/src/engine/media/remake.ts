@@ -22,6 +22,7 @@ export interface Wish {
 /** A long one lies in a file of its own: `letGo` has to be called when it is stored elsewhere or not needed any more. */
 export const remake = (file: Blob, x: Wish, on: (share: number) => void, stop: AbortSignal): Promise<Blob> => twice(() => lit(() => make(file, x, on, stop), letGo));
 async function make(file: Blob, x: Wish, on: (share: number) => void, stop: AbortSignal): Promise<Blob> {
+  on(0); // it may be begun once more
   const v = await videoIn(openInput(file)), way = await bestWay(x.w, x.h, x.fps, x.bitrate);
   if (!v || !way || !(await v.canDecode())) throw new Error('cannot-remake');
   const from = Math.max(await v.getFirstTimestamp(), x.from ?? -Infinity), to = Math.min(await v.computeDuration(), x.to ?? Infinity);

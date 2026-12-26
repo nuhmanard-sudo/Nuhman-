@@ -374,7 +374,7 @@ heavy(c.dir);
 const made = await own.evaluate(async (f) => {
   const [F, T, R, A] = await Promise.all(['export/filmFile', 'media/tools', 'media/remake', 'media/assets'].map((x) => import(`/src/engine/${x}.ts`))), src = K.file(f, 'heavy.mov', 'video/quicktime'), stop = new AbortController().signal;
   window.hit = null; F.rules.from = 1e5;
-  const copy = await R.remake(src, { w: 640, h: 360, fps: 30, bitrate: 2e6, every: 0.4, asIs: true }, () => {}, stop), one = { own: F.inFile(copy), b: await K.b64(copy) };
+  const at = [], copy = await R.remake(src, { w: 640, h: 360, fps: 30, bitrate: 2e6, every: 0.4, asIs: true }, (d) => at.push(d), stop), one = { own: F.inFile(copy), b: await K.b64(copy), at };
   await F.letGo(copy); one.left = (await films()).length;
   const a = await A.importFile(src), r = await T.reverseClip(a.id, 1, 4, () => {}, stop), first = F.inFile(await A.blobOf(r.id)); await A.settled(r.id);
   const b = await A.blobOf(r.id), two = { first, own: F.inFile(b), type: b.type };
@@ -382,7 +382,7 @@ const made = await own.evaluate(async (f) => {
   return { copy: one, back: { ...two, left: (await films()).length, b: await K.b64(b) } };
 }, c.b64('heavy.mov'));
 const small = await save(made.copy.b, 'own-copy.mp4'), back = await save(made.back.b, 'own-back.mp4'), shows = (f, l) => l.map(([t, n]) => Math.abs(readBits(rgb(f, t + 0.001, 1280, 720), 1280, 720, 3) - n)); delete made.copy.b; delete made.back.b;
-check(made.copy.own && made.copy.left === 0 && Math.max(...shows(small, [[0, 0], [2, 60], [5, 150]])) <= 1, 'a small copy of a heavy video is made in such a file', JSON.stringify([made.copy, shows(small, [[0, 0], [2, 60], [5, 150]])]));
+check(made.copy.own && made.copy.left === 0 && made.copy.at[0] === 0 && made.copy.at.every((x, i, l) => !i || x > l[i - 1]) && Math.max(...shows(small, [[0, 0], [2, 60], [5, 150]])) <= 1, 'a small copy of a heavy video is made in such a file', JSON.stringify([made.copy, shows(small, [[0, 0], [2, 60], [5, 150]])]));
 check(made.back.first && !made.back.own && made.back.left === 0 && Math.max(...shows(back, [[0.1, 116], [1.5, 74], [2.8, 35]])) <= 1, 'a clip that plays backwards as well, and it stays when it is stored', JSON.stringify([made.back, shows(back, [[0.1, 116], [1.5, 74], [2.8, 35]])]));
 const filmed = (hit) => own.evaluate(async ([f, hit]) => {
   const [F, C, A] = await Promise.all(['export/filmFile', 'media/camera', 'media/assets'].map((x) => import(`/src/engine/${x}.ts`))), all = await K.file(f, 'x.mp4', 'video/mp4').arrayBuffer(); let full = 0;

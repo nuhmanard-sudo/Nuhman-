@@ -77,7 +77,7 @@ async function make(a: Asset): Promise<Blob> {
     if (spent > 10 && spent > 4 * share * a.dur) throw new Error('too slow'); // it would only make the phone hot
   };
   lightening.value = { id: a.id, share: 0 };
-  try { return await remake(await blobOf(a.id), { ...size, every: EVERY, asIs: true, rest }, (d) => { if (d < share) since = performance.now(); share = d; lightening.value = { id: a.id, share: d }; }, stop.signal); } finally { lightening.value = null; }
+  try { return await remake(await blobOf(a.id), { ...size, every: EVERY, asIs: true, rest }, (d) => { if (d <= share) since = performance.now(); share = d; lightening.value = { id: a.id, share: d }; }, stop.signal); } finally { lightening.value = null; }
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined, todo: Id[] = [], busy = false;
