@@ -8,7 +8,7 @@ import { assets, deleteAsset, type Asset, importFile } from '@/engine/media/asse
 import { startRecording, type Recording } from '@/engine/media/tools';
 import { duration } from '@/engine/model';
 import { canRecord, fetchJson, haptic, NetError, stayAwake } from '@/platform';
-import { addSound, importAll, isMute, SOUNDS } from '../actions';
+import { addSound, chooseSound, isMute, SOUNDS } from '../actions';
 import { Icon } from '../icons';
 import { lang, nameOf, t, type Str } from '../i18n';
 import { heard, hearFrom, hearing, hearLen, hearWait, hush, listen, soundError } from '../listen';
@@ -33,7 +33,7 @@ export function SoundPanel() {
   const put = (id: string, name: string, dur: number) => { hush(); addSound(id, name, dur); panel.value = null; };
   const use = async (id: string, name: string, dur?: number) => { let d = dur; if (!d) { try { const p = await ensurePcm(id); d = p.len / p.sr; } catch (e) { return say(soundError(e)); } } put(id, name, d); };
   const useWork = async (w: Work) => { hush(); const a = await take(w); if (!a) return; put(a.id, a.name, a.dur); if (mustName(w.credit)) say('name_maker', undefined, 5000); };
-  const open = async (accept: string) => { hush(); const got = (await importAll(await chooseFiles(accept, false)))[0]; if (!got) return; if (got.kind === 'video' ? !got.audio : got.kind !== 'audio') return say('err_unknown'); put(got.id, got.name, got.dur); };
+  const open = async (accept: string) => { hush(); const got = await chooseSound(accept); if (got) put(got.id, got.name, got.dur); };
   const online = (q: string) => (q ? <button type="button" class="pill seek" onClick={() => { words.value = q; go('net'); }}><Icon n="globe" s={17} />{t('find_net')}: {q}</button> : null);
   const shelf = kind === 'sfx' ? hits : music, first = kind === 'music' ? music.items.findIndex(isWork) : -1;
   return (
@@ -181,7 +181,10 @@ function Stuck() {
   const saved = async () => {
     const f = (await chooseFiles(SOUNDS, false))[0];
     if (!f) return;
-    try { done(await importFile(f, `${w.name}${/\.\w{2,5}$/.exec(f.name)?.[0] ?? ''}`, { credit: w.credit })); } catch { say('err_unreadable'); }
+    try {
+      const a = await importFile(f, `${w.name}${/\.\w{2,5}$/.exec(f.name)?.[0] ?? ''}`, { credit: w.credit });
+      if (a.kind === 'audio' || a.audio) done(a); else { void deleteAsset(a.id); say('err_here', undefined, 5000); }
+    } catch { say('err_unreadable'); }
   };
   return (
     <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) done(null); }}><div class="box" role="dialog" aria-label={w.name}>

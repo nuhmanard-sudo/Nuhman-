@@ -173,7 +173,7 @@ export function StickerPanel() {
     );
   }
   /** Pictures from the phone: they stay in this list, and one alone is put to use at once. */
-  const pickOwn = async () => { const l = (await importAll(await chooseFiles('image/*', true))).filter((a) => a.kind === 'image'); if (!l.length) return; void addStickers(l.map((a) => a.id)); if (l.length === 1) addOver(l, 0.4); };
+  const pickOwn = async () => { const l = await importAll(await chooseFiles('image/*', true), ['image']); if (!l.length) return; void addStickers(l.map((a) => a.id)); if (l.length === 1) addOver(l, 0.4); };
   const tap = (id: string, text?: string) => { if (own && panel.value?.tab === 'swap') { put({ sticker: id, text, color: undefined }); panel.value = null; } else { addSticker(id, text); panel.value = { id: 'sticker' }; } };
   return (
     <Sheet title={t('sticker')} tall tabs={shelf.tabs}>

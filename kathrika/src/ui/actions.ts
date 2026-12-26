@@ -19,36 +19,48 @@ import { clipAnimById, SCENES, textPresetById, transById } from '@/data';
 import type { Cue } from '@/lib/cues';
 import { haptic, native, photosBridge } from '@/platform';
 import { cameFrom, chooseFiles, right } from './files';
-import { lang, nameOf, ofRoom, t } from './i18n';
+import { addFault, faultsOf, lang, nameOf, ofRoom, t, type Faults } from './i18n';
 import { openCombined, stillOf, working } from './jobs';
 import { busy, chooseMany, chooseNone, chosenIds, clipAtHead, edit, now, openProject, panel, prefs, project, say, seal, sel, selected, thePlayer } from './state';
 
 export const PICTURES = 'image/*,video/*';
+/** What of a chosen file is of use where photos and videos go. */
+export const SEEN: Asset['kind'][] = ['video', 'image'];
 export const SOUNDS = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.amr';
 
 /* ------------------------------------------------------------------ files */
 
-/** Reads files one by one and tells the person about any that cannot be used. Nothing comes when they do not want to wait: a phone may have to make many photos anew first (Shown.java). */
-export function importAll(files: File[]): Promise<Asset[]> {
+/**
+ * Reads files one by one and tells the person about all that cannot be used, or are of none of the `kinds` that are of use here: file browsers let people choose anything, and a video may
+ * have nothing but sound in it. Nothing comes when they do not want to wait: a phone may have to make many photos anew first (Shown.java).
+ */
+export function importAll(files: File[], kinds: Asset['kind'][]): Promise<Asset[]> {
   return new Promise((ok) => {
-    const out: Asset[] = [];
-    let bad: string | null = null, over = false;
+    const out: Asset[] = [], bad: Faults = new Map();
+    let over = false;
     const end = (l: Asset[]) => { over = true; clearTimeout(slow); busy.value = null; ok(l); }, sign = (more = {}) => ({ text: t('importing'), stop: () => end([]), ...more });
     const slow = setTimeout(() => { busy.value ??= sign(); }, 700);
     void (async () => {
       for (let i = 0; i < files.length && !over; i++) {
         if (files.length > 1 || files[i].size > 30e6) busy.value = sign({ text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length });
-        try { out.push(await importFile(files[i])); }
+        try { const a = await importFile(files[i]); if (kinds.includes(a.kind)) out.push(a); else { void deleteAsset(a.id); addFault(bad, 'err_here', files[i].name); } }
         catch (e) {
-          bad = e instanceof NoRoom ? t(ofRoom('no_space')) : `${files[i].name}: ${t(`err_${e instanceof ImportError ? e.code : 'unreadable'}`)}`;
+          addFault(bad, e instanceof NoRoom ? ofRoom('no_space') : `err_${e instanceof ImportError ? e.code : 'unreadable'}`, files[i].name);
           console.warn('a file was not taken in:', files[i].type || 'of no kind', `up to ${10 ** Math.max(1, Math.ceil(Math.log10(files[i].size / 1e6)))} MB`, e); // for "Report a problem": many of a kind take few lines there. Its name is nobody's business
         }
       }
       if (over) return out.forEach((a) => void deleteAsset(a.id));
       end(out);
-      if (bad) say(bad, undefined, 6000);
+      if (bad.size) say(faultsOf(bad), undefined, 6000);
     })();
   });
+}
+
+/** Asks for one file to hear: a sound, or a video that has one. */
+export async function chooseSound(accept = SOUNDS): Promise<Asset | undefined> {
+  const [a] = await importAll(await chooseFiles(accept, false), ['audio', 'video']);
+  if (!a || a.kind === 'audio' || a.audio) return a;
+  void deleteAsset(a.id); say('err_quiet', undefined, 5000);
 }
 
 export const clipFor = (a: Asset): MediaItem => newMedia(a.id, a.kind === 'scene' ? 4 : isStill(a) ? Math.max(prefs.peek().photo, Math.min(a.loop ?? 0, 15)) : Math.max(MIN_DUR, a.dur), a.look);
@@ -66,10 +78,7 @@ const stamp = () => new Date().toLocaleDateString(lang.peek() === 'ml' ? 'ml' : 
 /** Opens a new project already holding `main`, so there is nothing to undo at the start. */
 const start = (main: MediaItem[], over: Partial<Project> = {}, sound?: AudioItem) => { const p = insertMain(newProject({ name: stamp(), ...over }), main, 0); openProject(sound ? addAudio(p, sound) : p); };
 
-export async function newFromFiles(files: File[]) {
-  const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
-  newFromAssets(got);
-}
+export async function newFromFiles(files: File[]) { newFromAssets(await importAll(files, SEEN)); }
 /** A project from what is in the app already, such as fresh recordings. */
 export function newFromAssets(got: Asset[], sound?: Asset) {
   const a = got[0], c = a?.look?.crop;
@@ -78,7 +87,7 @@ export function newFromAssets(got: Asset[], sound?: Asset) {
 
 /** Photos in order, gently moving, with soft joins and music under them. */
 export async function newSlideshow(files: File[]) {
-  const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
+  const got = await importAll(files, SEEN);
   if (!got.length) return;
   const moves = ['l-zoom', 'l-out', 'l-pan', 'l-panl'].filter((m) => clipAnimById(m)), joins = ['dissolve', 'push', 'zoom-in', 'wipe'].filter((x) => transById(x));
   const clips = got.map((a, i) => ({ ...clipFor(a), dur: isStill(a) ? 3.2 : Math.min(a.dur, 6), anim: isStill(a) && moves.length ? { loop: { id: moves[i % moves.length], dur: 3.2 } } : undefined, trans: { id: joins[i % joins.length] ?? 'dissolve', dur: 0.6 } }));
@@ -97,7 +106,7 @@ async function beatsFor(plan: BeatPlan): Promise<{ name: string; beats: number[]
 }
 /** Clips cut to the beat of a song, ready to watch. */
 export async function newBeat(files: File[]) {
-  const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
+  const got = await importAll(files, SEEN);
   if (!got.length) return;
   const plan: BeatPlan = { music: 'music:' + BEAT_MUSIC[0], pace: 0, join: 'mix', clips: got.map((a) => a.id), seed: 0 }, { name, beats } = await beatsFor(plan);
   openProject(makeBeat(newProject({ name: stamp(), ...shapeFor(got[0]) }), plan, sources(plan.clips), beats, name));
@@ -120,7 +129,7 @@ export async function beatVideo(plan: BeatPlan) {
 
 /** One picture to work on, in its own shape. */
 export async function newPhoto(files: File[]) {
-  const a = (await importAll(files)).find((x) => x.kind === 'image');
+  const [a] = await importAll(files, ['image']);
   if (a) start([{ ...clipFor(a), dur: STILL }], { ...shapeFor(a, true), photo: true });
 }
 
@@ -130,7 +139,6 @@ function splitScreen(got: Asset[], p: { w: number; h: number; fps: number }): Me
   const sub = tidy(newProject({ w: p.w, h: p.h, fps: p.fps, ...collageOf(got.map((a, i) => ({ ...clipFor(a), dur: len, muted: (a.audio && i !== loud) || undefined }))) }));
   return newMedia(compIdOf(sub), len, { sub, fit: 'fill' });
 }
-const pictures = (l: Asset[]) => l.filter((a) => a.kind === 'video' || a.kind === 'image').slice(0, MAX_CELLS);
 /** A collage and a split screen need two files or more, and some phones' galleries hand over one a visit. Then the person hears where several can be taken. */
 const onlyOne = (files: File[]) => {
   if (files.length !== 1 || native() !== 'android') return;
@@ -138,7 +146,7 @@ const onlyOne = (files: File[]) => {
   else if (cameFrom() === 'gallery') say(t('pick_one').replace('{w}', t(photosBridge() && right.peek()?.access !== 'none' && prefs.peek().from !== 'app' ? 'pick_app' : 'pick_android')), undefined, 8000);
 };
 export async function newCollage(files: File[]) {
-  const got = pictures(await importAll(files)), still = got.every((a) => a.kind === 'image');
+  const got = (await importAll(files, SEEN)).slice(0, MAX_CELLS), still = got.every((a) => a.kind === 'image');
   if (!got.length) return;
   if (got.length === 1) { start([{ ...clipFor(got[0]), ...(still ? { dur: STILL } : {}) }], { ...shapeFor(got[0], still), photo: still || undefined }); return onlyOne(files); }
   if (still) openProject(tidy(newProject({ name: stamp(), w: 1080, h: 1350, photo: true, ...collageOf(got.map((a) => ({ ...clipFor(a), dur: STILL }))) })));
@@ -147,7 +155,7 @@ export async function newCollage(files: File[]) {
 }
 /** The same inside a video that is already being made. */
 export async function addSplitScreen(files: File[]) {
-  const got = pictures(await importAll(files)), p = project.peek();
+  const got = (await importAll(files, SEEN)).slice(0, MAX_CELLS), p = project.peek();
   if (!p || got.length < 2) { if (got.length) { addMain(got); onlyOne(files); } return; }
   const m = splitScreen(got, p);
   edit((q) => insertMain(q, [m], insertIndex(q, now())));
@@ -156,7 +164,7 @@ export async function addSplitScreen(files: File[]) {
 }
 /** More pictures for the open collage. */
 export async function addCells(files: File[]) {
-  const p = project.peek(), n = p?.layers.filter((l) => l.kind === 'media' && l.cell !== undefined).length ?? 0, got = pictures(files.length ? await importAll(files) : []).slice(0, MAX_CELLS - n);
+  const p = project.peek(), n = p?.layers.filter((l) => l.kind === 'media' && l.cell !== undefined).length ?? 0, got = (await importAll(files, SEEN)).slice(0, MAX_CELLS - n);
   if (!p?.collage || !got.length) return;
   const dur = p.layers.find((l) => l.kind === 'media' && l.cell !== undefined)?.dur ?? STILL;
   edit((q) => ({ ...q, collage: { ...q.collage!, id: layoutsFor(n + got.length)[0].id }, layers: [...q.layers, ...got.map((a, i) => ({ ...clipFor(a), start: 0, dur, lane: n + i, cell: n + i, muted: a.audio || undefined }))] }));
@@ -172,7 +180,7 @@ export function newTextVideo() {
 
 /** A song first, then its words. */
 export async function newLyrics() {
-  const files = await chooseFiles(SOUNDS, false), a = files.length ? (await importAll(files)).find((x) => x.kind === 'audio') : undefined;
+  const [a] = await importAll(await chooseFiles(SOUNDS, false), ['audio']);
   if (a) lyricsFor(a);
 }
 export function lyricsFor(a: Asset) {

@@ -6,7 +6,7 @@ import { soundLibrary } from '@/engine/audio/pcm';
 import { isStill, type Asset } from '@/engine/media/assets';
 import { duration, srcSpan, uid, type MediaItem, type Project } from '@/engine/model';
 import { mediaIn, replaceAsset, setInner } from '@/engine/ops';
-import { importAll, PICTURES } from './actions';
+import { importAll, PICTURES, SEEN } from './actions';
 import { Icon } from './icons';
 import { appName, nameOf, t } from './i18n';
 import { dropTemplate, ownTemplates, templateOf } from './projects';
@@ -108,7 +108,7 @@ function TemplateView({ d }: { d: TemplateDef }) {
           if (!d.slots) return start([]);
           const files = await chooseFiles(PICTURES, d.slots);
           if (!files.length) return;
-          const got = (await importAll(files)).filter((a) => a.kind === 'video' || a.kind === 'image');
+          const got = await importAll(files, SEEN);
           if (got.length) start(got);
         }}><Icon n={d.slots ? 'image' : 'edit'} s={21} />{d.slots ? t('fill_slots') : t('use_template')}</button>
         {!!d.slots && <button type="button" class="tx" onClick={() => start([])}>{t('edit_text_only')}</button>}

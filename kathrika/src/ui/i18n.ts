@@ -32,7 +32,7 @@ const S = {
   split_edge: ['Move the line further into the clip to split it', 'മുറിക്കാൻ വര ക്ലിപ്പിന്റെ ഉള്ളിലേക്ക് നീക്കുക'], nothing_here: ['Nothing at this moment to edit', 'ഈ നിമിഷത്തിൽ എഡിറ്റ് ചെയ്യാൻ ഒന്നുമില്ല'], cover: ['Cover', 'കവർ'], preparing_sound: ['Preparing sound', 'ശബ്ദം തയ്യാറാക്കുന്നു'],
   link: ['Keep attached', 'ക്ലിപ്പിനൊപ്പം നീങ്ങട്ടെ'], link_on: ['Text and stickers now move with their clip', 'എഴുത്തും സ്റ്റിക്കറും ക്ലിപ്പിനൊപ്പം നീങ്ങും'], link_off: ['Text and stickers now stay where they are', 'എഴുത്തും സ്റ്റിക്കറും അതേ സ്ഥാനത്ത് നിൽക്കും'], mute_all: ['Mute clips', 'ശബ്ദം നിർത്തുക'], sound_off: ['Muted', 'ശബ്ദമില്ല'], move_l: ['Move left', 'ഇടത്തേക്ക്'], move_r: ['Move right', 'വലത്തേക്ക്'], fullscreen: ['Full screen', 'ഫുൾ സ്ക്രീൻ'], reorder_hint: ['Slide left or right to change the order', 'ക്രമം മാറ്റാൻ ഇടത്തോട്ടോ വലത്തോട്ടോ നീക്കുക'],
   // import errors
-  err_unknown: ['This file type cannot be opened', 'ഈ തരം ഫയൽ തുറക്കാൻ കഴിയില്ല'], err_unreadable: ['This file is damaged or uses a format this phone cannot read', 'ഫയൽ കേടായതോ ഈ ഫോണിന് വായിക്കാൻ കഴിയാത്തതോ ആണ്'], err_heic: ['This browser cannot read HEIC photos. Set the iPhone camera to "Most Compatible", or send the photo as JPG.', 'ഈ ബ്രൗസറിന് HEIC ഫോട്ടോ വായിക്കാനാവില്ല. iPhone ക്യാമറ "Most Compatible" ആക്കുക, അല്ലെങ്കിൽ JPG ആയി എടുക്കുക.'], err_codec: ['This phone cannot decode this video', 'ഈ വീഡിയോ ഈ ഫോണിൽ ഓടില്ല'], importing: ['Opening files', 'ഫയലുകൾ തുറക്കുന്നു'],
+  err_unknown: ['This file type cannot be opened', 'ഈ തരം ഫയൽ തുറക്കാൻ കഴിയില്ല'], err_here: ['This kind of file cannot be used here', 'ഈ തരം ഫയൽ ഇവിടെ ഉപയോഗിക്കാൻ കഴിയില്ല'], err_quiet: ['There is no sound in this video', 'ഈ വീഡിയോയിൽ ശബ്ദമില്ല'], err_unreadable: ['This file is damaged or uses a format this phone cannot read', 'ഫയൽ കേടായതോ ഈ ഫോണിന് വായിക്കാൻ കഴിയാത്തതോ ആണ്'], err_heic: ['This browser cannot read HEIC photos. Set the iPhone camera to "Most Compatible", or send the photo as JPG.', 'ഈ ബ്രൗസറിന് HEIC ഫോട്ടോ വായിക്കാനാവില്ല. iPhone ക്യാമറ "Most Compatible" ആക്കുക, അല്ലെങ്കിൽ JPG ആയി എടുക്കുക.'], err_codec: ['This phone cannot decode this video', 'ഈ വീഡിയോ ഈ ഫോണിൽ ഓടില്ല'], importing: ['Opening files', 'ഫയലുകൾ തുറക്കുന്നു'],
   no_net: ['This needs the internet. Check the connection and try again.', 'ഇതിന് ഇന്റർനെറ്റ് വേണം. കണക്ഷൻ നോക്കി വീണ്ടും ശ്രമിക്കുക.'],
   // speed
   normal: ['Normal', 'സാധാരണ'], curve: ['Curve', 'വളവ്'], keep_pitch: ['Keep pitch', 'സ്വരം മാറാതെ'], custom: ['Custom', 'സ്വന്തം'],
@@ -216,5 +216,12 @@ export const t = (k: Str): string => S[k][lang.value === 'ml' ? 1 : 0];
 /** Name of a library item in the chosen language. */
 export const appName = () => (lang.value === 'ml' ? 'കത്രിക' : 'Kathrika');
 export const nameOf = (x: { name: string; ml?: string }): string => (lang.value === 'ml' && x.ml) || x.name;
+/** Names of files for a short message: the first three, and how many more there are. */
+export const fewOf = (names: string[]) => names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '');
+/** What is wrong with which files, by the reason. */
+export type Faults = Map<Str, string[]>;
+export const addFault = (l: Faults, why: Str, name: string) => l.set(why, [...(l.get(why) ?? []), name]);
+/** The same in words, a line for each reason. */
+export const faultsOf = (l: Faults) => [...l].map(([why, names]) => (why.startsWith('no_space') ? t(why) : `${fewOf(names)}: ${t(why)}`)).join('\n');
 /** Label of a [id, en, ml] category. */
 export const catOf = (c: readonly [string, string, string]): string => c[lang.value === 'ml' ? 2 : 1];

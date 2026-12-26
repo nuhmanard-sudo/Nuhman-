@@ -17,7 +17,7 @@ import { copyText } from '@/platform';
 import { captionsOf, lookAlike } from '@/engine/captions';
 import { addFontFiles, myFonts } from '../fontstore';
 import { Icon } from '../icons';
-import { catOf, lang, t } from '../i18n';
+import { catOf, fewOf, lang, t } from '../i18n';
 import { MalayalamKeys } from '../keyboard';
 import { addLang, fontsFor, langOf, missing, tabs, writtenIn, type Tab } from '../langs';
 import { Languages } from '../languages';
@@ -254,7 +254,7 @@ export async function importFonts(known = false): Promise<string[]> {
   if (!files.length) return [];
   busy.value = { text: t('import_font'), done: 0 };
   const { added, failed, had } = await addFontFiles(files, (d) => { busy.value = { text: t('import_font'), done: d }; }).finally(() => { busy.value = null; });
-  say([added.length ? `${t('fonts_added')}: ${added.length}` : '', failed.length ? `${t('font_failed')}: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` +${failed.length - 3}` : ''}` : ''].filter(Boolean).join('. ') || t('done'), undefined, failed.length ? 6000 : 2600);
+  say([added.length ? `${t('fonts_added')}: ${added.length}` : '', failed.length ? `${t('font_failed')}: ${fewOf(failed)}` : ''].filter(Boolean).join('. ') || t('done'), undefined, failed.length ? 6000 : 2600);
   return [...added, ...(known ? had : [])].map((f) => f.id);
 }
 

@@ -7,7 +7,7 @@ import { assetOf, assets, deleteAsset, type Asset } from '@/engine/media/assets'
 import { speedNow, srcTime, type AudioItem } from '@/engine/model';
 import { patch } from '@/engine/ops';
 import { haptic, native } from '@/platform';
-import { addMain, addOver, cutMainToBeats, findBeatsSel, importAll, PICTURES, replaceWith } from '../actions';
+import { addMain, addOver, cutMainToBeats, findBeatsSel, importAll, PICTURES, replaceWith, SEEN } from '../actions';
 import { startFilming } from '../camera';
 import { Icon } from '../icons';
 import { t } from '../i18n';
@@ -35,7 +35,7 @@ export function MediaPanel() {
     else if (to === 'cover') { edit((p) => ({ ...p, cover: { t: 0, asset: l[0].id } })); panel.value = { id: 'cover' }; }
     else addMain(l);
   };
-  const open = async (browse = false) => use((await importAll(await chooseFiles(to === 'bg' || to === 'cover' ? 'image/*' : PICTURES, many, false, browse))).filter((a) => a.kind === 'video' || a.kind === 'image'));
+  const still = to === 'bg' || to === 'cover', open = async (browse = false) => use(await importAll(await chooseFiles(still ? 'image/*' : PICTURES, many, false, browse), still ? ['image'] : SEEN));
   const android = native() === 'android';
   const tap = (id: string) => { if (!many) return use([assetOf(id)!]); picked.value = picked.value.includes(id) ? picked.value.filter((x) => x !== id) : [...picked.value, id]; };
   const drop = async (a: Asset) => {

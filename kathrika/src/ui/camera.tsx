@@ -8,7 +8,7 @@ import { canFilm, closeCamera, film, mend, openCamera, setLens, snap, type Camer
 import { coming, deleteAsset, importFile, type Asset, type Look } from '@/engine/media/assets';
 import { newMedia, newProject, type Crop } from '@/engine/model';
 import { haptic, native, stayAwake } from '@/platform';
-import { importAll } from './actions';
+import { importAll, SEEN } from './actions';
 import { chooseFiles } from './files';
 import { Icon, type IconName } from './icons';
 import { nameOf, t } from './i18n';
@@ -117,7 +117,7 @@ export function CameraScreen() {
   leaveCamera.value = () => { if (writing.peek()) writing.value = false; else if (strip.peek()) strip.value = ''; else if (rec.current) void stop(); else void leave(); };
   const finish = (more: Asset[] = []) => { const l = [...takes.peek().flatMap((x) => x.a ?? []), ...more]; filming.value = null; if (l.length) job.done(l); };
   /** The phone's own camera app, for places where this page may not use the camera. */
-  const other = async (accept: string) => { const l = await importAll(await chooseFiles(accept, false, true)); for (let n = 0; n < 50 && takes.peek().some((x) => !x.a); n++) await new Promise((r) => { setTimeout(r, 200); }); if (l.length) finish(l); };
+  const other = async (accept: string) => { const l = await importAll(await chooseFiles(accept, false, true), SEEN); for (let n = 0; n < 50 && takes.peek().some((x) => !x.a); n++) await new Promise((r) => { setTimeout(r, 200); }); if (l.length) finish(l); };
 
   const saving = takes.value.some((x) => !x.a), total = takes.value.reduce((s, x) => s + (x.a?.dur ?? 0), 0), [w, h] = size.value, c = cropTo(shape.value, w, h), mirror = cam.value?.front, s = script.value;
   const Top = ({ n, label, v, act, on: lit }: { n: IconName; label: string; v?: string; act(): void; on?: boolean }) => <button type="button" class={`cam-t ${lit ? 'on' : ''}`} aria-label={label} aria-pressed={lit} onClick={act}><Icon n={n} s={22} />{v && <small>{v}</small>}</button>;
