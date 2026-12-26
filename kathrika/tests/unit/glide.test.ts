@@ -1,4 +1,5 @@
-/** "Play" tapped while the timeline still glides after a flick: the real timeline with the real player. Played are the browser, the graphics chip and the sound card. */
+/** A tap while something still glides after a flick: what the page does about it, and the real timeline with the real player. Played are the browser, the graphics chip and the sound card. */
+import { readFileSync } from 'node:fs';
 import { h, render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chip } from './chip';
@@ -35,6 +36,76 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { userAgent: '' }); vi.stubGlobal('AudioContext', Card); vi.stubGlobal('FontFace', class { load() { return new Promise(() => {}); } });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe('a tap beside a list that still glides after a flick', () => {
+  const at = (more = {}) => ({ isPrimary: true, pointerType: 'touch', pointerId: 1, clientX: 50, clientY: 60, timeStamp: performance.now(), defaultPrevented: false, ...more });
+  /** A list with a button in it and a bar that stays in its place, and beside it a button with a picture on it, one that is switched off, and a field. */
+  async function open() {
+    vi.stubGlobal('MouseEvent', class { isTrusted = false; detail = 0; constructor(readonly type: string, init: object) { Object.assign(this, init); } });
+    const { STAYS, tapsBeside } = await import('@/ui/glide'), said: string[] = [], root = maker.createElement('body');
+    /** What it is told of is written down, and the page hears of every tap first. */
+    const put = (name: string, into?: El, tag = 'button') => {
+      const b = into ? into.appendChild(maker.createElement(tag)) : root;
+      return Object.assign(b, { dispatchEvent(e: { type: string; clientX: number; clientY: number; bubbles: boolean; cancelable: boolean }) { expect([e.clientX, e.clientY, e.bubbles, e.cancelable]).toEqual([50, 60, true, true]); if (e.type !== 'click') return name !== 'listen'; page.click({ ...e, isTrusted: false, detail: 0, stopPropagation: () => said.push('stopped'), preventDefault() {} }); said.push(name); return true; },
+        focus: () => said.push(`${name} opens`), blur: () => said.push(`${name} closes`), closest: (q?: string): El | null => ((q === ':disabled' ? name === 'off' : tag === 'input') ? b : b.parentNode?.closest(q) ?? null), matches: (q: string) => q === STAYS && name === 'bar' });
+    };
+    put('nothing'); const list = put('list', root, 'div'), inside = put('inside', list), beside = put('beside', root), icon = put('icon', beside, 'svg'), field = put('field', root, 'input'), off = put('its picture', put('off', root), 'svg'), bar = put('bar', list, 'header'), back = put('back', bar), row = put('row', bar, 'div'), kind = put('kind', row), listen = put('listen', root); tapsBeside();
+    const path = (b: El | null): unknown[] => (b ? [b, ...path(b.parentNode)] : [{ name: 'the window' }]);
+    return {
+      put, inside, beside, icon, field, off, back, kind, listen, said, glides: (what: El = list) => page.scroll({ target: what }), row, plays: () => page.scroll({ target: maker.createElement('div') }),
+      /** The browser tells the button itself. It has a finger, or a key. */
+      word: (detail = 1, isTrusted = true) => { let on = true; page.click({ isTrusted, detail, stopPropagation: () => { on = false; }, preventDefault() {} }); if (on) said.push('browser'); },
+      tap: async (b: El, ms = 60, up = {}, down = {}) => { under = b; const l = path(b); page.pointerdown({ ...at(down), target: b, composedPath: () => l }); await adv(ms); page.pointerup(at({ ...down, ...up })); },
+    };
+  }
+  it('reaches the button, although Chrome keeps it to itself', async () => {
+    const e = await open(); e.glides(); await adv(100); await e.tap(e.beside); expect(e.said).toEqual([]); await adv(300);
+    expect(e.said).toEqual(['beside']);
+    // what follows is no word about that tap: another tap at once, a click that the page itself makes, and one without a finger later on
+    await e.tap(e.beside); e.word(); expect(e.said.slice(1)).toEqual(['browser']);
+    e.glides(); await e.tap(e.beside); await adv(100); e.word(1, false); expect(e.said.slice(2)).toEqual(['beside', 'browser']);
+    e.glides(); await e.tap(e.beside); await adv(900); e.word(); expect(e.said.slice(4)).toEqual(['beside', 'browser']);
+    // two in the twinkling of an eye are one
+    e.glides(); await e.tap(e.beside); await adv(30); await e.tap(e.beside); e.word(); await adv(500); expect(e.said.slice(6)).toEqual(['browser']);
+  });
+  it.each([5, 40, 90, 400])('is one tap where the browser tells of it itself, %s ms after the finger has gone', async (late) => {
+    const e = await open(); e.glides(); await e.tap(e.beside); await adv(late); e.word(); await adv(500);
+    expect(e.said).toEqual([late < 60 ? 'browser' : 'beside']);
+    // the next one is a tap of its own, also right after it, and so is a key
+    await e.tap(e.beside); e.word(); await adv(500); expect(e.said.slice(1)).toEqual(['browser']);
+    e.glides(); await e.tap(e.beside); await adv(100); e.word(0); expect(e.said.slice(2)).toEqual(['beside', 'browser']);
+  });
+  it('reaches what lies under the finger, also where that is drawn anew meanwhile, but nothing that has only come there since', async () => {
+    const e = await open(); e.glides(); await e.tap(e.icon); await adv(300); expect(e.said).toEqual(['icon']);
+    e.glides(); await e.tap(e.icon); e.icon.remove(); under = e.put('its new picture', e.beside, 'svg'); await adv(300); expect(e.said.slice(1)).toEqual(['beside']);
+    e.glides(); await e.tap(e.beside); e.beside.remove(); under = e.inside; await adv(300); expect(e.said.slice(2)).toEqual(['nothing']);
+    e.glides(); await e.tap(e.field); under = null; await adv(300); expect(e.said.slice(3)).toEqual([]); // outside of the page
+  });
+  it('opens a field, and closes the one that is open, unless what it touches lets the keyboard stay', async () => {
+    const e = await open(); e.glides(); await e.tap(e.field); await adv(300); expect(e.said).toEqual(['field opens', 'field']);
+    Object.assign(document, { activeElement: e.field }); e.glides(); await e.tap(e.beside); await adv(300); expect(e.said.slice(2)).toEqual(['field closes', 'beside']);
+    e.glides(); await e.tap(e.beside, 60, {}, { defaultPrevented: true }); await adv(300); expect(e.said.slice(4)).toEqual(['beside']);
+    e.glides(); await e.tap(e.listen); await adv(300); expect(e.said.slice(5)).toEqual(['listen']);
+  });
+  it('reaches the buttons that stay in their place although the page that holds them glides, and all of these are known', async () => {
+    const e = await open(); e.glides(); await e.tap(e.back); await adv(300); expect(e.said).toEqual(['back']);
+    // what the styles keep in place. The ruler and the empty rows go along with the timeline, the others hear nothing of a finger
+    const css = readFileSync('src/ui/styles.css', 'utf8').replace(/\/\*.*?\*\//gs, ''), kept = [...css.matchAll(/([^{}]+)\{[^{}]*position:sticky[^{}]*\}/g)].flatMap((m) => m[1]!.trim().split(',')).filter((q) => !['.ruler', '.ghost span', '.fd b', '.tag', '.cap'].includes(q));
+    expect(kept.sort()).toEqual((await import('@/ui/glide')).STAYS.split(',').sort());
+  });
+  it('is left to an iPhone, which tells every button by itself', async () => {
+    vi.stubGlobal('navigator', { userAgent: IPHONE }); const { tapsBeside } = await import('@/ui/glide'); tapsBeside(); expect(page).toEqual({});
+  });
+  it('only stops the glide when it is in the list, and is nothing where a finger stays, strays, comes as the second one or is taken away', async () => {
+    const e = await open(), none = async (f: () => Promise<void> | void) => { e.glides(); await f(); await adv(600); expect(e.said).toEqual([]); };
+    await none(() => e.tap(e.inside)); await none(() => { e.plays(); return e.tap(e.inside); }); // while the film plays, the timeline moves as well
+    await none(() => e.tap(e.beside, 450)); await none(() => e.tap(e.beside, 60, { clientX: 80 })); await none(() => e.tap(e.beside, 60, {}, { isPrimary: false }));
+    await none(() => e.tap(e.beside, 60, { pointerId: 2 })); await none(async () => { const gone = e.tap(e.beside); page.pointercancel(at()); await gone; });
+    await none(() => e.tap(e.beside, 60, {}, { pointerType: 'mouse' })); // the right button of a mouse is no tap, and of the left one the browser always tells
+    await none(async () => { await adv(700); await e.tap(e.beside); }); // nothing glides any more
+    await none(() => e.tap(e.off)); await none(() => { e.glides(e.row); return e.tap(e.kind); }); // a row that glides by itself in the bar that stays
+  });
+});
 
 describe('the timeline', () => {
   /** A film of one photo, 20 s long. `phone` is what the browser says of itself. */

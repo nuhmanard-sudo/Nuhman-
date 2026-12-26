@@ -17,6 +17,7 @@ import { bringBack, filming, leaveCamera } from './ui/camera';
 import { seeRight, wanted } from './ui/files';
 import { speaking } from './ui/panels/audio';
 import { leaveGallery } from './ui/gallery';
+import { tapsBeside } from './ui/glide';
 import { emptyOldBin, learnOf } from './ui/projects';
 import { receive } from './ui/receive';
 import { reporting } from './ui/report';
@@ -82,6 +83,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) for (
 listen();
 fitScreen();
 backButton();
+tapsBeside();
 /** An iPhone gives a page only a part of its storage, however much is free. (Chrome's own count of what a page has stored can be wrong.) */
 async function left(): Promise<number | undefined> {
   const free = (await room())?.free, e = isIOS ? await navigator.storage?.estimate?.().catch(() => undefined) : undefined;
