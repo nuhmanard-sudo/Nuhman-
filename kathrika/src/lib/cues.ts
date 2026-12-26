@@ -4,12 +4,16 @@ export interface Cue { start: number; end: number; text: string }
 
 /** Signs that nobody writes: those that no keyboard has, and places among all letters of the world where there is none. A photo or a film read as text is full of them. */
 const ODD = /[\0-\x08\x0E-\x19\x1C-\x1F\uE000-\uEFFF]|\p{Cn}/gu;
+/** How files begin that have few odd signs and are no text all the same: a picture of one colour, a document full of words, a quiet sound, a tune. */
+const OTHER = /^(?:\xFF\xD8\xFF|%PDF-|BM[^]{4}\0{4}|RIFF[^]{4}(?:WAVE|AVI )|II\*\0|MM\0\*|MThd\0)/;
 
 /** The words of a text file, however they are stored: "Unicode" in Notepad means two bytes a letter, and programs for FML and ML-TT fonts write one byte each.
  *  Undefined when it is no text at all: a phone lets people choose a photo, a film or a Word document here as well. Such a film may be larger than the phone's memory. */
 export async function readText(f: Blob): Promise<string | undefined> {
-  if (f.size > 8e6) return undefined;
-  const s = letters(new Uint8Array(await f.arrayBuffer()));
+  if (f.size > 2e6) return undefined; // the words of a long film are a tenth of that, and a chat of some megabytes would keep a phone busy for many seconds
+  const b = new Uint8Array(await f.arrayBuffer());
+  if (OTHER.test(String.fromCharCode(...b.subarray(0, 16)))) return undefined;
+  const s = letters(b);
   return (s.match(ODD)?.length ?? 0) > 2 + s.length / 50 ? undefined : s;
 }
 function letters(b: Uint8Array<ArrayBuffer>): string {
