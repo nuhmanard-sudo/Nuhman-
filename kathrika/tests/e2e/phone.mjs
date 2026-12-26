@@ -284,6 +284,11 @@ FLOWS.camera = async () => {
   await page.locator('.cam-ok').click(); await page.waitForSelector('.ed .it.m');
   const [short, long, cut] = (await u.project()).main, kinds = await page.evaluate(() => window.asked);
   check(kinds.length > 2 && short.dur > 0.9 && long.dur > 5.2 && cut.dur > 1.5, 'nothing is lost when a recorder writes nothing', `${[short, long, cut].map((m) => m.dur.toFixed(1)).join(' s, ')} s, ${kinds.join(' > ')}`);
+  // another app takes the camera: its picture ends by itself, and with it the microphone goes off, or an iPhone would keep it on until the app is closed
+  await u.home(); await u.press('Camera'); await page.waitForSelector('.cam-go:not([disabled])');
+  const taken = await page.evaluate(async () => { const s = document.querySelector('.cam video').srcObject, on = () => s.getTracks().filter((t) => t.readyState === 'live').map((t) => t.kind).sort().join('+'), [t] = s.getVideoTracks(), l = [on()]; t.stop(); t.onended(); await new Promise((r) => setTimeout(r, 300)); return [...l, on()]; });
+  await u.press('Try again'); await page.waitForSelector('.cam-go:not([disabled])');
+  check(taken.join('|') === 'audio+video|', 'when another app takes the camera, the microphone goes off with it, and it can be opened again', taken.join(' | '));
   // the phone closes the app while somebody is filming, once the recording is long enough to go into a file. A browser that forgets everything at its end makes no such files
   const before = u.errors; await u.ctx.close(); rmSync(c.at('camera-data'), { recursive: true, force: true }); u = await phone('camera', 'Pixel 7', 'en', c.at('camera-data')); ({ page } = u);
   await u.home(); const films = () => u.S(async () => [...(await import('/src/engine/media/assets.ts')).assets.value.values()].filter((a) => a.kind === 'video').map((a) => ({ id: a.id, name: a.name, dur: a.dur }))), had = (await films()).map((a) => a.id);

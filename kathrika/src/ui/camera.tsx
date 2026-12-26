@@ -68,7 +68,7 @@ export function CameraScreen() {
       bad.value = '';
       const el = video.current!;
       el.srcObject = c.stream; void el.play().catch(() => {});
-      c.stream.getVideoTracks()[0].onended = () => { if (cam.peek() === c) { void stop(); bad.value = 'cam_none'; cam.value = null; } };
+      c.stream.getVideoTracks()[0].onended = () => { if (cam.peek() === c) { void stop(); closeCamera(c); bad.value = 'cam_none'; cam.value = null; } };
       cam.value = c;
       if (!c.sound) say('cam_mute');
     } catch (e) { if (mine === asked.current) bad.value = ['NotAllowedError', 'SecurityError'].includes((e as Error).name) ? 'cam_denied' : 'cam_none'; }
