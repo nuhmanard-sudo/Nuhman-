@@ -118,8 +118,8 @@ export class LiveFrames {
     // about as near. The first has to be nearer than those that follow it, so that sharp ones and blurs do not take turns under a finger
     let small: ReturnType<LiveFrames['small']> = null;
     const near = (at: number, room: number) => { small = this.small(m.asset, srcT); return Math.abs(at - srcT) <= Math.max(room, Math.abs((small?.at ?? Infinity) - srcT)); };
-    if (s && !s.fresh && s.el.readyState >= 2) {
-      const place = s.came && s.el.paused && !s.seeking ? s.el.currentTime : s.at ?? s.el.currentTime, there = !s.seeking && s.then === undefined;
+    if (s && !s.fresh && s.el.readyState >= 2 && (s.hop || (!s.seeking && this.here(s)))) {
+      const place = s.el.paused && !s.seeking ? s.el.currentTime : s.at ?? s.el.currentTime, there = !s.seeking && s.then === undefined;
       if (there || s.hop || (!s.early && near(place, on ? 0.8 : 0.25))) {
         const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, hdr: s.hdr };
         s.last = f; s.place = place; s.on = this.draws; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = there;
@@ -192,8 +192,10 @@ export class LiveFrames {
   private draws = 0;
   /** Comes after every draw: whatever waited until its picture was on the screen goes on to its next place. */
   drawn() {
-    for (const s of this.slots) if (s.then !== undefined && (s.came || !(s.el as VF).requestVideoFrameCallback || !(performance.now() - s.got! < 50))) { const t = s.then; s.then = undefined; this.seek(s, t); }
+    for (const s of this.slots) if (s.then !== undefined && this.here(s)) { const t = s.then; s.then = undefined; this.seek(s, t); }
   }
+  /** Whether a video that has got to its place has the picture of it, too. In Safari it is the one from before for a moment. Where no word comes about the new one, it is there by then. */
+  private here(s: Slot) { return s.came || !(s.el as VF).requestVideoFrameCallback || !(performance.now() - s.got! < 50); }
 
   /** Videos on screen that still show an older frame. */
   waiting(p: Project, t: number): boolean {
