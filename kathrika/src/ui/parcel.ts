@@ -126,19 +126,23 @@ const parcel = thing<Parcel>({
   templates: list(thing<OwnTemplate>({ id: must(id), name: must(title, ''), p: must(later), by: words(BY), got: flag, fonts: list(thing<Letters>(letters), 500) }), MANY), looks: thing(looks) as Check<Partial<Looks>>, stickers: list(id, MANY), shared: (v) => (v === true ? v : undefined),
 });
 
-/** Not one of ours, or damaged. */
-export class Foreign extends Error { constructor(/** Made with a later version of the app. */ readonly newer = false) { super('parcel'); } }
+/** Not one of ours, or damaged. `why`: made with a later version of the app, or it begins like one of ours and is damaged, as when the phone was offline before all of it had come. */
+export class Foreign extends Error { constructor(readonly why?: 'newer' | 'broken') { super('parcel'); } }
 export interface Opened { b: Parcel; zip: Map<string, Blob> }
 export async function openParcel(file: Blob): Promise<Opened> {
   let raw: unknown, zip: Map<string, Blob>;
   try {
-    zip = await openZip(file);
+    zip = await openZip(file, HEAD);
     const head = zip.get(HEAD);
-    if (!head || head.size > 300e6) throw new Foreign();
+    if (!head || head.size > 300e6) throw new Error('nothing to read in it');
     raw = JSON.parse(await head.text());
-  } catch (e) { console.warn(e); throw e instanceof DOMException ? e : new Foreign(); } // that one says that the file cannot be read, not what is in it
+  } catch (e) {
+    console.warn(e);
+    if (e instanceof DOMException) throw e; // it says that the file cannot be read, not what is in it
+    throw new Foreign((await file.slice(30, 30 + HEAD.length).text()) === HEAD ? 'broken' : undefined);
+  }
   const b = parcel(raw), v = raw as { app?: unknown; v?: unknown } | null;
-  if (!b) throw new Foreign(v?.app === 'kathrika' && typeof v.v === 'number' && v.v > 1);
+  if (!b) throw new Foreign(v?.app === 'kathrika' && typeof v.v === 'number' && v.v > 1 ? 'newer' : undefined);
   return { b: b.shared ? { ...b, projects: [], thumbs: {}, fonts: [], looks: undefined, stickers: undefined } : b, zip };
 }
 

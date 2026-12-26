@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { inflateSync, zipSync } from 'fflate';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { assets, deleteAsset, putAsset, type Asset } from '@/engine/media/assets';
 import { every, newAudio, newMedia, newProject, newText, type MediaItem, type Project } from '@/engine/model';
 import * as O from '@/engine/ops';
@@ -10,6 +11,7 @@ import { asTemplate, changeTemplates, fontsOf, ownPictures, ownTemplates, templa
 import { fillTemplate, makerOf } from '@/ui/templates';
 import type { TemplateDef } from '@/data/templates';
 
+vi.mock('fflate', { spy: true });
 const put = (id: string, kind: Asset['kind'], name: string, more: Partial<Asset> = {}) => putAsset({ id, kind, name, mime: '', size: 9, w: 800, h: 600, dur: kind === 'image' ? 0 : 20, created: 5, ...more }, new Blob([`inside ${name}`], { type: more.mime ?? '' }));
 const font = (id: string, name: string): MyFont => ({ id, name, file: `${name}.ttf`, enc: 'ml', unsure: false, codes: [65, 66], weight: 400, can: ['ml'], data: new ArrayBuffer(8), raw: new ArrayBuffer(8) });
 /** Another phone, on which the app was just installed. */
@@ -98,13 +100,22 @@ describe('templates for other people', () => {
     expect(assets.peek().get('xlogo')!.name).toBe('my own logo'); expect(ownTemplates.peek().map((x) => x.name)).toEqual(['Mine']);
   });
   it('knows what is not its own file', async () => {
-    const zip = (o: unknown, name = 'kathrika.json') => packZip([{ name, data: new Blob([typeof o === 'string' ? o : JSON.stringify(o)]) }]), says = (b: Blob) => openParcel(b).then(() => 'opened', (e) => (e instanceof Foreign ? (e.newer ? 'newer' : 'foreign') : `${e}`));
+    const zip = (o: unknown, name = 'kathrika.json') => packZip([{ name, data: new Blob([typeof o === 'string' ? o : JSON.stringify(o)]) }]), says = (b: Blob) => openParcel(b).then(() => 'opened', (e) => (e instanceof Foreign ? (e.why ?? 'foreign') : `${e}`));
     expect(await says(new Blob(['no zip at all, just words']))).toBe('foreign');
     expect(await says(await zip({ app: 'kathrika', v: 1 }, 'other.json'))).toBe('foreign');
-    expect(await says(await zip('{"app":'))).toBe('foreign');
+    expect(await says(await zip('{"app":'))).toBe('broken'); // it begins like one of ours
     for (const x of [null, 5, [], {}, { app: 'word' }, { app: 'kathrika' }, { app: 'kathrika', v: 'x' }]) expect(await says(await zip(x)), JSON.stringify(x)).toBe('foreign');
     expect(await says(await zip({ app: 'kathrika', v: 2, something: 'new' }))).toBe('newer');
     expect(await says(await zip({ app: 'kathrika', v: 1 }))).toBe('opened');
+    // when the phone was offline before all of it had come: whoever is told that it is none of ours throws it away
+    const all = await pack(keep(wedding())); for (const share of [0.2, 0.5, 0.99]) expect(await says(all.slice(0, all.size * share)), `${share}`).toBe('broken');
+    expect(await says(all.slice(0, 20))).toBe('foreign'); expect(await says(new Blob([]))).toBe('foreign');
+  });
+  it('does not unpack a zip file of something else', async () => {
+    const words = zipSync({ 'word/document.xml': new Uint8Array(3e6).fill(65), 'word/media/a.xml': new Uint8Array(3e6).fill(66) }) as Uint8Array<ArrayBuffer>;
+    vi.mocked(inflateSync).mockClear();
+    await expect(openZip(new Blob([words]), 'kathrika.json')).rejects.toThrow('something else'); expect(inflateSync).not.toHaveBeenCalled();
+    expect([...(await openZip(new Blob([words]))).values()].map((x) => x.size)).toEqual([3e6, 3e6]); expect(inflateSync).toHaveBeenCalledTimes(2);
   });
   it('makes nothing of a template that is broken', async () => {
     const zip = (templates: unknown) => packZip([{ name: 'kathrika.json', data: new Blob([JSON.stringify({ app: 'kathrika', v: 1, shared: true, templates })]) }]);

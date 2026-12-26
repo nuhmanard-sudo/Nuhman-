@@ -62,7 +62,7 @@ export async function openFile(f: Blob, sent = false) {
     if (got.lost.length || got.unread) tellBox(says, gaps('files_gone', got.lost, got.unread)); else say(says);
   } catch (e) {
     console.error(e); busy.value = null;
-    say(e instanceof Foreign ? (e.newer ? 'newer' : 'backup_bad') : e instanceof NoRoom ? ofRoom('no_space') : 'open_failed', undefined, 5000);
+    say(e instanceof Foreign ? (e.why === 'newer' ? 'newer' : e.why ? 'backup_part' : 'backup_bad') : e instanceof NoRoom ? ofRoom('no_space') : 'open_failed', undefined, 5000);
   }
 }
 
