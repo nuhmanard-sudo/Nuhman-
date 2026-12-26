@@ -9,7 +9,7 @@ import { canShare, goOnBehind, saveFile, shareFile } from '@/platform';
 import { size } from './clock';
 import { chooseFiles } from './files';
 import { Icon } from './icons';
-import { ofRoom, t } from './i18n';
+import { ofRoom, t, type Str } from './i18n';
 import { backup, BY, Foreign, forOthers, openParcel, packGift, takeIn, type Gift } from './parcel';
 import { asTemplate, changeTemplates, ownPictures, templateOf, type OwnTemplate } from './projects';
 import { busy, confirmBox, prefs, say, sayKept, screen, setPref, tellBox } from './state';
@@ -46,8 +46,9 @@ const gaps = (what: 'files_unread' | 'files_gone', lost: string[], unread: numbe
 const ZIP = '.zip,application/zip,application/x-zip-compressed';
 /** Asks for a file with projects or templates, and opens it. */
 export async function openSaved() { const [f] = await chooseFiles(ZIP, false); if (f) await openFile(f); }
-/** `sent`: it comes from another app, so nobody has said yet that projects should come back. */
-export async function openFile(f: Blob, sent = false) {
+/** `sent`: it comes from another app, so nobody has said yet that projects should come back. Gives back what is wrong with the file, when that has been said. */
+export async function openFile(f: Blob, sent = false): Promise<Str | undefined> {
+  const no = (why: Str) => { busy.value = null; say(why, undefined, 5000); return why; };
   busy.value = { text: t('unpacking') };
   try {
     const o = await openParcel(f);
@@ -58,11 +59,11 @@ export async function openFile(f: Blob, sent = false) {
     const says = got.projects || got.unread ? `${t('restored')} ${got.projects}` : t(got.templates.length ? 'tpl_got' : all.length ? 'tpl_had' : 'taken_in');
     if (got.projects || got.unread) { if (sent) screen.value = 'home'; }
     else if (all.length) { goTemplates('mine'); if (all.length === 1) chosen.value = templateOf(all[0]); }
-    else if (o.b.shared || !(o.b.looks || o.b.stickers?.length || o.b.fonts.length)) return say('backup_bad', undefined, 5000);
+    else if (o.b.shared || !(o.b.looks || o.b.stickers?.length || o.b.fonts.length)) return no('backup_bad');
     if (got.lost.length || got.unread) tellBox(says, gaps('files_gone', got.lost, got.unread)); else say(says);
   } catch (e) {
-    console.error(e); busy.value = null;
-    say(e instanceof Foreign ? (e.why === 'newer' ? 'newer' : e.why ? 'backup_part' : 'backup_bad') : e instanceof NoRoom ? ofRoom('no_space') : 'open_failed', undefined, 5000);
+    console.error(e);
+    return no(e instanceof Foreign ? (e.why === 'newer' ? 'newer' : e.why ? 'backup_part' : 'backup_bad') : e instanceof NoRoom ? ofRoom('no_space') : 'open_failed');
   }
 }
 
