@@ -1776,6 +1776,15 @@ FLOWS.touch = async () => {
   check(bare && on === 'Pause' && await page.locator('.ed.full').count() === 0 && await page.locator('.ed').count() === 1, 'full screen shows only the picture, a tap plays it, back leaves', `${bare} ${on}`);
   await u.none(); await u.tool('Sound'); await page.goBack(); await u.wait(300); check(await page.locator('.sheet').count() === 0 && await page.locator('.ed').count() === 1, 'the back button closes a panel first');
   await page.goBack(); await page.waitForSelector('.hero'); check(true, 'then the project');
+  // a message stands over what somebody wants to tap again for some seconds. One without a button of its own is in nobody's way
+  const under = async (act) => {
+    await u.S((S, act) => S.say(['A file that', 'cannot be opened', 'on this phone', 'for a reason', 'that takes', 'some lines'].join('\n'), act ? { label: 'Undo', run: () => { window.undone = true; } } : undefined, 9000), act); await u.wait(400);
+    const [m, card, b] = [await box('.toast'), await box('.hero'), act && await box('.toast button')], y0 = Math.max(m.y, card.y), y1 = Math.min(m.y + m.height, card.y + card.height); if (y1 - y0 < 8) return `it does not lie over the card: ${m.y} + ${m.height}, ${card.y}`;
+    const list = page.waitForEvent('filechooser', { timeout: 2500 }).then(() => 'the list of files opens', () => 'nothing opens');
+    await (b ? page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2) : page.touchscreen.tap(m.x + m.width / 2, (y0 + y1) / 2));
+    const what = await list; await u.S((S) => { S.toast.value = null; }); return what + (await page.evaluate(() => window.undone ? ', undone' : ''));
+  }, plain = await under(false), own = await under(true);
+  check(plain === 'the list of files opens' && own === 'nothing opens, undone', 'what lies under a message can be tapped, and so can the message’s own button', `${plain}; ${own}`);
   // the head of a page stays where it is while the page glides
   await page.locator('.home .tx', { hasText: 'See all' }).click(); await page.waitForSelector('.tgrid'); await u.wait(500); const long = await glides([w / 2, 620], [0, -30]); await tap('.page .top [aria-label="Back"]'); await u.wait(500);
   check(long && await page.locator('.hero').count() === 1, 'the arrow at the top of a page that still glides leads back', `it glides: ${long}`);
