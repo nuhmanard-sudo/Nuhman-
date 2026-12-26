@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mix, sounds } from '@/engine/audio/mix';
-import { fetchPack, finish, needsWork, SR, type Pcm } from '@/engine/audio/pcm';
+import { ensurePcm, fetchPack, finish, needsWork, SR, type Pcm } from '@/engine/audio/pcm';
 import { Joined, mono, pair } from '@/engine/audio/rate';
 import { goodProject } from '@/engine/check';
-import { assets } from '@/engine/media/assets';
+import { assets, putAsset } from '@/engine/media/assets';
 import { meanSpeed, newAudio, newMedia, newProject, srcTime, type AudioItem, type MediaItem, type Project } from '@/engine/model';
 import * as O from '@/engine/ops';
 
@@ -74,6 +74,15 @@ describe('sound at another rate', () => {
     expect(rest(through(SR, 24000, 5000, 1), 24000, 5000, 0.1, 0.9).db).toBeLessThan(-65);
     const y = through(SR, 24000, 16000, 1), loud = Math.sqrt(y.reduce((s, v) => s + (v / 32767) ** 2, 0) / y.length);
     expect(loud).toBeLessThan(0.001);
+  });
+});
+
+describe('a film whose sound nothing here can take out', () => {
+  it('is not read into the memory as a whole when it is large', async () => {
+    vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = async () => { throw new Error('unknown'); }; });
+    const film = (id: string, size: number) => { const read = vi.fn(async () => new ArrayBuffer(0)); return putAsset({ id, kind: 'video', name: id, mime: 'video/x-msvideo', size, w: 640, h: 480, dur: 60, audio: true, created: 0 }, Object.defineProperties(new Blob(['RIFF'], { type: 'video/x-msvideo' }), { size: { value: size }, arrayBuffer: { value: read } })).then(() => read); };
+    for (const [id, size, times] of [['small', 9e6, 1], ['large', 3e9, 0]] as const) { const read = await film(id, size); await expect(ensurePcm(id)).rejects.toThrow(); expect(read, id).toHaveBeenCalledTimes(times); }
+    vi.unstubAllGlobals();
   });
 });
 

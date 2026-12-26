@@ -162,6 +162,7 @@ async function decodeStream(blob: Blob, long: boolean): Promise<Pcm | null> {
 async function decodeWhole(blob: Blob): Promise<Pcm> {
   // pull the sound out of big videos first, so the picture never has to be read into memory
   const own = blob.size > 12e6 || blob.type.startsWith('video') ? await extractAudio(blob).catch(() => null) : null;
+  if (!own && blob.size > 300e6) throw new Error('a sound that cannot be taken out of a film this large'); // read as a whole, it would take the phone's memory, and the app with it
   const ctx = new OfflineAudioContext(2, 1, SR);
   const b = await within(180000, ctx.decodeAudioData(own?.data ?? (await blob.arrayBuffer())), 'the sound decoder');
   // the sound of a video can begin later than its pictures, and the file made of it alone does not say so
