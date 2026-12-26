@@ -6,7 +6,7 @@ import { find, groupOf, keyTimes, members, move, moveAll, moveKey, patch, reorde
 import { assetOf, bitmapOf, builtinSounds, stripOf, stripVersion } from '@/engine/media/assets';
 import { pcmNow, pcmVersion, repeats } from '@/engine/audio/pcm';
 import { filterById, fxById, sceneById, stickerById } from '@/data';
-import { haptic } from '@/platform';
+import { haptic, isIOS } from '@/platform';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
 import { adding, chooseMany, chooseNone, dragging, edit, follow, multi, now, openText, panel, pps, prefs, project, revert, say, seal, sel, thePlayer } from './state';
@@ -48,7 +48,7 @@ function rows(p: Project): { list: Row[]; empty: Row[]; main: number; height: nu
 }
 
 export function Timeline() {
-  const p = project.value!, sc = useRef<HTMLDivElement>(null), auto = useRef(0), k = pps.value, pl = thePlayer();
+  const p = project.value!, sc = useRef<HTMLDivElement>(null), auto = useRef(0), slid = useRef(-Infinity), k = pps.value, pl = thePlayer();
   const total = duration(p), { list, empty, main, height } = rows(p), sound = p.main.filter((m) => assetOf(m.asset)?.audio), pad = width.value / 2;
 
   // a scroll can still arrive when the editor has just been closed
@@ -68,15 +68,23 @@ export function Timeline() {
   // a finger that lets go leaves the timeline where it slid to, and the player may have been at its new place before: then nobody hears of that
   useEffect(() => follow.subscribe((on) => { if (on) go(now() * pps.peek()); }), []);
 
+  // beside a finger that taps "play" an iPhone lets the timeline glide on after a flick. Where there is nothing to scroll for a moment, that ends: for some pictures, or the phone never knows of it
+  useEffect(() => pl?.playing.subscribe((on) => { const el = sc.current; if (!on || !el || !isIOS || performance.now() - slid.current > 250) return; el.style.overflow = 'hidden'; stays(50, () => { el.style.overflow = ''; }); }), [pl]);
+
   // two fingers zoom around the line; the browser must not scroll or zoom the page meanwhile. A thumb that rests on the picture is no reason to let go of a handle
   useEffect(() => {
     const el = sc.current!, all = el.parentElement!; // with the big plus button, which lies over the row of clips where a finger comes from to zoom out
-    let d0 = 0, k0 = 0, at = 0;
+    let d0 = 0, k0 = 0, at = 0, turned = -Infinity;
     const gap = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     const start = (e: TouchEvent) => { if (e.touches.length < 3) d0 = 0; if (e.touches.length === 2) { e.preventDefault(); if ([0, 1].every((n) => all.contains(e.touches[n].target as Node))) callOff?.(e.timeStamp); if (blockScroll || callOff) return; d0 = gap(e); k0 = pps.peek(); at = now(); pl?.pause(); } };
-    const mv = (e: TouchEvent) => { if (blockScroll) e.preventDefault(); if (d0 && e.touches.length === 2) { e.preventDefault(); zoom((k0 * gap(e)) / d0, at); } };
+    const mv = (e: TouchEvent) => { if (pl?.playing.peek() && el.contains(e.target as Node)) pl.pause(); if (blockScroll) e.preventDefault(); if (d0 && e.touches.length === 2) { e.preventDefault(); zoom((k0 * gap(e)) / d0, at); } };
     const end = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0; };
-    const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(pps.peek() * Math.exp(-e.deltaY * 0.01), now()); } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollHeight <= el.clientHeight + 2) { e.preventDefault(); el.scrollLeft += e.deltaY; } };
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(pps.peek() * Math.exp(-e.deltaY * 0.01), now()); return; }
+      const down = !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX), along = !down || el.scrollHeight <= el.clientHeight + 2, on = e.timeStamp - turned < 150;
+      if (along) { turned = e.timeStamp; if (!on) pl?.pause(); } // what a touchpad still sends of a flick from before "play" does not stop the film
+      if (down && along) { e.preventDefault(); el.scrollLeft += e.deltaY; }
+    };
     const stop = (e: Event) => e.preventDefault();
     all.addEventListener('touchstart', start, { passive: false }); all.addEventListener('touchmove', mv, { passive: false }); all.addEventListener('touchend', end); el.addEventListener('wheel', wheel, { passive: false }); all.addEventListener('gesturestart', stop);
     return () => { all.removeEventListener('touchstart', start); all.removeEventListener('touchmove', mv); all.removeEventListener('touchend', end); el.removeEventListener('wheel', wheel); all.removeEventListener('gesturestart', stop); };
@@ -86,7 +94,9 @@ export function Timeline() {
     const el = sc.current;
     see();
     if (!el || !follow.peek() || Math.abs(el.scrollLeft - auto.current) < 1.1) return;
-    auto.current = el.scrollLeft;
+    // "play" was tapped while the timeline still glided after a flick: from then on it goes with the film. A finger on it, or a wheel, has stopped the film before it comes to this
+    if (pl?.playing.peek()) return go(now() * pps.peek());
+    auto.current = el.scrollLeft; slid.current = performance.now();
     pl?.seek(el.scrollLeft / pps.peek());
   };
   const ctx: Ctx = { sc, pad, k, p };

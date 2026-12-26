@@ -8,6 +8,7 @@ export class El {
   get tagName() { return this.localName.toUpperCase(); }
   get firstChild() { return this.childNodes[0] ?? null; }
   get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+  get parentElement() { return this.parentNode; }
   get nextSibling(): El | null { const l = this.parentNode?.childNodes ?? []; return l[l.indexOf(this) + 1] ?? null; }
   get attributes() { return Object.entries(this.attrs).map(([name, value]) => ({ name, value })); }
   insertBefore(n: El, before: El | null) { n.remove(); const i = before ? this.childNodes.indexOf(before) : -1; this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, n); n.parentNode = this; return n; }
@@ -19,7 +20,7 @@ export class El {
   removeAttribute(k: string) { delete this.attrs[k]; } getAttribute(k: string) { return this.attrs[k] ?? null; }
   addEventListener(k: string, f: (e: unknown) => void) { this.hears[k] = f; } removeEventListener(k: string) { delete this.hears[k]; }
   getBoundingClientRect() { return { left: 0, top: 0, right: 360, bottom: 300, width: 360, height: 300, x: 0, y: 0 }; }
-  focus() {} blur() {} scrollTo() {} scrollIntoView() {} closest() { return null; } animate() { return { cancel() {}, finished: Promise.resolve() }; }
+  focus() {} blur() {} scrollTo() {} scrollIntoView() {} closest(_?: string): El | null { return null; } animate() { return { cancel() {}, finished: Promise.resolve() }; }
   /** Only by the class of the last one in the selector. */
   querySelectorAll(q: string) { const c = q.split(/[\s>]+/).at(-1)!; return this.all().filter((n) => c[0] === '.' && String(n.attrs.class ?? '').split(' ').includes(c.slice(1))); }
   querySelector(q: string) { return this.querySelectorAll(q)[0] ?? null; }
