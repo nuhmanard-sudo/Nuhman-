@@ -265,6 +265,12 @@ FLOWS.camera = async () => {
   const x = await at(0.2), y = await at(take.dur - 0.3), d = x.reduce((n, v, i) => n + Math.abs(v - y[i]), 0) / x.length;
   check(d > 0.3 && x.some((v, i) => i % 4 < 3 && v > 40), 'and can be jumped in', d.toFixed(2));
   await u.shot('in-the-editor');
+  // for a background only a photo is of use: a film would vanish without a word, so none is offered
+  await u.none(); await u.tool('Background'); await u.tab('Picture'); await u.press('Camera', page.locator('.sheet')); await page.waitForSelector('.cam-go:not([disabled])'); await u.shot('for-a-background');
+  const only = await page.evaluate(() => [document.querySelector('.cam-go').getAttribute('aria-label'), document.querySelectorAll('.cam footer .seg').length]);
+  await page.locator('.cam-go').click(); await page.waitForSelector('.cam-ok:not([disabled])', { timeout: 30000 }); await page.locator('.cam-ok').click(); await page.waitForSelector('.cam', { state: 'detached' });
+  const bg = (await u.project()).bg, lies = bg.t === 'image' && await u.S(async (S, id) => (await import('/src/engine/media/assets.ts')).assetOf(id).kind, bg.asset);
+  check(only.join() === 'Take photo,0' && lies === 'image', 'the camera for a background takes photos only, and the photo becomes the background', JSON.stringify([only, bg.t, lies]));
   // a phone that says yes to kinds of film and then cannot write them: one gives an error, the next one nothing at all
   await u.home();
   await page.evaluate(() => {

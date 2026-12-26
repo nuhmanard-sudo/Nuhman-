@@ -51,7 +51,7 @@ export function MediaPanel() {
           <div class={android ? 'from three' : 'from'}>
             <button type="button" class="btn pri" onClick={() => void open()}><Icon n="image" s={21} />{t(android ? 'gallery' : 'choose_files')}</button>
             {android && <button type="button" class="btn" onClick={() => void open(true)}><Icon n="file" s={21} />{t('files')}</button>}
-            <button type="button" class="btn" onClick={() => startFilming((l) => use(to === 'bg' || to === 'cover' ? l.filter((a) => a.kind === 'image') : l))}><Icon n="camera" s={21} />{t('camera')}</button>
+            <button type="button" class="btn" onClick={() => startFilming(use, still)}><Icon n="camera" s={21} />{t('camera')}</button>
           </div>
           {!list.length && <p class="hint">{t('mine_empty')}</p>}
           <div class="grid big">{list.map((a) => <Cell key={a.id} on={picked.value.includes(a.id)} onClick={() => tap(a.id)} hold={() => drop(a)}><img src={a.thumb} alt="" loading="lazy" />{a.kind === 'video' && <em>{clock(a.dur)}</em>}{picked.value.includes(a.id) && <b>{picked.value.indexOf(a.id) + 1}</b>}</Cell>)}</div>

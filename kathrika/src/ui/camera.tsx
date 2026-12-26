@@ -22,10 +22,10 @@ import { Seg, Slider, Strip } from './widgets';
 
 /** What the phone's back button does while the camera is open. */
 export const leaveCamera = signal<(() => void) | null>(null);
-interface Job { done(list: Asset[]): void }
+interface Job { done(list: Asset[]): void; stills?: boolean }
 export const filming = signal<Job | null>(null);
-/** Opens the camera. `done` gets the takes, each with the look it was filmed with. */
-export const startFilming = (done: Job['done']) => { thePlayer()?.pause(); filming.value = { done }; };
+/** Opens the camera. `done` gets the takes, each with the look it was filmed with. `stills`: only photos are of use there. */
+export const startFilming = (done: Job['done'], stills = false) => { thePlayer()?.pause(); filming.value = { done, stills }; };
 
 interface Take { k: number; a?: Asset }
 interface Script { on: boolean; text: string; speed: number; size: number }
@@ -51,7 +51,7 @@ const cropTo = (shape: string, w: number, h: number): Crop | undefined => { cons
 
 export function CameraScreen() {
   const job = filming.value!, video = useRef<HTMLVideoElement>(null), cam = useSignal<Camera | null>(null), bad = useSignal<'' | 'cam_denied' | 'cam_none' | 'cam_slow'>(''), size = useSignal<[number, number]>([0, 0]);
-  const front = useSignal(false), side = useSignal(1080), mode = useSignal<'video' | 'photo'>('video'), wait = useSignal(0), shape = useSignal(''), grid = useSignal(false), light = useSignal(false), zoom = useSignal(1);
+  const front = useSignal(false), side = useSignal(1080), mode = useSignal<'video' | 'photo'>(job.stills ? 'photo' : 'video'), wait = useSignal(0), shape = useSignal(''), grid = useSignal(false), light = useSignal(false), zoom = useSignal(1);
   const look = useSignal<Look>({}), strip = useSignal<'' | 'filter' | 'fx'>(''), takes = useSignal<Take[]>([]), from = useSignal(0), sec = useSignal(0), count = useSignal(0), script = useSignal(load()), writing = useSignal(false), flash = useSignal(false);
   const rec = useRef<ReturnType<typeof film> | null>(null), asked = useRef(0), serial = useRef(0), counting = useRef(0);
   const on = from.value > 0, calm = !on && !count.value;
@@ -70,7 +70,7 @@ export function CameraScreen() {
       el.srcObject = c.stream; void el.play().catch(() => {});
       c.stream.getVideoTracks()[0].onended = () => { if (cam.peek() === c) { void stop(); closeCamera(c); bad.value = 'cam_none'; cam.value = null; } };
       cam.value = c;
-      if (!c.sound) say('cam_mute');
+      if (!c.sound && !job.stills) say('cam_mute');
     } catch (e) { if (mine === asked.current) bad.value = ['NotAllowedError', 'SecurityError'].includes((e as Error).name) ? 'cam_denied' : 'cam_none'; }
   };
   useEffect(() => { void open(); }, [front.value, side.value]);
@@ -117,7 +117,7 @@ export function CameraScreen() {
   leaveCamera.value = () => { if (writing.peek()) writing.value = false; else if (strip.peek()) strip.value = ''; else if (rec.current) void stop(); else void leave(); };
   const finish = (more: Asset[] = []) => { const l = [...takes.peek().flatMap((x) => x.a ?? []), ...more]; filming.value = null; if (l.length) job.done(l); };
   /** The phone's own camera app, for places where this page may not use the camera. */
-  const other = async (accept: string) => { const l = await importAll(await chooseFiles(accept, false, true), SEEN); for (let n = 0; n < 50 && takes.peek().some((x) => !x.a); n++) await new Promise((r) => { setTimeout(r, 200); }); if (l.length) finish(l); };
+  const other = async (accept: string) => { const l = await importAll(await chooseFiles(accept, false, true), job.stills ? ['image'] : SEEN); for (let n = 0; n < 50 && takes.peek().some((x) => !x.a); n++) await new Promise((r) => { setTimeout(r, 200); }); if (l.length) finish(l); };
 
   const saving = takes.value.some((x) => !x.a), total = takes.value.reduce((s, x) => s + (x.a?.dur ?? 0), 0), [w, h] = size.value, c = cropTo(shape.value, w, h), mirror = cam.value?.front, s = script.value;
   const Top = ({ n, label, v, act, on: lit }: { n: IconName; label: string; v?: string; act(): void; on?: boolean }) => <button type="button" class={`cam-t ${lit ? 'on' : ''}`} aria-label={label} aria-pressed={lit} onClick={act}><Icon n={n} s={22} />{v && <small>{v}</small>}</button>;
@@ -139,7 +139,7 @@ export function CameraScreen() {
             {!!takes.value.length && <button type="button" class="btn pri" disabled={saving} onClick={() => finish()}><Icon n="check" s={19} w={2.2} />{t('cam_use').replace('{n}', `${takes.value.length}`)}</button>}
             <button type="button" class={`btn ${takes.value.length ? '' : 'pri'}`} onClick={() => void open()}>{t('try_again')}</button>
           </Strip>
-          {!(native() && bad.value === 'cam_denied') && <Strip class="row acts"><button type="button" class="pill" onClick={() => void other('video/*')}><Icon n="video" s={18} />{t('cam_app_v')}</button><button type="button" class="pill" onClick={() => void other('image/*')}><Icon n="image" s={18} />{t('cam_app_p')}</button></Strip>}
+          {!(native() && bad.value === 'cam_denied') && <Strip class="row acts">{!job.stills && <button type="button" class="pill" onClick={() => void other('video/*')}><Icon n="video" s={18} />{t('cam_app_v')}</button>}<button type="button" class="pill" onClick={() => void other('image/*')}><Icon n="image" s={18} />{t('cam_app_p')}</button></Strip>}
         </div>
       )}
       <header>
@@ -169,7 +169,7 @@ export function CameraScreen() {
             {calm && takes.value.length ? <button type="button" class="cam-ok" aria-label={t('done')} disabled={saving} onClick={() => finish()}>{saving ? <i class="spin" /> : <Icon n="check" s={26} w={2.4} />}</button> : <i />}
             {calm ? <button type="button" class="cam-s" aria-label={t('flip_cam')} onClick={() => { front.value = !front.peek(); }}><Icon n="swapcam" s={26} /><small>{t('flip_cam')}</small></button> : <i />}
           </div>
-          {calm && <Seg small opts={[['video', t('as_video')], ['photo', t('as_photo')]]} value={mode.value} onPick={(v) => { mode.value = v; }} />}
+          {calm && !job.stills && <Seg small opts={[['video', t('as_video')], ['photo', t('as_photo')]]} value={mode.value} onPick={(v) => { mode.value = v; }} />}
         </footer>
       )}
       {writing.value && (
