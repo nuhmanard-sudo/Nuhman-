@@ -156,6 +156,18 @@ describe('a chip that is taken away in the middle of a picture', () => {
     c.lose(); c.back();
     expect([comp.g.gone, comp.render(p, 0.5, frames, o), comp.pixels(p, 0.5, frames, o)]).toEqual([true, false, null]);
   });
+  test('what is made ahead of time raises no error either, when it fails before anybody is told', () => {
+    const c = chip(), comp = new Compositor(c.canvas), gl = c.canvas.getContext('webgl2')!;
+    comp.resize(405, 720); comp.rehearse(p, 0.5, frames, o);
+    const n = comp.left().length, asks = gl.getProgramParameter; expect(n).toBeGreaterThan(3);
+    // Chrome: the chip is gone, `isContextLost` says no for some milliseconds more, and no program can be linked, without a word why
+    Object.assign(gl, { getProgramParameter: (...a: Parameters<typeof asks>) => ((a[1] as unknown) !== 'LINK_STATUS' && asks.apply(gl, a)), getShaderInfoLog: () => '', getProgramInfoLog: () => '' });
+    let k = 0; while (comp.work(1e3)) k++;
+    expect([k, comp.left()]).toEqual([n, []]);
+    expect(() => comp.render(p, 0.5, frames, o)).toThrow('gpu'); // a picture that somebody waits for does say so
+    Object.assign(gl, { getProgramParameter: asks });
+    expect(comp.render(p, 0.5, frames, o)).toBe(true);
+  });
   test('one that gives nothing although it is there has a fault, and that is said', () => {
     const c = chip(), comp = new Compositor(c.canvas), gl = c.canvas.getContext('webgl2')!;
     comp.resize(405, 720);

@@ -195,8 +195,8 @@ function Live({ video, look, w, h, mirror }: { video: HTMLVideoElement; look: Lo
     try { comp = new Compositor(ref.current!); } catch { return; }
     const t0 = performance.now(), el = video as HTMLVideoElement & { requestVideoFrameCallback?(f: () => void): number }, frame = () => {
       if (!go) return;
+      if (el.requestVideoFrameCallback && !look.fx) el.requestVideoFrameCallback(frame); else requestAnimationFrame(frame); // first of all: a picture may fail in the moment in which the chip is taken away
       if (el.readyState >= 2) { const ver = ++n; comp.resize(W, H); comp.render(p.current, (performance.now() - t0) / 1000, () => ({ key: 'camera', w, h, src: el, ver })); }
-      if (el.requestVideoFrameCallback && !look.fx) el.requestVideoFrameCallback(frame); else requestAnimationFrame(frame);
     };
     frame();
     return () => { go = false; comp.dispose(); };

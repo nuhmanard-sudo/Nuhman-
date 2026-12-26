@@ -147,16 +147,17 @@ export class Gl {
    * False when nothing is waiting.
    */
   finish(): boolean {
-    const { gl } = this;
+    const { gl, steps } = this;
     for (const [key, m] of this.making) {
       if (this.done && !gl.getProgramParameter(m.p, this.done.COMPLETION_STATUS_KHR)) continue;
-      const prog = this.program(key, () => '', ''), to = this.target(4, 4), { steps } = this;
       this.steps = [];
-      // plain first, as most are drawn; what is placed on the canvas is laid over what is there
-      this.draw(prog, to, {}, prog.full ? 'none' : 'over');
-      this.run();
-      this.steps = steps;
-      this.release(to);
+      try {
+        const prog = this.program(key, () => '', ''), to = this.target(4, 4);
+        // plain first, as most are drawn; what is placed on the canvas is laid over what is there
+        this.draw(prog, to, {}, prog.full ? 'none' : 'over');
+        this.run();
+        this.release(to);
+      } catch (e) { if ((e as Error).message !== 'gpu') throw e; /* nobody waits for this one yet: whoever draws with it makes it anew, and is told if the chip is really gone */ } finally { this.steps = steps; }
       return true;
     }
     return this.making.size > 0;
