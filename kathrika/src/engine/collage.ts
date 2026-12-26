@@ -71,7 +71,10 @@ function lay(p: Project): Project {
 /** A picture has no before and after: everything is there from the start to the end, and nothing moves in or out. */
 function hold(p: Project): Project {
   let main = p.main, layers = p.layers;
-  if (main.length > 1) { layers = [...layers, ...main.slice(1).map((m): LayerItem => ({ ...m, trans: undefined, lane: 99 + layers.length, tf: { ...m.tf, scale: m.tf.scale * 0.55 } }))]; main = main.slice(0, 1); }
+  if (main.length > 1) { // above the pictures that are there, and what is added later lies above it
+    const top = Math.max(-1, ...layers.map((l) => (l.kind === 'media' ? l.lane : -1))) + 1;
+    layers = [...layers, ...main.slice(1).map((m, n): LayerItem => ({ ...m, trans: undefined, lane: top + n, tf: { ...m.tf, scale: m.tf.scale * 0.55 } }))]; main = main.slice(0, 1);
+  }
   if (main.some((m) => m.dur !== STILL || m.anim || m.trans)) main = main.map((m) => ({ ...m, start: 0, dur: STILL, anim: undefined, trans: undefined }));
   if (layers.some((l) => l.start !== 0 || l.dur !== STILL || ('anim' in l && l.anim) || (l.kind === 'text' && l.karaoke))) {
     const done: LayerItem[] = [], group = (l: LayerItem) => (l.kind === 'media' ? 0 : l.kind === 'fx' || l.kind === 'adjust' ? 1 : 2);

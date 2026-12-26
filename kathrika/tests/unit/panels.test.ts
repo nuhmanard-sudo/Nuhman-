@@ -2,11 +2,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TEMPLATES } from '@/data/templates';
 import { TITLES } from '@/data/titles';
 import { goodProject } from '@/engine/check';
-import { collageOf, tidy } from '@/engine/collage';
+import { collageOf, STILL, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
 import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke, type TextItem } from '@/engine/model';
 import { addAudio, addLayer, all, combine, compIdOf, duplicate, duplicateAll, find, hasKeys, insertMain, members, patch, place, setCanvas, setGroup, toggleKey, uncombine } from '@/engine/ops';
-import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle, deleteSel, splitHere } from '@/ui/actions';
+import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle, copySel, deleteSel, splitHere } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
 import { boxOf, cutTo, onCanvas, SHAPES } from '@/ui/geometry';
 import { Opacity, PlacePanel, turnTo } from '@/ui/panels/clip';
@@ -293,6 +293,14 @@ describe('something new', () => {
       // the other title may need more rows, and what lies above what stays as it was
       const other = rest(() => addTitle(d.id === 'big-two' ? 'low-handle' : 'big-two', right[0].group)); const rows = (q: LayerItem[]) => [...q].sort((a, b) => a.lane - b.lane).map(({ lane: _, ...i }) => i), stay = new Set(left.map((i) => i.id)); expect(rows(other.filter((i) => stay.has(i.id))), d.id).toEqual(rows(left)); expect(other.length, d.id).toBeGreaterThan(left.length);
     }
+  });
+  it('a picture that is put on a photo lies above those that are there, also above a copy of the photo itself', () => {
+    const image = (id: string) => ({ ...assets.value.get('tall')!, id, kind: 'image' as const, dur: 0 }), order = () => project.peek()!.layers.filter((l) => l.kind === 'media').sort((a, b) => a.lane - b.lane).map((l) => (l as MediaItem).asset);
+    assets.value = new Map([...assets.value, ...['a', 'b', 'c'].map((id) => [id, image(id)] as const)]);
+    project.value = tidy({ ...insertMain(newProject(), [newMedia('a', STILL, { id: 'x' })], 0), photo: true }); sel.value = 'x'; line.t = 0; copySel();
+    addOver([image('b')]); addOver([image('c')]); expect(order()).toEqual(['a', 'b', 'c']);
+    // and a copy of the photo lies above what was put on it before
+    sel.value = 'x'; copySel(); expect(order()).toEqual(['a', 'b', 'c', 'a']); addOver([image('b')]); expect(order()).toEqual(['a', 'b', 'c', 'a', 'b']);
   });
   it('does so in a split screen, too, which has nothing on its main track', () => {
     const split = (): Project => tidy({ ...newProject({ w: 1080, h: 1920 }), ...collageOf([newMedia('tall', 7, { id: 'a' }), newMedia('tall', 7, { id: 'b' })]) }), ends = () => project.peek()!.layers.filter((l) => l.id !== 'a' && l.id !== 'b').map((l) => l.start + l.dur);
