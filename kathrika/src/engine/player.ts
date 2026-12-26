@@ -294,6 +294,8 @@ export class Player {
     if (gap < 10) return; // sixty pictures a second are plenty, on screens that show twice as many too
     const end = this.until ?? duration(p);
     this.listen(now, gap);
+    // the phone has taken the sound away for a while: line and picture stand where they are until it gives it back, and an edit is seen all the same
+    if (this.audioClock && this.ctx?.state !== 'running') { const at = this.time.peek(); this.w0 = now - (at - this.t0) * 1000; this.drawn = now; return this.draw(at, false); }
     const t = this.now();
     if (t >= end) {
       if (this.loop && end > 0.2) { this.begin(0); this.time.value = 0; return; }

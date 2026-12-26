@@ -129,8 +129,10 @@ test('while the phone rings the line waits with the sound, and both go on togeth
   const { pl } = await open(); void pl.play(0); await pass(1500);
   const [card] = Card.all as unknown as { still?: number; state: string; currentTime: number; from: number }[], at = pl.time.peek();
   card.still = card.currentTime; card.state = 'interrupted'; // as Safari calls it
-  await pass(8000);
+  const line: number[] = [];
+  for (let i = 0; i < 100; i++) { await pass(80); line.push(pl.time.peek()); }
   expect([pl.time.peek() - at < 0.1, Card.all.length]).toEqual([true, 1]);
+  expect(Math.max(...line) - Math.min(...line)).toBeLessThan(0.001); // and does not tremble
   card.from += 8; card.still = undefined; card.state = 'running';
   await pass(2000);
   expect(pl.time.peek()).toBeCloseTo(at + 2, 1);
