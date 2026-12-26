@@ -231,7 +231,7 @@ export class Player {
   /** The picture goes on without its sound. That comes in as soon as its card is awake. */
   private join(up: Promise<boolean>) {
     const { turn } = this;
-    void up.then((ok) => { if (ok && this.on(turn) && !this.audioClock) this.begin(this.now(), true); }, () => {});
+    void up.then((ok) => { if (ok && this.on(turn) && !this.audioClock) this.begin(this.now(), true, true); }, () => {});
   }
   /**
    * Goes on from here, with sound when the sound card is awake. The line stands still until the first sound comes out of the speaker, and the videos with it: they are told how long.

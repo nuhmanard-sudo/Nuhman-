@@ -99,6 +99,14 @@ test('a sound card that needs long joins the playback that is on by then', async
   pl.dispose();
 });
 
+test('and it does so as well when somebody touches the screen in the very moment in which it wakes up', async () => {
+  for (let at = 560; at <= 760; at += 20) {
+    Card.wakes = 0.6; const { pl } = await open(); await pass(26000); // the app has been open for a while, and nothing was heard yet
+    void pl.play(0); await pass(at); touched.forEach((f) => f()); await pass(3000);
+    expect([at, heard() > 0]).toEqual([at, true]); pl.dispose();
+  }
+});
+
 test('a sound that gets ready while the next playback waits for its clip is not heard from the place of the last one', async () => {
   const { pl } = await open();
   void pl.play(0);
