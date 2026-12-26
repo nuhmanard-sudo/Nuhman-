@@ -115,6 +115,19 @@ test('a sound card whose clock stands still does not hold the line, and another 
   pl.dispose();
 });
 
+test('while the phone rings the line waits with the sound, and both go on together with the same sound card', async () => {
+  const { pl } = await open(); void pl.play(0); await pass(1500);
+  const [card] = Card.all as unknown as { still?: number; state: string; currentTime: number; from: number }[], at = pl.time.peek();
+  card.still = card.currentTime; card.state = 'interrupted'; // as Safari calls it
+  await pass(8000);
+  expect([pl.time.peek() - at < 0.1, Card.all.length]).toEqual([true, 1]);
+  card.from += 8; card.still = undefined; card.state = 'running';
+  await pass(2000);
+  expect(pl.time.peek()).toBeCloseTo(at + 2, 1);
+  expect([Card.all.length, heard() > 0]).toEqual([1, true]);
+  pl.dispose();
+});
+
 test('a sound card is heard also when the iPhone is set to silent, but one that is made while a voice is recorded leaves the microphone what it needs', async () => {
   const session = { type: 'auto' }; vi.stubGlobal('navigator', { ...navigator, audioSession: session });
   const [a, b] = [await open(), await open()];

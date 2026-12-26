@@ -214,14 +214,15 @@ export class Player {
     this.feed();
   }
   /**
-   * The clock of the sound can stand still although the phone says that it runs: after a call, for example, or when the system has ended the part of the phone that plays. The line would
-   * stand with it for good. The picture goes on by itself then, and the sound joins it with a sound card made anew. If that one stands still too, there is no sound until somebody taps
-   * "play" again. A recording stays as it is: its sound comes from this very card. `gap`: ms since the last picture. Where the whole page stood still, the clock may have stood with it.
+   * The clock of the sound can stand still although the phone says that it runs, as when the system has ended the part of the phone that plays. The line would stand with it for good. The
+   * picture goes on by itself then, and the sound joins it with a sound card made anew. If that one stands still too, there is no sound until somebody taps "play" again. A phone that says
+   * that it has taken the sound away, for a call or because the earphones were pulled out, gives it back to this very card, and the line waits with it: another card might need a tap first.
+   * A recording stays as it is: its sound comes from this card. `gap`: ms since the last picture. Where the whole page stood still, the clock may have stood with it.
    */
   private listen(ms: number, gap: number) {
     const { ctx, turn } = this;
     if (!ctx || !this.audioClock || this.taped) return;
-    if (ctx.currentTime !== this.beat || gap > 500) { this.beat = ctx.currentTime; this.beatAt = ms; }
+    if (ctx.currentTime !== this.beat || gap > 500 || ctx.state !== 'running') { this.beat = ctx.currentTime; this.beatAt = ms; }
     if (ms - this.beatAt < 2000) return;
     console.warn('the clock of the sound stands still');
     this.stopNodes();
