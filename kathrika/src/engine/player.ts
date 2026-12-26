@@ -70,6 +70,7 @@ export class Player {
   constructor(canvas: HTMLCanvasElement, private fixed: { size?: [number, number] } = {}) {
     this.comp = new Compositor(canvas);
     this.frames = new LiveFrames(() => this.redraw());
+    if (fixed.size) { this.frames.size = fixed.size; this.comp.resize(...fixed.size); }
     const { g } = this.comp, { onRestore } = g;
     g.onRestore = () => { onRestore?.(); decodeAnew(); this.redraw(); }; // the canvas is empty when the graphics chip was taken away and comes back
     this.off.push(fontVersion.subscribe(() => this.redraw()), watched.subscribe(() => this.redraw()), cutVersion.subscribe(() => this.redraw()), ...[lightened, moved].map((s) => s.subscribe((x) => { if (x) this.frames.renew(x.id); })), pcmVersion.subscribe(() => { if (this.playing.peek()) this.reschedule(); this.check(); }));
@@ -87,7 +88,6 @@ export class Player {
     const end = duration(p);
     if (p.photo) this.time.value = STILL_AT;
     else if (this.time.peek() > end) this.time.value = end;
-    this.resize();
     const list = sounds(p);
     // most edits do not touch sound, and restarting it for them would be heard
     if (!sameSounds(list, this.list)) {
@@ -119,17 +119,17 @@ export class Player {
   heard(id: string): boolean { const s = this.list.find((x) => x.id === id); return !s || soundReady(s); }
 
   /** How sharp the preview is. 'auto' measures what the phone can do while it plays. */
-  set quality(q: Quality) { this.sharp = q; this.resize(); this.redraw(); }
+  set quality(q: Quality) { this.sharp = q; this.redraw(); }
   /** Share of the full size that the phone turned out to manage, to begin with it the next time. */
   get speed() { return this.pace.k; }
   set speed(k: number) { this.pace.k = Math.min(1, Math.max(0.5, k || 1)); }
 
   /** Size of the preview on screen, in CSS pixels. */
-  setBox(w: number, h: number) { this.box = { w, h }; this.resize(); this.redraw(); }
+  setBox(w: number, h: number) { this.box = { w, h }; this.redraw(); }
+  /** Only just before drawing: another size empties the canvas, and until the next picture the preview would be dark. */
   private resize() {
     const p = this.p;
-    if (this.fixed.size) { this.frames.size = this.fixed.size; return this.comp.resize(...this.fixed.size); }
-    if (!p) return;
+    if (!p || this.fixed.size) return;
     const [most, share, dots] = QUALITY[this.sharp];
     const fit = Math.min(this.box.w / p.w, this.box.h / p.h) * Math.min(window.devicePixelRatio || 1, dots);
     const short = Math.min(p.w, p.h) * fit;
@@ -157,7 +157,6 @@ export class Player {
     clearTimeout(this.resting);
     this.pace.begin();
     this.ready.clear();
-    this.resize();
     this.frames.sync(p, from, false);
     this.frames.prime();
     this.wake();
@@ -358,7 +357,7 @@ export class Player {
     this.drawn = now;
     this.time.value = this.from = t; // it never goes back: when the sound comes later than it was thought, line and picture wait for it where they are
     this.feed();
-    if (this.sharp === 'auto' && this.pace.add(gap)) this.resize(); // before drawing, because it empties the canvas
+    if (this.sharp === 'auto') this.pace.add(gap);
     this.draw(t, true);
     this.prepare(t, 1.8);
   };
@@ -394,7 +393,6 @@ export class Player {
     cancelAnimationFrame(this.raf);
     this.stopNodes();
     this.frames.pauseAll();
-    this.resize();
     this.redraw();
   }
   toggle() { if (this.playing.peek()) this.pause(); else void this.play(); }
@@ -439,6 +437,7 @@ export class Player {
   private draw(t: number, playing: boolean) {
     const p = this.p;
     if (!p) return;
+    this.resize();
     this.frames.sync(p, t, playing, playing ? this.still : 0);
     let ok = false;
     try { ok = this.comp.render(p, t, this.frames.provider, { lut: lutOf, lazy: playing, ...this.opts }); } catch (e) { console.error(e); ok = true; }

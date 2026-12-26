@@ -179,6 +179,17 @@ test('the picture waits for a sound that comes late out of the earphones, but no
   expect(heard).toBeCloseTo(0.3, 1); expect(spoken).toBeLessThan(0.1); expect(recorded).toBeLessThan(0.1);
 });
 
+test('the preview is never dark: its size, which empties it, is changed together with its picture. Also where a slow phone draws it smaller while it plays', async () => {
+  const { pl, c } = await open(), el = c.canvas as unknown as { width: number }; let w = el.width, sizes = 0, empty = false, dark = 0;
+  Object.defineProperty(el, 'width', { get: () => w, set: (v: number) => { w = v; sizes++; empty = true; } });
+  const look = async (ms: number) => { for (let i = 0; i < ms / 4; i++) { if (c.drawn().some((d) => d.to === null)) empty = false; if (empty) dark++; await pass(4); } };
+  await look(100); pl.speed = 0.64; slow.card = 0.2;
+  for (const act of [() => void pl.play(0), () => pl.pause(), () => void pl.play(), () => pl.setBox(300, 500), () => pl.seek(18), () => { pl.quality = 'low'; }, () => { pl.quality = 'auto'; void pl.play(); }]) { act(); await look(700); }
+  await look(3000); // to its end
+  expect([sizes > 6, pl.playing.peek(), dark]).toEqual([true, false, 0]);
+  pl.dispose();
+});
+
 test('the videos are told how long the line still waits for its sound, and it goes when that time is over', async () => {
   for (const late of [0.02, 0.1, 0.25]) {
     Card.late = late; const { pl } = await open(); slow.told = [];

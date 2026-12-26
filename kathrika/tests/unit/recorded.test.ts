@@ -56,7 +56,10 @@ async function film(during: () => Promise<void>) {
   await during(); await vi.advanceTimersByTimeAsync(9000);
   return says;
 }
-test('it is there after as long as it plays', async () => { expect(await film(async () => {})).toMatch(/^a film after 2/); expect(taped()).toEqual([true, true, true]); });
+test('it is there after as long as it plays, and as large as was asked for', async () => {
+  expect(await film(async () => {})).toMatch(/^a film after 2/); expect(taped()).toEqual([true, true, true]);
+  const { width, height } = made[0].canvas; expect([width, height]).toEqual([480, 854]);
+});
 test.each([['before the clips can play', 200, 5000], ['only for a moment, before the clips can play', 200, 100], ['in the middle of it', 1800, 5000], ['in the middle of it, for ten minutes', 1800, 600e3], ['before the clips can play, for ten minutes', 200, 600e3]])('somebody opens another app, %s: it goes on when they are back, and nothing of it is missing', async (_, away, back) => {
   slow.clip = 0.8;
   expect(await film(async () => { await vi.advanceTimersByTimeAsync(away); cover(true); await vi.advanceTimersByTimeAsync(back); expect(tapes[0].state).not.toBe('recording'); cover(false); })).toMatch(/^a film/);
