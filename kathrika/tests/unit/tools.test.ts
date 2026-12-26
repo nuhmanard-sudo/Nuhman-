@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { assetOf, assets } from '../../src/engine/media/assets';
-import { bezier, duration, ease, inner, maskAt, newAudio, newFx, newMedia, newProject, newText, shown, strengthAt, tfAt, type AnyItem, type AudioItem, type MediaItem, type Project, type TextItem } from '../../src/engine/model';
+import { clipAnimById, textAnimById } from '../../src/data';
+import { CLIP_ANIMS } from '../../src/data/clipAnims';
+import { TEXT_ANIMS } from '../../src/data/textAnims';
+import { goodProject } from '../../src/engine/check';
+import { bezier, duration, ease, inner, maskAt, newAdjust, newAudio, newFx, newMedia, newProject, newSticker, newText, shown, strengthAt, tfAt, type AnyItem, type AudioItem, type FxItem, type MediaItem, type Project, type TextItem } from '../../src/engine/model';
 import * as O from '../../src/engine/ops';
 
 beforeAll(() => {
@@ -55,9 +59,30 @@ describe('several items at once', () => {
     expect(get(p, 'b')).toMatchObject({ filter: { id: 'noir', amt: 0.6 }, vol: 0.4, speed: 1 });
     expect(Object.keys(get(p, 'b').kf!)).toEqual(['str']);
     expect(get(p, 'm').vol).toBe(0.4); expect('filter' in get(p, 't')).toBe(false);
-    expect(O.sharedLooks(get(p, 'a'), get<TextItem>(p, 't'))).toEqual(['anim', 'blend', 'place']);
+    expect(O.sharedLooks(get(p, 'a'), get<TextItem>(p, 't'))).toEqual(['blend', 'place']); // words move in ways of their own
     const s = O.pasteLook(p, { ...get<MediaItem>(p, 'a'), speed: 2 }, ['b'], ['speed']);
     expect(get(s, 'b')).toMatchObject({ speed: 2, dur: 3 });
+  });
+  test('a clip has a list of effects and an effect layer exactly one, also after a look went from one to the other', () => {
+    const blur = { id: 'blur', amt: 0.7, speed: 1 }, two = O.patch<MediaItem>(O.addLayer(base(), newFx('vhs', 1, 3, { id: 'l' })), 'a', (i) => ({ ...i, fx: [blur, { id: 'grain', amt: 1, speed: 1 }] })), own = get<FxItem>(two, 'l').fx;
+    expect(get<FxItem>(O.pasteLook(two, get(two, 'a'), ['l'], ['fx']), 'l').fx).toEqual(blur);
+    expect(get(O.pasteLook(two, get<FxItem>(two, 'l'), ['a', 'b'], ['fx']), 'b').fx).toEqual([own]);
+    // one without effects has none to give to a layer, which would be nothing without one
+    expect(O.sharedLooks(get(two, 'b'), get<FxItem>(two, 'l'))).toEqual([]); expect(O.pasteLook(two, get(two, 'b'), ['l'], ['fx'])).toEqual(two);
+  });
+  test('whatever a look is taken from and pasted on, the film is one that the app itself would make', () => {
+    const mask = { type: 'rect' as const, x: 0, y: 0, w: 0.5, h: 0.5, rot: 0, feather: 0, round: 0, invert: false }, clip = { crop: { x: 0.1, y: 0, w: 0.5, h: 1, turn: 0 as const }, chroma: { color: '#00ff00', sim: 0.4, smooth: 0.1, spill: 0.5 }, cut: { what: 'people' as const }, fit: 'fill' as const };
+    let p = O.patch<MediaItem>(base(), 'a', (i) => ({ ...i, ...clip, mask, blend: 'screen', fx: [{ id: 'blur', amt: 0.7, speed: 1 }], anim: { in: { id: CLIP_ANIMS.find((x) => x.kind === 'in')!.id, dur: 0.5 } }, filter: { id: 'noir', amt: 0.6 } }));
+    p = O.patch<TextItem>(p, 't', (i) => ({ ...i, blend: 'multiply', anim: { in: { id: TEXT_ANIMS.find((x) => x.kind === 'in')!.id, dur: 0.4 } } }));
+    for (const l of [newFx('vhs', 1, 3, { id: 'l' }), newAdjust(3, 2, { id: 'j' }), newSticker('heart', 5, 2, { id: 'k' })]) p = O.addLayer(p, l);
+    const l = O.all(p), plain = (x: unknown) => JSON.parse(JSON.stringify(x)) as unknown, parts = ['color', 'speed', 'fx', 'anim', 'blend', 'place', 'shape', 'sound'] as O.LookPart[];
+    expect(goodProject(plain(p))).toEqual(plain(p));
+    for (const from of l) for (const to of l) {
+      const q = O.pasteLook(p, from, [to.id], parts), n = get<AnyItem>(q, to.id), says = `${from.kind} ${from.id} to ${to.kind} ${to.id}`;
+      expect(goodProject(plain(q)), says).toEqual(plain(q));
+      if ('anim' in n) for (const a of Object.values(n.anim ?? {})) if (a) expect((n.kind === 'text' ? textAnimById : clipAnimById)(a.id), says).toBeDefined();
+      if (to.id === 'a' && from.kind !== 'media') expect(n, says).toMatchObject(clip); // only another clip has any of these to give
+    }
   });
 });
 

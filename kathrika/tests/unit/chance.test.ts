@@ -1,7 +1,7 @@
 /** Films edited at random, a few hundred times with forty edits each. Whatever people do in whatever order: the project has to stay whole, and has to come out of a file as it went in. */
 import { expect, test } from 'vitest';
 import { captionsOf, joinLines, lineAfter, splitLine } from '../../src/engine/captions';
-import { goodProject } from '../../src/engine/check';
+import { goodProject, torn } from '../../src/engine/check';
 import { tidy } from '../../src/engine/collage';
 import { assetOf, assets, isStill } from '../../src/engine/media/assets';
 import { duration, every, MIN_DUR, newAudio, newFx, newMedia, newProject, newSticker, newText, srcSpan, transDur, type AnyItem, type MediaItem, type Project } from '../../src/engine/model';
@@ -36,6 +36,7 @@ const EDITS: Record<string, (p: Project) => Project> = {
   speed: to((p) => ([...pictures(p), ...p.audio] as AnyItem[]), (p, i) => O.setSpeed(p, i.id, Math.exp(rnd() * 5 - 2.3), rnd() < 0.3 ? one(RAMPS) : undefined)), freeze: to(pictures, (p, i) => O.freeze(p, i.id, i.start + rnd() * i.dur, 'img', 2).p),
   'take the sound off': to((p) => p.main, (p, i) => (assetOf(i.asset)?.audio ? O.detachAudio(p, i.id)?.p : p)), 'to a layer': to((p) => p.main, (p, i) => (p.main.length > 1 ? O.toOverlay(p, i.id) : p)), 'to the main track': to((p) => pictures(p).filter((i) => !p.main.includes(i)), (p, i) => O.toMain(p, i.id)),
   forward: to((p) => p.layers, (p, i) => O.restack(p, i.id, one([1, -1]))),
+  'paste a look': (p) => { const i = one(O.all(p)); return i ? O.pasteLook(p, i, some(p, 0.3), (['color', 'speed', 'fx', 'anim', 'blend', 'place', 'shape', 'sound'] as const).filter(() => rnd() < 0.6)) : p; },
   replace: to(pictures, (p, i) => O.replaceAsset(p, i.id, one(['v1', 'v2', 'img', 'vs']))), beats: (p) => O.cutToBeats(p, Array.from({ length: 80 }, (_, k) => k * 0.5), one([1, 2, 4])),
   keyframe: to(O.all, (p, i) => O.patch(p, i.id, (x) => O.toggleKey(x, rnd() * x.dur, i.kind === 'audio' ? 'vol' : i.kind === 'fx' ? 'str' : 'place'))), link: (p) => ({ ...p, link: rnd() < 0.7 }), canvas: (p) => O.setCanvas(p, one([1080, 1920]), one([1080, 1920])),
   'cut a caption': to(captionsOf, (p, i) => splitLine(p, i.id, Math.floor(rnd() * 14))?.p), 'join captions': (p) => { const c = captionsOf(p), k = Math.floor(rnd() * (c.length - 1)); return c.length > 1 ? joinLines(p, c[k].id, c[k + 1].id) : p; }, 'a line after': to(captionsOf, (p, i) => lineAfter(p, i.id)?.p),
@@ -44,6 +45,7 @@ const EDITS: Record<string, (p: Project) => Project> = {
 
 /** What is wrong with a project, or nothing. */
 function wrong(p: Project, deep = 0): string | undefined {
+  if (!deep && torn(p)) return 'an effect layer has no effect, or the effects of a clip are no list';
   const ids = new Set<string>();
   for (const i of O.all(p)) {
     if (ids.has(i.id)) return `${i.id} is there twice`;

@@ -6,7 +6,7 @@
 import type { Credit } from '@/data/audio/online';
 import type { Asset, Look } from './media/assets';
 import {
-  clamp, layoutMain, uid,
+  clamp, every, layoutMain, uid,
   type Adjust, type AdjustItem, type AnimRef, type AnyItem, type Art, type AudioItem, type Background, type BeatPlan, type Blend, type Chroma, type Collage, type ColorProps, type Crop, type Cut, type CutStroke, type Ease,
   type Edge, type FilterRef, type FxItem, type FxRef, type HslBand, type Id, type Item, type Keyframe, type Keyframes, type LayerItem, type LutRef, type Mark, type Marker, type Mask, type MediaItem, type NamedEase,
   type OwnTrans, type Paint, type Project, type SoundProps, type StickerItem, type Stroke, type TextItem, type TextStyle, type TransRef, type Transform,
@@ -188,6 +188,13 @@ function timeline(v: unknown): Project | undefined {
 
 /** The project in it, fit for use, or nothing when it is none. */
 export const goodProject: Check<Project> = (v) => { room = MOST; deep = 0; return timeline(v); };
+/** The same film without what the app cannot deal with. One in which all is right comes back as it is. */
+export function mended(p: Project): Project {
+  const q = goodProject(p), said = (o: Project) => JSON.stringify(o, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+  return q && said(q) !== said(p) ? q : p;
+}
+/** What pasting a look could make of a film in earlier versions, and no page can show: an effect layer without its effect, and a clip whose effects are no list. */
+export const torn = (p: Project): boolean => { let yes = false; every(p, (i) => { yes ||= i.kind === 'fx' ? !i.fx?.id : i.kind === 'media' && !!i.fx && !Array.isArray(i.fx); }); return yes; };
 
 /* ------------------------------------------------------------------ files and looks */
 

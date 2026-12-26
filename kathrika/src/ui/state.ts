@@ -3,6 +3,7 @@ import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { db } from '@/lib/db';
 import { covers, duration, every, seenAt, uid, type AnyItem, type Id, type Project } from '@/engine/model';
 import { lookAlike } from '@/engine/captions';
+import { mended, torn } from '@/engine/check';
 import { tidy } from '@/engine/collage';
 import { find, type Copied } from '@/engine/ops';
 import { Player, type Quality } from '@/engine/player';
@@ -138,6 +139,15 @@ export function revert(p?: Project | null): boolean {
   return true;
 }
 
+/**
+ * After a fault on the screen: takes out of the open film what the app cannot deal with, by the rules for a film from somebody else's phone. Otherwise the same fault would come at once
+ * and every time the film is opened, with nobody to get at the work in it. A film in which all is right stays as it is, and Undo still has the one before the last step.
+ */
+export function mend() {
+  const p = project.peek(), q = p && mended(p);
+  if (q !== p) { console.warn('something in the film could not be shown and was taken out'); project.value = { ...q!, updated: Date.now() }; }
+}
+
 /** Whether nothing but texts without words is new in `p`, compared with `n`. `all`: and nothing else is different either, going by what is in it, as every change of a photo makes its layers anew. */
 const bare = (p: Project, n: Project, all: boolean) => {
   const rest = p.layers.filter((l) => l.kind !== 'text' || l.text.trim() || find(n, l.id));
@@ -199,6 +209,7 @@ const filesOf = (p: Project) => { const ids = new Set<Id>(); every(p, (i) => { i
 // sounds of the open project stay in memory, also those that are muted now. Those of others make room when it is needed
 effect(() => { if (project.value) hold('project', [], filesOf(project.value)); });
 export function openProject(p: Project, at = 0) {
+  if (torn(p)) p = mended(p);
   keepStrips(filesOf(p));
   levels.value = [];
   past.length = future.length = 0; tag = ''; flags();

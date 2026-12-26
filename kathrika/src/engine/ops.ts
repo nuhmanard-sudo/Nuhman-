@@ -1,7 +1,7 @@
 /** Every edit, as a pure function from one project to the next. Undo is simply keeping the old one. */
 import {
   clamp, compId, covers, cutAnew, duration, ease, every, FASTEST, freeLane, kfValue, lerp, mainEnd, MASK_KEYS, maskAt, meanSpeed, MIN_DUR, newAudio, newMedia, QUIET, rampAt, SLOWEST, soundsLast, srcSpan, srcTime, strengthAt, TF0, tfAt, timeOf, transDur, uid,
-  type AnyItem, type AudioItem, type Cut, type Ease, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type NamedEase, type Project, type TextItem, type Transform, type TransRef,
+  type AnyItem, type AudioItem, type Cut, type Ease, type FxRef, type Id, type Item, type Keyframe, type Keyframes, type KfProp, type LayerItem, type MediaItem, type NamedEase, type Project, type TextItem, type Transform, type TransRef,
 } from './model';
 import { tidy } from './collage';
 import { assetOf, isLoop, isStill } from './media/assets';
@@ -454,16 +454,23 @@ const HAS: Record<AnyItem['kind'], LookPart[]> = {
   media: ['color', 'fx', 'anim', 'shape', 'blend', 'place', 'speed', 'sound'], text: ['style', 'anim', 'blend', 'place'], sticker: ['anim', 'blend', 'place'],
   fx: ['fx'], adjust: ['color'], audio: ['speed', 'sound'],
 };
-/** What can be carried from one kind of item to another. */
 const KEYS_OF: Partial<Record<LookPart, KeySet>> = { place: 'place', shape: 'mask', color: 'str', sound: 'vol' };
-export const sharedLooks = (a: AnyItem, b: AnyItem): LookPart[] => HAS[a.kind].filter((k) => HAS[b.kind].includes(k));
+/** The effects on an item: a clip has a list of them or none, an effect layer always exactly one. */
+const fxOn = (i: AnyItem): FxRef[] => (i.kind === 'fx' ? [i.fx] : (i.kind === 'media' && i.fx) || []);
+/** What can be carried from one kind of item to another. Texts have animations of their own, and an effect layer cannot be without an effect. */
+export const sharedLooks = (a: AnyItem, b: AnyItem): LookPart[] =>
+  HAS[a.kind].filter((k) => HAS[b.kind].includes(k) && (k === 'anim' ? (a.kind === 'text') === (b.kind === 'text') : k !== 'fx' || b.kind !== 'fx' || fxOn(a).length > 0));
 export function pasteLook(p: Project, src: AnyItem, ids: Id[], parts: LookPart[]): Project {
   let q = p;
   for (const id of ids) {
     const to = find(q, id)?.item;
     if (!to || to.id === src.id) continue;
     const use = sharedLooks(src, to).filter((k) => parts.includes(k)), from = src as unknown as Record<string, unknown>, n = { ...to } as unknown as Record<string, unknown>;
-    for (const k of use) if (k !== 'speed') for (const f of LOOKS[k]) n[f] = f === 'cut' ? cutFor(src as MediaItem, to as MediaItem) : structuredClone(from[f]);
+    for (const k of use) if (k !== 'speed') for (const f of LOOKS[k]) {
+      if (src.kind === to.kind) n[f] = f === 'cut' ? cutFor(src as MediaItem, to as MediaItem) : structuredClone(from[f]);
+      else if (f === 'fx') { const l = structuredClone(fxOn(src)); n.fx = to.kind === 'fx' ? l[0] : l; }
+      else if (!['fit', 'crop', 'chroma', 'cut'].includes(f)) n[f] = structuredClone(from[f]); // only clips have those: a text has none to give, and a clip keeps its own
+    }
     const kf = kfOf(src), own: Keyframes = { ...kfOf(to) };
     for (const u of use) for (const k of (KEYS_OF[u] ? KEYSETS[KEYS_OF[u]] : []) as readonly KfProp[]) if (kf?.[k]) own[k] = structuredClone(kf[k]); else delete own[k];
     n.kf = Object.keys(own).length ? own : undefined;

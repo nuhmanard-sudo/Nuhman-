@@ -4,9 +4,9 @@ import { TITLES } from '@/data/titles';
 import { CLIP_ANIMS } from '@/data/clipAnims';
 import { moments } from '@/engine/ahead';
 import { sounds } from '@/engine/audio/mix';
-import { goodAsset, goodProject } from '@/engine/check';
+import { goodAsset, goodProject, mended, torn } from '@/engine/check';
 import { assets } from '@/engine/media/assets';
-import { duration, every, newAudio, newMedia, newProject, newText, shown, srcTime, type AnyItem, type Project } from '@/engine/model';
+import { duration, every, newAudio, newFx, newMedia, newProject, newText, shown, srcTime, type AnyItem, type FxItem, type FxRef, type Project } from '@/engine/model';
 import * as O from '@/engine/ops';
 
 beforeAll(() => {
@@ -81,6 +81,15 @@ describe('projects from somewhere else', () => {
     const huge = read({ ...full(), w: 1e9, fps: 1e9, main: [newMedia('scene:sunset', 1e12), newMedia('scene:sunset', -4)] })!;
     expect([huge.w, huge.fps, huge.main[0].dur, huge.main[1].dur]).toEqual([8192, 240, 86400, 0.01]);
     expect(performance.now() - t0).toBeLessThan(4000);
+  });
+  it('gives a film back as it is, the very same one, when there is nothing to repair', () => {
+    for (const p of [full(), newProject(), ...TEMPLATES.filter((_, i) => i % 5 === 0).map((t) => t.make())]) { expect(mended(p)).toBe(p); expect(torn(p)).toBe(false); }
+  });
+  it('repairs a film in which a look was pasted that did not fit, and leaves the rest of it alone', () => {
+    const p = full(), effect = { id: 'vhs', amt: 1, speed: 1 }, empty = { ...newFx('vhs', 1, 3, { id: 'empty' }), fx: undefined } as unknown as FxItem, inside = newMedia('comp:x', 3, { sub: { ...newProject(), layers: [empty] } });
+    const layer = { ...p, layers: [...p.layers, empty] }, clip = { ...p, main: [{ ...p.main[0], fx: effect as unknown as FxRef[] }, ...p.main.slice(1)] };
+    for (const q of [layer, clip, { ...p, main: [...p.main, inside] }]) expect(torn(q)).toBe(true);
+    expect(mended(layer)).toEqual(p); expect(torn(mended(clip))).toBe(false); expect(mended(clip).main.length).toBe(p.main.length); expect(mended(clip).layers).toEqual(p.layers);
   });
   it('gives items with the same name new ones, and puts clips end to end', () => {
     const p = read({ ...full(), main: [newMedia('scene:sunset', 2, { id: 'a', start: 9 }), newMedia('scene:rain', 2, { id: 'a', start: 0, lane: 3 })], layers: [], audio: [] })!;
