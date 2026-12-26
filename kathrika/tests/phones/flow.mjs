@@ -294,6 +294,24 @@ const ASKED = () => { const from = window.told ?? 0; window.told = window.asked?
 /** In the page: the room for the small ad, once it is there. */
 const STRIP = () => { const r = document.querySelector('.adr > div')?.getBoundingClientRect(); return r?.height > 10 ? [r.left, r.top, r.width, r.height].map(Math.round) : null; };
 const count = (sel) => document.querySelectorAll(sel).length;
+/**
+ * In the page: how the timeline moves, what is tapped and how long the film plays, from now on. The next call ends that, and tells whether the timeline still glided when "play" was tapped, how much
+ * of it was left then, for how many ms the film played, and the rest in words, counted from that tap.
+ */
+const GLIDE = () => {
+  if (window.glide) { const f = window.glide; window.glide = undefined; return f(); }
+  const el = document.querySelector('.tl-s'), t0 = performance.now(), slid = [], told = [], KINDS = ['pointerdown', 'pointerup', 'pointercancel', 'click'];
+  let played = 0, last = t0, frame = 0;
+  const at = () => Math.round(performance.now() - t0), slide = (e) => { if (e.target === el) slid.push([at(), Math.round(el.scrollLeft)]); }, hear = (e) => told.push([at(), e.type, !!e.target.closest?.('.tp')]);
+  const look = () => { const n = performance.now(); if (document.querySelector('.tp .play[aria-label="Pause"]')) played += n - last; last = n; frame = requestAnimationFrame(look); };
+  addEventListener('scroll', slide, true); for (const k of KINDS) addEventListener(k, hear, true); look();
+  window.glide = () => {
+    cancelAnimationFrame(frame); removeEventListener('scroll', slide, true); for (const k of KINDS) removeEventListener(k, hear, true);
+    const tap = told.find(([, k, play]) => k === 'pointerdown' && play)?.[0], before = slid.filter(([t]) => t <= tap), after = slid.filter(([t]) => t > tap && t < tap + 700);
+    if (tap === undefined) return { glided: false, played: Math.round(played), says: `no finger came to "play": ${JSON.stringify(told)}` };
+    return { glided: tap - (before.at(-1)?.[0] ?? -9999) < 250, left: el.scrollWidth - el.clientWidth - (before.at(-1)?.[1] ?? 0), played: Math.round(played), says: `${told.map(([t, k]) => `${k} ${t - tap}`).join(', ')}; the timeline before it ${before.slice(-6).map(([t, x]) => `${t - tap}: ${x}`).join(', ')}; after it ${after.filter((_, i) => i < 12 || i % 6 === 0).map(([t, x]) => `${t - tap}: ${x}`).join(', ')}` };
+  };
+};
 const there = (sel) => !!document.querySelector(sel);
 /** In the page: what can be seen, in words, and how long the page takes to answer and to draw. */
 export const SEEN = async () => {
@@ -542,6 +560,18 @@ export async function use(u) {
     // as after a while of editing: the phone has let its speaker sleep
     await sleep(36000); await u.run(SPEAKER); await plays('it plays again after half a minute of silence');
     console.log('      ', await u.run(SPEAKER) ?? 'nothing is known about the clock of the sound');
+  });
+  // everybody does this: a flick to get somewhere, and "play" at once
+  if (u.flick) await part('"play" while the timeline still glides after a flick', editor, async () => {
+    // a slow phone may take longer from the flick to the tap than the timeline glides, or be at the end of the film by then
+    let r; for (let i = 0; i < 4 && !(r?.glided && (r.played > 700 || r.left > 100)); i++) {
+      if (r) console.log(`     ${r.glided ? 'the film was nearly over' : 'the timeline stood already'} when "play" was tapped:`, r.says);
+      await u.run(() => { document.querySelector('.tl-s').scrollLeft = 0; }); await sleep(900);
+      const [x, y] = await u.spot('.tl-s'), to = await u.spot('.tp .play');
+      await u.run(GLIDE); await u.flick([x * 1.6, y], [x * 1.25, y], to); await sleep(3500); r = await u.run(GLIDE);
+      if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
+    }
+    check(r.played > 700 || (r.glided && r.left <= 100), 'it plays with one tap', `for ${r.played} ms${r.glided ? '' : ', but the timeline stood already'}. ${r.says}`);
   });
 
   /** Whether the finished film shows what it should. */

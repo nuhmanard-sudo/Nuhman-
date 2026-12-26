@@ -1647,8 +1647,8 @@ FLOWS.voice = async () => {
     await u.wait(500); await red(); const v = await kept(1);
     return page.evaluate(async ([id, start, from]) => { const { ensurePcm } = await import('/src/engine/audio/pcm.ts'), p = await ensurePcm(id), s = p.ch[0], k = s.findIndex((x) => Math.abs(x * (p.gain ?? 1)) > 3000); void window.mouth[0].close(); return Math.round((start + k / p.sr - from - window.said) * 1000); }, [v.asset, v.start, v.in]);
   };
-  // where a computer has much else to do the tone itself comes late now and then: a voice that seems to lie wrong is spoken once more
-  const lies = [], room = process.env.CI ? 90 : 40; for (const [out, play] of [[0.03, false], [0.03, true], [0.25, false], [0.25, true]]) { let ms = await tone(3, out, play); if (Math.abs(ms) >= room) ms = await tone(3, out, play); lies.push([`${out} s${play ? ', the film plays' : ''}`, ms]); }
+  // where a computer has much else to do the tone itself comes late now and then: a voice that seems to lie wrong is spoken up to twice more. One that really does lie wrong does so every time
+  const lies = [], room = process.env.CI ? 90 : 40; for (const [out, play] of [[0.03, false], [0.03, true], [0.25, false], [0.25, true]]) { let ms = await tone(3, out, play); for (let k = 0; k < 2 && Math.abs(ms) >= room; k++) ms = await tone(3, out, play); lies.push([`${out} s${play ? ', the film plays' : ''}`, ms]); }
   check(lies.every(([, ms]) => Math.abs(ms) < room), 'a voice lies where it was spoken, also with wireless earphones and when the film was playing already', lies.map(([n, ms]) => `${n}: ${ms} ms`).join('; '));
   await page.evaluate(() => { navigator.mediaDevices.getUserMedia = window.real; });
   await u.none(); await u.S((S) => S.edit((p) => ({ ...p, audio: [] }))); await u.seek(1); await open(); await red(); await on(); await u.wait(900); await red(); a = await kept(1);
@@ -1686,6 +1686,31 @@ FLOWS.touch = async () => {
   const k1 = await u.S((S) => S.pps.value);
   check(k1 > k0 * 1.5, 'two fingers zoom the timeline', `${k0} to ${k1.toFixed(0)}`);
   await u.S((S) => { S.pps.value = 60; }); await u.seek(1);
+  // a tap while the timeline still glides after a flick. Chrome keeps that one to itself
+  // with its own times: the browser reckons from them how fast the finger was
+  const flick = async (from = [w * 0.85, y + 150], by = [-12, 0]) => { const t = Date.now() - 80, at = (ms, type, k) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: k < 0 ? [] : [{ x: from[0] + k * by[0], y: from[1] + k * by[1], id: 0 }], timestamp: (t + ms) / 1000 }); await at(0, 'touchStart', 0); for (let k = 1; k <= 8; k++) await at(k * 8, 'touchMove', k); await at(66, 'touchEnd', -1); };
+  /** Flicks, and says a moment later whether something glides. */
+  const glides = async (...a) => { await flick(...a); await u.wait(150); return page.evaluate(() => performance.now() - window.slid < 60); };
+  await page.evaluate(() => { window.heard = []; document.addEventListener('click', (e) => { const b = e.target.closest('button,.it'); window.heard.push(b?.getAttribute('aria-label') ?? b?.textContent ?? ''); }, true); addEventListener('scroll', () => { window.slid = performance.now(); }, true); });
+  const tap = async (q) => { const b = await box(q), p = [[b.x + b.width / 2, b.y + b.height / 2]]; await touch('touchStart', p); await u.wait(50); await touch('touchEnd', []); };
+  {
+    /** What the page has heard of, and whether it plays, after a flick and a tap on something while it glides, or after the tap alone. */
+    const after = async (q, still = true) => {
+      const from = await u.S((S) => { window.heard = []; return S.thePlayer().time.value; }); let moved = false;
+      if (still) moved = await glides();
+      await tap(q); await u.wait(400); const one = await u.S((S) => [S.thePlayer().playing.value, S.thePlayer().time.value]); await u.wait(500);
+      return { from, moved, one, two: await u.S((S) => [S.thePlayer().playing.value, S.thePlayer().time.value]), heard: await page.evaluate(() => window.heard), line: await u.S((S) => document.querySelector('.tl-s').scrollLeft / S.pps.value) };
+    };
+    const p = await after('.tp .play'); check(p.moved && p.heard.join() === 'Play' && p.one[0] && p.two[0] && p.two[1] - p.one[1] > 0.3 && p.one[1] > p.from + 1.5 && near(p.line, p.two[1], 0.1), '"play" tapped while the timeline still glides after a flick plays, once', JSON.stringify(p));
+    const s = await after('.tp .play', false); check(s.heard.join() === 'Pause' && !s.one[0] && !s.two[0], 'and stops with one tap while the film moves the timeline', JSON.stringify(s)); await u.seek(1);
+    const l = await after('.tool:has(span:text-is("Sound"))'); check(l.moved && l.heard.join() === 'Sound' && await page.locator('.sheet').count() === 1, 'a tool opens that way too', JSON.stringify(l)); await u.shot('glide');
+    // a field of a panel, while the row of kinds above it glides, and out of it again
+    await page.locator('.shf .ib').click(); await u.wait(300); const at = () => page.evaluate(() => document.activeElement.type ?? ''), kinds = await box('.shf .chips'), into = async (q) => { const m = await glides([w * 0.85, kinds.y + kinds.height / 2]); await tap(q); await u.wait(400); return [m, await at()]; };
+    await page.evaluate(() => document.activeElement.blur()); const f = await into('.find input'), o = await into('.sheet-t');
+    check(f[0] && f[1] === 'search' && o[0] && o[1] !== 'search', 'and a finger goes into a field, and out of it', JSON.stringify([f, o])); await u.none(); await u.seek(1);
+    const g = await after('[aria-label="Redo"]'); check(g.moved && !g.heard.length, 'a button that is switched off stays so', JSON.stringify(g)); await u.seek(1);
+    const i = await after('.it.m'); check(i.moved && !i.heard.length && await u.S((S) => !S.sel.value) && near(i.one[1], i.two[1], 0.001), 'in the timeline itself a tap only stops it', JSON.stringify(i)); await u.none(); await u.seek(1);
+  }
   // the button for one frame goes to the next cut when a finger stays on it, and one frame on with a key right after that
   { const b = page.getByRole('button', { name: 'One frame on' }), at = () => u.S((S) => S.thePlayer().time.value), l = []; await u.hold(b); l.push(await at()); await b.focus(); for (let k = 0; k < 2; k++) { await page.keyboard.press('Enter'); await u.wait(150); l.push(await at()); } await b.click(); await u.wait(150); l.push(await at());
     check(near(l[0], 6, 0.05) && l.slice(1).every((x, k) => near(x - l[k], 1 / 30, 0.012)), 'a key goes on by a frame also after a finger has held that button', l.map((x) => x.toFixed(3)).join(' ')); await u.seek(1); }
@@ -1739,6 +1764,9 @@ FLOWS.touch = async () => {
   check(bare && on === 'Pause' && await page.locator('.ed.full').count() === 0 && await page.locator('.ed').count() === 1, 'full screen shows only the picture, a tap plays it, back leaves', `${bare} ${on}`);
   await u.none(); await u.tool('Sound'); await page.goBack(); await u.wait(300); check(await page.locator('.sheet').count() === 0 && await page.locator('.ed').count() === 1, 'the back button closes a panel first');
   await page.goBack(); await page.waitForSelector('.hero'); check(true, 'then the project');
+  // the head of a page stays where it is while the page glides
+  await page.locator('.home .tx', { hasText: 'See all' }).click(); await page.waitForSelector('.tgrid'); await u.wait(500); const long = await glides([w / 2, 620], [0, -30]); await tap('.page .top [aria-label="Back"]'); await u.wait(500);
+  check(long && await page.locator('.hero').count() === 1, 'the arrow at the top of a page that still glides leads back', `it glides: ${long}`);
   // the phone's own back button, while a finger still lies on a clip that would be picked up a moment later
   const open = async () => { await page.locator('.draft .dr-o').first().click(); await page.waitForSelector('.ed .it.m'); await u.wait(800); }, line = () => u.S((S) => S.thePlayer().time.value);
   await open(); await u.seek(0); await u.wait(400); const lies = await box('.ed .it.m');

@@ -117,6 +117,12 @@ const u = {
   async tap(sel, text) { const [x, y] = await u.spot(sel, text); await mobile('tap', { x, y }); await sleep(700); },
   /** A finger that stays for as long as people hold something. */
   async hold(sel, text) { const [x, y] = await u.spot(sel, text); await mobile('touchAndHold', { x, y, duration: 0.9 }); await sleep(700); },
+  /** A flick from one place to another, and a tap at once, while what was flicked still glides: all in one message, because it would stand before a second one gets there. */
+  async flick([x0, y0], [x1, y1], [x, y]) {
+    const to = (a, b, duration = 0) => ({ type: 'pointerMove', duration, x: Math.round(a), y: Math.round(b) }), down = { type: 'pointerDown', button: 0 }, up = { type: 'pointerUp', button: 0 }, wait = (duration) => ({ type: 'pause', duration });
+    const actions = [to(x0, y0), down, ...[1, 2, 3, 4, 5].map((k) => to(x0 + ((x1 - x0) * k) / 5, y0 + ((y1 - y0) * k) / 5, 12)), up, wait(120), to(x, y), down, wait(60), up];
+    await outside(() => ask('POST', '/actions', { actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions }] })); await sleep(700);
+  },
   /** Where that is on the screen, once it can be touched. */
   async spot(sel, text) {
     let at = null;

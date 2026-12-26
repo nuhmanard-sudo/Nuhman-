@@ -140,6 +140,8 @@ const u = {
   async tap(sel, text) { touch(...await u.spot(sel, text)); await sleep(600); },
   /** A finger that stays for as long as people hold something. */
   async hold(sel, text) { const [x, y] = (await u.spot(sel, text)).map(Math.round); sh(`input swipe ${x} ${y} ${x} ${y} 900`); await sleep(600); },
+  /** A flick from one place to another, and a tap at once, while what was flicked still glides. */
+  async flick(from, to, at) { const [a, b, c] = [from, to, at].map((p) => p.map(Math.round).join(' ')); sh(`input swipe ${a} ${b} 60; input tap ${c}`); await sleep(600); },
   /** Where that is on the screen, once it can be touched. */
   async spot(sel, text) {
     const look = () => run(FIND, sel, text ?? '', true);
