@@ -2,6 +2,7 @@
 import { BufferTarget, CanvasSource, EncodedPacketSink, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
 import { clamp, type Id } from '../model';
 import { ensurePcm, SR } from '../audio/pcm';
+import { microphone } from '../audio/session';
 import { absent, assetOf, assets, blobOf, hdrIn, importFile, openInput, seekTo, videoElement, videoIn, type Asset } from './assets';
 import { ordinary } from './hdr';
 import { bitrateFor } from '../export/export';
@@ -120,10 +121,9 @@ export interface Recording {
 }
 /** Microphone. `level` goes 0..1 for a meter. */
 export async function startRecording(level: (v: number) => void): Promise<Recording> {
-  const nav = navigator as Navigator & { audioSession?: { type: string } }, session = (type: string) => { if (nav.audioSession) nav.audioSession.type = type; };
-  session('play-and-record');
+  const free = microphone();
   let stream: MediaStream | null = null, ctx: AudioContext | null = null, tick = 0;
-  const off = () => { clearInterval(tick); void ctx?.close().catch(() => {}); ctx = null; stream?.getTracks().forEach((t) => t.stop()); session('playback'); };
+  const off = () => { clearInterval(tick); void ctx?.close().catch(() => {}); ctx = null; stream?.getTracks().forEach((t) => t.stop()); free(); };
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const live = stream, kinds = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].filter((t) => MediaRecorder.isTypeSupported(t));

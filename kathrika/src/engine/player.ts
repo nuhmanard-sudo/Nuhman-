@@ -11,6 +11,7 @@ import { watched } from './media/watch';
 import { cutVersion } from './cut/cut';
 import { hold, pcmVersion, release, SR } from './audio/pcm';
 import { mix, prepareSounds, sameSounds, soundReady, sounds, soundsReady } from './audio/mix';
+import { speaker } from './audio/session';
 import { moments, Pace, type Moment } from './ahead';
 
 /** Sound is mixed in pieces of this many samples: at once as far as `SOON` seconds from now, then a piece with every picture until `AHEAD` is reached. */
@@ -167,9 +168,7 @@ export class Player {
     this.stuck(performance.now(), 1000); // here somebody has just tapped, and another one may start. Earphones that wake up let the clock wait too: they get their time, or quick taps would cost them their sound card
     if (!this.ctx) {
       try {
-        const nav = navigator as Navigator & { audioSession?: { type: string } };
-        // heard even with the iPhone's silent switch on. While a voice is recorded it stays as the microphone needs it, or the phone may take the microphone away
-        if (nav.audioSession && nav.audioSession.type !== 'play-and-record') nav.audioSession.type = 'playback';
+        speaker();
         this.ctx = new AudioContext({ sampleRate: SR, latencyHint: 'interactive' });
         this.out = this.ctx.createGain();
         this.out.gain.value = this.hush ? 0 : 1;

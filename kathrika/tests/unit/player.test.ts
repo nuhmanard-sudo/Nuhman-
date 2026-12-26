@@ -153,11 +153,12 @@ test('while the phone rings the line waits with the sound, and both go on togeth
 
 test('a sound card is heard also when the iPhone is set to silent, but one that is made while a voice is recorded leaves the microphone what it needs', async () => {
   const session = { type: 'auto' }; vi.stubGlobal('navigator', { ...navigator, audioSession: session });
-  const [a, b] = [await open(), await open()];
+  const [a, b] = [await open(), await open()], { microphone } = await import('../../src/engine/audio/session');
   void a.pl.play(0); await pass(100);
   expect(session.type).toBe('playback');
-  session.type = 'play-and-record'; b.pl.silent = true; void b.pl.play(0); await pass(100);
+  const free = microphone(); b.pl.silent = true; void b.pl.play(0); await pass(100);
   expect([session.type, b.pl.time.peek() > 0]).toEqual(['play-and-record', true]);
+  free(); expect(session.type).toBe('playback');
   a.pl.dispose(); b.pl.dispose();
 });
 

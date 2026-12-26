@@ -1,5 +1,6 @@
 /** The phone's camera: opening it, asking what it can do, and getting proper files out of it. */
 import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, WebMOutputFormat } from 'mediabunny';
+import { microphone } from '../audio/session';
 import { blobTarget } from '../export/blobTarget';
 import { filmFile, filmName, letGo, liesIn, noteTake, rules, sinkFor, twice, type FilmFile } from '../export/filmFile';
 import { levelOf } from '../export/ways';
@@ -16,34 +17,28 @@ export interface Camera {
   kinds: string[];
   filming?: boolean;
   endTrial?(): void;
+  /** The microphone is no longer needed. */
+  free(): void;
 }
 type Caps = MediaTrackCapabilities & { zoom?: { min: number; max: number; step?: number }; torch?: boolean };
-type Session = Navigator & { audioSession?: { type: string } };
 
 export const canFilm = () => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 
 /** `short` is the wished number of pixels on the short side. Cameras give the nearest they have. */
 export async function openCamera(front: boolean, short: number): Promise<Camera> {
   const video: MediaTrackConstraints = { facingMode: { ideal: front ? 'user' : 'environment' }, width: { ideal: Math.round((short * 16) / 9) }, height: { ideal: short }, frameRate: { ideal: 30 } };
-  const nav = navigator as Session;
-  if (nav.audioSession) nav.audioSession.type = 'play-and-record';
-  let stream: MediaStream, sound = true;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
-  catch (e) {
-    if ((e as Error).name === 'AbortError') throw e;
-    // perhaps only the microphone is missing or refused: pictures without sound are better than none
-    stream = await navigator.mediaDevices.getUserMedia({ video }); sound = false;
-  }
+  const free = microphone(), ask = (o: MediaStreamConstraints) => navigator.mediaDevices.getUserMedia(o);
+  let sound = true;
+  const stream = await ask({ video, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).catch((e: Error) => {
+    if (e.name === 'AbortError') throw e;
+    sound = false; return ask({ video }); // perhaps only the microphone is missing or refused: pictures without sound are better than none
+  }).catch((e) => { free(); throw e; });
   const track = stream.getVideoTracks()[0], caps = (track.getCapabilities?.() ?? {}) as Caps, z = caps.zoom;
-  const c: Camera = { stream, sound, front: track.getSettings().facingMode ? track.getSettings().facingMode === 'user' : front, torch: !!caps.torch, zoom: z && z.max > z.min ? { min: z.min, max: Math.min(z.max, 10), step: z.step || 0.1 } : undefined, kinds: await kindsFor(stream) };
+  const c: Camera = { stream, sound, free, front: track.getSettings().facingMode ? track.getSettings().facingMode === 'user' : front, torch: !!caps.torch, zoom: z && z.max > z.min ? { min: z.min, max: Math.min(z.max, 10), step: z.step || 0.1 } : undefined, kinds: await kindsFor(stream) };
   void tryKinds(c);
   return c;
 }
-export function closeCamera(c: Camera | null) {
-  c?.stream.getTracks().forEach((t) => t.stop());
-  const nav = navigator as Session;
-  if (nav.audioSession) nav.audioSession.type = 'playback';
-}
+export function closeCamera(c: Camera | null) { c?.stream.getTracks().forEach((t) => t.stop()); c?.free(); }
 export const setLens = (c: Camera, o: { zoom?: number; torch?: boolean }) => c.stream.getVideoTracks()[0].applyConstraints({ advanced: [o as MediaTrackConstraintSet] }).then(() => true, () => false);
 
 /** What a recorder can be asked to write. H.264 first: phones have a chip for it, so nothing stutters. `avc` is the profile that this chip has to know. */
