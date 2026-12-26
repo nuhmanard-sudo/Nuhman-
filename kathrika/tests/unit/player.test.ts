@@ -115,6 +115,16 @@ test('a sound card whose clock stands still does not hold the line, and another 
   pl.dispose();
 });
 
+test('a sound card is heard also when the iPhone is set to silent, but one that is made while a voice is recorded leaves the microphone what it needs', async () => {
+  const session = { type: 'auto' }; vi.stubGlobal('navigator', { ...navigator, audioSession: session });
+  const [a, b] = [await open(), await open()];
+  void a.pl.play(0); await pass(100);
+  expect(session.type).toBe('playback');
+  session.type = 'play-and-record'; b.pl.silent = true; void b.pl.play(0); await pass(100);
+  expect([session.type, b.pl.time.peek() > 0]).toEqual(['play-and-record', true]);
+  a.pl.dispose(); b.pl.dispose();
+});
+
 test('when no sound card runs, the picture plays without sound, and the next tap on "play" asks for another one', async () => {
   const { pl } = await open();
   Card.stand = true;

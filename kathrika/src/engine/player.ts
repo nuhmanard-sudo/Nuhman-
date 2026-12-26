@@ -167,7 +167,8 @@ export class Player {
     if (!this.ctx) {
       try {
         const nav = navigator as Navigator & { audioSession?: { type: string } };
-        if (nav.audioSession) nav.audioSession.type = 'playback'; // heard even with the iPhone's silent switch on
+        // heard even with the iPhone's silent switch on. While a voice is recorded it stays as the microphone needs it, or the phone may take the microphone away
+        if (nav.audioSession && nav.audioSession.type !== 'play-and-record') nav.audioSession.type = 'playback';
         this.ctx = new AudioContext({ sampleRate: SR, latencyHint: 'interactive' });
         this.out = this.ctx.createGain();
         this.out.gain.value = this.hush ? 0 : 1;
