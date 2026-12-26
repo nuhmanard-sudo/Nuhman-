@@ -143,14 +143,22 @@ export class LiveFrames {
       const s = this.slot(m, srcTime(m, at), ids, true);
       if (s) this.drive(s, m, at, k, playing, still);
     }
+    // while somebody pulls the timeline the picture under the finger comes first: the clips that follow get to their places when it is there
+    const passed = new Set<Shown>(), busy = !playing && this.slots.some((s) => s.seeking && ids.has(s.item));
     for (const { m, wait, k } of all.filter((s) => s.wait).sort((a, b) => a.wait - b.wait)) {
-      // the second half of a split clip carries on in the element that is already playing
-      const carry = now.find((n: Shown) => n.m.asset === m.asset && Math.abs((n.m.dur - n.at) / n.k - wait) < 0.05 && Math.abs(srcTime(n.m, n.m.dur) - m.in) < 0.06);
-      if (carry) continue;
+      // The second half of a split clip carries on in the element that plays the first, also when that one is not on the screen yet. Not behind a fast piece, where a video is up to a few pictures
+      // away from the line. An element that was made ready for it before, or showed it the last time, stands somewhere else in the file, and must not come on the screen at the cut
+      const carry = all.find((n) => !passed.has(n) && n.m !== m && n.m.asset === m.asset && speedNow(n.m, n.m.dur) * n.k < 2 && Math.abs(n.wait + (n.m.dur - n.at) / n.k - wait) < 0.05 && Math.abs(srcTime(n.m, n.m.dur) - m.in) < 0.06);
+      if (carry) {
+        passed.add(carry); // to one heir: a copy that lies over it needs an element of its own
+        for (const s of this.slots) if (s.item === m.id) s.item = '';
+        continue;
+      }
       const s = this.slot(m, m.in, ids, false);
       if (!s) continue;
-      const v = speedNow(m, 0) * k, run = v > 16 ? 0 : Math.min(m.in, RUN * v);
-      if (playing && v <= 16 && wait + still <= run / v + this.lag + 0.04) { this.rate(s, v); this.start(s); } else { if (!s.el.paused) s.el.pause(); this.seek(s, m.in - run); }
+      // it runs up to the cut. Where playing begins less than that before it, the way is as long as the time that is left
+      const v = speedNow(m, 0) * k, run = v > 16 ? 0 : Math.min(m.in, RUN * v), up = clamp(m.in - s.el.currentTime, 0, run);
+      if (playing && v <= 16 && wait + still <= up / v + this.lag + 0.04) { this.rate(s, v); this.start(s); } else { if (!s.el.paused) s.el.pause(); if (!busy) this.seek(s, m.in - Math.min(run, wait * v)); }
     }
     for (const s of this.slots) if (s.used !== this.tick && !s.el.paused) s.el.pause();
   }
@@ -178,7 +186,8 @@ export class LiveFrames {
       // the clip shows another file now: the element with the old one is free for others
       for (const x of this.slots) if (x.item === m.id) x.item = '';
       const free = this.slots.filter((x) => x.used !== this.tick && !now.has(x.item));
-      s = free.find((x) => x.asset === m.asset && !x.fresh && Math.abs(x.el.currentTime - at) < 0.12);
+      const far = (x: Slot) => Math.abs(x.el.currentTime - at);
+      s = free.filter((x) => x.asset === m.asset && !x.fresh && far(x) < 0.12).sort((x, y) => far(x) - far(y))[0];
       if (s) s.item = m.id;
       else {
         s = free.find((x) => x.asset === m.asset);

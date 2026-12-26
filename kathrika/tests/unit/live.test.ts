@@ -1,10 +1,12 @@
 /** Which pictures of a playing video the preview gets, and when two of them may fade into each other. */
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { assets, type Asset } from '../../src/engine/media/assets';
 import { LiveFrames } from '../../src/engine/media/live';
-import { newMedia, newProject } from '../../src/engine/model';
+import { newMedia, newProject, shown, type MediaItem, type Project } from '../../src/engine/model';
 
 vi.mock('../../src/engine/media/light', () => ({ playUrl: () => Promise.resolve({ url: 'blob:film', light: false }) }));
+/** The small pictures of the timeline, one a second. */
+vi.mock('../../src/engine/media/assets', async (real) => ({ ...(await real<typeof import('../../src/engine/media/assets')>()), stripOf: () => ({ step: 1, frames: Array.from({ length: 60 }, (_, i) => ({ small: i })), aspect: 16 / 9 }) }));
 
 /** A video element whose pictures come when the test says so. */
 class Film {
@@ -14,10 +16,12 @@ class Film {
   private next = new Map<number, (now: number, meta: { mediaTime: number }) => void>(); private asked = 0;
   requestVideoFrameCallback(f: (now: number, meta: { mediaTime: number }) => void) { this.wished = performance.now(); this.next.set(++this.asked, f); return this.asked; }
   /** Chrome's rule for a video that nobody sees: when nobody has asked for a picture within the last second, it begins with four a second. This says how the last start was. */
-  lively = false; private wished = -1e9;
+  lively = false; wished = -1e9;
   cancelVideoFrameCallback(n: number) { this.next.delete(n); }
   addEventListener(k: string, f: () => void) { this.heard[k] = f; }
-  play() { this.paused = false; this.lively = performance.now() - this.wished < 1000; return Promise.resolve(); } pause() { this.paused = true; }
+  play() { this.paused = false; this.since = performance.now(); this.lively = this.since - this.wished < 1000; return Promise.resolve(); } pause() { this.paused = true; }
+  /** When it was told to play. */
+  since = 0;
   load() {} setAttribute() {} removeAttribute() {} remove() {} append() {}
   arrive() { this.heard.seeked(); }
   /** The phone has ended the process that plays, and loads the video once more by itself. */
@@ -27,9 +31,10 @@ class Film {
   forget() { this.next.clear(); }
   picture(t: number) { this.currentTime = t; const l = [...this.next.values()]; this.next.clear(); for (const f of l) f(0, { mediaTime: t }); }
 }
-let film: Film;
+let film: Film, films: Film[] = [];
 beforeEach(() => {
-  vi.stubGlobal('document', { createElement: (tag: string) => { const e = new Film(); if (tag === 'video') film = e; return e; }, body: { append() {} } });
+  films = [];
+  vi.stubGlobal('document', { createElement: (tag: string) => { const e = new Film(); if (tag === 'video') films.push(film = e); return e; }, body: { append() {} } });
   assets.value = new Map([['v', { id: 'v', kind: 'video', name: 'v', mime: '', size: 1, w: 640, h: 360, dur: 60, fps: 30, created: 0 } satisfies Asset]]);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -99,6 +104,72 @@ test('a video that went on before anybody knew that the sound is late does not j
   // one that is at quite another place goes to the right one, and one that is behind as well
   film.currentTime = 1.5; expect(see(1.04, true, 1)).toEqual([true, 1.04]); film.arrive();
   film.currentTime = 0.9; expect(see(1.04, true, 1)).toEqual([true, 1.04]);
+  live.dispose();
+});
+
+/** Plays a film whose videos go on by themselves, 0.08 s after they were told to, and need 0.05 s for a jump to another place. Says at each picture what every clip on the screen shows: the second in its file, 'small' for a small picture of the timeline, 'the last one' where that stays, or nothing. `pace`: they run that much slower than they are told to, as real ones do. */
+async function play(p: Project, from: number, to: number, before?: (look: (t: number) => Promise<void>) => Promise<void>, still = 0.3, pace = 1) {
+  const live = new LiveFrames(() => {}), rest = async () => { for (let i = 0; i < 4; i++) { await Promise.resolve(); for (const f of films) f.arrive(); } };
+  const look = async (t: number) => { live.sync(p, t, false); await rest(); live.sync(p, t, false); await rest(); }, seen: { t: number; clip: string; at: number | string }[] = [];
+  await before?.(look); await look(from); live.prime(); live.sync(p, from, false); await Promise.resolve();
+  const step = 1 / 60, jumps = new Map<Film, number>(); let line = from;
+  for (let n = 0; line < to; n++) {
+    const wait = Math.max(0, still - n * step), stood = films.map((f) => f.currentTime); if (!wait) line += step;
+    live.sync(p, line, true, wait);
+    films.forEach((f, i) => { if (f.currentTime !== stood[i]) { jumps.set(f, 3); f.readyState = 1; } });
+    for (const { m } of shown(p, line)) { const f = live.provider(m, line, p) as { key: string; src?: Film } | null; seen.push({ t: line, clip: m.id, at: f?.src instanceof Film ? f.src.currentTime : f?.key.startsWith('st:') ? 'small' : f?.key.startsWith('v:') ? 'the last one' : 'nothing' }); }
+    vi.advanceTimersByTime(1000 / 60);
+    for (const f of films) {
+      const left = (jumps.get(f) ?? 0) - 1;
+      if (left >= 0) { jumps.set(f, left); if (!left) { f.readyState = 4; f.arrive(); } } else if (!f.paused && performance.now() - f.since >= 80) {
+        const to = f.currentTime + step * f.playbackRate * pace, n = (t: number) => Math.floor(t * 30 + 1e-6); if (n(to) !== n(f.currentTime)) f.picture(to); else f.currentTime = to;
+      }
+    }
+    await Promise.resolve();
+  }
+  live.dispose();
+  /** How far each picture is from the one that belongs there, in seconds of its file. */
+  const off = (s: (typeof seen)[number]) => { const m = [...p.main, ...p.layers].find((x) => x.id === s.clip) as MediaItem; return typeof s.at === 'string' ? s.at : +(s.at - (m.in + (s.t - m.start) * m.speed)).toFixed(2); };
+  return seen.map((s) => ({ ...s, off: off(s) }));
+}
+const wrong = (l: Awaited<ReturnType<typeof play>>, most = 0.06) => l.filter((x) => typeof x.off === 'string' || Math.abs(x.off) > most).map((x) => `${x.clip} at ${x.t.toFixed(2)}: ${x.off}`).join(', ');
+
+describe('at the cuts', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: 5000, toFake: ['performance', 'setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const piece = (id: string, start: number, dur: number, at: number, more = {}) => newMedia('v', dur, { id, start, in: at, ...more });
+
+  test('of a clip that was split twice its video just goes on, and nothing is shown twice', async () => {
+    const p = newProject({ main: [piece('a', 0, 4, 10), piece('b', 4, 1, 14), piece('c', 5, 3, 15)] });
+    expect(wrong(await play(p, 3, 7))).toBe('');
+    expect(films.length).toBe(1);
+  });
+  test('and also when a video still stands where somebody has looked at the last piece before', async () => {
+    const p = newProject({ main: [piece('a', 0, 4, 10), piece('b', 4, 1, 14), piece('c', 5, 3, 15)], layers: [piece('over', 7, 3, 50)] });
+    expect(wrong(await play(p, 4.2, 5.5, async (look) => { await look(9); await look(7.5); }))).toBe('');
+  });
+  test('and a copy that lies over the second piece has a video of its own, and it is ready', async () => {
+    const p = newProject({ main: [piece('a', 0, 4, 10), piece('b', 4, 3, 14)], layers: [piece('over', 4, 3, 14)] });
+    expect(wrong(await play(p, 2, 6))).toBe('');
+  });
+  test.each([2, 4, 8])('behind a piece that is %s times as fast the next one is in step from its first picture on', async (speed) => {
+    const p = newProject({ main: [piece('a', 0, 3, 1, { speed }), piece('b', 3, 3, 1 + 3 * speed)] });
+    expect(wrong((await play(p, 0.5, 5, undefined, 0.3, 0.94)).filter((x) => x.clip === 'b'))).toBe('');
+  });
+  test.each([0.02, 0.05, 0.1, 0.2, 0.3, 0.6])('to another place in the file: also when playing begins %s s before one', async (before) => {
+    const p = newProject({ main: [piece('a', 0, 4, 10), piece('b', 4, 3, 40)] });
+    expect(wrong(await play(p, 4 - before, 6, undefined, 0.08))).toBe('');
+  });
+});
+
+test('while somebody pulls the timeline the picture under the finger comes first, and the clip behind the cut gets to its place when that one is there', async () => {
+  const one = newMedia('v', 4, { id: 'a', in: 10 }), two = newMedia('v', 3, { id: 'b', start: 4, in: 40 }), p = newProject({ main: [one, two] }), live = new LiveFrames(() => {}), at = () => films.map((f) => +f.currentTime.toFixed(2));
+  const rest = async (t: number) => { for (let i = 0; i < 3; i++) { live.sync(p, t, false); await Promise.resolve(); await Promise.resolve(); for (const f of films) f.arrive(); } };
+  await rest(3.8); expect(at()).toEqual([13.8, 39.8]);
+  for (const t of [3.82, 3.85, 3.9]) live.sync(p, t, false); // the finger moves on before the first picture is there
+  expect(at()).toEqual([13.82, 39.8]);
+  films[0].arrive(); live.sync(p, 3.9, false); expect(at()).toEqual([13.9, 39.8]);
+  films[0].arrive(); live.sync(p, 3.9, false); expect(at()).toEqual([13.9, 39.9]);
   live.dispose();
 });
 
