@@ -127,15 +127,15 @@ export async function startRecording(level: (v: number) => void): Promise<Record
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const live = stream, kinds = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].filter((t) => MediaRecorder.isTypeSupported(t));
-    let end = () => {}, takes: { r: MediaRecorder; parts: Blob[] }[] = [];
+    let end = () => {}, takes: { r: MediaRecorder; parts: Blob[]; over?: boolean }[] = [];
     // made at once, not at the tap: a recorder that ended by itself says so only once
     const done = new Promise<Blob>((ok) => { end = () => { off(); const t = takes.find((x) => x.parts.length) ?? takes[0]; ok(new Blob(t.parts, { type: (t.r.mimeType || 'audio/webm').split(';')[0] })); }; });
     const stop = (r: MediaRecorder) => { try { if (r.state !== 'inactive') r.stop(); } catch { /* it has ended */ } };
     const halt = () => { for (const t of takes) stop(t.r); window.setTimeout(end, 4000); };
     const begin = (mimeType?: string) => {
-      const r = new MediaRecorder(live, { mimeType, audioBitsPerSecond: 160000 }), t = { r, parts: [] as Blob[] };
+      const r = new MediaRecorder(live, { mimeType, audioBitsPerSecond: 160000 }), t: (typeof takes)[0] = { r, parts: [] };
       r.ondataavailable = (e) => { if (!e.data.size) return; t.parts.push(e.data); if (t === takes[0] && takes[1]) { const [, spare] = takes; takes = [t]; stop(spare.r); } };
-      r.onstop = () => { if (takes.every((x) => x.r.state === 'inactive')) end(); };
+      r.onstop = () => { t.over = true; if (takes.every((x) => x.over)) end(); }; // `state` would not do: it changes for all of them at once, and the last piece of one comes after the word of the other
       r.onerror = () => stop(r);
       r.start(500);
       takes.push(t);

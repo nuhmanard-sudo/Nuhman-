@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 /** Milliseconds until the phone gives a camera or microphone, and until a recorder says that it has ended. */
 let wake = 0, slow = 0, type = '';
+/** The kinds of sound the phone says yes to, and the one of which it then writes nothing. */
+let kinds: string[] = [], dumb = '';
 interface Track { kind: string; readyState: string; stop(): void }
 let mics: Track[] = [];
 const adv = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -10,15 +12,17 @@ const adv = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const now = () => [type, mics.some((m) => m.readyState === 'live')];
 const RECORDS = ['play-and-record', true], QUIET = ['playback', false];
 beforeEach(() => {
-  mics = []; type = 'auto'; wake = 150; slow = 60; vi.resetModules();
+  mics = []; type = 'auto'; wake = 150; slow = 60; kinds = ['audio/mp4']; dumb = ''; vi.resetModules();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
   vi.stubGlobal('window', globalThis); vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
   vi.stubGlobal('AudioContext', class { createAnalyser() { return { getFloatTimeDomainData() {} }; } createMediaStreamSource() { return { connect() {} }; } close() { return Promise.resolve(); } });
   vi.stubGlobal('MediaRecorder', class {
-    static isTypeSupported = (t: string) => t === 'audio/mp4';
-    state = 'inactive'; mimeType = 'audio/mp4'; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void;
-    start() { this.state = 'recording'; }
-    stop() { this.state = 'inactive'; setTimeout(() => { this.ondataavailable?.({ data: new Blob(['voice']) }); this.onstop?.(); }, slow); }
+    static isTypeSupported = (t: string) => kinds.includes(t);
+    state = 'inactive'; mimeType; every = 0; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void;
+    constructor(_: unknown, o: { mimeType: string }) { this.mimeType = o.mimeType; }
+    give() { if (this.mimeType !== dumb) this.ondataavailable?.({ data: new Blob(['voice']) }); }
+    start(ms: number) { this.state = 'recording'; this.every = window.setInterval(() => this.give(), ms); }
+    stop() { this.state = 'inactive'; clearInterval(this.every); setTimeout(() => { this.give(); this.onstop?.(); }, this.mimeType === dumb ? 1 : slow); }
   });
   const track = (kind: string): Track => { const t: Track & { getSettings(): object } = { kind, readyState: 'live', stop() { t.readyState = 'ended'; }, getSettings: () => ({ width: 1920, height: 1080 }) }; if (kind === 'audio') mics.push(t); return t; };
   vi.stubGlobal('navigator', { vendor: 'Apple Computer, Inc.', audioSession: { get type() { return type; }, set type(v: string) { type = v; if (v !== 'play-and-record') mics.forEach((m) => m.stop()); } }, mediaDevices: { getUserMedia: async (o: { video?: object; audio?: object }) => {
@@ -41,6 +45,11 @@ it('nor does a recorder that ends late, or never says so, take it from the next 
   const a = await voice(); slow = 1e9; void a.stop(); await adv(1000);
   slow = 60; const b = await voice(); await adv(9000); expect(now()).toEqual(RECORDS);
   b.cancel(); await adv(100); expect(now()).toEqual(QUIET);
+});
+it('a voice is whole, also where the phone writes nothing with the recorder that was asked first', async () => {
+  kinds = ['audio/mp4', 'audio/webm']; dumb = 'audio/mp4';
+  const a = await voice(); await adv(1100); const got = a.stop(); await adv(100); const b = await got;
+  expect([b.type, b.size]).toEqual(['audio/webm', 15]); // two pieces on the way and one at the end, which comes after the other recorder has said that it is over
 });
 it('the camera that is opened last keeps its microphone when an earlier one comes after all, as when somebody taps "switch" at once', async () => {
   const { open, closeCamera } = await camera(); wake = 600;
