@@ -202,25 +202,26 @@ async function keepVoice(b: Blob, { r, film, from, moves }: Voice) {
     // so many seconds were recorded before the film began to play, or after it where that is less than nothing
     const ahead = moves ? (moves - r.first(a.dur)) / 1000 : 0, skip = ahead > 0 && a.dur - ahead > 0.3 ? ahead : 0;
     thePlayer()?.seek(from);
-    addSound(a.id, a.name, a.dur - skip, { in: skip, start: from + Math.max(0, -ahead), fadeOut: undefined, vol: 1 });
+    addSound(a.id, a.name, a.dur - skip, { in: skip, start: from + Math.max(0, -ahead), dur: a.dur - skip, fadeOut: undefined, vol: 1 }); // all of it, also what a song would lose at the end of the film
     return true;
   } catch { say('err_unreadable'); }
 }
-/** Whether somebody is speaking into the microphone. */
-export const speaking = signal(false);
-/** `moves`: when the film left the second `from`, in ms of the page's own clock. Not there where it does not play. */
-interface Voice { r: Recording; film: string; from: number; moves?: number }
+/** The voice that somebody is speaking into the microphone, or that is still on its way into the film. */
+export const speaking = signal<object | null>(null);
+/** `plays`: the film goes along with it. `moves`: when it left the second `from`, in ms of the page's own clock. */
+interface Voice { r: Recording; film: string; from: number; plays?: boolean; moves?: number }
 function Recorder() {
-  const rec = useRef<Voice | null>(null), busy = useRef(false), here = useRef(true), on = speaking, level = useSignal(0), sec = useSignal(0);
+  const rec = useRef<Voice | null>(null), busy = useRef(false), here = useRef(true), on = useSignal(false), level = useSignal(0), sec = useSignal(0);
   /** The recording ends and is kept: at the button, when the microphone is gone, and when the person closes the screen because they have said everything. */
   const finish = async () => {
-    const x = rec.current, pl = thePlayer();
+    const x = rec.current, pl = thePlayer(), done = () => { if (speaking.peek() === x) speaking.value = null; };
     if (!x) return;
     rec.current = null; on.value = false;
     if (pl) { pl.pause(); pl.silent = false; }
-    if (performance.now() - x.r.began < 400) return x.r.cancel(); // touched by mistake
+    if (performance.now() - x.r.began < 400) { done(); return x.r.cancel(); } // touched by mistake
     busy.current = true; // the second tap of a double tap must not begin another one
-    try { if ((await keepVoice(await x.r.stop(), x)) && here.current) panel.value = null; } finally { busy.current = false; }
+    const late = setTimeout(done, 6000); // nobody is held here by a phone that never answers
+    try { if ((await keepVoice(await x.r.stop(), x)) && here.current) panel.value = null; } finally { clearTimeout(late); done(); busy.current = false; }
   };
   useEffect(() => () => { here.current = false; void finish(); }, []);
   useEffect(() => {
@@ -229,7 +230,14 @@ function Recorder() {
     // behind another app, or with the screen off, a phone gives nothing but silence, and the film to which somebody speaks stands still
     const hide = () => { if (document.hidden && rec.current) { document.addEventListener('visibilitychange', () => say('mic_cut', undefined, 6000), { once: true }); void finish(); } };
     document.addEventListener('visibilitychange', hide);
-    return () => { clearInterval(k); sleep(); document.removeEventListener('visibilitychange', hide); };
+    // The voice goes along with the film. When somebody stops that before its end, or lets it begin anew, the voice ends there: whatever comes after it would lie where it was not said
+    const pl = thePlayer(); let over = false;
+    const halt = pl?.playing.subscribe((v) => {
+      const p = project.peek();
+      if (!rec.current?.plays || !p || document.hidden) return;
+      if (v ? over : pl.time.peek() < duration(p) - 0.05) void finish(); else over = !v;
+    });
+    return () => { clearInterval(k); sleep(); document.removeEventListener('visibilitychange', hide); halt?.(); };
   }, [on.value]);
   if (!canRecord()) return <p class="hint">{t('no_mic')}</p>;
   const toggle = async () => {
@@ -237,16 +245,16 @@ function Recorder() {
     if (rec.current) return finish();
     if (busy.current) return; // the phone still asks, or wakes the microphone, or the last one is being kept
     busy.current = true;
-    thePlayer()?.pause(); // a film that plays goes on without its sound once the microphone is there, from where it was at this tap
+    // A film that plays goes on without its sound once the microphone is there, from where it was at this tap. One that is over begins anew, like with the button for playing, and is made ready until then
+    const film = project.peek(); if (film && isOver(film)) thePlayer()?.seek(0); else thePlayer()?.pause();
     let r: Recording;
     try { r = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); } finally { busy.current = false; }
     const p = project.peek(), pl = thePlayer();
     if (!here.current || !p || !pl || document.hidden) return r.cancel(); // or the person is gone
-    // like the button for playing, it begins anew where the film is over
     const x: Voice = (rec.current = { r, film: p.id, from: isOver(p) ? 0 : now() });
-    on.value = true;
+    speaking.value = x; on.value = true;
     void r.done.then(() => { if (rec.current === x) { say('mic_cut', undefined, 6000); void finish(); } });
-    if (duration(p) - x.from > 0.2) { pl.pause(); pl.silent = true; await pl.play(x.from); if (pl.playing.peek()) x.moves = pl.passes(x.from); }
+    if (duration(p) - x.from > 0.2) { pl.pause(); pl.silent = x.plays = true; await pl.play(x.from); if (pl.playing.peek()) x.moves = pl.passes(x.from); }
   };
   return (
     <div class="rec">

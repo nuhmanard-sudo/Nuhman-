@@ -57,6 +57,7 @@ function backButton() {
     if (exporting.peek()) { leaveExport.peek()?.(); return true; }
     if (full.peek()) { full.value = false; return true; }
     if (panel.peek()) { void closePanel(); return true; }
+    if (speaking.peek()) return true; // what was said gets into the film first
     if (sel.peek() || multi.peek()) { chooseNone(); return true; }
     if (chosen.peek()) { chosen.value = null; return true; }
     if (levels.peek().length) { leave(); return true; }

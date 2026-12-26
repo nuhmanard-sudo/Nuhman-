@@ -29,7 +29,7 @@ import { AreaPanel } from './panels/area';
 import { MaskPanel } from './panels/mask';
 import { BeatPanel } from './panels/beat';
 import { CollagePanel } from './panels/collage';
-import { SoundPanel } from './panels/audio';
+import { SoundPanel, speaking } from './panels/audio';
 import { BeatsPanel, MediaPanel } from './panels/media';
 import { BlurPanel, ScenesPanel, SteadyPanel, StrengthPanel, TrackPanel } from './panels/motion';
 import { EqPanel, SilencePanel } from './panels/sound';
@@ -95,15 +95,17 @@ export function Editor() {
   if (glError.value) return <div class="empty"><Icon n="warn" s={34} /><p>{t('no_gl')}</p></div>;
   if (!p || !pl) return null;
   const Panel = pan ? PANELS[pan.id] as (() => preact.JSX.Element | null) : null;
+  // while somebody speaks, the ways out end that first, as closing its panel does: without its film a voice has no place
+  const out = () => { if (speaking.peek()) panel.value = null; else if (inside) leave(); else void closeProject(); };
   return (
     <div class={`ed ${pan ? 'open' : ''} ${pan && TALL.has(pan.id) ? 'tall' : ''} ${full.value ? 'full' : ''} ${p.photo ? 'photo' : ''}`}>
       <header class="top">
-        <IconBtn n="back" label={t('back')} onClick={() => { if (inside) leave(); else void closeProject(); }} />
+        <IconBtn n="back" label={t('back')} onClick={out} />
         <IconBtn n="undo" label={t('undo')} off={!canUndo.value} onClick={undo} />
         <IconBtn n="redo" label={t('redo')} off={!canRedo.value} onClick={redo} />
         {inside ? <b class="title lv">{t(inside.what)}</b> : <button type="button" class="title" dir="auto" onClick={async () => { const v = await promptBox(t('name'), p.name, t('save')); if (v !== null) edit((q) => ({ ...q, name: v.trim() })); }}>{p.name || t('untitled')}</button>}
         <Unkept />
-        {inside ? <button type="button" class="btn acc" onClick={leave}>{t('done')}</button> : <button type="button" class="btn pri" onClick={() => { pl.pause(); if (!duration(p)) return say('nothing_export'); panel.value = null; exporting.value = true; }}>{t('export')}</button>}
+        {inside ? <button type="button" class="btn acc" onClick={out}>{t('done')}</button> : <button type="button" class="btn pri" onClick={() => { pl.pause(); if (!duration(p)) return say('nothing_export'); panel.value = null; exporting.value = true; }}>{t('export')}</button>}
       </header>
       <Preview />
       {!p.photo && <Transport />}

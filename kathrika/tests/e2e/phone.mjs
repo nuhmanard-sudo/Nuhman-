@@ -1616,6 +1616,15 @@ FLOWS.voice = async () => {
   check(await live() === 0 && !(await u.S((S) => S.thePlayer().hush)) && (await u.project()).audio.length === 1, 'closed before the microphone was there: it goes off, and the film has its sound');
   await open(); await red(); await on(); await u.wait(1500); await page.evaluate(() => window.mics.at(-1).getTracks().forEach((t) => t.stop())); a = await kept(2);
   check(a.dur > 0.8 && /microphone has stopped/.test(await page.locator('.toast').textContent()) && await page.locator('.rec').count() === 0, 'a microphone that is pulled out: what was said is kept, and the app says so', `${a.dur.toFixed(2)} s`);
+  // while somebody speaks: the arrow at the top and the phone's own button, and the film is stopped. Each ends the voice, and it is in the film
+  await u.S((S) => { S.edit((p) => ({ ...p, audio: [] })); });
+  const ways = { arrow: () => u.press('Back'), 'the phone goes back twice': async () => { await page.goBack(); await page.goBack(); }, pause: () => page.locator('.tp .play').click() }, ends = []; let n = 0;
+  for (const [name, way] of Object.entries(ways)) {
+    await u.seek(1); await open(); await red(); await on(); await u.wait(1200); const line = await u.S((S) => S.thePlayer().time.value); await way(); a = await kept(++n); await u.wait(300);
+    const at = await u.S((S) => ({ screen: S.screen.value, plays: S.thePlayer().playing.value })); ends.push([name, a.start + a.dur - line, at.screen === 'edit' && !at.plays && await live() === 0 && await page.locator('.rec').count() === 0]);
+  }
+  check(ends.every(([, d, ok]) => ok && Math.abs(d) < 0.35), 'who leaves or stops the film while speaking has the voice in the film', ends.map(([w, d, ok]) => `${w}: ends ${d.toFixed(2)} s from the line${ok ? '' : ', NOT RIGHT'}`).join('; '));
+  await u.S((S) => { S.edit((p) => ({ ...p, audio: [p.audio[0], p.audio[1]] })); });
   // a phone that says yes to a kind of sound and then writes nothing of it
   await page.evaluate(() => { const Real = MediaRecorder; let first = ''; window.MediaRecorder = class extends Real { constructor(s, o) { super(s, o); first ||= o.mimeType; this.dumb = o.mimeType === first; window.dumb = first; } set ondataavailable(f) { super.ondataavailable = this.dumb ? null : f; } }; });
   await open(); await red(); await on(); await u.wait(1700); await red(); a = await kept(3);
