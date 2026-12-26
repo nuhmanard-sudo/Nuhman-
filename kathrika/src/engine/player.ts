@@ -148,6 +148,7 @@ export class Player {
   async play(from = this.time.peek()) {
     const p = this.p;
     if (!p || p.photo || this.playing.peek()) return;
+    if (document.hidden) { this.until = null; return; } // work was finished while another app is on the screen: nobody there wants to hear it
     const end = this.until ?? duration(p);
     if (from >= end - 0.03) from = 0;
     const turn = ++this.turn;

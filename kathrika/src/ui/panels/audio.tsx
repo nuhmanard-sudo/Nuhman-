@@ -240,7 +240,7 @@ function Recorder() {
     let r: Recording;
     try { r = await startRecording((v) => { level.value = v; }); } catch { return say('no_mic'); } finally { busy.current = false; }
     const p = project.peek(), pl = thePlayer();
-    if (!here.current || !p || !pl) return r.cancel();
+    if (!here.current || !p || !pl || document.hidden) return r.cancel(); // or the person is gone
     // like the button for playing, it begins anew where the film is over
     const x: Voice = (rec.current = { r, film: p.id, from: isOver(p) ? 0 : now() });
     on.value = true;

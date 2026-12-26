@@ -34,13 +34,14 @@ class Card {
   close() { this.state = 'closed'; return Promise.resolve(); }
 }
 
-/** Whom the screen tells that a finger touches it. */
-const touched = new Set<() => void>();
+/** Whom the screen tells that a finger touches it, and whether another app is on it. */
+const touched = new Set<() => void>(), page = { hidden: false };
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 0, toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
   vi.stubGlobal('window', globalThis);
-  vi.stubGlobal('document', { hidden: false, addEventListener(k: string, f: () => void) { if (k === 'pointerdown') touched.add(f); }, removeEventListener(_: string, f: () => void) { touched.delete(f); } });
+  page.hidden = false;
+  vi.stubGlobal('document', { get hidden() { return page.hidden; }, addEventListener(k: string, f: () => void) { if (k === 'pointerdown') touched.add(f); }, removeEventListener(_: string, f: () => void) { touched.delete(f); } });
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 16));
   vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
   vi.stubGlobal('AudioContext', Card);
@@ -191,6 +192,16 @@ test('a film to which somebody speaks goes by the clock of the page, whatever be
   expect(await goes((c) => { c!.state = 'interrupted'; })).toEqual([true, true, 1]); // an iPhone that has just turned to its microphone
   expect(await goes((c) => { c!.still = 1; })).toEqual([true, true, 1]);
   slow.card = 1.2; expect(await goes(() => {})).toEqual([true, true, 1]);
+});
+
+test('what gets ready while another app is on the screen does not begin to play there, and the next tap on "play" plays all of it', async () => {
+  const { pl } = await open();
+  page.hidden = true; pl.until = 6; await pl.play(2);
+  await pass(5000);
+  expect([pl.playing.peek(), pl.time.peek(), Card.nodes.length]).toEqual([false, 0, 0]);
+  page.hidden = false; void pl.play(5); await pass(3000);
+  expect([pl.playing.peek(), pl.time.peek() > 7]).toEqual([true, true]);
+  pl.dispose();
 });
 
 test('the preview is never dark: its size, which empties it, is changed together with its picture. Also where a slow phone draws it smaller while it plays', async () => {
