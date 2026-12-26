@@ -120,6 +120,14 @@ it('begun where a film is over that ends with a photo laid over it, it lies unde
   const e = await open(8, false, 1); e.pl.seek(9); await e.speak(5000); expect(e.pl.playing.peek()).toBe(true); e.red()!.tap(); await adv(500);
   expect(e.audio().map((a) => [a.start, Math.round(a.dur)])).toEqual([[0, 5]]);
 });
+it('a film of words alone that stands at its end does not begin to play under a voice', async () => {
+  const e = await open(8, true); e.pl.seek(8); await e.speak(1000); expect(e.pl.playing.peek()).toBe(false);
+  e.tap('Play'); await adv(500); expect(e.on()).toBe(false); expect(e.audio().map((a) => [a.start, Math.round(a.dur)])).toEqual([[8, 1]]); expect(phone.mics).toBe(0);
+});
+it('one that comes into the film late leaves the next one alone, which somebody speaks by then', async () => {
+  const e = await open(20); phone.late = 1500; await e.speak(3000); e.tap('Done'); await adv(200); e.pl.seek(5); await e.speak(4000); expect(e.on()).toBe(true); expect(e.audio().length).toBe(1);
+  e.red()!.tap(); await adv(2500); expect(e.audio().map((a) => [a.start, Math.round(a.dur)])).toEqual([[0, 3], [5, 4]]);
+});
 it('a song that the phone stops by itself, as when the earphones are pulled out, is over for the app too: the screen may go dark, and one tap plays it again', async () => {
   await open(10); const { hearing, listen } = await import('@/ui/listen'); expect(phone.lamps).toBe(0);
   for (const how of ['pause', 'end']) {

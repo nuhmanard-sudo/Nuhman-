@@ -195,13 +195,14 @@ function Stuck() {
 /* ------------------------------------------------------------------ recording */
 
 /** Puts what was said into the film at the moment it was said, also when the screen it was recorded on has been closed by then. */
-async function keepVoice(b: Blob, { r, film, from, moves }: Voice) {
+async function keepVoice(b: Blob, x: Voice) {
+  const { r, film, from, moves } = x;
   try {
     const n = [...assets.peek().values()].filter((a) => /^(Voice|ശബ്ദം) \d+$/.test(a.name)).length + 1, a = await importFile(b, `${lang.peek() === 'ml' ? 'ശബ്ദം' : 'Voice'} ${n}`);
     if (project.peek()?.id !== film) return; // it lies with the person's own sounds
     // so many seconds were recorded before the film began to play, or after it where that is less than nothing
     const ahead = moves ? (moves - r.first(a.dur)) / 1000 : 0, skip = ahead > 0 && a.dur - ahead > 0.3 ? ahead : 0;
-    thePlayer()?.seek(from);
+    if (!speaking.peek() || speaking.peek() === x) thePlayer()?.seek(from); // while somebody speaks again already, the film goes on
     addSound(a.id, a.name, a.dur - skip, { in: skip, start: from + Math.max(0, -ahead), dur: a.dur - skip, fadeOut: undefined, vol: 1 }); // all of it, also what a song would lose at the end of the film
     return true;
   } catch { say('err_unreadable'); }
@@ -234,8 +235,8 @@ function Recorder() {
     const pl = thePlayer(); let over = false;
     const halt = pl?.playing.subscribe((v) => {
       const p = project.peek();
-      if (!rec.current?.plays || !p || document.hidden) return;
-      if (v ? over : pl.time.peek() < duration(p) - 0.05) void finish(); else over = !v;
+      if (!rec.current || !p || document.hidden) return;
+      if (v ? over : rec.current.plays && pl.time.peek() < duration(p) - 0.05) void finish(); else over = !v;
     });
     return () => { clearInterval(k); sleep(); document.removeEventListener('visibilitychange', hide); halt?.(); };
   }, [on.value]);
