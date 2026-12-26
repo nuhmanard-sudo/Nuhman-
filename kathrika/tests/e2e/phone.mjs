@@ -1618,7 +1618,7 @@ FLOWS.voice = async () => {
   check(a.dur > 0.8 && /microphone has stopped/.test(await page.locator('.toast').textContent()) && await page.locator('.rec').count() === 0, 'a microphone that is pulled out: what was said is kept, and the app says so', `${a.dur.toFixed(2)} s`);
   // while somebody speaks: the arrow at the top and the phone's own button, and the film is stopped. Each ends the voice, and it is in the film
   await u.S((S) => { S.edit((p) => ({ ...p, audio: [] })); });
-  const ways = { arrow: () => u.press('Back'), 'the phone goes back twice': async () => { await page.goBack(); await page.goBack(); }, pause: () => page.locator('.tp .play').click() }, ends = []; let n = 0;
+  const ways = { arrow: () => u.press('Back'), 'the phone goes back twice': async () => { await page.goBack(); await page.waitForFunction(() => history.state?.k === 1); await page.goBack(); }, pause: () => page.locator('.tp .play').click() }, ends = []; let n = 0;
   for (const [name, way] of Object.entries(ways)) {
     await u.seek(1); await open(); await red(); await on(); await u.wait(1200); const line = await u.S((S) => S.thePlayer().time.value); await way(); a = await kept(++n); await u.wait(300);
     const at = await u.S((S) => ({ screen: S.screen.value, plays: S.thePlayer().playing.value })); ends.push([name, a.start + a.dur - line, at.screen === 'edit' && !at.plays && await live() === 0 && await page.locator('.rec').count() === 0]);
