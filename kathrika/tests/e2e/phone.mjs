@@ -1620,7 +1620,9 @@ FLOWS.voice = async () => {
   await u.S((S) => { S.edit((p) => ({ ...p, audio: [] })); });
   const ways = { arrow: () => u.press('Back'), 'the phone goes back twice': async () => { await page.goBack(); await page.waitForFunction(() => history.state?.k === 1); await page.goBack(); }, pause: () => page.locator('.tp .play').click() }, ends = []; let n = 0;
   for (const [name, way] of Object.entries(ways)) {
-    await u.seek(1); await open(); await red(); await on(); await u.wait(1200); const line = await u.S((S) => S.thePlayer().time.value); await way(); a = await kept(++n); await u.wait(300);
+    await u.seek(1); await open(); await red(); await on(); await u.wait(1200);
+    await u.S((S) => { const pl = S.thePlayer(), f = () => { window.left ??= pl.time.peek(); }; window.left = undefined; for (const k of ['pointerup', 'popstate']) window.addEventListener(k, f, { capture: true, once: true }); }); // the line in the moment when the page is told, which may be a good while after it was asked for here
+    await way(); a = await kept(++n); await u.wait(300); const line = await page.evaluate(() => window.left);
     const at = await u.S((S) => ({ screen: S.screen.value, plays: S.thePlayer().playing.value })); ends.push([name, a.start + a.dur - line, at.screen === 'edit' && !at.plays && await live() === 0 && await page.locator('.rec').count() === 0]);
   }
   check(ends.every(([, d, ok]) => ok && Math.abs(d) < 0.35), 'who leaves or stops the film while speaking has the voice in the film', ends.map(([w, d, ok]) => `${w}: ends ${d.toFixed(2)} s from the line${ok ? '' : ', NOT RIGHT'}`).join('; '));
