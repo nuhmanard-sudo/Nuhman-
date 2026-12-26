@@ -161,8 +161,8 @@ export class Player {
     this.frames.sync(p, from, false);
     this.frames.prime();
     if (!this.hush) this.wake();
-    // give freshly shown videos a moment so sound does not run ahead of the picture
-    for (let i = 0; i < 25 && this.on(turn) && this.frames.waiting(p, from); i++) { this.frames.sync(p, from, false); this.redraw(); await sleep(40); }
+    // give freshly shown videos a moment so sound does not run ahead of the picture. One that is still on its way to where a finger was before goes on from there
+    for (let i = 0; i < 25 && this.on(turn) && this.frames.waiting(p, from); i++) { await sleep(40); if (this.on(turn)) this.frames.sync(p, from, false); }
     if (!this.on(turn)) return;
     await this.start(from);
     if (!this.on(turn)) return;

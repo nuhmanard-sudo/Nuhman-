@@ -4,13 +4,17 @@ import { pcmVersion } from '../../src/engine/audio/pcm';
 import { newMedia, newProject } from '../../src/engine/model';
 import { chip } from './chip';
 
-/** Seconds until the clips at a place can be seen, and until the sound card has woken up. */
-const slow = vi.hoisted(() => ({ clip: {} as Record<number, number>, card: 0, told: [] as { on: boolean; still: number; t: number }[] }));
+/** Seconds until the clips at a place can be seen, and until the sound card has woken up. `jump`: how long a video needs to get from place to place, `to`: where it goes or stands, `there`: when it is there. */
+const slow = vi.hoisted(() => ({ clip: {} as Record<number, number>, card: 0, told: [] as { on: boolean; still: number; t: number; at: number | null }[], jump: 0, to: 0, there: 0 }));
 vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
   size = [760, 1350]; later = () => null;
   provider = (m: { asset: string }) => ({ key: m.asset, w: 1920, h: 1080, src: { id: m.asset }, ver: 1, still: true });
-  sync(_: unknown, t: number, on: boolean, still = 0) { slow.told.push({ on, still, t }); } drawn() {} prime() {} pauseAll() {} renew() {} dispose() {}
-  waiting(_: unknown, from: number) { return performance.now() / 1000 < (slow.clip[from] ?? 0); }
+  sync(_: unknown, t: number, on: boolean, still = 0) {
+    const now = performance.now(), way = now < slow.there;
+    slow.told.push({ on, still, t, at: way ? null : slow.to }); if (slow.jump && !on && !way && slow.to !== t) { slow.to = t; slow.there = now + slow.jump; }
+  }
+  drawn() {} prime() {} pauseAll() {} renew() {} dispose() {}
+  waiting(_: unknown, from: number) { return performance.now() < slow.there || performance.now() / 1000 < (slow.clip[from] ?? 0); }
 } }));
 
 class Card {
@@ -45,7 +49,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 16));
   vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
   vi.stubGlobal('AudioContext', Card);
-  Card.nodes = []; Card.all = []; Card.stand = false; Card.wakes = 0; Card.sleeps = 0; Card.steps = 0; Card.late = 0.02; slow.clip = {}; slow.card = 0; slow.told = [];
+  Card.nodes = []; Card.all = []; Card.stand = false; Card.wakes = 0; Card.sleeps = 0; Card.steps = 0; Card.late = 0.02; slow.clip = {}; slow.card = 0; slow.told = []; slow.jump = slow.to = slow.there = 0;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -69,6 +73,16 @@ test('whoever is started last plays on, also when an earlier start still waits f
   for (let i = 0; i < 30; i++) { await pass(50); times.push(pl.time.peek()); }
   expect(times.every((t, i) => t >= (times[i - 1] ?? 5))).toBe(true);
   expect(times.at(-1)).toBeCloseTo(6.4, 0);
+  pl.dispose();
+});
+
+test('"play" tapped while a video is still on its way to where the finger was before waits until it has got to the right place', async () => {
+  const { pl } = await open();
+  slow.jump = 300; pl.seek(5); await pass(100); pl.seek(5.4); await pass(50);
+  expect(slow.to).toBe(5); // on its way
+  void pl.play(); await pass(1500);
+  const first = slow.told.find((x) => x.on)!;
+  expect([first.t, first.at]).toEqual([5.4, 5.4]);
   pl.dispose();
 });
 
