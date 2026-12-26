@@ -199,9 +199,9 @@ function toLast<T extends AnyItem>(i: T, dur: number): T {
   const span = srcSpan(m);
   return { ...i, dur, curve: rampOf(c, 0, (dur < i.dur ? srcTime(m, dur) - m.in : span + (dur - i.dur) * rampAt(c, 1)) / span) };
 }
-/** How long an item can become at its end: as long as there is footage. */
+/** How long an item can become at its end: as long as there is footage. What has none can be pulled to an hour, and stays as long as it is when it is longer, as under a long talk. */
 function longest(i: AnyItem): number {
-  if ((i.kind !== 'media' && i.kind !== 'audio') || isStill(assetOf(i.asset)) || i.asset.startsWith('music:')) return 3600;
+  if ((i.kind !== 'media' && i.kind !== 'audio') || isStill(assetOf(i.asset)) || i.asset.startsWith('music:')) return Math.max(3600, i.dur);
   const c = rampIn(i), all = assetOf(i.asset)?.dur ?? 1e9;
   return c ? i.dur + (all - i.in - srcSpan(i)) / rampAt(c, 1) : (all - i.in) / i.speed;
 }
@@ -323,7 +323,7 @@ export function trimRange(p: Project, id: Id, side: 'l' | 'r'): [number, number]
   const i = f.item, end = i.start + i.dur;
   const timed = i.kind === 'media' || i.kind === 'audio' ? i : null;
   const still = !timed || isStill(assetOf(timed.asset)), c = rampIn(i), sp = c ? rampAt(c, 0) : timed?.speed ?? 1;
-  if (side === 'l') return [still ? (f.where === 'main' ? end - 600 : 0) : Math.max(f.where === 'main' ? -1e9 : 0, i.start - timed!.in / sp), end - MIN_DUR];
+  if (side === 'l') return [still ? (f.where === 'main' ? Math.min(i.start, end - 600) : 0) : Math.max(f.where === 'main' ? -1e9 : 0, i.start - timed!.in / sp), end - MIN_DUR];
   return [i.start + MIN_DUR, i.start + longest(i)];
 }
 

@@ -65,6 +65,15 @@ describe('editing', () => {
     expect(get(O.trim(q, 'a', 'l', -20), 'a').in).toBe(0);
     expect(get(O.trim(p, 'c', 'r', 30), 'c').dur).toBe(14); // stills can be any length
   });
+  test('trimming a scene of twenty minutes or an effect over two hours takes off no more than what was pulled', () => {
+    // up to ten minutes and an hour is only how long somebody can make one by pulling: under a long song or talk they are longer
+    const p = O.addLayer(O.insertMain(newProject(), [newMedia('scene:nila', 1200, { id: 'x' })], 0), { ...text('y', 0, 7200) }), of = (q: Project, id: string) => [get(q, id).start, +get(q, id).dur.toFixed(3)];
+    expect(of(O.trim(p, 'x', 'l', 0.5), 'x')).toEqual([0, 1199.5]); expect(of(O.trim(p, 'x', 'r', 1199), 'x')).toEqual([0, 1199]);
+    expect(of(O.trim(p, 'y', 'r', 7199), 'y')).toEqual([0, 7199]); expect(of(O.trim(p, 'y', 'l', 20), 'y')).toEqual([20, 7180]);
+    // pulled outwards they stay as they are, and shorter ones still grow to those lengths
+    expect(of(O.trim(p, 'x', 'l', -5), 'x')).toEqual([0, 1200]); expect(of(O.trim(p, 'y', 'r', 9000), 'y')).toEqual([0, 7200]);
+    expect(of(O.trim(base(), 'c', 'l', -2000), 'c')[1]).toBe(600); expect(of(O.trim(base(), 'c', 'r', 9000), 'c')[1]).toBe(3600);
+  });
   test('titles stay with their clip when earlier clips change, music does not', () => {
     let p = O.addLayer(base(), newText('hi', 12, 2, { id: 't' }));
     p = O.addAudio(p, newAudio('music:x', 'song', 11, 60, { id: 'm' }));
