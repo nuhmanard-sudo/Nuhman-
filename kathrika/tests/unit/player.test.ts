@@ -9,7 +9,7 @@ const slow = vi.hoisted(() => ({ clip: {} as Record<number, number>, card: 0, to
 vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
   size = [760, 1350]; later = () => null;
   provider = (m: { asset: string }) => ({ key: m.asset, w: 1920, h: 1080, src: { id: m.asset }, ver: 1, still: true });
-  sync(_: unknown, t: number, on: boolean, still = 0) { slow.told.push({ on, still, t }); } prime() {} pauseAll() {} renew() {} dispose() {}
+  sync(_: unknown, t: number, on: boolean, still = 0) { slow.told.push({ on, still, t }); } drawn() {} prime() {} pauseAll() {} renew() {} dispose() {}
   waiting(_: unknown, from: number) { return performance.now() / 1000 < (slow.clip[from] ?? 0); }
 } }));
 

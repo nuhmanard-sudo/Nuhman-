@@ -31,7 +31,7 @@ class Film {
   loaded() { this.readyState = 4; this.heard.loadeddata(); }
   /** And has forgotten who waits for its pictures. */
   forget() { this.next.clear(); }
-  picture(t: number) { this.currentTime = t; const l = [...this.next.values()]; this.next.clear(); for (const f of l) f(0, { mediaTime: t }); }
+  picture(t: number, from = t) { this.currentTime = t; const l = [...this.next.values()]; this.next.clear(); for (const f of l) f(0, { mediaTime: from }); }
 }
 let film: Film, films: Film[] = [];
 beforeEach(() => {
@@ -117,9 +117,11 @@ async function play(p: Project, from: number, to: number, before?: (look: (t: nu
   const step = 1 / 60, jumps = new Map<Film, number>(); let line = from;
   for (let n = 0; line < to; n++) {
     const wait = Math.max(0, still - n * step), stood = films.map((f) => f.currentTime); if (!wait) line += step;
-    live.sync(p, line, true, wait);
+    live.sync(p, line, true, wait, true);
     films.forEach((f, i) => { if (f.currentTime !== stood[i]) { jumps.set(f, 3); f.readyState = 1; } });
     for (const { m } of shown(p, line)) { const f = live.provider(m, line, p) as { key: string; src?: Film } | null; seen.push({ t: line, clip: m.id, at: f?.src instanceof Film ? f.src.currentTime : f?.key.startsWith('st:') ? 'small' : f?.key.startsWith('v:') ? 'the last one' : 'nothing' }); }
+    live.drawn();
+    films.forEach((f, i) => { if (f.currentTime !== stood[i] && !jumps.get(f)) { jumps.set(f, 3); f.readyState = 1; } });
     vi.advanceTimersByTime(1000 / 60);
     for (const f of films) {
       const left = (jumps.get(f) ?? 0) - 1;
@@ -187,28 +189,125 @@ test('at a pause the picture on the screen stays until the right one is there. O
   live.dispose();
 });
 
-test('and while a finger pulls the timeline the preview goes along, also when no picture of the video is ever drawn, because the next one is wanted already when it comes', async () => {
-  const clip = newMedia('v', 50, { id: 'a' }), p = newProject({ main: [clip] }), live = new LiveFrames(() => {}), see = (t: number) => { live.sync(p, t, false); return live.provider(clip, t, p); };
-  see(4); await Promise.resolve(); await Promise.resolve(); see(4); film.arrive(); film.picture(4); let on = 4; expect(see(4)?.src).toBe(film);
-  const off: number[] = [];
-  for (let t = 4; t < 9; t += 1 / 60) {
-    film.readyState = 1; const f = see(t)!; // on its way, as Chrome tells it
-    if (f.key.startsWith('st:')) on = +f.key.split(':')[2] + 0.5;
-    off.push(Math.abs(on - t));
-    if (off.length % 4 === 0) { film.readyState = 4; film.arrive(); film.picture(t - 0.02); }
+describe('while a finger pulls the timeline', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: 5000, toFake: ['performance', 'setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  /**
+   * Sixty draws a second, while the line goes from one second to another, `v` seconds in each. A video needs `jump` draws to get somewhere. `late`: it is one of Safari, which does not say that it has
+   * no picture on the way, and hands out the new one so many draws after it says that it is there, or never, when it was sent on before. `stands`: how long each picture of the file is there, as in the
+   * recording of a screen. Says what each draw has of every clip on the screen.
+   */
+  async function pull(film: Project | ((t: number) => [p: Project, line: number]), from: number, to: number, v: number, jump: number, late = 0, live = new LiveFrames(() => {}), stands = 0) {
+    const seen: { t: number; clip: string; at: number; small: boolean; none: boolean; exact: boolean }[] = [], way = new Map<Film, number>(), shows = new Map<Film, number>(), held = new Map<string, number>();
+    const draw = (time: number) => {
+      const [p, t] = typeof film === 'function' ? film(time) : [film, time], stood = films.map((f) => f.currentTime), had = new Map(held); held.clear();
+      live.sync(p, t, false, 0, true);
+      for (const { m, at } of shown(p, t)) {
+        const place = m.in + at * m.speed, f = live.provider(m, place, p)!, small = f.key.startsWith('st:');
+        if (f.src instanceof Film) held.set(f.key, shows.get(f.src) ?? 99); else if (!small && had.has(f.key)) held.set(f.key, had.get(f.key)!); // what stays has to be there from the draw before
+        seen.push({ t, clip: m.id, at: (small ? +f.key.split(':')[2] + 0.5 : held.get(f.key) ?? 99) - place, small, none: !small && !held.has(f.key), exact: f.exact !== false });
+      }
+      live.drawn();
+      const off = (f: Film) => { way.set(f, jump); if (!late) f.readyState = 1; };
+      films.forEach((f, i) => { if (f.currentTime !== stood[i]) off(f); });
+      vi.advanceTimersByTime(1000 / 60);
+      for (const f of films) {
+        const left = (way.get(f) ?? -99) - 1, { currentTime } = f; way.set(f, left);
+        if (!left) { f.readyState = 4; f.arrive(); if (f.currentTime !== currentTime) { off(f); continue; } }
+        if (left === -late) { shows.set(f, currentTime); f.picture(currentTime, stands ? Math.floor(currentTime / stands) * stands : currentTime); }
+      }
+    };
+    for (let i = 0; i < 40; i++) { draw(from); await Promise.resolve(); await Promise.resolve(); }
+    seen.length = 0;
+    for (let t = from; Math.abs(t - from) < Math.abs(to - from); t += (v / 60) * Math.sign(to - from)) draw(t);
+    const n = seen.length; for (let i = 0; i < 60; i++) draw(to);
+    return { live, seen: seen.slice(0, n), end: seen.slice(n) };
   }
-  expect(Math.max(...off)).toBeLessThan(0.55);
-  live.dispose();
+  const film50 = () => newProject({ main: [newMedia('v', 50, { id: 'a' })] }), many = (l: { at: number; t: number; small: boolean }[]) => new Set(l.filter((x) => !x.small).map((x) => (x.at + x.t).toFixed(2))).size;
+
+  test.each([[0.2, 3, 0], [0.5, 2, 0], [0.5, 3, 0], [1, 3, 0], [2, 3, 0], [2, 6, 0], [3, 6, 0], [-1, 3, 0], [-2, 6, 0], [0.5, 2, 2], [1, 3, 2], [2, 4, 3]])('at %s s of film a second, where a jump takes %s draws and its picture comes %s later, sharp pictures go along with it, one after the other', async (v, jump, late) => {
+    const { seen, end } = await pull(film50(), 20, 20 + v * 3, Math.abs(v), jump, late);
+    expect(seen.filter((x) => x.small || x.none || (x.exact && !late && Math.abs(x.at) > 0.03))).toEqual([]);
+    expect(Math.max(...seen.map((x) => Math.abs(x.at)))).toBeLessThan(0.05 + (Math.abs(v) * (2 * (jump + late) + 4)) / 60);
+    expect(many(seen)).toBeGreaterThan(Math.min(Math.abs(v) * 60, 180 / (jump + late + 3)));
+    seen.forEach((x, i) => { if (i) expect((x.t + x.at - seen[i - 1].t - seen[i - 1].at) * Math.sign(v)).toBeGreaterThan(-0.001); }); // none goes back
+    expect(end.at(-1)).toMatchObject({ small: false, exact: true }); expect(Math.abs(end.at(-1)!.at)).toBeLessThan(0.013);
+  });
+  test.each([[4, 6, 0], [4, 9, 0], [8, 9, 0], [6, 7, 3]])('and where that is faster than the video, at %s s of film a second and %s draws for a jump, the small ones of the timeline do, without taking turns with sharp ones that lie behind', async (v, jump, late) => {
+    const { seen, end } = await pull(film50(), 5, 5 + v * 4, v, jump, late);
+    expect(seen.filter((x) => x.none || Math.abs(x.at) > 0.85)).toEqual([]);
+    expect(seen.filter((x, i) => i && x.small !== seen[i - 1].small).length).toBeLessThan(2);
+    expect(Math.abs(end.at(-1)!.at)).toBeLessThan(0.013);
+  });
+  test('and over the cuts nothing comes on the screen that does not belong there: no picture from before a clip’s beginning, none of where it was looked at before, and it is never black', async () => {
+    const one = newMedia('v', 4, { id: 'a', in: 10 }), two = newMedia('v', 4, { id: 'b', start: 4, in: 30 }), split = newMedia('v', 4, { id: 'c', start: 8, in: 34 }), p = newProject({ main: [one, two, split] }), l = new LiveFrames(() => {});
+    expect((await pull(p, 3.4, 4.8, 1, 3)).seen.filter((x) => x.small || x.none)).toEqual([]); // the second one is ready when the finger comes there
+    for (const from of [6.5, 4, 4.4]) { // where the second clip was looked at before
+      await pull(p, from, from + 0.3, 1, 3, 0, l);
+      const { seen } = await pull(p, 3.4, 4.8, 1, 3, 0, l), b = seen.filter((x) => x.clip === 'b');
+      expect(seen.filter((x) => x.none)).toEqual([]); expect(b.length).toBeGreaterThan(40);
+      expect(b.filter((x) => !x.small && x.at + x.t - 4 < -0.04)).toEqual([]);
+      expect(Math.max(...seen.map((x) => Math.abs(x.at)))).toBeLessThan(0.55);
+    }
+    expect((await pull(p, 7.2, 8.8, 1, 3, 0, l)).seen.filter((x) => x.small || x.none)).toEqual([]); // where a clip was only split nothing is to be seen of it
+  });
+  test.each([['front', 1, 3, 0], ['front', -1, 3, 0], ['end', 1, 3, 0], ['end', -1, 6, 0], ['front', 1, 3, 2]])('and also while it pulls the %s of a clip', async (edge, to, jump, late) => {
+    const at = (t: number): [Project, number] => edge === 'front' ? [newProject({ main: [newMedia('v', 5, { id: 'a', in: t })] }), 0] : [newProject({ main: [newMedia('v', t, { id: 'a', in: 10 })] }), t - 0.03];
+    const { seen, end } = await pull(at, 8, 8 + to * 1.5, 1, jump, late);
+    expect(seen.filter((x) => x.small || x.none || Math.abs(x.at) > 0.3)).toEqual([]);
+    expect(many(seen.map((x, i) => ({ ...x, t: i / 60 * to })))).toBeGreaterThan(90 / (jump + late + 3));
+    expect(Math.abs(end.at(-1)!.at)).toBeLessThan(0.013);
+  });
+  test.each(['at the very end of its file', 'in a video that cannot be read any more'])('and once the finger rests %s nothing is drawn again and again', async (where) => {
+    const p = newProject({ main: [newMedia('v', 50, { id: 'a', in: 10 })] }), { live } = await pull(p, 49, 49.995, 1, 3), broken = where.startsWith('in'), see = (t: number) => { live.sync(p, t, false, 0, true); const f = live.provider(p.main[0] as MediaItem, t + 10, p)!; live.drawn(); return f.exact; };
+    if (broken) { film.fail(); film.readyState = 4; }
+    expect(see(broken ? 49.6 : 49.995)).toBe(true);
+  });
+  test('and also in the recording of a screen, whose pictures stand for seconds', async () => {
+    const { seen } = await pull(film50(), 20, 23, 1, 3, 0, undefined, 4);
+    expect(seen.filter((x) => x.small || x.none)).toEqual([]); expect(many(seen)).toBeGreaterThan(20);
+  });
+  test('and a tap behind a cut shows neither what lies before the beginning of that clip, where its video was made ready, nor what was looked at there long ago', async () => {
+    const one = newMedia('v', 4, { id: 'a', in: 10 }), two = newMedia('v', 4, { id: 'b', start: 4, in: 30 }), p = newProject({ main: [one, two] }), l = new LiveFrames(() => {});
+    for (const [seen, tap] of [[6, 4.02], [4.3, 4.4]]) {
+      await pull(p, seen, seen + 0.1, 1, 3, 0, l); await pull(p, 3.6, 3.7, 1, 3, 0, l);
+      expect(films.some((f) => Math.abs(f.currentTime - 29.75) < 0.01)).toBe(true);
+      l.sync(p, tap, false, 0, true); expect(l.provider(two, 30 + tap - 4, p)?.key).toMatch(/^st:/); l.drawn();
+      for (const f of films) { f.readyState = 4; f.arrive(); }
+    }
+  });
+  test('and where something was cut out of a clip the sharp picture from the other side of that place stays until the next one is there', async () => {
+    const one = newMedia('v', 4, { id: 'a', in: 10 }), two = newMedia('v', 4, { id: 'b', start: 4, in: 14.4 }), p = newProject({ main: [one, two] }), { live } = await pull(p, 4.3, 4.1, 1, 3);
+    live.sync(p, 3.97, false, 0, true); expect(live.provider(one, 13.97, p)).toMatchObject({ key: 'v:b', src: undefined });
+  });
+  test('and it goes on from a picture that nothing is heard of any more', async () => {
+    const p = film50(), { live } = await pull(p, 20, 20.5, 1, 3), at = (t: number) => { live.sync(p, t, false, 0, true); const f = live.provider(p.main[0] as MediaItem, t, p)!; live.drawn(); return { place: +film.currentTime.toFixed(2), sharp: f.key === 'v:a' && !!f.src, exact: f.exact }; };
+    expect(at(21)).toEqual({ place: 21, sharp: true, exact: false }); // where the old one is still to be seen, as in Safari
+    film.arrive(); expect(at(21.1)).toEqual({ place: 21, sharp: true, exact: false }); // the new one may still come
+    vi.advanceTimersByTime(60); expect(at(21.2).place).toBe(21.2);
+  });
+  test('and a tap on "play" waits until the videos are where the finger was last, and the picture stays until then', async () => {
+    const p = film50(), { live } = await pull(p, 20, 21, 1, 3);
+    live.sync(p, 21.3, false, 0, true); live.drawn(); live.sync(p, 21.5, false, 0, true); live.drawn(); // it is on its way to one place, and another is wanted already
+    film.arrive(); expect(film.currentTime).toBeCloseTo(21.3, 2);
+    live.sync(p, 21.5, false, 0, true); live.drawn(); expect(live.waiting(p, 21.5)).toBe(true); // its picture has not come yet
+    live.sync(p, 21.5, false); expect(film.currentTime).toBeCloseTo(21.5, 2); expect(live.waiting(p, 21.5)).toBe(true); // also in Safari, which says that it has a picture: the old one
+    film.readyState = 1; for (let i = 0; i < 25; i++) { live.sync(p, 21.5, false); expect(live.waiting(p, 21.5)).toBe(true); }
+    expect(live.provider(p.main[0] as MediaItem, 21.5, p)).toMatchObject({ key: 'v:a', src: undefined });
+    film.readyState = 4; film.arrive(); expect(live.waiting(p, 21.5)).toBe(false);
+  });
 });
 
-test('while somebody pulls the timeline the picture under the finger comes first, and the clip behind the cut gets to its place when that one is there', async () => {
+test('while somebody pulls the timeline the picture under the finger comes first, and the clip behind the cut gets to its beginning when that one has got somewhere', async () => {
   const one = newMedia('v', 4, { id: 'a', in: 10 }), two = newMedia('v', 3, { id: 'b', start: 4, in: 40 }), p = newProject({ main: [one, two] }), live = new LiveFrames(() => {}), at = () => films.map((f) => +f.currentTime.toFixed(2));
   const rest = async (t: number) => { for (let i = 0; i < 3; i++) { live.sync(p, t, false); await Promise.resolve(); await Promise.resolve(); for (const f of films) f.arrive(); } };
   await rest(3.8); expect(at()).toEqual([13.8, 39.8]);
   for (const t of [3.82, 3.85, 3.9]) live.sync(p, t, false); // the finger moves on before the first picture is there
   expect(at()).toEqual([13.82, 39.8]);
-  films[0].arrive(); live.sync(p, 3.9, false); expect(at()).toEqual([13.9, 39.8]);
-  films[0].arrive(); live.sync(p, 3.9, false); expect(at()).toEqual([13.9, 39.9]);
+  films[0].arrive(); films[0].picture(13.82); live.sync(p, 3.9, false, 0, true); expect(at()).toEqual([13.82, 40]); // the picture that is there is drawn
+  live.drawn(); expect(at()).toEqual([13.9, 40]);
+  for (const f of films) { f.arrive(); f.picture(f.currentTime); }
+  live.sync(p, 3.9, false, 0, true); live.drawn(); expect(at()).toEqual([13.9, 39.9]); // the finger rests: from there it would run up to the cut
   live.dispose();
 });
 

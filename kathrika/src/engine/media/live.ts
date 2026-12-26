@@ -18,12 +18,20 @@ interface Slot {
   at?: number;
   /** That picture follows the one shown before it in the file. After a jump it does not, and the two must not fade into each other. */
   after?: boolean;
-  seeking: boolean; next: number | null;
+  seeking: boolean;
+  /** Where to go once its file can be read. */
+  next: number | null;
+  /** Where to go once the picture it stands at is drawn. */
+  then?: number;
+  /** When it got to its place, and whether its picture has come since it set out. Safari hands that out a moment after it says that the video is there. */
+  got?: number; came?: boolean;
+  /** It was made ready somewhat before the beginning of its clip, to be in full motion at the cut. Another scene may be there. */
+  early?: boolean;
   /** Nothing usable for this clip yet. */
   fresh: boolean;
   used: number; broken: boolean;
-  /** Too fast to be played: goes from picture to picture. `seen` is the last one that was drawn. */
-  hop?: boolean; seen?: number;
+  /** Too fast to be played: goes from picture to picture. */
+  hop?: boolean;
   /** When it was told to play, until its first picture comes. */
   asked?: number;
   /** When it was asked for its next picture the last time. */
@@ -34,10 +42,8 @@ interface Slot {
   light?: boolean;
   /** It has more light than a screen shows: how its pictures come. */
   hdr?: Light;
-  /** What was shown last. It stays on the screen while the element changes to another copy of the same video. */
-  last?: FrameIn;
-  /** The time of that picture in the file. While a finger pulls the timeline others come and go (`at`) that nobody gets to see, because the video is on its way to the next place already. */
-  place?: number;
+  /** What is on the screen, its time in the file, and the draw it was there in. It stays while the video jumps, or the element changes to another copy of it. One that has not been there for some draws may have been let go. */
+  last?: FrameIn; place?: number; on?: number;
 }
 
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -94,6 +100,12 @@ export class LiveFrames {
   /** Points of the preview when it is drawn in full. Photos are read for this size. */
   size: readonly [w: number, h: number] = [760, 1350];
   private sides: Sides | null = null;
+  /** The small picture of the timeline that is nearest to this place in the file, and its time there. */
+  private small(asset: Id, srcT: number) {
+    const st = stripOf(asset), i = st ? clamp(Math.floor(srcT / st.step), 0, st.frames.length - 1) : 0;
+    for (let d = 0; st && d < st.frames.length; d++) for (const k of [i - d, i + d]) { const src = st.frames[k]; if (src) return { k, src, at: (k + 0.5) * st.step }; }
+    return null;
+  }
   private side(m: MediaItem): number { return this.sides && assetOf(m.asset)?.kind === 'image' ? Math.min(LIVE_SIDE, this.sides.of(m)) : LIVE_SIDE; }
 
   readonly provider: FrameProvider = (m, srcT, p) => {
@@ -101,24 +113,27 @@ export class LiveFrames {
     if (still !== undefined) return still;
     const a = assetOf(m.asset);
     if (!a) return null;
-    const s = this.slots.find((x) => x.item === m.id);
-    if (s && !s.fresh && (s.el.readyState >= 2 || (s.hop && s.seen === s.ver))) {
-      s.seen = s.ver;
-      const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, hdr: s.hdr };
-      s.last = f; s.place = s.at; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = !s.seeking;
-      if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
-      if (m.cut) f.cut = cutAt(m, s.at ?? s.el.currentTime);
-      // the coming picture is already here, so the fade runs one picture behind
-      if (m.smooth && this.playing && s.after && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
-      return f;
+    const s = this.slots.find((x) => x.item === m.id), on = !!s?.last && this.draws - s.on! < 4;
+    // While the real picture is on its way a small one from the strip in the timeline beats a black flash. But it is a blur: one of the video that is not quite right yet beats it, when it is
+    // about as near. The first has to be nearer than those that follow it, so that sharp ones and blurs do not take turns under a finger
+    let small: ReturnType<LiveFrames['small']> = null;
+    const near = (at: number, room: number) => { small = this.small(m.asset, srcT); return Math.abs(at - srcT) <= Math.max(room, Math.abs((small?.at ?? Infinity) - srcT)); };
+    if (s && !s.fresh && s.el.readyState >= 2) {
+      const place = s.came && s.el.paused && !s.seeking ? s.el.currentTime : s.at ?? s.el.currentTime, there = !s.seeking && s.then === undefined;
+      if (there || s.hop || (!s.early && near(place, on ? 0.8 : 0.25))) {
+        const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, hdr: s.hdr };
+        s.last = f; s.place = place; s.on = this.draws; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = there;
+        if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
+        if (m.cut) f.cut = cutAt(m, s.at ?? place);
+        // the coming picture is already here, so the fade runs one picture behind
+        if (m.smooth && this.playing && s.after && s.at !== undefined && s.el.playbackRate < 0.95) f.mix = clamp((srcT - s.at) * (a.fps ?? 30), 0, 1);
+        return f;
+      }
     }
-    // while the real picture loads a small one from the strip in the timeline beats a black flash. But the one on show stays when it is as near to this place, as at every pause: a small one is a blur
-    const st = stripOf(m.asset), i = st ? clamp(Math.floor(srcT / st.step), 0, st.frames.length - 1) : 0;
-    let k = -1;
-    for (let d = 0; st && k < 0 && d < st.frames.length; d++) k = [i - d, i + d].find((n) => st.frames[n]) ?? -1;
-    const at = k < 0 ? Infinity : (k + 0.5) * st!.step;
-    if (s?.last?.key === 'v:' + m.id && !s.broken && (s.fresh || s.hop || Math.abs((s.place ?? 1e9) - srcT) <= Math.max(0.5, Math.abs(at - srcT)))) return { ...s.last, src: undefined, exact: false };
-    if (k >= 0) return { key: `st:${m.asset}:${k}`, w: a.w, h: a.h, src: st!.frames[k], ver: 1, exact: !!s?.broken, cut: cutAt(m, at) };
+    // the one on the screen stays, as at every pause. Where a clip was split, or something was cut out of it, that is still the one of the piece before
+    if (on && !s!.broken && (s!.hop || near(s!.place!, 0.8))) { s!.on = this.draws; return { ...s!.last!, src: undefined, exact: false }; }
+    small ??= this.small(m.asset, srcT);
+    if (small) return { key: `st:${m.asset}:${small.k}`, w: a.w, h: a.h, src: small.src, ver: 1, exact: !!s?.broken, cut: cutAt(m, small.at) };
     return { key: 'none', w: a.w, h: a.h, exact: false };
   };
 
@@ -136,19 +151,23 @@ export class LiveFrames {
     return f;
   };
 
-  /** Lines the video elements up with the timeline. Call before every draw. `still`: seconds until the line begins to move, which waits for a sound that comes late out of the speaker. */
-  sync(p: Project, t: number, playing: boolean, still = 0) {
-    this.tick++;
+  /**
+   * Lines the video elements up with the timeline. Call before every draw. `still`: seconds until the line begins to move, which waits for a sound that comes late out of the speaker.
+   * `draws`: a picture is drawn now, and `drawn` is called after it.
+   */
+  sync(p: Project, t: number, playing: boolean, still = 0, draws = false) {
+    this.tick++; if (draws) this.draws++;
     this.playing = playing;
     if (this.sides?.p !== p || this.sides.size !== this.size) this.sides = new Sides(p, this.size);
     if (!playing && this.old.size) { for (const s of this.slots) if (this.old.has(s.asset)) this.load(s); this.old.clear(); }
     const all = shown(p, t, LEAD).filter((s) => assetOf(s.m.asset)?.kind === 'video'), now = all.filter((s) => !s.wait), ids = new Set(now.map((s) => s.m.id));
     for (const { m, at, k } of now) {
       const s = this.slot(m, srcTime(m, at), ids, true);
-      if (s) this.drive(s, m, at, k, playing, still);
+      if (s) this.drive(s, m, at, k, playing, still, draws);
     }
-    // while somebody pulls the timeline the picture under the finger comes first: the clips that follow get to their places when it is there
-    const passed = new Set<Shown>(), busy = !playing && this.slots.some((s) => s.seeking && ids.has(s.item));
+    // While somebody pulls the timeline the picture under the finger comes first. Each time it has got somewhere one of the clips that follow may go to its beginning, so that it is there at the cut
+    const passed = new Set<Shown>(), pulled = playing ? [] : this.slots.filter((s) => (s.seeking || s.then !== undefined) && ids.has(s.item));
+    let turn = !this.slots.some((s) => s.seeking) && pulled.some((s) => performance.now() - s.got! < 100);
     for (const { m, wait, k } of all.filter((s) => s.wait).sort((a, b) => a.wait - b.wait)) {
       // The second half of a split clip carries on in the element that plays the first, also when that one is not on the screen yet. Not behind a fast piece, where a video is up to a few pictures
       // away from the line. An element that was made ready for it before, or showed it the last time, stands somewhere else in the file, and must not come on the screen at the cut
@@ -162,9 +181,18 @@ export class LiveFrames {
       if (!s) continue;
       // it runs up to the cut. Where playing begins less than that before it, the way is as long as the time that is left
       const v = speedNow(m, 0) * k, run = v > 16 ? 0 : Math.min(m.in, RUN * v), up = clamp(m.in - s.el.currentTime, 0, run);
-      if (playing && v <= 16 && wait + still <= up / v + this.lag + 0.04) { this.rate(s, v); this.start(s); } else { if (!s.el.paused) s.el.pause(); if (!busy) this.seek(s, m.in - Math.min(run, wait * v)); }
+      if (playing && v <= 16 && wait + still <= up / v + this.lag + 0.04) { this.rate(s, v); this.start(s); } else {
+        if (!s.el.paused) s.el.pause();
+        if (!pulled.length) this.seek(s, m.in - Math.min(run, wait * v), true); else if (turn && (s.fresh || this.way(s, m.in).far)) { this.seek(s, m.in); turn = false; }
+      }
     }
     for (const s of this.slots) if (s.used !== this.tick && !s.el.paused) s.el.pause();
+  }
+
+  private draws = 0;
+  /** Comes after every draw: whatever waited until its picture was on the screen goes on to its next place. */
+  drawn() {
+    for (const s of this.slots) if (s.then !== undefined && (s.came || !(s.el as VF).requestVideoFrameCallback || !(performance.now() - s.got! < 50))) { const t = s.then; s.then = undefined; this.seek(s, t); }
   }
 
   /** Videos on screen that still show an older frame. */
@@ -174,7 +202,7 @@ export class LiveFrames {
   private late(m: MediaItem): boolean {
     if (assetOf(m.asset)?.kind !== 'video') return false;
     const s = this.slots.find((x) => x.item === m.id);
-    return !s || (!s.broken && (s.fresh || s.el.readyState < 2));
+    return !s || (!s.broken && (s.fresh || s.seeking || s.then !== undefined || s.el.readyState < 2));
   }
 
   /** Phones only let videos start inside a tap, so every element is started once from there. It stops at once, and does not move from its place. */
@@ -199,9 +227,9 @@ export class LiveFrames {
         s ??= free.sort((a, b) => a.used - b.used)[0];
         if (!s && must) s = this.slots.find((x) => !now.has(x.item));
         if (!s) return null;
-        s.item = m.id; s.fresh = true; s.next = null; s.last = undefined;
+        s.item = m.id; s.fresh = true; s.next = null; s.then = undefined;
         if (s.asset !== m.asset) {
-          s.asset = m.asset; s.seeking = false; s.broken = false; s.at = undefined;
+          s.asset = m.asset; s.seeking = false; s.broken = false; s.at = s.last = undefined;
           this.load(s);
         }
       }
@@ -233,6 +261,7 @@ export class LiveFrames {
     const news = () => { s.ver++; if (el.paused) this.redraw(); };
     const loop = (_: number, meta?: { mediaTime: number }) => {
       const at = meta?.mediaTime, last = s.at;
+      s.came = true;
       if (at !== last) { s.after = at !== undefined && last !== undefined && at > last && at < last + 8 / (assetOf(s.asset)?.fps ?? 30); s.at = at; }
       if (s.asked && !el.paused) { const d = (performance.now() - s.asked) / 1000; s.asked = 0; if (d < 0.6 && el.playbackRate > 0.7) this.lag += (clamp(d, 0.02, 0.3) - this.lag) * 0.3; }
       news();
@@ -240,11 +269,9 @@ export class LiveFrames {
     };
     if (el.requestVideoFrameCallback) call = el.requestVideoFrameCallback(loop); else el.addEventListener('timeupdate', news);
     el.addEventListener('seeked', () => {
-      s.seeking = false;
-      if (s.next != null) { const n = s.next; s.next = null; if (Math.abs(n - el.currentTime) > 0.012) return this.seek(s, n); }
-      s.fresh = false;
+      s.seeking = s.fresh = false; s.got = performance.now();
       news();
-      // Safari hands out the new picture a moment after it says the seek is done
+      // where no word comes about the new picture it is there by now
       setTimeout(news, 60);
     });
     // a phone that has ended the process that plays loads its videos once more by itself. No word comes any more about a jump that was under way, the picture
@@ -260,28 +287,36 @@ export class LiveFrames {
     return s;
   }
 
-  private seek(s: Slot, t: number) {
+  /** How far a video is from this place in its file, and where it has to go for that: its last picture is a little before its end. */
+  private way({ el }: Slot, t: number) { const to = clamp(t, 0, Math.max(0, (el.duration || 1e9) - 0.02)); return { to, far: Math.abs(el.currentTime - to) >= 0.012 }; }
+  private seek(s: Slot, t: number, early = false) {
     const { el } = s;
     if (s.broken) return;
     if (el.readyState < 1) { s.next = t; return; }
-    t = clamp(t, 0, Math.max(0, (el.duration || 1e9) - 0.02));
-    if (s.seeking) { s.next = t; return; }
-    if (Math.abs(el.currentTime - t) < 0.012 && el.readyState >= 2) { if (s.fresh) { s.fresh = false; s.ver++; this.redraw(); } return; }
-    s.seeking = true;
-    s.after = false;
+    if (s.seeking) return;
+    const { to, far } = this.way(s, t);
     s.next = null;
-    el.currentTime = t + 0.0005;
+    if (!far && el.readyState >= 2) { if (s.fresh) { s.fresh = false; s.ver++; this.redraw(); } return; }
+    s.seeking = true;
+    s.after = s.came = false; s.early = early;
+    el.currentTime = to + 0.0005;
   }
 
-  private drive(s: Slot, m: MediaItem, local: number, k: number, playing: boolean, still: number) {
+  private drive(s: Slot, m: MediaItem, local: number, k: number, playing: boolean, still: number, draws: boolean) {
     const { el } = s, at = srcTime(m, local), real = speedNow(m, local) * k, sp = clamp(real, 0.07, 16), off = el.currentTime - at, near = Math.max(1, sp);
-    s.hop = playing && real > 16;
+    s.hop = playing && real > 16; s.then = undefined;
     // While the line waits for its sound, a video that went on would have to be slowed down afterwards, or would jump back: it starts as much earlier than the line as it needs to get going.
     // Where it is a few pictures ahead, because nobody knew that the sound comes late, it stays there until the line comes
-    if (!playing || (still && still + Math.max(0, off) / sp > this.lag)) { if (!el.paused) el.pause(); if (!playing || s.fresh || off < -0.03 * near || off > 0.2 * near) this.seek(s, at); return; }
+    if (!playing || (still && still + Math.max(0, off) / sp > this.lag)) {
+      if (!el.paused) el.pause();
+      // Under a finger that pulls the timeline each place is wanted no more when the video gets there. Its picture is drawn all the same, or nobody would see a sharp one until the finger rests
+      if (!playing && draws && !s.broken && this.way(s, at).far) s.then = at;
+      else if (!playing || s.fresh || off < -0.03 * near || off > 0.2 * near) this.seek(s, at);
+      return;
+    }
     if (el.readyState < 1 || s.broken) { s.next = at; return; }
     // no browser plays this fast: jump from picture to picture, each a little ahead for the time the jump takes
-    if (s.hop) { if (!el.paused) el.pause(); if (!s.seeking && (s.fresh || s.seen === s.ver)) this.seek(s, Math.min(at + 0.05 * real, srcTime(m, m.dur))); return; }
+    if (s.hop) { if (!el.paused) el.pause(); s.then = Math.min(at + 0.05 * real, srcTime(m, m.dur)); return; }
     if (s.fresh || Math.abs(off) > 0.28 * near) { if (!s.seeking) this.seek(s, at + (s.fresh ? 0 : 0.04 * sp)); }
     // small drifts are caught up by running slightly faster or slower
     const nudge = Math.abs(off) > 0.045 * near ? clamp(-off * 1.2, -0.18, 0.18) : 0;

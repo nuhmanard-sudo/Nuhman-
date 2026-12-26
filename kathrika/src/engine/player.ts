@@ -442,10 +442,11 @@ export class Player {
     const p = this.p;
     if (!p) return;
     this.resize();
-    this.frames.sync(p, t, playing, playing ? this.still : 0);
+    this.frames.sync(p, t, playing, playing ? this.still : 0, true);
     let ok = false;
     try { ok = this.comp.render(p, t, this.frames.provider, { lut: lutOf, lazy: playing, ...this.opts }); } catch (e) { console.error(e); ok = true; }
     this.onFrame?.();
+    this.frames.drawn();
     clearTimeout(this.retry);
     if (!ok && !playing) this.retry = window.setTimeout(this.redraw, 90);
     if (!playing) this.rest();

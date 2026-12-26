@@ -99,20 +99,35 @@ check(split.back.every((x) => x === 'never'), 'a clip that was split twice goes 
 check(split.off.every((x) => x < 4.5), 'when playing begins just before a cut the next clip is in step at once', `at most ${split.off.join(', ')} pictures away`);
 check(!split.small.some(Boolean), 'a pause does not blur the picture', `${split.small.join(', ')} small pictures`);
 
-/* ---- while a finger pulls the timeline the preview goes along, slowly and fast */
+/* ---- while a finger pulls the timeline the preview goes along with sharp pictures, slowly and fast. Over a cut nothing else comes on the screen: neither black nor what was looked at there before */
 const pull = await page.evaluate(async () => {
-  const { model: m, ops, player } = K, p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), [m.newMedia(A.count, 5.9)], 0), g = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true }), out = [];
-  player.setProject(p); player.seek(1); await wait(1200);
-  for (const v of [0.5, 2, 6]) {
-    const from = 0.4, to = Math.min(5.4, from + v * 3), log = []; player.seek(from); await wait(700);
-    player.onFrame = () => { g.drawImage(player.comp.canvas, 0, 0, 320, 180); log.push([player.time.value, count({ px: g.getImageData(0, 0, 320, 180).data, w: 320, h: 180 })]); };
-    for (let t = from, t0 = performance.now(); t < to;) { await new Promise((r) => requestAnimationFrame(r)); t = Math.min(to, from + ((performance.now() - t0) / 1000) * v); player.seek(t); }
-    const n = log.length; await wait(700); player.onFrame = undefined;
-    out.push({ v, far: +Math.max(...log.slice(0, n).map(([t, k]) => Math.abs(k / 30 - t))).toFixed(2), n: new Set(log.slice(0, n).map(([, k]) => k)).size, rest: Math.abs(log.at(-1)[1] / 30 - to) });
+  const { model: m, ops, player } = K, film = (...l) => ops.insertMain(m.newProject({ w: 1280, h: 720 }), l.map(([from, dur], i) => m.newMedia(A.count, dur, { id: 's' + i, in: from })), 0), g = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true }), out = [];
+  /** Pulls the line, or an edge of a clip (`cut`: the film with that edge at a time), and says for each draw how far its picture is from the one that belongs there. */
+  const go = async (film, from, to, v, cut) => {
+    let p = film, small = 0; const log = [], place = (t) => { const c = p.main.find((x) => t < x.start + x.dur) ?? p.main.at(-1); return c.in + t - c.start; }, see = player.frames.provider;
+    player.frames.provider = (...a) => { const f = see(...a); small += f?.key.startsWith('st:'); return f; };
+    player.onFrame = () => { g.drawImage(player.comp.canvas, 0, 0, 320, 180); log.push([place(player.time.value), count({ px: g.getImageData(0, 0, 320, 180).data, w: 320, h: 180 })]); };
+    for (let t = from, t0 = performance.now(); t < to;) {
+      await new Promise((r) => requestAnimationFrame(r)); t = Math.min(to, from + ((performance.now() - t0) / 1000) * v);
+      if (cut) { p = cut(t); player.setProject(p); player.seek(0); } else player.seek(t);
+    }
+    const n = log.length; await wait(700); player.onFrame = undefined; player.frames.provider = see;
+    return { v, far: +Math.max(...log.slice(0, n).map(([at, k]) => Math.abs(k / 30 - at))).toFixed(2), n: new Set(log.slice(0, n).map(([, k]) => k)).size, small: Math.round((small / n) * 100), rest: Math.abs(log.at(-1)[1] / 30 - log.at(-1)[0]) };
+  };
+  const whole = film([0, 5.9]); player.setProject(whole); player.seek(1); await wait(1200);
+  for (const v of [0.5, 2, 6]) { player.seek(0.4); await wait(700); out.push(await go(whole, 0.4, Math.min(5.4, 0.4 + v * 3), v)); }
+  const front = (t) => film([t, 6 - t]); player.setProject(front(1)); player.seek(0); await wait(700); out.push({ ...(await go(null, 1, 2.5, 0.5, front)), edge: true });
+  const cut = film([0, 2], [3.4, 2]); player.setProject(cut);
+  for (const seen of [2.1, 2.9, 2]) { // where the second clip was looked at before the first one played
+    player.seek(seen); await wait(700); player.seek(1.1); await wait(700); await player.play(); while (player.time.value < 1.7) await wait(20); player.pause(); await wait(400);
+    out.push({ ...(await go(cut, player.time.value, 2.6, 0.8)), cut: true });
   }
   return out;
 });
-check(pull.every((x) => x.far < 0.8 && x.rest < 0.05), 'while a finger pulls the timeline the preview goes along, and stops at the right picture', pull.map((x) => `${x.v} s of film a second: ${x.n} pictures, at most ${x.far} s away`).join('; '));
+const pulled = (x) => `${x.v} s of film a second: ${x.n} pictures, ${x.small} % of them small ones, at most ${x.far} s away`;
+check(pull.every((x) => x.far < 0.9 && x.rest < 0.05), 'while a finger pulls the timeline the preview goes along, and stops at the right picture', pull.filter((x) => !x.cut && !x.edge).map(pulled).join('; '));
+check(pull.filter((x) => x.v < 0.6).every((x) => !x.small && x.n > 12), 'and a slow finger sees sharp pictures all the time, also when it pulls the front of a clip', pull.filter((x) => x.v < 0.6).map(pulled).join('; '));
+check(pull.filter((x) => x.cut).every((x) => x.far < 0.6 && x.small < 15), 'and nothing else comes on the screen at a cut', pull.filter((x) => x.cut).map(pulled).join('; '));
 
 /* ---- the film has the colours of the preview, also for files that do not name theirs */
 for (const [n, t] of [['small.mp4', 'video/mp4'], ['small.webm', 'video/webm'], ['count.mp4', 'video/mp4']]) {

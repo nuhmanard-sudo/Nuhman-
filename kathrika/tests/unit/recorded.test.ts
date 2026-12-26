@@ -8,7 +8,7 @@ const slow = vi.hoisted(() => ({ clip: 0 }));
 vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
   size = [760, 1350]; later = () => null;
   provider = (m: { asset: string }) => ({ key: m.asset, w: 1920, h: 1080, src: { id: m.asset }, ver: 1, still: true });
-  sync() {} prime() {} pauseAll() {} renew() {} dispose() {}
+  sync() {} drawn() {} prime() {} pauseAll() {} renew() {} dispose() {}
   waiting() { return performance.now() / 1000 < slow.clip; }
 } }));
 class Card {
