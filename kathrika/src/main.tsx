@@ -76,6 +76,8 @@ setTileMaker((asset) => {
   try { drawThumb(newProject({ w: 640, h: 800, main: [newMedia(asset, 2, { fit: 'fill' })] }), 0.6, c); return c; } catch { return null; }
 });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+// whoever leaves the app no longer hears it: the film or sound that has just been made, and a video looked at in the gallery. What is muted works for the app itself
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const e of document.querySelectorAll<HTMLMediaElement>('video, audio')) if (!e.muted) e.pause(); });
 listen();
 fitScreen();
 backButton();

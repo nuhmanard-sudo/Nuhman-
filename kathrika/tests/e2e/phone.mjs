@@ -562,6 +562,10 @@ FLOWS.sound = async () => {
   const cut0 = (await u.project()).audio[1];
   check(!quiet && /microphone has stopped/.test(await page.locator('.toast').innerText()) && cut0.dur > 0.8 && cut0.dur < 3 && await u.S((S) => !S.thePlayer().playing.value), 'when the screen goes dark, what was said is kept, and the app says so when it is looked at again', `${cut0.dur.toFixed(2)}s`);
   await u.S((S) => S.edit((x) => ({ ...x, audio: x.audio.slice(0, 1) })));
+  await u.none(); await u.tool('Sound'); await u.tab('Music'); await page.locator('.snds .snd .snd-p').first().click();
+  const hears = () => page.evaluate(async () => { const l = await import('/src/ui/listen.ts'); return [l.hearing.value, l.heard.value > 0.2]; }); let song; for (let i = 0; i < 80 && !song?.[1]; i++) { await u.wait(250); song = await hears(); }
+  await page.evaluate(() => window.leave(true)); const left = await hears(); await page.evaluate(() => window.leave(false));
+  check(/^music:/.test(song[0]) && song[1] && left.join() === ',false', 'a song that somebody listens to is not heard any more when they leave the app', `${song} | ${left}`);
   await u.none(); await u.seek(0); await u.tool('Captions');
   await page.locator('.sheet textarea').fill('ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി');
   // no captions yet, and the panel is closed: with the tick, with the back button, with the whole app
@@ -946,6 +950,8 @@ FLOWS.behind = async () => {
   check(got.length === 1 && Math.min(v.width, v.height) === 720 && +v.nb_frames === 180, 'a film that gets ready behind another app is in the gallery already', `${JSON.stringify(got)} ${v.width}x${v.height} ${v.nb_frames}`);
   check(said.at(-1).title === 'Your video is ready' && /saved in the gallery/.test(said.at(-1).text), 'and the phone says so', JSON.stringify(said.at(-1)));
   await page.evaluate(() => window.leave(false)); check((await foot()).at(-1) === 'Saved', 'back in the app it is marked as saved');
+  await page.locator('.xp-v').click(); await page.waitForFunction(() => document.querySelector('.xp-v video').currentTime > 0.2); await page.evaluate(() => window.leave(true)); await u.wait(150);
+  const goesOn = await page.evaluate(() => !document.querySelector('.xp-v video').paused); await page.evaluate(() => window.leave(false)); check(!goesOn && await page.locator('.xp-o').count() === 1, 'the finished film does not go on behind another app');
   // on its way there, and on to another app
   const way = () => page.evaluate(() => window.way.splice(0)), sum = got[0].size;
   let gone = await way();

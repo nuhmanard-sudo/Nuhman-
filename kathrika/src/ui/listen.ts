@@ -88,3 +88,5 @@ export function hearFrom(at: number) {
   heard.value = t;
   if (tape) tape.currentTime = t; else if (pcm) void from(t);
 }
+// a phone lets the sound of an app go on behind the next one
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
