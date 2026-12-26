@@ -141,9 +141,8 @@ export function finish(ch: Int16Array[], sr: number): Pcm {
   return { ch, sr, len, peaks, rms };
 }
 
-/** Decodes piece by piece. Needs WebCodecs audio, which Safari gained late. */
+/** Decodes piece by piece. Needs WebCodecs audio, which Safari gained late, but for sound that is not packed, as in WAV: that is read here on every phone. */
 async function decodeStream(blob: Blob, long: boolean): Promise<Pcm | null> {
-  if (typeof AudioDecoder === 'undefined') return null;
   const input = openInput(blob);
   const track = await input.getPrimaryAudioTrack();
   if (!track || !(await within(10000, track.canDecode()))) return null;
@@ -161,12 +160,13 @@ async function decodeStream(blob: Blob, long: boolean): Promise<Pcm | null> {
 
 async function decodeWhole(blob: Blob): Promise<Pcm> {
   // pull the sound out of big videos first, so the picture never has to be read into memory
-  const own = blob.size > 12e6 || blob.type.startsWith('video') ? await extractAudio(blob).catch(() => null) : null;
-  if (!own && blob.size > 300e6) throw new Error('a sound that cannot be taken out of a film this large'); // read as a whole, it would take the phone's memory, and the app with it
-  const ctx = new OfflineAudioContext(2, 1, SR);
-  const b = await within(180000, ctx.decodeAudioData(own?.data ?? (await blob.arrayBuffer())), 'the sound decoder');
+  const film = blob.type.startsWith('video'), own = blob.size > 12e6 || film ? await extractAudio(blob).catch(() => null) : null, large = blob.size > 300e6;
+  if (!own && large) throw new Error('a sound that cannot be taken out of a film this large'); // read as a whole, it would take the phone's memory, and the app with it
+  const ctx = new OfflineAudioContext(2, 1, SR), read = (d: ArrayBuffer) => within(180000, ctx.decodeAudioData(d), 'the sound decoder'), whole = async () => read(await blob.arrayBuffer());
   // the sound of a video can begin later than its pictures, and the file made of it alone does not say so
-  const late = Math.round((own?.late ?? 0) * SR);
+  let late = Math.round((own?.late ?? 0) * SR);
+  // iPhones before iOS 26 cannot open the kind of file that FLAC is put into, but they can read a song as it is
+  const b = !own ? await whole() : await read(own.data).catch((e) => { if (film || large) throw e; late = 0; return whole(); });
   const ch = pair(Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i))).map((s) => { const y = new Int16Array(late + s.length); for (let k = 0; k < s.length; k++) y[late + k] = i16(s[k]); return y; });
   return finish(ch, SR);
 }

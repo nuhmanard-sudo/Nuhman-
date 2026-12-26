@@ -86,6 +86,26 @@ describe('a film whose sound nothing here can take out', () => {
   });
 });
 
+describe('a large song on an iPhone from before iOS 26', () => {
+  // no AudioDecoder, and what reads whole files knows WAV and FLAC, but not the kind of file that sound is put into here
+  const word = (b: ArrayBuffer) => String.fromCharCode(...new Uint8Array(b, 0, 4)), asked: string[] = [], secs = 76, n = secs * 44100;
+  class Sound { ch: Float32Array[]; constructor(public o: { numberOfChannels: number; length: number; sampleRate: number }) { this.ch = Array.from({ length: o.numberOfChannels }, () => new Float32Array(o.length)); } get numberOfChannels() { return this.o.numberOfChannels; } get length() { return this.o.length; } get sampleRate() { return this.o.sampleRate; } get duration() { return this.length / this.sampleRate; } copyToChannel(s: Float32Array, c: number) { this.ch[c].set(s); } getChannelData(c: number) { return this.ch[c]; } }
+  const song = async (id: string) => {
+    const h = new DataView(new ArrayBuffer(44)), put = (at: number, s: string) => [...s].forEach((c, i) => h.setUint8(at + i, c.charCodeAt(0))), d = new Int16Array(n * 2).map((_, i) => 12000 * Math.sin((2 * Math.PI * 440 * (i >> 1)) / 44100));
+    put(0, 'RIFF'); h.setUint32(4, 36 + d.byteLength, true); put(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 2, true); h.setUint32(24, 44100, true); h.setUint32(28, 176400, true); h.setUint16(32, 4, true); h.setUint16(34, 16, true); put(36, 'data'); h.setUint32(40, d.byteLength, true);
+    const b = new Blob([h, d], { type: 'audio/wav' }); expect(b.size).toBeGreaterThan(12e6);
+    await putAsset({ id, kind: 'audio', name: id, mime: b.type, size: b.size, w: 0, h: 0, dur: secs, audio: true, created: 0 }, b);
+  };
+  beforeEach(() => { asked.length = 0; vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = async (b: ArrayBuffer) => { asked.push(word(b)); if (word(b) !== 'RIFF') throw new DOMException('no', 'EncodingError'); return new Sound({ numberOfChannels: 2, length: SR, sampleRate: SR }); }; }); });
+  it('is read piece by piece when it is not packed', async () => {
+    vi.stubGlobal('AudioBuffer', Sound);
+    try { await song('plain'); const p = await ensurePcm('plain'); expect(asked).toEqual([]); expect(p.len / p.sr).toBeCloseTo(secs, 2); expect(rest(p.ch[1], p.sr, 440, 40, 41).db).toBeLessThan(-60); } finally { vi.unstubAllGlobals(); }
+  });
+  it('and as it is when the phone cannot open what was made of it', async () => {
+    try { await song('packed'); const p = await ensurePcm('packed'); expect(asked.length).toBe(2); expect(asked[1]).toBe('RIFF'); expect(p.len).toBe(SR); } finally { vi.unstubAllGlobals(); } // no AudioBuffer here: it goes the way of a packed one
+  });
+});
+
 describe('a pack of recorded sounds', () => {
   it('that is not as long as this version means is asked for once more, past what the old version kept', async () => {
     const asked: string[] = [];
