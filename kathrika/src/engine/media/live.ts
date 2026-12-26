@@ -122,6 +122,7 @@ export class LiveFrames {
       const place = s.el.paused && !s.seeking ? s.el.currentTime : s.at ?? s.el.currentTime, there = !s.seeking && s.then === undefined;
       if (there || s.hop || (!s.early && near(place, on ? 0.8 : 0.25))) {
         const f: FrameIn = s.light ? { key: 'v:' + m.id, w: a.w, h: a.h, real: s.el.videoWidth / a.w } : { key: 'v:' + m.id, w: s.el.videoWidth || a.w, h: s.el.videoHeight || a.h, hdr: s.hdr };
+        for (const x of this.slots) if (x.last?.key === f.key) x.last = undefined; // this one is kept in the place of what another element had there
         s.last = f; s.place = place; s.on = this.draws; f.src = s.el; f.ver = `${s.asset}:${s.ver}`; f.exact = there;
         if (m.steady || m.flicker) Object.assign(f, readings(m, s.at ?? srcT));
         if (m.cut) f.cut = cutAt(m, s.at ?? place);

@@ -39,6 +39,7 @@ class Film {
   private tell(mediaTime: number) { if (Film.silent && this.paused) return; const l = [...this.next.values()]; this.next.clear(); for (const f of l) f(0, { mediaTime }); }
 }
 let film: Film, films: Film[] = [];
+const nth = (n: number) => films[n];
 beforeEach(() => {
   films = []; Film.silent = false;
   vi.stubGlobal('document', { createElement: (tag: string) => { const e = new Film(); if (tag === 'video') films.push(film = e); return e; }, body: { append() {} } });
@@ -294,6 +295,16 @@ describe('while a finger pulls the timeline', () => {
   test.each([4.02, 4.1, 4.4])('and one at %s, behind a cut, never shows what lies before the beginning of that clip, also in Safari, where a video has a picture while it jumps', async (tap) => {
     const p = newProject({ main: [newMedia('v', 4, { id: 'a', in: 10 }), newMedia('v', 4, { id: 'b', start: 4, in: 30 })] }), { end } = await pull(p, 3.7, tap, (tap - 3.7) * 60, 6, 2);
     expect(end.filter((x) => x.none || (!x.small && x.at + x.t - 4 < -0.04))).toEqual([]); expect(end[8]).toMatchObject({ small: false, exact: true });
+  });
+  test('and a picture that stays is given up when another video draws in its place', async () => {
+    const over = newMedia('v', 4.02, { id: 'c', in: 10 }), next = newMedia('v', 4, { id: 'b', start: 4, in: 14.4 }), black = newMedia('color:#000000', 4, { id: 'a' }), live = new LiveFrames(() => {});
+    const film = newProject({ main: [black], layers: [over] }), p = newProject({ main: [black, next], layers: [over] });
+    const see = (q: Project, t: number) => { live.sync(q, t, false, 0, true); const l = shown(q, t).filter((x) => x.m.asset === 'v').map(({ m, at }) => [m.id, live.provider(m, m.in + at, q)!.key.split(':').slice(0, 2).join(':')].join(' ')); live.drawn(); return l; };
+    for (let i = 0; i < 3; i++) { see(film, 3.9); await Promise.resolve(); await Promise.resolve(); nth(0).arrive(); }
+    expect(see(film, 3.9)).toEqual(['c v:c']);
+    expect(see(p, 4.03)).toEqual(['b v:c']); // the clip that has just been added takes the video of the one that is over, and its picture stays for the moment
+    see(p, 4.01); await Promise.resolve(); await Promise.resolve(); see(p, 4.01); nth(1).arrive(); // but that one is not over yet, and gets another
+    expect(see(p, 4.01).sort()).toEqual(['b st:v', 'c v:c']);
   });
   test('and where something was cut out of a clip the sharp picture from the other side of that place stays until the next one is there', async () => {
     const one = newMedia('v', 4, { id: 'a', in: 10 }), two = newMedia('v', 4, { id: 'b', start: 4, in: 14.4 }), p = newProject({ main: [one, two] }), { live } = await pull(p, 4.3, 4.1, 1, 3);
