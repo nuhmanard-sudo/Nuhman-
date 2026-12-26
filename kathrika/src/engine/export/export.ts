@@ -331,8 +331,8 @@ async function record(p: Project, o: ExportOpts, w: number, h: number, bitrate: 
     tape.start(1000);
     await new Promise<void>((ok, no) => {
       const u = player.time.subscribe((t) => on({ stage: 'render', done: (t - from) / (to - from), left: to - t }));
-      // the player stops while another app is on the screen, and the recording has to wait as well
-      const turn = () => { if (document.hidden) { if (tape.state === 'recording') tape.pause(); } else if (tape.state === 'paused' && !going) void go(player.time.peek()).then(() => tape.resume(), no); };
+      // the player stops while another app is on the screen, and the recording has to wait as well, however long that takes
+      const turn = () => { if (document.hidden && tape.state === 'recording') tape.pause(); if (tape.state === 'paused' && !going) void go(player.time.peek()).then(() => tape.resume(), no); };
       const end = (then: () => void) => { u(); setTimeout(() => v()); document.removeEventListener('visibilitychange', turn); then(); };
       const v = player.playing.subscribe((x) => { if (!x && !document.hidden && tape.state !== 'paused') end(ok); });
       document.addEventListener('visibilitychange', turn);

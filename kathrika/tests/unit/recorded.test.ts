@@ -12,6 +12,7 @@ vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
   waiting() { return performance.now() / 1000 < slow.clip; }
 } }));
 class Card {
+  static made = 0; constructor() { Card.made++; }
   state = 'running'; destination = {}; get currentTime() { return performance.now() / 1000; }
   resume() { return Promise.resolve(); } close() { return Promise.resolve(); } createBuffer() { return { copyToChannel() {} }; }
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
@@ -29,7 +30,7 @@ let made: ReturnType<typeof chip>[] = [], tapes: Tape[] = [], held: (() => void)
 const page = { hidden: false, told: new Set<() => void>() };
 const cover = (on: boolean) => { page.hidden = on; for (const f of [...page.told]) f(); if (!on) held.splice(0).forEach((f) => f()); };
 beforeEach(() => {
-  made = []; tapes = []; held = []; slow.clip = 0; page.hidden = false;
+  made = []; tapes = []; held = []; slow.clip = 0; page.hidden = false; Card.made = 0;
   vi.useFakeTimers({ now: 0, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
   vi.stubGlobal('window', globalThis); vi.stubGlobal('AudioContext', Card); vi.stubGlobal('MediaRecorder', class extends Tape { constructor() { super(); tapes.push(this); } });
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(() => { if (page.hidden) held.push(f); else f(); }, 16)); vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
@@ -56,10 +57,14 @@ async function film(during: () => Promise<void>) {
   return says;
 }
 test('it is there after as long as it plays', async () => { expect(await film(async () => {})).toMatch(/^a film after 2/); expect(taped()).toEqual([true, true, true]); });
-test.each([['before the clips can play', 200, 5000], ['only for a moment, before the clips can play', 200, 100], ['in the middle of it', 1800, 5000]])('somebody opens another app, %s: it goes on when they are back, and nothing of it is missing', async (_, away, back) => {
+test.each([['before the clips can play', 200, 5000], ['only for a moment, before the clips can play', 200, 100], ['in the middle of it', 1800, 5000], ['in the middle of it, for ten minutes', 1800, 600e3], ['before the clips can play, for ten minutes', 200, 600e3]])('somebody opens another app, %s: it goes on when they are back, and nothing of it is missing', async (_, away, back) => {
   slow.clip = 0.8;
   expect(await film(async () => { await vi.advanceTimersByTimeAsync(away); cover(true); await vi.advanceTimersByTimeAsync(back); expect(tapes[0].state).not.toBe('recording'); cover(false); })).toMatch(/^a film/);
   expect(taped()).toEqual([true, true, true]);
+});
+test('a chip that is taken away meanwhile ends it, and nothing begins to play in an empty room when they are back', async () => {
+  expect(await film(async () => { await vi.advanceTimersByTimeAsync(1000); cover(true); await vi.advanceTimersByTimeAsync(2000); made[0].lose(); await vi.advanceTimersByTimeAsync(2000); cover(false); })).toBe('gpu after 3.0 s');
+  expect(Card.made).toBe(1);
 });
 test('it ends at once when the chip is taken away, for all that comes would be black', async () => {
   expect(await film(async () => { await vi.advanceTimersByTimeAsync(1000); made[0].lose(); })).toBe('gpu after 1.0 s');
