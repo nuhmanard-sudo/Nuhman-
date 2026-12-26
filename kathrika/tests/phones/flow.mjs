@@ -882,13 +882,11 @@ export async function use(u) {
 
   // From Android 14 on people can show an app only the photos and videos that they pick for it, and can change that later
   if (own && u.forget) await part('only some photos and videos', home, async () => {
-    await from('In the app'); await u.forget(); await u.until(there, '.hero');
-    check(await u.run(SIGHT) === 'no', 'the phone can take the permission back');
-    await open('.gal', '.hero'); await u.until(there, '.gal-m .btn.pri');
-    const some = () => u.pick('.gal-m .btn.pri', 'clip.mp4', /^(allow limited access|select photos and videos)$/i);
-    let chosen = await some();
-    // Google's own list of photos for that falls over at times, on some of the simulated phones
-    if (await u.run(SIGHT) === 'no' && await u.run(there, '.gal-m .btn.pri')) { console.log('     nothing was allowed by that, so it is asked once more'); chosen = await some(); }
+    await from('In the app');
+    const some = async () => { await u.forget(); await u.until(there, '.hero'); const no = await u.run(SIGHT) === 'no'; await open('.gal', '.hero'); await u.until(there, '.gal-m .btn.pri'); return [no, await u.pick('.gal-m .btn.pri', 'clip.mp4', /^(allow limited access|select photos and videos)$/i)]; };
+    let [no, chosen] = await some(); check(no, 'the phone can take the permission back');
+    // Google's own list of photos for that falls over at times, on some of the simulated phones. For Android that is a no, and after two of them it asks no more: so all is taken back once again
+    if (await u.run(SIGHT) === 'no') { console.log('     nothing was allowed by that, so it is asked once more'); [no, chosen] = await some(); }
     const says = await u.until(there, '.gal-a', 20000).catch(() => false); await sleep(1500); await u.shot('gallery-some');
     const n = await u.run(count, '.gal .gt');
     check(chosen && says && await u.run(SIGHT) === 'some' && n === made + 1, 'then the app shows these and the films it made itself, and says that there are more', `${n} there, ${made} made by the app, it may see "${await u.run(SIGHT)}": ${await u.run(() => document.querySelector('.gal')?.innerText.replace(/\s+/g, ' ').slice(0, 200) ?? 'no gallery')}`);
