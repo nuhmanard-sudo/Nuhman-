@@ -158,6 +158,10 @@ describe('at the cuts', () => {
     const p = newProject({ main: [piece('a', 0, 3, 1, { speed }), piece('b', 3, 3, 1 + 3 * speed)] });
     expect(wrong((await play(p, 0.5, 5, undefined, 0.3, 0.94)).filter((x) => x.clip === 'b'))).toBe('');
   });
+  test('and slow pieces, whose next picture is long in coming, do not make the app believe that a video needs so long to get going', async () => {
+    const slow = { speed: 0.1 }, p = newProject({ main: [piece('a', 0, 1, 10, slow), piece('b', 1, 1, 20, slow), piece('c', 2, 1, 30, slow), piece('d', 3, 3, 40)] });
+    expect(wrong((await play(p, 0.5, 5)).filter((x) => x.clip === 'd'))).toBe('');
+  });
   test('and one that is too fast to be played goes from picture to picture, without a blur between them', async () => {
     const p = newProject({ main: [piece('a', 0, 2, 1, { speed: 20 })] }), l = await play(p, 0.2, 1.8);
     expect(l.filter((x) => x.off === 'small' || x.off === 'nothing').length).toBe(0);
@@ -192,6 +196,17 @@ test('while somebody pulls the timeline the picture under the finger comes first
   films[0].arrive(); live.sync(p, 3.9, false); expect(at()).toEqual([13.9, 39.8]);
   films[0].arrive(); live.sync(p, 3.9, false); expect(at()).toEqual([13.9, 39.9]);
   live.dispose();
+});
+
+test('the recording of a screen, where nothing moves for seconds, goes on at once where something moves again', async () => {
+  vi.useFakeTimers({ now: 0, toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  try {
+    const clip = newMedia('v', 50, { id: 'a' }), p = newProject({ main: [clip] }), live = new LiveFrames(() => {});
+    live.sync(p, 4, false); await Promise.resolve(); await Promise.resolve(); live.sync(p, 4, false); film.arrive();
+    const since: number[] = []; for (let t = 4; t < 9; t += 1 / 60) { live.sync(p, t, true); film.currentTime = t; vi.advanceTimersByTime(1000 / 60); since.push(performance.now() - film.wished); }
+    expect(Math.max(...since)).toBeLessThan(600);
+    live.dispose();
+  } finally { vi.useRealTimers(); }
 });
 
 test('in smooth slow motion a picture fades into the next one, but never out of one from another place', async () => {

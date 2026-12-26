@@ -26,6 +26,8 @@ interface Slot {
   hop?: boolean; seen?: number;
   /** When it was told to play, until its first picture comes. */
   asked?: number;
+  /** When it was asked for its next picture the last time. */
+  wish: number;
   /** Was started from a tap once, and may start by itself from then on. */
   free?: boolean;
   /** Plays the small copy. */
@@ -224,13 +226,13 @@ export class LiveFrames {
     el.muted = true; el.playsInline = true; el.preload = 'auto'; el.disableRemotePlayback = true;
     el.setAttribute('playsinline', ''); el.setAttribute('muted', '');
     el.style.cssText = 'width:2px;height:2px;position:absolute';
-    const s: Slot = { el, asset: '', item: '', ver: 0, seeking: false, next: null, fresh: true, used: 0, broken: false };
+    const s: Slot = { el, asset: '', item: '', ver: 0, seeking: false, next: null, fresh: true, used: 0, wish: 0, broken: false };
     let call = 0;
     const news = () => { s.ver++; if (el.paused) this.redraw(); };
     const loop = (_: number, meta?: { mediaTime: number }) => {
       const at = meta?.mediaTime, last = s.at;
       if (at !== last) { s.after = at !== undefined && last !== undefined && at > last && at < last + 8 / (assetOf(s.asset)?.fps ?? 30); s.at = at; }
-      if (s.asked && !el.paused) { const d = (performance.now() - s.asked) / 1000; s.asked = 0; if (d < 0.6) this.lag += (clamp(d, 0.02, 0.3) - this.lag) * 0.3; }
+      if (s.asked && !el.paused) { const d = (performance.now() - s.asked) / 1000; s.asked = 0; if (d < 0.6 && el.playbackRate > 0.7) this.lag += (clamp(d, 0.02, 0.3) - this.lag) * 0.3; }
       news();
       call = el.requestVideoFrameCallback!(loop);
     };
@@ -289,12 +291,14 @@ export class LiveFrames {
     if (Math.abs(el.playbackRate - rate) > 0.015) { try { el.playbackRate = rate; } catch { /* outside what this browser allows */ } }
   }
   private start(s: Slot) {
-    if (!s.el.paused || s.el.ended) return;
-    s.asked = s.seeking || s.el.readyState < 3 ? 0 : performance.now();
-    // a video that nobody sees gets four pictures a second from Chrome, until somebody asks for its next one, and that is forgotten after a second without any. So it is asked for anew
-    // with every start, or the picture would hang for a quarter of a second after each pause, and a clip that is to follow would be started so much too early
-    (s.el as VF).requestVideoFrameCallback?.(() => {});
-    s.el.play().catch(() => {});
+    const { el } = s, ms = performance.now(), stood = el.paused && !el.ended;
+    // A video that nobody sees gets four pictures a second from Chrome, until somebody asks for its next one, and that is forgotten after a second without any. So it is asked for anew with
+    // every start, or the picture would hang for a quarter of a second after each pause, and a clip that is to follow would be started so much too early. And again and again while it plays:
+    // the recording of a screen has no new picture for seconds where nothing moves
+    if (stood || ms - s.wish > 400) { s.wish = ms; (el as VF).requestVideoFrameCallback?.(() => {}); }
+    if (!stood) return;
+    s.asked = s.seeking || el.readyState < 3 ? 0 : ms;
+    el.play().catch(() => {});
   }
 
   pauseAll() { for (const s of this.slots) if (!s.el.paused) s.el.pause(); }
