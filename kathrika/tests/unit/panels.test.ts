@@ -5,7 +5,7 @@ import { goodProject } from '@/engine/check';
 import { collageOf, STILL, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
 import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke, type TextItem } from '@/engine/model';
-import { addAudio, addLayer, all, combine, compIdOf, duplicate, duplicateAll, find, hasKeys, insertMain, members, patch, place, setCanvas, setGroup, toggleKey, uncombine } from '@/engine/ops';
+import { addAudio, addLayer, all, combine, compIdOf, duplicate, duplicateAll, find, hasKeys, insertMain, members, patch, place, setCanvas, setGroup, splitAll, toggleKey, uncombine } from '@/engine/ops';
 import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle, copySel, deleteSel, splitHere } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
 import { boxOf, cutTo, onCanvas, SHAPES } from '@/ui/geometry';
@@ -229,6 +229,14 @@ describe('the parts of a title', () => {
       at(q).forEach((v, n) => expect(Math.abs(v - first[n]), d.id).toBeLessThan(0.011));
     }
     expect(moved).toBeGreaterThan(20); // they do have to make room
+  });
+  it('stay where they are at a cut, too: its pieces are one title on every canvas', () => {
+    for (const d of TITLES) for (const [w, h, W, H] of [[1920, 1080, 1080, 1920], [1080, 1920, 1920, 1080]]) {
+      line.ruler = false; const p0 = titled(d.id, film({}, w, h)), end = Math.max(...p0.layers.map((l) => l.start + l.dur)); line.ruler = true; const [l, , , u] = reach(p0), p = shift(p0, -0.46 - l, 0.46 - u);
+      // also where the first piece has only some of its parts, because the others come a moment later
+      const starts = p.layers.map((i) => i.start), late = Math.max(...starts), c = [end * 0.8, end * 0.5, ...(late > 0.11 ? [late - 0.005] : [])].reduce((q, t) => splitAll(q, t), p), whole = onCanvas(p, W, H), q = onCanvas(c, W, H);
+      for (const i of parts(q)) { const o = parts(whole).find((x) => x.kind === i.kind && (x as TextItem).text === (i as TextItem).text && x.lane === i.lane)!; expect(Math.abs(i.tf.x - o.tf.x) + Math.abs(i.tf.y - o.tf.y), `${d.id} ${w}x${h}`).toBeLessThan(1e-9); }
+    }
   });
   it('are shares of the canvas once somebody has pulled them far apart', () => {
     const p = titled('big-two'), [a, b] = parts(p), far = { ...p, layers: p.layers.map((l) => (l.id === a.id ? { ...a, tf: { ...a.tf, y: -0.42 } } : l.id === b.id ? { ...b, tf: { ...b.tf, y: 0.42 } } : l)) };

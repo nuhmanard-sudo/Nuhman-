@@ -72,11 +72,19 @@ export function fitTo(p: Project, i: MediaItem, fit: MediaItem['fit']): MediaIte
   const a = shapeOf(p, i), n = { ...i, fit };
   return a && Math.abs((i.frame![1] * p.h) / most(p, i, a) - 1) < 1e-3 ? { ...n, frame: windowOf(p, a, most(p, n, a)) } : n;
 }
+/** The ready-made titles, each with all of its parts. The pieces of one that was cut are groups of their own, but one title here, or its words would jump at the cut. */
+function titlesOf(p: Project): LayerItem[][] {
+  const parts = p.layers.filter((l) => l.title && l.group), l = [...new Set(parts.map((i) => i.group))].map((g) => parts.filter((i) => i.group === g));
+  // where the same part of the same title goes on in the same place
+  const on = (a: LayerItem[], b: LayerItem[]) => a.some((x) => 'tf' in x && b.some((y) => 'tf' in y && x.title === y.title && x.kind === y.kind && Math.abs(x.start + x.dur - y.start) < 2e-3 && x.tf.x === y.tf.x && x.tf.y === y.tf.y));
+  for (let n = l.length - 1; n > 0; n--) { const to = l.slice(0, n).find((o) => on(o, l[n]) || on(l[n], o)); if (to) to.push(...l.splice(n, 1)[0]); }
+  return l;
+}
 /** The parts of ready-made titles, each with the middle of its title and how far that reaches to the left, right, top and bottom of it. A title is built on a square; one whose parts were pulled apart further than that has none. */
 function middles(p: Project, reach: boolean): Map<Id, number[]> {
   const all = new Map<Id, number[]>(), s = Math.min(p.w, p.h);
-  for (const g of new Set(p.layers.flatMap((l) => (l.title && l.group) || []))) {
-    const l = p.layers.filter((i) => i.group === g && i.title), f = l.flatMap((i) => ('tf' in i ? [i.tf] : [])), x = f.map((v) => v.x), y = f.map((v) => v.y);
+  for (const l of titlesOf(p)) {
+    const f = l.flatMap((i) => ('tf' in i ? [i.tf] : [])), x = f.map((v) => v.x), y = f.map((v) => v.y);
     const [a, b, c, d] = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
     if ((b - a) * p.w > s || (d - c) * p.h > s) continue;
     const mx = (a + b) / 2, my = (c + d) / 2, r = [mx - a, b - mx, my - c, d - my];
