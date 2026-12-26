@@ -291,7 +291,7 @@ export function keepOnly(p: Project, id: Id, keep: [number, number][], alone = f
   const { start, dur } = f.item, { p: q, ids } = splitMany(p, id, keep.flat().filter((x) => x > MIN_DUR && x < dur - MIN_DUR).map((x) => start + x));
   // the pieces one after the other: the middle of each tells which stretch it came from
   let at = 0;
-  const parts = ids.map((x) => find(q, x)!.item), stay = parts.filter((x) => { const m = at + x.dur / 2; at += x.dur; return keep.some(([a, b]) => m >= a && m <= b); }), gone = new Set(parts.filter((x) => !stay.includes(x)).map((x) => x.id));
+  const parts = ids.map((x) => find(q, x)!.item), kept: [number, number][] = [], stay = parts.filter((x) => { const m = at + x.dur / 2, yes = keep.some(([a, b]) => m >= a && m <= b); if (yes) kept.push([at, at + x.dur]); at += x.dur; return yes; }), gone = new Set(parts.filter((x) => !stay.includes(x)).map((x) => x.id));
   if (!stay.length) return p;
   if (f.where !== 'main') {
     let r = remove(q, [...gone]), t = start;
@@ -304,7 +304,9 @@ export function keepOnly(p: Project, id: Id, keep: [number, number][], alone = f
   // its sound, taken off it and still in step with it, loses the same stretches
   const own = p.link ? p.audio.filter((a) => ofClip(a, clip) && Math.abs(a.start - clip.start) < 0.05 && Math.abs(a.in - clip.in) < 0.05 && a.speed === clip.speed && JSON.stringify(a.curve) === JSON.stringify(clip.curve)).map((a) => a.id) : [];
   const r = closeUp(q, settle(q, { ...q, main: q.main.filter((x) => !gone.has(x.id)).map((x) => (x.id === last && clip.trans && !x.trans ? { ...x, trans: clip.trans } : x)) }), own);
-  return own.reduce((r, a) => keepOnly(r, a, keep, true), r);
+  // and none of what it has behind the clip, under other pictures
+  const [from, to] = kept[kept.length - 1], all = (d: number): [number, number][] => (d < dur + MIN_DUR ? kept : to > dur - EPS ? [...kept.slice(0, -1), [from, d]] : [...kept, [dur, d]]);
+  return own.reduce((r, a) => keepOnly(r, a, all(find(r, a)!.item.dur), true), r);
 }
 
 interface Became { /** Where a moment lies now. One that is gone: where what follows it begins. */ at(t: number): number; /** The first moment from here on that is still there. */ next(t: number): number }

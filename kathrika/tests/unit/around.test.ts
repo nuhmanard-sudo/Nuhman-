@@ -135,6 +135,12 @@ describe('without its pauses', () => {
     const words = [cap('c1', 0.8, 1.7), cap('c2', 3.5, 1), cap('c3', 5.2, 1.4), cap('c4', 8, 1.9), cap('c5', 11, 1)], shown = (r: Project) => r.layers.map((l) => [l.id, ...at(r, l.id)]);
     expect(shown(O.keepOnly(put(d.p, ...words), 'a', keep))).toEqual(shown(O.keepOnly(put(base(), ...words), 'a', keep)));
   });
+  test('what its sound has behind it, under photos that came in place of the rest, is still said there', () => {
+    const s = O.split(O.detachAudio(base(), 'a')!.p, 'a', 6)!, p = put(O.insertMain(O.remove(s.p, [s.right]), [newMedia('img', 4, { id: 'photo' })], 1), cap('c1', 1.2, 1), cap('c4', 8, 1.9));
+    for (const [keep, sound, less] of [[[[1, 3], [5, 6]], [[0, 1, 2], [2, 5, 5]], 3], [[[1, 3], [5, 5.5]], [[0, 1, 2], [2, 5, 0.5], [2.5, 6, 4]], 3.5], [[[1, 3], [5.95, 6]], [[0, 1, 2], [2, 6, 4]], 4]] as [[number, number][], number[][], number][]) {
+      const q = O.keepOnly(p, 'a', keep); expect(q.audio.map((x) => [+x.start.toFixed(3), x.in, +x.dur.toFixed(3)])).toEqual(sound); expect(get(q, 'photo').start).toBe(6 - less); expect(at(q, 'c1')).toEqual([0.2, 1]); expect(at(q, 'c4')).toEqual([8 - less, 1.9]);
+    }
+  });
   test('a voice that began in a pause takes its captions along', () => {
     const p = put(base(), newAudio('Voice 1', 'Voice 1', 3.5, 9, { id: 'v' }), cap('c1', 10.6, 1), cap('c2', 11.5, 1)), q = O.keepOnly(O.patch<MediaItem>(p, 'b', (i) => ({ ...i, muted: true })), 'a', keep);
     expect(get(q, 'v').start).toBe(2); expect(at(q, 'c1')).toEqual([9.1, 1]); expect(at(q, 'c2')).toEqual([10, 1]);
