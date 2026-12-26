@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { collageOf, STILL, tidy } from '@/engine/collage';
 import { newMedia, newProject, newText, type Id, type Project, type TextItem } from '@/engine/model';
-import { addLayer, combine, copyOut, duplicateAll, insertMain, pasteIn, patch, remove, splitAll, uncombine } from '@/engine/ops';
+import { addLayer, combine, copyOut, duplicateAll, insertMain, pasteIn, patch, remove, split, splitAll, uncombine } from '@/engine/ops';
 import { addTitle, setCaptions } from '@/ui/actions';
-import { canRedo, canUndo, edit, project, redo, revert, seal, states, undo } from '@/ui/state';
+import { canRedo, canUndo, edit, project, redo, revert, seal, sel, selected, states, undo } from '@/ui/state';
 
 const texts = () => project.value!.layers.map((l) => (l as TextItem).text);
 const write = (id: string, text: string) => edit((p) => patch<TextItem>(p, id, (i) => ({ ...i, text })), 'write' + id);
@@ -48,6 +48,15 @@ describe('going back and forward', () => {
     while (canRedo.value) { redo(); n--; }
     expect(n).toBe(0);
     expect(project.value).toBe(end);
+  });
+  it('chooses the title that is there again, so that the next one from the list comes in its place and not on top of it', () => {
+    // what a tap on a title in the open list does (titles.tsx)
+    const tap = (id: string) => { const g = selected.peek()?.group; addTitle(id, project.peek()!.layers.some((l) => l.title && l.group === g) ? g : undefined); }, there = () => [...new Set(project.peek()!.layers.map((l) => `${l.title} ${l.group}`))];
+    tap('big-two'); const [one] = there(); tap('low-handle'); const [two] = there(); undo(); expect(there()).toEqual([one]); expect(selected.peek()).toMatchObject({ kind: 'text', title: 'big-two' });
+    redo(); expect(there()).toEqual([two]); expect(selected.peek()?.title).toBe('low-handle'); undo(); tap('low-handle'); expect(there()).toEqual([two]); tap('big-two'); undo(); undo(); tap('info-list'); expect(there().length).toBe(1);
+    // the first one is gone with Undo, and one line that was cut is whole again: nothing is chosen then, as before
+    undo(); undo(); expect([there(), sel.peek()]).toEqual([[], null]);
+    tap('big-two'); const id = sel.peek()!; edit((p) => { const s = split(p, id, 1)!; sel.value = s.right; return s.p; }); undo(); expect(sel.peek()).toBe(null);
   });
   it('keeps what else was done while a new text had no words yet', () => {
     edit((p) => addLayer(p, newText('', 1, 2))); edit((p) => ({ ...p, name: 'Onam' }));

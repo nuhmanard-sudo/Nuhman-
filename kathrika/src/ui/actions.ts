@@ -4,7 +4,7 @@ import {
   type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, all, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, filmOnly, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, patchAll, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, addTogether, all, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, filmOnly, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, patchAll, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
@@ -240,22 +240,30 @@ export function addText(preset?: string, text = '') {
   put(i);
   return i.id;
 }
+/** What somebody has written into the lines of each title, also into those that the one which is there now does not have: the next one may have them again. */
+const written = new Map<Id, (string | undefined)[]>();
 /** Puts a ready-made title in at the line, or in place of an earlier one, whose words it takes over. */
 export function addTitle(id: string, instead?: Id) {
   const d = titleById(id), p = project.peek();
   if (!d || !p) return;
-  const words = (l: LayerItem): l is TextItem => l.kind === 'text', old = instead ? p.layers.filter((l) => l.group === instead && l.title) : [], was = old.filter(words), plain = (old[0]?.title && titleById(old[0].title)?.make().layers.filter(words)) || [];
-  // in place of an earlier one it lies where that lay, and makes the film no longer either
-  const { layers, dur } = d.make(), first = Math.min(...old.map((l) => l.start)), { start: at, dur: long } = !old.length ? spot(dur, 1.2) : { start: first, dur: filmOnly(p) ? Math.min(dur, duration(p) - first) : dur }, k = Math.min(1, long / dur), short = (s: number) => Math.max(0.01, s * k); // what is kept of a film has no shorter pieces
+  const words = (l: LayerItem): l is TextItem => l.kind === 'text', old = instead ? p.layers.filter((l) => l.group === instead && l.title) : [], made = old[0]?.title ? titleById(old[0].title)?.make() : undefined, { layers, dur } = d.make();
+  // in place of an earlier one it lies where that lay: it stays as short as that was cut or pulled, does not run into the next title, and makes the film no longer
+  const first = Math.min(...old.map((l) => l.start)), last = Math.max(...old.map((l) => l.start + l.dur)), next = Math.min(...p.layers.map((l) => (l.title && l.group !== instead && l.start > last - 0.01 ? l.start : Infinity)));
+  const { start: at, dur: long } = !old.length ? spot(dur, 1.2) : { start: first, dur: Math.min(dur, last - first < (made?.dur ?? 0) - 0.05 ? last - first : dur, next - first, filmOnly(p) ? duration(p) - first : dur) };
+  const k = Math.min(1, long / dur), short = (s: number) => Math.max(0.01, s * k); // what is kept of a film has no shorter pieces
+  // once a line was deleted nobody knows which is which, and only those that are there count
+  const group = instead ?? uid('g'), was = old.filter(words), plain = made?.layers.filter(words) ?? [], own = was.length < plain.length ? [] : [...written.get(group) ?? []];
+  was.forEach((l, i) => { own[i] = plain.some((x) => x.text === l.text) ? undefined : l.text; });
+  written.set(group, own);
   let n = 0;
-  const fresh = placeTitle(p, { layers, at: d.at }, 0, instead ?? uid('g')).map((l) => { // what somebody has grouped with the earlier one stays with this one
+  const fresh = placeTitle(p, { layers, at: d.at }, 0, group).map((l) => { // what somebody has grouped with the earlier one stays with this one
     const q = { ...l, title: id, start: at + l.start * k, dur: short(l.dur) };
     if (k < 1 && 'anim' in q && q.anim) q.anim = Object.fromEntries(Object.entries(q.anim).map(([s, a]) => [s, a && s !== 'loop' ? { ...a, dur: short(a.dur) } : a]));
     if (!words(q)) return q;
-    const mine = was[n], first = plain[n++];
-    return mine && mine.text !== first?.text ? { ...q, text: mine.text, marks: undefined } : q;
+    const text = own[n++];
+    return text !== undefined ? { ...q, text, marks: undefined } : q;
   });
-  edit((q) => fresh.reduce((r, l) => addLayer(r, l), old.length ? remove(q, old.map((l) => l.id)) : q));
+  edit((q) => addTogether(old.length ? remove(q, old.map((l) => l.id)) : q, fresh));
   sel.value = fresh.find(words)?.id ?? fresh[0].id;
   const pl = thePlayer();
   if (pl) { pl.pause(); pl.until = at + dur * k * 0.62; void pl.play(at + 0.001); }

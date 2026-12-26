@@ -1,7 +1,7 @@
 /** What the app is showing and the project being edited. */
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { db } from '@/lib/db';
-import { covers, duration, every, seenAt, uid, type AnyItem, type Id, type Project } from '@/engine/model';
+import { covers, duration, every, seenAt, uid, type AnyItem, type Id, type Project, type TextItem } from '@/engine/model';
 import { lookAlike } from '@/engine/captions';
 import { mended, torn } from '@/engine/check';
 import { tidy } from '@/engine/collage';
@@ -162,8 +162,10 @@ const step = (from: Project[], to: Project[]) => {
   // a text that has no words yet is there only while somebody writes it: Redo goes on to what came after it. The last state goes only when it holds nothing else, so that nothing is lost
   if (to === future) while (future.length && bare(future.at(-1)!, n, future.length === 1)) future.pop();
   tag = '';
+  // where another title has come in place of the chosen one, that one is chosen now: the next one from the list goes in its place, too, and not on top of it
+  const was = find(p, sel.peek())?.item as TextItem | undefined, title = was?.title && was.group ? n.layers.filter((l) => l.title && l.group === was.group) : [];
   project.value = n;
-  if (!find(n, sel.peek())) sel.value = null;
+  if (!find(n, sel.peek())) sel.value = title.some((l) => find(p, l.id)) ? null : (title.find((l) => l.kind === 'text') ?? title[0])?.id ?? null;
   if (multi.peek()) chooseMany([...multi.peek()!].filter((id) => find(n, id)));
   flags();
 };

@@ -157,6 +157,15 @@ export function addLayer(p: Project, item: LayerItem): Project {
   const lane = freeLane(p.layers.filter((l) => groupOf(l) === groupOf(item)), item.start, item.dur);
   return { ...p, layers: [...p.layers, { ...item, lane }] };
 }
+/** Adds layers that belong together. They go on lying over each other as they do: none of them comes under one that it covers, also where a row further down is free. */
+export function addTogether(p: Project, items: LayerItem[]): Project {
+  const mine = new Map<LayerItem, LayerItem>(), meet = (a: Item, b: Item) => a.start < b.start + b.dur - EPS && b.start < a.start + a.dur - EPS;
+  for (const item of [...items].sort((a, b) => a.lane - b.lane)) {
+    const row = (l: LayerItem) => groupOf(l) === groupOf(item), under = [...mine.values()].filter(row), least = Math.max(-1, ...under.filter((l) => meet(l, item)).map((l) => l.lane)) + 1;
+    mine.set(item, { ...item, lane: least + freeLane([...p.layers.filter(row), ...under].map((l) => ({ ...l, lane: l.lane - least })), item.start, item.dur) });
+  }
+  return { ...p, layers: [...p.layers, ...items.map((i) => mine.get(i)!)] };
+}
 export function addAudio(p: Project, item: AudioItem): Project {
   return { ...p, audio: [...p.audio, { ...item, lane: freeLane(p.audio, item.start, item.dur) }] };
 }
@@ -469,7 +478,7 @@ export function pasteIn(p: Project, c: Copied, t: number, index = insertIndex(p,
   };
   let q = p, at = t;
   if (c.main.length) { const m = c.main.map(re); q = insertMain(p, m, index); at = find(q, m[0].id)!.item.start; }
-  for (const l of c.layers) { const n = re(l); q = addLayer(q, { ...n, start: Math.max(0, at + n.start) }); }
+  q = addTogether(q, c.layers.map(re).map((n) => ({ ...n, start: Math.max(0, at + n.start) })));
   for (const a of c.audio) { const n = re(a); q = addAudio(q, { ...n, start: Math.max(0, at + n.start) }); }
   return { p: q, ids };
 }

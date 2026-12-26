@@ -247,7 +247,7 @@ describe('the parts of a title', () => {
 });
 
 describe('something new', () => {
-  const made = () => get(project.peek()!, sel.peek()!), put = (p: Project, at: number, f: () => void) => { project.value = p; sel.value = null; line.t = at; f(); return project.peek()!; };
+  const made = () => get(project.peek()!, sel.peek()!), put = (p: Project, at: number, f: () => void) => { project.value = p; sel.value = null; line.t = at; f(); return project.peek()!; }, same = (a: object, b: object) => JSON.stringify(a) === JSON.stringify(b);
   const layers = { text: () => { addText(); }, sticker: () => addSticker('heart'), effect: () => addFxLayer('glitch', 1), colour: () => addColorLayer({}) };
 
   it('lies on the last seconds where the film is over, which does not get longer', () => {
@@ -275,6 +275,42 @@ describe('something new', () => {
     }
     // where the film goes on behind its pictures anyway, it has its own length
     const long = addLayer(film({ dur: 6 }), { ...newText('a', 5, 9), id: 't' }); put(long, 5, () => addTitle('low-handle')); next(TITLES.find((d) => d.id === 'big-two')!); expect(lies()[1] - lies()[0]).toBeGreaterThan(2);
+  });
+  it('a title in place of half of one, or of a shorter one, is as short, and none runs into the next', () => {
+    const own = (g: string) => project.peek()!.layers.filter((i) => i.group === g && i.title), lies = (g: string) => [Math.min(...own(g).map((i) => i.start)), Math.max(...own(g).map((i) => i.start + i.dur))].map((x) => +x.toFixed(3)), tap = (id: string) => chooseMany(members(project.peek()!, [id]));
+    for (const [n, d] of TITLES.entries()) for (const other of [TITLES[(n + 7) % TITLES.length], TITLES[(n + 20) % TITLES.length]]) {
+      put(film({ dur: 20 }), 1, () => addTitle(d.id)); const g = project.peek()!.layers[0].group!, [, end] = lies(g), says = `${d.id}, ${other.id}`;
+      line.t = +((1 + end) / 2).toFixed(2); tap(project.peek()!.layers[0].id); splitHere(); const right = project.peek()!.layers.filter((i) => i.group !== g);
+      chooseNone(); addTitle(other.id, g); expect(lies(g), says).toEqual([1, line.t]); expect(right.every((i) => same(i, project.peek()!.layers.find((x) => x.id === i.id)!)), says).toBe(true);
+      // one that is there as a whole gets another one in full length, but for what comes next
+      put(film({ dur: 20 }), 1, () => addTitle(d.id)); const one = project.peek()!.layers[0].group!; line.t = end; addTitle('low-handle'); const next = project.peek()!.layers.at(-1)!.group!, was = lies(next);
+      addTitle(other.id, one); expect(lies(one), says).toEqual([1, +Math.min(1 + other.make().dur, end).toFixed(3)]); expect(lies(next), says).toEqual(was);
+    }
+    put(film(), 1, () => addTitle('low-handle')); const g = project.peek()!.layers[0].group!; tap(project.peek()!.layers[0].id); line.t = 2.5; trimTo('r'); expect(lies(g)).toEqual([1, 2.5]);
+    for (const d of TITLES.slice(0, 12)) { addTitle(d.id, g); expect(lies(g), d.id).toEqual([1, 2.5]); }
+  });
+  it('titles tried one after the other give back what was written, also where one between them has fewer lines, but no words of an earlier one', () => {
+    const lines = () => project.peek()!.layers.filter((l): l is TextItem => l.kind === 'text'), texts = (d: (typeof TITLES)[number]) => d.make().layers.flatMap((l) => (l.kind === 'text' ? [l.text] : [])), mine = ['എന്റെ പേര്', 'എന്റെ ജോലി', 'എന്റെ നാട്'];
+    const write = () => { let n = 0; edit((p) => ({ ...p, layers: p.layers.map((l) => (l.kind === 'text' ? { ...l, text: mine[n++] ?? l.text } : l)) })); }, few = TITLES.filter((d) => texts(d).length === 1), two = TITLES.filter((d) => texts(d).length === 2), many = TITLES.filter((d) => texts(d).length > 2);
+    expect([few.length > 2, two.length > 9, many.length > 3]).toEqual([true, true, true]);
+    for (const a of two) for (const b of few) {
+      const c = two[(two.indexOf(a) + 3) % two.length], m = many[two.indexOf(a) % many.length], says = `${a.id}, ${b.id}, ${c.id}`; put(film(), 1, () => addTitle(a.id)); write(); const g = lines()[0].group!;
+      addTitle(b.id, g); expect(lines().map((l) => l.text), says).toEqual(mine.slice(0, 1)); sel.value = lines()[0].id; edit((p) => patch<TextItem>(p, sel.peek()!, (l) => ({ ...l, text: 'അനു' })));
+      addTitle(c.id, g); expect(lines().map((l) => l.text), says).toEqual(['അനു', mine[1]]); addTitle(m.id, g); expect(lines().map((l) => l.text), says).toEqual(['അനു', mine[1], ...texts(m).slice(2)]);
+      // a deleted line does not come back, and neither does what an earlier title had there
+      put(film(), 1, () => addTitle(a.id)); const h = lines()[0].group!; sel.value = lines()[0].id; deleteSel(); addTitle(c.id, h); expect(lines().map((l) => l.text), says).toEqual(texts(c));
+    }
+  });
+  it('the parts of a title lie over each other as they were made, also where something else is in the way for a moment', () => {
+    const order = (l: LayerItem[]) => l.flatMap((a, n) => l.slice(n + 1).flatMap((b, m) => (a.start < b.start + b.dur - 0.01 && b.start < a.start + a.dur - 0.01 && a.kind !== 'media' === (b.kind !== 'media') ? [`${n} ${n + 1 + m} ${Math.sign(a.lane - b.lane)}`] : [])));
+    let there = 0;
+    for (const d of TITLES) for (const dur of [0.15, 0.4, 1]) {
+      put(film(), 1, () => addTitle(d.id)); const alone = order(project.peek()!.layers); put(addLayer(film(), { ...newText('a', 1, dur), id: 'before' }), 1, () => addTitle(d.id));
+      const l = project.peek()!.layers.filter((i) => i.id !== 'before'); expect(order(l), `${d.id} ${dur}`).toEqual(alone); there += alone.length;
+      // and so do copies of them
+      const q = duplicateAll(addLayer(project.peek()!, { ...newText('b', Math.max(...l.map((i) => i.start + i.dur)), dur), id: 'behind' }), l.map((i) => i.id)); expect(order(q.ids.map((id) => find(q.p, id)!.item as LayerItem)), `a copy of ${d.id} ${dur}`).toEqual(alone);
+    }
+    expect(there).toBeGreaterThan(200);
   });
   it('several that are cut at once: what lies behind the cut is chosen from then on, as with a single one, and also what began just before it', () => {
     put(film(), 1, () => addTitle('big-versus')); const l = project.peek()!.layers, g = l[0].group!; chooseMany(members(project.peek()!, [l[0].id])); line.t = 2.2; splitHere();
