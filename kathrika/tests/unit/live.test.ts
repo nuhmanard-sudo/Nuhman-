@@ -12,10 +12,12 @@ class Film {
   private heard: Record<string, () => void> = {};
   /** Whoever waits for the next picture. Each is told once. */
   private next = new Map<number, (now: number, meta: { mediaTime: number }) => void>(); private asked = 0;
-  requestVideoFrameCallback(f: (now: number, meta: { mediaTime: number }) => void) { this.next.set(++this.asked, f); return this.asked; }
+  requestVideoFrameCallback(f: (now: number, meta: { mediaTime: number }) => void) { this.wished = performance.now(); this.next.set(++this.asked, f); return this.asked; }
+  /** Chrome's rule for a video that nobody sees: when nobody has asked for a picture within the last second, it begins with four a second. This says how the last start was. */
+  lively = false; private wished = -1e9;
   cancelVideoFrameCallback(n: number) { this.next.delete(n); }
   addEventListener(k: string, f: () => void) { this.heard[k] = f; }
-  play() { this.paused = false; return Promise.resolve(); } pause() { this.paused = true; }
+  play() { this.paused = false; this.lively = performance.now() - this.wished < 1000; return Promise.resolve(); } pause() { this.paused = true; }
   load() {} setAttribute() {} removeAttribute() {} remove() {} append() {}
   arrive() { this.heard.seeked(); }
   /** The phone has ended the process that plays, and loads the video once more by itself. */
@@ -61,6 +63,18 @@ test('a video that the phone loads anew while nothing moves is drawn anew, and i
   const n = (v: unknown) => Number(String(v).split(':').at(-1));
   expect(n(seen[2]) - n(seen[1])).toBe(1);
   live.dispose();
+});
+
+test('a video begins to move at once, however long it has stood: it is asked for its next picture with every start', async () => {
+  vi.useFakeTimers({ now: 0, toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  try {
+    const clip = newMedia('v', 20, { id: 'a' }), p = newProject({ main: [clip] }), live = new LiveFrames(() => {}), see = (t: number, on = false) => { live.sync(p, t, on); return live.provider(clip, t, p); };
+    see(4); await Promise.resolve(); await Promise.resolve();
+    see(4); film.arrive();
+    const starts = [100, 3000, 60000].map((ms) => { vi.advanceTimersByTime(ms); see(4, true); const { lively } = film; film.picture(film.currentTime + 0.03); see(4); return lively; });
+    expect(starts).toEqual([true, true, true]);
+    live.dispose();
+  } finally { vi.useRealTimers(); }
 });
 
 test('in smooth slow motion a picture fades into the next one, but never out of one from another place', async () => {

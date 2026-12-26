@@ -22,11 +22,12 @@ await page.evaluate(async (list) => {
   for (const [n, t, b] of list) A[n.split('.')[0]] = (await K.assets.importFile(K.file(b, n, t))).id;
   window.count = (r) => { let n = 0; for (let b = 0; b < 8; b++) if (r.px[(Math.round((630 / 720) * r.h) * r.w + Math.round(((70 + b * 60) / 1280) * r.w)) * 4] > 128) n |= 1 << b; return n; };
   window.wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:#111"></div>'); // the app lies over the videos that it plays, and nobody sees them
 }, [['count.mp4', 'video/mp4'], ['photo.jpg', 'image/jpeg']].map(([n, t]) => [n, t, c.b64(n)]));
 
 /* ---- across cuts */
 const cuts = await page.evaluate(async () => {
-  const { model: m, ops, player } = K, from = [4.2, 0.4, 3, 1.6, 5, 2.3];
+  const { model: m, ops, player } = K, from = [4.2, 0.4, 3, 1.6, 5, 2.3, 0, 0];
   let p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), from.map((x, i) => m.newMedia(A.count, 0.8, { id: 'c' + i, in: x })), 0);
   player.setBox(320, 180); player.setProject(p); await wait(1500);
   const log = [];
@@ -37,12 +38,28 @@ const cuts = await page.evaluate(async () => {
   return from.slice(1).map((x, i) => {
     const at = 0.8 * (i + 1), seen = log.filter(([t]) => t >= at && t < at + 0.75), off = seen.map(([t, n]) => [t - at, (x + t - at) * 30 - n]);
     const right = off.find(([, d]) => Math.abs(d) < 6), k = seen.findIndex(([, n], j) => j && n !== seen[0][1]);
-    return { right: right ? Math.round(right[0] * 1000) : 9999, moves: k < 0 ? 9999 : Math.round((seen[k][0] - at) * 1000), off: +(off.at(-1)?.[1] ?? 99).toFixed(1) };
+    return { right: right ? Math.round(right[0] * 1000) : 9999, moves: k < 0 ? 9999 : Math.round((seen[k][0] - at) * 1000), off: +(off.at(-1)?.[1] ?? 99).toFixed(1), ahead: +Math.max(...off.map(([, d]) => -d)).toFixed(1) };
   });
 });
 check(cuts.every((x) => x.right < 200), 'after a cut the next clip is there at once', cuts.map((x) => `${x.right} ms`).join(', '));
 check(cuts.every((x) => x.moves < 350), 'and it is already moving', cuts.map((x) => `${x.moves} ms`).join(', '));
 check(cuts.every((x) => Math.abs(x.off) < 6), 'and stays with the clock', cuts.map((x) => x.off).join(' '));
+check(Math.min(...cuts.slice(-2).map((x) => x.ahead)) < 5, 'and does not run ahead of its sound', cuts.map((x) => x.ahead).join(' ')); // clips from their beginning cannot run up before the cut, and show it best
+
+/* ---- after a pause: Chrome forgets within a second that somebody wants the pictures of a video that nobody sees */
+const again = await page.evaluate(async () => {
+  const { model: m, ops, player } = K, p = ops.insertMain(m.newProject({ w: 1280, h: 720 }), [m.newMedia(A.count, 6)], 0), out = [];
+  player.setProject(p); await wait(1500);
+  for (let i = 0; i < 4; i++) {
+    player.seek(0.5 + i); await wait(1600);
+    const see = () => count(player.comp.pixels(p, player.time.value, player.frames.provider, {}, 320)), n0 = see(), t0 = performance.now(), log = [];
+    player.onFrame = () => { if (player.playing.value) log.push([performance.now() - t0, player.time.value, see()]); };
+    void player.play(); await wait(800); player.pause(); player.onFrame = undefined;
+    out.push({ ms: Math.round(log.find(([, , n]) => n !== n0)?.[0] ?? 9999), behind: Math.round(Math.max(...log.map(([, t, n]) => t * 30 - n))) });
+  }
+  return out;
+});
+check(Math.min(...again.map((x) => x.ms)) < 180, 'after a pause the picture moves as soon as somebody taps "play"', again.map((x) => `${x.ms} ms, at most ${x.behind} pictures behind`).join('; '));
 
 /* ---- the film has the colours of the preview, also for files that do not name theirs */
 for (const [n, t] of [['small.mp4', 'video/mp4'], ['small.webm', 'video/webm'], ['count.mp4', 'video/mp4']]) {

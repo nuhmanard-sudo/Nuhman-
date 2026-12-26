@@ -149,19 +149,19 @@ const HEAR = () => {
 };
 /**
  * In the page: keeps from now on what the clock shows while it plays. On a slow machine the tap itself can take longer than the film, so this begins before it.
- * Also counts the pictures that the app takes from a playing video: while one is not ready it shows small pictures from the timeline, and the clock runs all the same.
+ * Also counts the pictures that the app takes from a playing video, and when the first of them come: while one is not ready it shows small pictures from the timeline, and the clock runs all the same.
  */
 const TIMEKEEPER = () => {
   const l = (window.clockwork = []), t0 = performance.now(), P = WebGL2RenderingContext.prototype, F = P.texImage2D;
-  if (window.taken === undefined) P.texImage2D = function (...a) { const x = a.at(-1); if (x instanceof HTMLVideoElement && !x.paused) window.taken++; return F.apply(this, a); };
-  window.taken = 0;
+  if (window.taken === undefined) P.texImage2D = function (...a) { const x = a.at(-1); if (x instanceof HTMLVideoElement && !x.paused) { window.taken++; if (window.firsts.length < 4) window.firsts.push(performance.now()); } return F.apply(this, a); };
+  window.taken = 0; window.firsts = [];
   const f = () => { if (document.querySelector('.tp .play[aria-label="Pause"]')) l.push([performance.now(), document.querySelector('.tm b').textContent]); if (performance.now() - t0 < 120000) requestAnimationFrame(f); };
   requestAnimationFrame(f);
 };
-/** In the page: how many pictures a second were drawn while it played, whether the clock ran, and how many pictures came from the videos, where there are any. */
+/** In the page: how many pictures a second were drawn while it played, whether the clock ran, how many pictures came from the videos, where there are any, and how many ms after the start the first of them. */
 const PLAYED = () => {
   const l = window.clockwork, a = l[0], b = l.at(-1), film = [...document.querySelectorAll('video')].some((v) => v.getAttribute('src'));
-  return { from: a?.[1] ?? 'nothing', to: b?.[1] ?? 'nothing', pictures: l.length > 1 ? Math.round(((l.length - 1) * 1000) / (b[0] - a[0])) : 0, taken: film ? window.taken : null };
+  return { from: a?.[1] ?? 'nothing', to: b?.[1] ?? 'nothing', pictures: l.length > 1 ? Math.round(((l.length - 1) * 1000) / (b[0] - a[0])) : 0, taken: film ? window.taken : null, firsts: window.firsts.map((t) => Math.round(t - (a?.[0] ?? t))) };
 };
 /** In the page: how long the phone's decoder needs for one picture, asked in each way that an app can ask it. `frame` is that picture, in H.264. */
 const DECODES = async (frame) => {
@@ -513,7 +513,7 @@ export async function use(u) {
       await sleep(2900); play = await u.run(PLAYED);
     }
     if (shot) await u.shot(shot);
-    check(fine(play), what, `${play.from} to ${play.to}, ${play.pictures} pictures a second${play.taken === null ? '' : `, ${play.taken} in all from the video`}`);
+    check(fine(play), what, `${play.from} to ${play.to}, ${play.pictures} pictures a second${play.taken === null ? '' : `, ${play.taken} in all from the video, the first after ${play.firsts.join(', ')} ms`}`);
     if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
   };
   await part('playing', editor, () => plays('it plays', 'playing'));

@@ -276,7 +276,14 @@ export class LiveFrames {
     const rate = Math.round(clamp(v, 0.0625, 16) * 50) / 50;
     if (Math.abs(el.playbackRate - rate) > 0.015) { try { el.playbackRate = rate; } catch { /* outside what this browser allows */ } }
   }
-  private start(s: Slot) { if (s.el.paused && !s.el.ended) { s.asked = s.seeking || s.el.readyState < 3 ? 0 : performance.now(); s.el.play().catch(() => {}); } }
+  private start(s: Slot) {
+    if (!s.el.paused || s.el.ended) return;
+    s.asked = s.seeking || s.el.readyState < 3 ? 0 : performance.now();
+    // a video that nobody sees gets four pictures a second from Chrome, until somebody asks for its next one, and that is forgotten after a second without any. So it is asked for anew
+    // with every start, or the picture would hang for a quarter of a second after each pause, and a clip that is to follow would be started so much too early
+    (s.el as VF).requestVideoFrameCallback?.(() => {});
+    s.el.play().catch(() => {});
+  }
 
   pauseAll() { for (const s of this.slots) if (!s.el.paused) s.el.pause(); }
   dispose() { for (const s of this.slots) { s.el.pause(); s.el.removeAttribute('src'); s.el.load(); s.el.remove(); } this.slots = []; }
