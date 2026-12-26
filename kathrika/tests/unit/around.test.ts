@@ -9,9 +9,9 @@ import {
 } from '../../src/engine/model';
 import * as O from '../../src/engine/ops';
 
-const DUR: Record<string, number> = { v1: 10, v2: 6, v60: 60, img: 0, snd: 30, sn2: 3 };
+const DUR: Record<string, number> = { v1: 10, v2: 6, v60: 60, v1h: 3600, img: 0, snd: 30, sn2: 3 };
 const file = (id: string, kind: 'video' | 'image' | 'audio') => [id, { id, kind, name: id, mime: '', size: 0, w: 1920, h: 1080, dur: DUR[id], audio: kind === 'video', created: 0 }] as const;
-assets.value = new Map([file('v1', 'video'), file('v2', 'video'), file('v60', 'video'), file('img', 'image'), file('snd', 'audio'), file('sn2', 'audio')]);
+assets.value = new Map([file('v1', 'video'), file('v2', 'video'), file('v60', 'video'), file('v1h', 'video'), file('img', 'image'), file('snd', 'audio'), file('sn2', 'audio')]);
 const base = (): Project => O.insertMain(newProject(), [newMedia('v1', 10, { id: 'a' }), newMedia('v2', 6, { id: 'b' }), newMedia('img', 3, { id: 'c' })], 0);
 const get = <T = MediaItem>(p: Project, id: string) => O.find(p, id)!.item as T;
 const has = (p: Project, id: string) => !!O.find(p, id);
@@ -114,6 +114,13 @@ describe('without its pauses', () => {
     const p = O.patch<MediaItem>(O.insertMain(newProject(), [newMedia('v1', 4, { id: 'x' }), newMedia('v60', 20, { id: 'a' })], 0), 'x', (i) => ({ ...i, trans: { id: 'dissolve', dur: 1 } }));
     const q = O.keepOnly(p, 'a', [[0, 0.6], [2, 5], [7, 12], [15, 20]]);
     expect(q.main.slice(1).map((m) => [+m.in.toFixed(3), +m.dur.toFixed(3)])).toEqual([[0, 0.6], [2, 3], [7, 5], [15, 5]]);
+  });
+  test('a talk of an hour is done with that at once, and every line of it is still on its words', () => {
+    // six seconds of talk, then one of silence, and a line every four seconds
+    const talk = O.insertMain(newProject(), [newMedia('v1h', 3600, { id: 'talk' })], 0), lines = Array.from({ length: 899 }, (_, n) => cap(`l${n}`, n * 4 + 0.5, 3)), p = { ...talk, layers: lines }, kept: [number, number][] = Array.from({ length: 514 }, (_, n) => [n * 7, n * 7 + 6]);
+    const t0 = performance.now(), q = O.keepOnly(p, 'talk', kept), took = performance.now() - t0, words = (r: Project, t: number) => { const c = r.main.find((m) => t >= m.start && t < m.start + m.dur)!; return srcTime(c, t - c.start); };
+    expect(q.main.length).toBe(514); expect(duration(q)).toBeCloseTo(514 * 6, 3); expect(took).toBeLessThan(4000); // it took up to eight seconds, and a phone is slower
+    let on = 0; for (const l of q.layers) { const was = get<TextItem>(p, l.id), from = words(q, l.start + 1e-3); expect(from).toBeGreaterThan(was.start - 0.01); expect(from).toBeLessThan(was.start + was.dur); on++; } expect(on).toBeGreaterThan(890);
   });
   test('the transition to the next clip stays when the last stretch goes', () => {
     const p = O.patch<MediaItem>(base(), 'a', (i) => ({ ...i, trans: { id: 'dissolve', dur: 0.5 } })), q = O.keepOnly(p, 'a', [[1, 3], [5, 7]]);

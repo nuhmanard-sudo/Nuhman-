@@ -49,6 +49,13 @@ const ofClip = (i: AnyItem, c: MediaItem): boolean => (i.kind === 'text' ? !!i.c
 /** Music beds and other long sounds stay where they are; everything else can travel with the clip it sits on. */
 const rides = (i: AnyItem, c: MediaItem): boolean => i.kind !== 'audio' || (!i.asset.startsWith('music:') && i.dur <= 20) || ofClip(i, c) || (!!i.group && i.group === c.group);
 
+/** The first clip of the main track that is seen at `t`. They lie end to end, so it is found by halving: a long talk has hundreds of clips and captions, and every cut asks for each of them. */
+function clipAt(main: MediaItem[], t: number): MediaItem | undefined {
+  let a = 0, b = main.length;
+  while (a < b) { const m = (a + b) >> 1; if (main[m].start + main[m].dur - 1e-6 > t) b = m; else a = m + 1; }
+  return main[a] && covers(main[a], t) ? main[a] : undefined;
+}
+
 /**
  * Closes gaps on the main track, moves attached layers along, and keeps items on a lane from overlapping. `how`: where the moments of a clip that was changed lie now,
  * in seconds from its beginning.
@@ -66,7 +73,7 @@ export function settle(prev: Project, next: Project, how?: { id: Id; at(t: numbe
     const old = new Map<Id, AnyItem>([...prev.layers, ...prev.audio].map((x) => [x.id, x]));
     const now = new Map(main.map((c) => [c.id, c]));
     const ride = <T extends AnyItem>(i: T): T[] => {
-      const host = old.get(i.id)?.start === i.start ? prev.main.find((c) => covers(c, i.start + 1e-4)) : undefined, to = host && now.get(host.id);
+      const host = old.get(i.id)?.start === i.start ? clipAt(prev.main, i.start + 1e-4) : undefined, to = host && now.get(host.id);
       if (!host || !to || !rides(i, host)) return [i];
       // the clip lost or gained time at its beginning, or runs at another speed: stay with the same moment of the picture
       const at = how?.id === host.id ? how.at : Math.abs(to.in - host.in) > EPS && to.speed === host.speed && to.asset === host.asset ? (t: number) => t - (to.in - host.in) / meanSpeed(to) : (t: number) => t;
@@ -90,14 +97,15 @@ function lanes<T extends AnyItem>(items: T[]): T[] {
   const groups = new Map<Group, T[]>();
   for (const i of items) { const g = groupOf(i); (groups.get(g) ?? groups.set(g, []).get(g)!).push(i); }
   for (const list of groups.values()) {
-    const placed: Item[] = [];
+    const placed: Item[] = [], ends = new Map<number, number>(); // `ends`: up to where a lane is taken. What is moved goes where it is in nobody's way
     for (const i of [...list].sort((a, b) => a.lane - b.lane || a.start - b.start)) {
-      if (placed.some((q) => q.lane === i.lane && q.start < i.start + i.dur - EPS && q.start + q.dur > i.start + EPS)) {
+      const taken = ends.get(i.lane) ?? -Infinity;
+      if (taken > i.start + EPS) {
         const lane = freeLane([...placed, ...list.filter((x) => x !== i && !placed.includes(x))], i.start, i.dur, i.id);
         const moved = { ...i, lane };
         out = out.map((x) => (x === i ? moved : x));
         placed.push(moved);
-      } else placed.push(i);
+      } else { placed.push(i); ends.set(i.lane, Math.max(taken, i.start + i.dur)); }
     }
     // squeeze out lanes nobody uses any more
     const used = [...new Set(placed.map((x) => x.lane))].sort((a, b) => a - b);
