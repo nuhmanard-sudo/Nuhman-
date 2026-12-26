@@ -147,14 +147,22 @@ const HEAR = () => {
   if (!window.warned) { const w = console.warn.bind(console), l = (window.warned = []); console.warn = (...a) => { l.push(a.map(String).join(' ').slice(0, 300)); w(...a); }; }
   return window.warned.splice(0);
 };
-/** In the page: keeps from now on what the clock shows while it plays. On a slow machine the tap itself can take longer than the film, so this begins before it. */
+/**
+ * In the page: keeps from now on what the clock shows while it plays. On a slow machine the tap itself can take longer than the film, so this begins before it.
+ * Also counts the pictures that the app takes from a playing video: while one is not ready it shows small pictures from the timeline, and the clock runs all the same.
+ */
 const TIMEKEEPER = () => {
-  const l = (window.clockwork = []), t0 = performance.now();
+  const l = (window.clockwork = []), t0 = performance.now(), P = WebGL2RenderingContext.prototype, F = P.texImage2D;
+  if (window.taken === undefined) P.texImage2D = function (...a) { const x = a.at(-1); if (x instanceof HTMLVideoElement && !x.paused) window.taken++; return F.apply(this, a); };
+  window.taken = 0;
   const f = () => { if (document.querySelector('.tp .play[aria-label="Pause"]')) l.push([performance.now(), document.querySelector('.tm b').textContent]); if (performance.now() - t0 < 120000) requestAnimationFrame(f); };
   requestAnimationFrame(f);
 };
-/** In the page: how many pictures a second were drawn while it played, and whether the clock ran. */
-const PLAYED = () => { const l = window.clockwork, a = l[0], b = l.at(-1); return { from: a?.[1] ?? 'nothing', to: b?.[1] ?? 'nothing', pictures: l.length > 1 ? Math.round(((l.length - 1) * 1000) / (b[0] - a[0])) : 0 }; };
+/** In the page: how many pictures a second were drawn while it played, whether the clock ran, and how many pictures came from the videos, where there are any. */
+const PLAYED = () => {
+  const l = window.clockwork, a = l[0], b = l.at(-1), film = [...document.querySelectorAll('video')].some((v) => v.getAttribute('src'));
+  return { from: a?.[1] ?? 'nothing', to: b?.[1] ?? 'nothing', pictures: l.length > 1 ? Math.round(((l.length - 1) * 1000) / (b[0] - a[0])) : 0, taken: film ? window.taken : null };
+};
 /** In the page: how long the phone's decoder needs for one picture, asked in each way that an app can ask it. `frame` is that picture, in H.264. */
 const DECODES = async (frame) => {
   const data = Uint8Array.from(atob(frame), (c) => c.charCodeAt(0)), out = {};
@@ -495,14 +503,20 @@ export async function use(u) {
     } else await u.tap('.sheet header .ok');
   });
 
-  await part('playing', editor, async () => {
+  /** Plays what is open until the clock has moved and a video in it as well, and stops it again. */
+  const plays = async (what, shot) => {
     await u.run(TIMEKEEPER); await u.tap('.tp .play');
+    const fine = (p) => p.from !== p.to && (p.taken ?? 9) > 2;
     // the clock shows whole seconds, and on a slow machine the film may have begun only just now
-    let play; for (let i = 0; i < 8 && (!i || play.from === play.to); i++) { await sleep(2900); play = await u.run(PLAYED); }
-    await u.shot('playing');
-    check(play.from !== play.to, 'it plays', `${play.from} to ${play.to}, ${play.pictures} pictures a second`);
+    let play; for (let i = 0; i < 8 && !(i && fine(play)); i++) {
+      if (i && play.from !== play.to && !await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play'); // it is over, and too little of the video was seen
+      await sleep(2900); play = await u.run(PLAYED);
+    }
+    if (shot) await u.shot(shot);
+    check(fine(play), what, `${play.from} to ${play.to}, ${play.pictures} pictures a second${play.taken === null ? '' : `, ${play.taken} in all from the video`}`);
     if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
-  });
+  };
+  await part('playing', editor, () => plays('it plays', 'playing'));
 
   /** Whether the finished film shows what it should. */
   const right = async (what) => {
@@ -859,26 +873,42 @@ export async function use(u) {
     }
   });
 
+  /** Opens the project with the clip of this test, in which somebody speaks. It was the first one, so it is the last in the list: those made after it may have nothing but photos in them. */
+  const spoken = async () => { await home(); await open('.ed .it.m', '.drafts .draft:last-child .dr-o'); };
+
   // An iPhone ends the process that draws and plays for the page when it needs the memory, mostly while the app is behind another one. What was painted or decoded is gone then, and
   // hardly anybody is told. Here it is ended on purpose, once with the video of this test and once with a photo, and the screen has to be the same again without a finger on it
   if (u.crash) {
-    /** How far two pictures of the same parts of the screen are apart, from 0 to 255 for each part. */
-    const apart = (a, b) => a.map((l, k) => Math.round((l.flat().reduce((s, v, i) => s + Math.abs(v - b[k].flat()[i]), 0) / l.length / 3) * 10) / 10), alike = (l) => l.length > 0 && l.every((v) => v <= 4);
-    const dark = async (what) => {
-      await sleep(4000);
-      const { parts, width } = await u.run(LIES), look = () => u.colours(parts, width);
-      let was = await look(), still = false; // the clip's pictures come one after the other, and a busy phone needs a while for them
-      for (const t0 = Date.now(); was && !still && Date.now() - t0 < 180000;) { await sleep(4000); const now = await look(); if (!now) continue; still = apart(now, was).every((v) => v < 0.5); was = now; }
-      if (!was) return void console.log('     (no picture of the screen came, so this was not tried)');
+    /**
+     * How far two pictures of the same parts of the screen are apart, from 0 to 255: each part as a whole, and the one of its places that is furthest off. Words are small: without
+     * them the whole is hardly 3 apart, but single places are 48.
+     */
+    const apart = (a, b) => a.map((l, k) => { const d = l.map((c, i) => c.reduce((s, v, j) => s + Math.abs(v - b[k][i][j]), 0) / 3); return [d.reduce((s, v) => s + v, 0) / d.length, Math.max(...d)].map((v) => Math.round(v * 10) / 10); });
+    const alike = ([picture, clip] = []) => !!clip && picture[0] <= 2 && picture[1] <= 38 && clip[0] <= 4;
+    const dark = async (what, moves) => {
+      if (moves) {
+        if (!await u.until(() => [...document.querySelectorAll('video')].some((v) => v.getAttribute('src')), undefined, 60000).catch(() => false)) throw new Error('there is no video in this project');
+        await plays('it plays'); // the players and the sound have to be at work before, or there is nothing that could end
+        for (let i = 0; i < 5 && await u.run(() => document.querySelector('.tm b').textContent) !== '00:00'; i++) await u.hold('.tp .fr'); // held down, it goes back to the beginning, where the words are
+      }
+      await sleep(4000); // before that the clip may not lie yet where it stays
+      const { parts, width } = await u.run(LIES);
+      /** Looks until `fine` says so: for three minutes, and until four pictures have come. One that does not come on a busy Mac takes a minute and a half, and says nothing. How many came. */
+      const watch = async (fine) => { let n = 0; const t0 = Date.now(); do { await sleep(4000); const now = await u.colours(parts, width); if (now) { n++; if (fine(now)) break; } } while (Date.now() - t0 < (n < 4 ? 600000 : 180000)); return n; };
+      let was = null, still = false, far = [], good = 0;
+      await watch((now) => { still = !!was && apart(now, was).every(([all]) => all < 0.5); was = now; return still; }); // the clip's pictures come one after the other, and a busy phone needs a while for them
+      if (!still) return void console.log(`     (${was ? 'the screen did not come to rest' : 'no picture of the screen came'}, so this was not tried)`);
       await u.run(KEEPS);
       if (!await u.crash()) return void console.log('     (the phone has no such process, so this was not tried)');
-      const t0 = Date.now();
-      let far = [];
-      do { await sleep(4000); const now = await look(); if (now) far = apart(now, was); } while (!alike(far) && Date.now() - t0 < 180000);
+      const t0 = Date.now(), came = await watch((now) => { far = apart(now, was); good = alike(far) ? good + 1 : 0; return good > 1; }); // twice in a row: right after the end the phone may still show what it had
       await u.shot('drawn-anew'); console.log('     what the phone itself has left of what a page had painted:', JSON.stringify(await u.run(KEPT_THEN)));
-      check(alike(far), `${what} and its place in the timeline look as before when the phone has ended the process that draws`, `${far.join(' and ')} apart after ${Math.round((Date.now() - t0) / 1000)} s`);
+      if (came) check(alike(far), `${what} and its place in the timeline look as before when the phone has ended the process that draws`, `${far.map((x) => x.join('/')).join(' and ')} apart after ${Math.round((Date.now() - t0) / 1000)} s`);
+      else console.log('     (no picture of the screen came after that, so nobody knows how it looked)');
+      if (!moves) return;
+      await u.run(HEAR); await plays('and it plays as before'); const notes = await u.run(HEAR); // the same process has decoded the video and played the sound
+      if (notes.length) console.log('     the app notes:', notes.join(' | '));
     };
-    await part('the process that draws is ended by the phone', editor, () => dark('the video'));
+    await part('the process that draws is ended by the phone', spoken, () => dark('the video and its words', true));
     await part('and once more, with a photo', home, async () => {
       await u.run(HANDS_OVER); await u.tap('.hero'); check(await u.until(there, '.ed .it.m', 40000).catch(() => false), 'a photo opens in the editor');
       await dark('a photo');
@@ -890,8 +920,6 @@ export async function use(u) {
   // app is started anew when the page is gone after it, so that nothing else is lost with it. It runs only where whoever starts the test asks for it
   // (ACCURATE=1): it costs a large download and minutes.
   // The voice in the clip speaks English, which this model does not know: what counts is that the phone gets through, and that the app is there afterwards
-  // The projects made last may have nothing but photos in them, which say nothing. One that is six seconds long has the clip with the voice
-  const spoken = async () => { await home(); await open('.ed .it', '.draft .dr-o', '00:06'); };
   if (u.accurate) await part('captions from speech, with the accurate model for Malayalam', spoken, async () => {
     const { said, since } = await hearWith('Malayalam', 'accurate', 900000);
     const net = await network(said, ACCURATE), there = await u.run(() => !!document.querySelector('.ed')).catch(() => false);
