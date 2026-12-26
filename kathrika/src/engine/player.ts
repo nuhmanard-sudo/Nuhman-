@@ -164,6 +164,7 @@ export class Player {
   }
 
   private wake() {
+    this.stuck(performance.now(), 300); // here somebody has just tapped, and another one may start
     if (!this.ctx) {
       try {
         const nav = navigator as Navigator & { audioSession?: { type: string } };
@@ -214,21 +215,27 @@ export class Player {
     this.feed();
   }
   /**
-   * The clock of the sound can stand still although the phone says that it runs, as when the system has ended the part of the phone that plays. The line would stand with it for good. The
-   * picture goes on by itself then, and the sound joins it with a sound card made anew. If that one stands still too, there is no sound until somebody taps "play" again. A phone that says
-   * that it has taken the sound away, for a call or because the earphones were pulled out, gives it back to this very card, and the line waits with it: another card might need a tap first.
-   * A recording stays as it is: its sound comes from this card. `gap`: ms since the last picture. Where the whole page stood still, the clock may have stood with it.
+   * The clock of the sound can stand still although the phone says that it runs, as when the system has ended the part of the phone that plays. Nothing is heard from such a sound card any
+   * more. It is given up here when its clock has stood for so long (`after`, in ms), and this says true. A phone that says that it has taken the sound away, for a call or because the
+   * earphones were pulled out, gives it back to this very card, and the line waits with it: another card might need a tap first. A recording stays as it is: its sound comes from this card.
+   * `gap`: ms since the last picture. Where the whole page stood still, the clock may have stood with it.
    */
-  private listen(ms: number, gap: number) {
-    const { ctx, turn } = this;
-    if (!ctx || !this.audioClock || this.taped) return;
+  private stuck(ms: number, after: number, gap = 0): boolean {
+    const { ctx } = this;
+    if (!ctx || this.taped) return false;
     if (ctx.currentTime !== this.beat || gap > 500 || ctx.state !== 'running') { this.beat = ctx.currentTime; this.beatAt = ms; }
-    if (ms - this.beatAt < 2000) return;
+    if (ms - this.beatAt < after) return false;
     console.warn('the clock of the sound stands still');
     this.stopNodes();
-    this.audioClock = false; this.t0 = this.time.peek(); this.w0 = ms;
     this.ctx = this.out = null;
     void ctx.close().catch(() => {});
+    return true;
+  }
+  /** While it plays the line would stand still with that clock for good. The picture goes on by itself then, and the sound joins it with another sound card. If that one stands still too, there is no sound until somebody taps "play" again. */
+  private listen(ms: number, gap: number) {
+    if (!this.audioClock || !this.stuck(ms, 2000, gap)) return;
+    const { turn } = this;
+    this.audioClock = false; this.t0 = this.time.peek(); this.w0 = ms;
     if (this.other === turn) return;
     this.other = turn;
     this.wake();

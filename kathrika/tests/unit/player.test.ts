@@ -115,6 +115,15 @@ test('a sound card whose clock stands still does not hold the line, and another 
   pl.dispose();
 });
 
+test('a sound of the library is heard again with the second tap when the sound card has died meanwhile. One that is well stays', async () => {
+  const { pl } = await open(), l = new Float32Array(48000), tap = async () => { const q = pl.audition(l, l); await pass(1500); const n = await q, on = heard() > 0 && !Card.all.at(-1)!.still; n?.stop(); return on; };
+  void pl.play(0); await pass(1000); pl.pause();
+  expect([await tap(), await tap(), await tap(), Card.all.length]).toEqual([true, true, true, 1]);
+  Card.all[0].still = Card.all[0].currentTime;
+  expect([await tap(), await tap(), await tap(), Card.all.length]).toEqual([false, true, true, 2]);
+  pl.dispose();
+});
+
 test('while the phone rings the line waits with the sound, and both go on together with the same sound card', async () => {
   const { pl } = await open(); void pl.play(0); await pass(1500);
   const [card] = Card.all as unknown as { still?: number; state: string; currentTime: number; from: number }[], at = pl.time.peek();
