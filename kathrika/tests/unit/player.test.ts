@@ -86,6 +86,13 @@ test('"play" tapped while a video is still on its way to where the finger was be
   pl.dispose();
 });
 
+test('a very low stage, as beside the keyboard of a phone that lies on its side, shows the film in its own shape', async () => {
+  const { pl } = await open(), seen: number[] = [];
+  for (const [w, h] of [[600, 35], [20, 300], [0, 0], [300, 500]]) { pl.setBox(w, h); await pass(100); const c = pl.comp.canvas; expect(Math.min(c.width, c.height)).toBeGreaterThanOrEqual(64); seen.push(Math.round((c.width / c.height) * 100)); }
+  expect(seen).toEqual([56, 56, 56, 56]);
+  pl.dispose();
+});
+
 test('a pause while the sound card wakes up leaves no sound behind', async () => {
   const { pl } = await open();
   slow.card = 0.2;

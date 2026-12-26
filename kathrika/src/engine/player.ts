@@ -130,12 +130,11 @@ export class Player {
   private resize() {
     const p = this.p;
     if (!p || this.fixed.size) return;
-    const [most, share, dots] = QUALITY[this.sharp];
+    const [most, share, dots] = QUALITY[this.sharp], side = Math.min(p.w, p.h);
     const fit = Math.min(this.box.w / p.w, this.box.h / p.h) * Math.min(window.devicePixelRatio || 1, dots);
-    const short = Math.min(p.w, p.h) * fit;
-    const full = fit * Math.min(share, most / short), k = full * (this.sharp === 'auto' && this.playing.peek() ? this.pace.k : 1), [w, h] = this.frames.size;
+    const full = fit * Math.min(share, most / (side * fit)), k = Math.max(64 / side, full * (this.sharp === 'auto' && this.playing.peek() ? this.pace.k : 1)), [w, h] = this.frames.size; // 64: a stage can be very low, as beside the keyboard of a phone that lies on its side
     if (Math.abs(w - p.w * full) > 1 || Math.abs(h - p.h * full) > 1) this.frames.size = [p.w * full, p.h * full];
-    this.comp.resize(Math.max(64, p.w * k), Math.max(64, p.h * k));
+    this.comp.resize(p.w * k, p.h * k);
   }
 
   /* ------------------------------------------------------------ transport */
