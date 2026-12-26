@@ -264,7 +264,8 @@ export class LiveFrames {
     const news = () => { s.ver++; if (el.paused) this.redraw(); };
     const loop = (_: number, meta?: { mediaTime: number }) => {
       const at = meta?.mediaTime, last = s.at;
-      s.came = true;
+      // while it jumps this may still be about the picture from before, or about the first one of a file that has just been read. In Safari that one would come on the screen for a moment
+      if (!s.seeking || at === undefined || Math.abs(at - el.currentTime) < 1) s.came = true;
       if (at !== last) { s.after = at !== undefined && last !== undefined && at > last && at < last + 8 / (assetOf(s.asset)?.fps ?? 30); s.at = at; }
       if (s.asked && !el.paused) { const d = (performance.now() - s.asked) / 1000; s.asked = 0; if (d < 0.6 && el.playbackRate > 0.7) this.lag += (clamp(d, 0.02, 0.3) - this.lag) * 0.3; }
       news();

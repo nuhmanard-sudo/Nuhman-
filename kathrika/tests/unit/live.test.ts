@@ -316,6 +316,12 @@ describe('while a finger pulls the timeline', () => {
     film.arrive(false); expect(at(21.1)).toEqual({ place: 21, sharp: true, exact: false }); // the new one may still come
     vi.advanceTimersByTime(60); expect(at(21.2).place).toBe(21.2);
   });
+  test('and the first picture of a file that has only just been read, of which the word comes late, is not taken for the one of the place where the video goes', async () => {
+    const p = newProject({ main: [newMedia('v', 20, { id: 'a', in: 10 })] }), live = new LiveFrames(() => {}), see = () => { live.sync(p, 4, false, 0, true); const { src, exact } = live.provider(p.main[0] as MediaItem, 14, p)!; live.drawn(); return [src instanceof Film, exact]; };
+    live.sync(p, 4, false); film.readyState = 0; await Promise.resolve(); await Promise.resolve(); see(); film.currentTime = 0;
+    film.loaded(); expect(film.currentTime).toBeCloseTo(14, 2); film.picture(film.currentTime, 0); film.arrive(false); // as in Safari, which says that a video is there before its picture is
+    expect(see()).toEqual([false, false]); film.picture(film.currentTime); expect(see()).toEqual([true, true]); live.dispose();
+  });
   test('and a tap on "play" waits until the videos are where the finger was last, and the picture stays until then', async () => {
     const p = film50(), { live } = await pull(p, 20, 21, 1, 3);
     live.sync(p, 21.3, false, 0, true); live.drawn(); live.sync(p, 21.5, false, 0, true); live.drawn(); // it is on its way to one place, and another is wanted already
