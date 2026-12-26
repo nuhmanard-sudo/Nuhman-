@@ -214,7 +214,8 @@ export function split(p: Project, id: Id, t: number): { p: Project; right: Id } 
   if (!f) return null;
   const { item } = f, at = t - item.start;
   if (at < MIN_DUR || at > item.dur - MIN_DUR) return null;
-  const a = { ...item, dur: at } as AnyItem, b = { ...anew(item), start: item.start + at, dur: item.dur - at } as AnyItem, right = b.id;
+  // a title of one piece is a group of its own, and so is each half of it: a tap on one of them means that one
+  const alone = item.group && members(p, [id]).length < 2 && { group: uid('g') }, a = { ...item, dur: at } as AnyItem, b = { ...anew(item), start: item.start + at, dur: item.dur - at, ...alone } as AnyItem, right = b.id;
   if ('kf' in item && item.kf) { const [x, y] = splitKeys(item.kf, at, (k) => restValue(item, k)); (a as MediaItem).kf = x; (b as MediaItem).kf = y; }
   if ('anim' in item && item.anim) { (a as MediaItem).anim = { ...item.anim, out: undefined }; (b as MediaItem).anim = { ...item.anim, in: undefined }; }
   if (item.kind === 'media' || item.kind === 'audio') {
@@ -236,11 +237,18 @@ export function splitMany(p: Project, id: Id, times: number[]): { p: Project; id
   return { p: q, ids };
 }
 
-/** Cuts everything under the line. */
+/** Cuts everything under the line. What belongs together is two groups from then on, one before the cut and one after it, so that half of a title can be moved, changed or deleted by itself. */
 export function splitAll(p: Project, t: number, only?: ReadonlySet<Id>): Project {
+  const right = new Set(all(p).filter((i) => i.start > t - EPS).map((i) => i.id)), after = new Map<Id, Id>();
   let q = p;
-  for (const i of all(p)) if (covers(i, t) && !i.lock && (!only || only.has(i.id))) q = split(q, i.id, t)?.p ?? q;
-  return q;
+  for (const i of all(p)) if (covers(i, t) && !i.lock && (!only || only.has(i.id))) {
+    const s = split(q, i.id, t);
+    if (!s) continue;
+    q = s.p; right.add(s.right);
+    if (i.group && !after.has(i.group)) after.set(i.group, uid('g'));
+  }
+  const f = <T extends AnyItem>(l: T[]) => l.map((i) => (i.group && right.has(i.id) && after.has(i.group) ? { ...i, group: after.get(i.group) } : i));
+  return after.size ? { ...q, main: f(q.main), layers: f(q.layers), audio: f(q.audio) } : q;
 }
 
 /** Keeps only these stretches of an item (seconds from its start) and closes the gaps between them. */

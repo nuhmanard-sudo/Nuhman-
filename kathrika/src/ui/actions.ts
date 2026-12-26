@@ -244,10 +244,11 @@ export function addText(preset?: string, text = '') {
 export function addTitle(id: string, instead?: Id) {
   const d = titleById(id), p = project.peek();
   if (!d || !p) return;
-  const words = (l: LayerItem): l is TextItem => l.kind === 'text', old = instead ? p.layers.filter((l) => l.group === instead) : [], was = old.filter(words), plain = (old[0]?.title && titleById(old[0].title)?.make().layers.filter(words)) || [];
-  const { layers, dur } = d.make(), { start: at, dur: long } = old.length ? { start: Math.min(...old.map((l) => l.start)), dur } : spot(dur, 1.2), k = Math.min(1, long / dur), short = (s: number) => Math.max(0.01, s * k); // what is kept of a film has no shorter pieces
+  const words = (l: LayerItem): l is TextItem => l.kind === 'text', old = instead ? p.layers.filter((l) => l.group === instead && l.title) : [], was = old.filter(words), plain = (old[0]?.title && titleById(old[0].title)?.make().layers.filter(words)) || [];
+  // in place of an earlier one it lies where that lay, and makes the film no longer either
+  const { layers, dur } = d.make(), first = Math.min(...old.map((l) => l.start)), { start: at, dur: long } = !old.length ? spot(dur, 1.2) : { start: first, dur: filmOnly(p) ? Math.min(dur, duration(p) - first) : dur }, k = Math.min(1, long / dur), short = (s: number) => Math.max(0.01, s * k); // what is kept of a film has no shorter pieces
   let n = 0;
-  const fresh = placeTitle(p, { layers, at: d.at }, 0, uid('g')).map((l) => {
+  const fresh = placeTitle(p, { layers, at: d.at }, 0, instead ?? uid('g')).map((l) => { // what somebody has grouped with the earlier one stays with this one
     const q = { ...l, title: id, start: at + l.start * k, dur: short(l.dur) };
     if (k < 1 && 'anim' in q && q.anim) q.anim = Object.fromEntries(Object.entries(q.anim).map(([s, a]) => [s, a && s !== 'loop' ? { ...a, dur: short(a.dur) } : a]));
     if (!words(q)) return q;

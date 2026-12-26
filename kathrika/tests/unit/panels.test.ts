@@ -5,8 +5,8 @@ import { goodProject } from '@/engine/check';
 import { collageOf, tidy } from '@/engine/collage';
 import { assets } from '@/engine/media/assets';
 import { duration, newAudio, newMedia, newProject, srcTime, newSticker, newText, tfAt, type LayerItem, type Mask, type MediaItem, type Project, type StickerItem, type Stroke, type TextItem } from '@/engine/model';
-import { addAudio, addLayer, all, combine, compIdOf, duplicate, duplicateAll, find, hasKeys, insertMain, patch, place, setCanvas, toggleKey, uncombine } from '@/engine/ops';
-import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle } from '@/ui/actions';
+import { addAudio, addLayer, all, combine, compIdOf, duplicate, duplicateAll, find, hasKeys, insertMain, members, patch, place, setCanvas, setGroup, toggleKey, uncombine } from '@/engine/ops';
+import { addArea, addColorLayer, addFxLayer, addOver, addSound, addSticker, addText, addTitle, deleteSel, splitHere } from '@/ui/actions';
 import { apartSel, copyItems, pasteItems, trimTo } from '@/ui/arrange';
 import { boxOf, cutTo, onCanvas, SHAPES } from '@/ui/geometry';
 import { Opacity, PlacePanel, turnTo } from '@/ui/panels/clip';
@@ -266,6 +266,33 @@ describe('something new', () => {
   it('a ready-made title on a film of a tenth of a second is kept as it was made', () => {
     const plain = (p: Project) => JSON.parse(JSON.stringify(p)) as Project;
     for (const d of TITLES) { const p = put(film({ dur: 0.1 }), 0, () => addTitle(d.id)); expect(p.layers.length, d.id).toBeGreaterThan(0); expect(goodProject(plain(p)), d.id).toEqual(plain(p)); }
+  });
+  it('a title in place of another one lies where that lay, and makes the film no longer', () => {
+    const lies = () => { const l = project.peek()!.layers.filter((i) => i.title); return [Math.min(...l.map((i) => i.start)), Math.max(...l.map((i) => i.start + i.dur))]; }, next = (d: (typeof TITLES)[number]) => addTitle(d.id, project.peek()!.layers.find((i) => i.title)!.group);
+    for (const dur of [0.4, 2, 6, 10]) for (const share of [0, 0.5, 0.8, 1]) for (const [n, d] of TITLES.entries()) {
+      const p = put(film({ dur }), dur * share, () => addTitle(d.id)), [from] = lies(), other = TITLES[(n + 7) % TITLES.length], says = `${d.id}, ${other.id}, ${dur} s, at ${share}`;
+      next(other); expect(duration(project.peek()!), says).toBeCloseTo(duration(p), 6); expect(lies()[0], says).toBeCloseTo(from); expect(goodProject(JSON.parse(JSON.stringify(project.peek()))), says).toEqual(JSON.parse(JSON.stringify(project.peek())));
+    }
+    // where the film goes on behind its pictures anyway, it has its own length
+    const long = addLayer(film({ dur: 6 }), { ...newText('a', 5, 9), id: 't' }); put(long, 5, () => addTitle('low-handle')); next(TITLES.find((d) => d.id === 'big-two')!); expect(lies()[1] - lies()[0]).toBeGreaterThan(2);
+  });
+  it('a title in place of another one leaves what was grouped with that', () => {
+    const photo = newMedia('tall', 3, { id: 'over', start: 1 }), words = { ...newText('mine', 1, 3), id: 'mine' };
+    let p = put(addLayer(addLayer(film(), photo), words), 1, () => addTitle('low-handle')); p = setGroup(p, p.layers.map((l) => l.id), true); project.value = p;
+    const g = p.layers[0].group!; addTitle('big-two', g); const q = project.peek()!;
+    expect(['over', 'mine'].map((id) => get<TextItem>(q, id)).map((i) => [i.start, i.dur, i.group])).toEqual([[1, 3, g], [1, 3, g]]);
+    expect(new Set(q.layers.map((l) => l.group))).toEqual(new Set([g])); expect(new Set(q.layers.map((l) => l.title))).toEqual(new Set([undefined, 'big-two']));
+  });
+  it('one half of a title that was cut in two can be deleted, and changed, by itself', () => {
+    for (const d of TITLES) {
+      put(film(), 1, () => addTitle(d.id)); const all0 = project.peek()!.layers, end = Math.max(...all0.map((l) => l.start + l.dur));
+      line.t = (1 + end) / 2; chooseMany(members(project.peek()!, [all0[0].id])); splitHere(); chooseNone(); const l = project.peek()!.layers, right = l.filter((i) => i.start >= line.t - 1e-3);
+      expect(right.length, d.id).toBeGreaterThan(0); expect(l.length, d.id).toBeGreaterThan(right.length);
+      const rest = (what: () => void) => { chooseMany(members(project.peek()!, [right[0].id])); what(); const q = project.peek()!.layers; undo(); return q; }, left = l.filter((i) => !right.includes(i));
+      expect(rest(deleteSel), d.id).toEqual(left);
+      // the other title may need more rows, and what lies above what stays as it was
+      const other = rest(() => addTitle(d.id === 'big-two' ? 'low-handle' : 'big-two', right[0].group)); const rows = (q: LayerItem[]) => [...q].sort((a, b) => a.lane - b.lane).map(({ lane: _, ...i }) => i), stay = new Set(left.map((i) => i.id)); expect(rows(other.filter((i) => stay.has(i.id))), d.id).toEqual(rows(left)); expect(other.length, d.id).toBeGreaterThan(left.length);
+    }
   });
   it('does so in a split screen, too, which has nothing on its main track', () => {
     const split = (): Project => tidy({ ...newProject({ w: 1080, h: 1920 }), ...collageOf([newMedia('tall', 7, { id: 'a' }), newMedia('tall', 7, { id: 'b' })]) }), ends = () => project.peek()!.layers.filter((l) => l.id !== 'a' && l.id !== 'b').map((l) => l.start + l.dur);

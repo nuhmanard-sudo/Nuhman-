@@ -84,6 +84,15 @@ describe('several items at once', () => {
       if (to.id === 'a' && from.kind !== 'media') expect(n, says).toMatchObject(clip); // only another clip has any of these to give
     }
   });
+  test('what belongs together is two groups after a cut, so that one half can go without the other', () => {
+    const p = O.setGroup(base(), ['b', 't', 's', 'c'], true), q = O.splitAll(p, 12.5), l = O.all(q).filter((i) => i.group), [left, right] = [true, false].map((x) => l.filter((i) => i.start < 12.5 === x).map((i) => i.id));
+    expect([left.length, right.length]).toEqual([3, 4]); // the clip c lies behind the cut as a whole
+    expect(O.members(q, [left[1]]).sort()).toEqual([...left].sort()); expect(O.members(q, [right[1]]).sort()).toEqual([...right].sort());
+    expect(get(q, 'b').group).toBe(get(p, 'b').group); expect(O.splitAll(p, 0)).toBe(p);
+    // one alone is a group as well, as a title of one line; one of several stays with the others
+    const one = O.split(O.setGroup(base(), ['t'], true), 't', 12)!; expect(O.members(one.p, ['t'])).toEqual(['t']); expect(O.members(one.p, [one.right])).toEqual([one.right]);
+    const some = O.split(p, 't', 12)!; expect(O.members(some.p, [some.right]).sort()).toEqual(['b', 'c', 's', 't', some.right].sort());
+  });
 });
 
 describe('cutting at many places', () => {
