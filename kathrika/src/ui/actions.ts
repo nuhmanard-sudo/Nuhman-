@@ -45,7 +45,7 @@ export function importAll(files: File[], kinds: Asset['kind'][]): Promise<Asset[
         if (files.length > 1 || files[i].size > 30e6) busy.value = sign({ text: `${t('importing')} ${i + 1}/${files.length}`, done: i / files.length });
         try { const a = await importFile(files[i]); if (kinds.includes(a.kind)) out.push(a); else { void deleteAsset(a.id); addFault(bad, 'err_here', files[i].name); } }
         catch (e) {
-          addFault(bad, e instanceof NoRoom ? ofRoom('no_space') : `err_${e instanceof ImportError ? e.code : 'unreadable'}`, files[i].name);
+          addFault(bad, e instanceof NoRoom ? ofRoom('no_space') : !(e instanceof ImportError) ? 'err_unreadable' : e.code === 'empty' ? 'open_failed' : `err_${e.code}`, files[i].name);
           console.warn('a file was not taken in:', files[i].type || 'of no kind', `up to ${10 ** Math.max(1, Math.ceil(Math.log10(files[i].size / 1e6)))} MB`, e); // for "Report a problem": many of a kind take few lines there. Its name is nobody's business
         }
       }

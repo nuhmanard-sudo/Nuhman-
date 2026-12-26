@@ -4,10 +4,11 @@ import { assets, deleteAsset } from '@/engine/media/assets';
 import { newMedia, newProject, newText, type Project } from '@/engine/model';
 import { addLayer, insertMain } from '@/engine/ops';
 import { db } from '@/lib/db';
-import { exporting, unsaved } from '@/ui/export';
+import { exporting, failed, unsaved } from '@/ui/export';
 import { backup, forOthers, packGift } from '@/ui/parcel';
 import { asTemplate, changeTemplates, ownTemplates, type OwnTemplate } from '@/ui/projects';
 import { receive } from '@/ui/receive';
+import { openFile } from '@/ui/share';
 import { ask, busy, project, screen, toast } from '@/ui/state';
 
 /** A tone of a second. */
@@ -25,7 +26,7 @@ beforeEach(async () => {
   vi.stubGlobal('window', { setTimeout: () => 0, scrollTo() {} }); vi.stubGlobal('document', { baseURI: 'http://x/', querySelectorAll: () => [] }); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
   for (const id of [...assets.peek().keys()]) await deleteAsset(id);
   for (const id of await db.keys('projects')) await db.del('projects', id);
-  await changeTemplates(() => []); project.value = null; exporting.value = false; unsaved.value = null; busy.value = null; toast.value = null;
+  await changeTemplates(() => []); project.value = null; exporting.value = false; unsaved.value = failed.value = null; busy.value = null; toast.value = null;
   const off = toast.subscribe((x) => { if (x) said.push(x.text); }); said.length = 0;
   return off;
 });
@@ -47,8 +48,18 @@ describe('what another app hands over', () => {
   it('waits for a film that is being made, and says so', async () => {
     let made = false, read = 0; exporting.value = true; unsaved.value = () => !made; project.value = film('mine');
     const job = receive(async () => { read++; return [song()]; }); await wait(700);
-    expect([read, said]).toEqual([0, ['What you shared opens as soon as this is finished']]); expect(exporting.value).toBe(true);
+    expect([read, said]).toEqual([0, ['What you shared opens when you save this or close it']]); expect(exporting.value).toBe(true);
     made = true; await job; // it is made and kept, and only its page is still open
     expect([read, exporting.value, project.value!.audio.length, project.value!.name === 'mine']).toEqual([1, false, 1, false]); expect(await kept()).toContain('pmine');
+  });
+  it('waits until somebody has read that the film could not be made', async () => {
+    let runs = true; exporting.value = true; unsaved.value = () => runs; failed.value = () => !runs; project.value = film('mine');
+    const job = receive(async () => [song()]); await wait(100); runs = false; await wait(1300);
+    expect([exporting.value, project.value!.name]).toEqual([true, 'mine']); exporting.value = false; await job; expect(project.value!.audio).toHaveLength(1);
+  });
+  it('says of a backup that cannot be read just now that it may be tried again, and leaves what is open', async () => {
+    project.value = film('mine'); await receive(async () => [new File([], 'Kathrika backup 2026-12-26.zip')]);
+    expect(said).toEqual(['Kathrika backup 2026-12-26.zip: The file could not be opened just now. Please try once more.']); expect(project.value!.name).toBe('mine');
+    expect(await openFile(new File([], 'Kathrika backup.zip'))).toBe('open_failed');
   });
 });

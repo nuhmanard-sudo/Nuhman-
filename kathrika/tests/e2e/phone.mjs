@@ -786,8 +786,15 @@ FLOWS.given = async () => {
       await u.files([{ name: '17.mp4', mimeType: 'video/mp4', buffer: Buffer.from('cannot be read') }], () => page.click('.hero')); await page.waitForSelector('.ed .it.m'); p = await u.project();
       const got = await page.evaluate(async (id) => (await (await import('/src/engine/media/assets.ts')).blobOf(id)).size, p.main[0].asset);
       check(got === files['my clip.mp4'].length && near(p.main[0].dur, 6, 0.1), `${os}: a chosen file that the web view cannot read is read by the app`, `${got} bytes`);
+      // the film cannot be made, and a song waits for its page: nobody hears of that anywhere else, so it is read first
+      await page.evaluate(() => { VideoEncoder.prototype.encode = () => { throw new DOMException('Out of memory', 'OperationError'); }; }); await page.locator('.top .btn.pri').click(); await page.waitForSelector('.xp-t');
+      await page.locator('.xp-f .btn.pri').click(); await page.evaluate(() => window.give(['song.mp3', 'audio/mpeg'])); await page.waitForSelector('.xp-e', { timeout: 60000 }); await u.wait(1300); await u.shot(os + '-failed');
+      const same = async (what) => await page.locator(what).count() === 1 && (await u.project()).id === p.id, stays = await same('.xp-e'), says = await page.locator('.toast').textContent().catch(() => '');
+      await page.locator('.xp .seg button', { hasText: 'GIF' }).click(); await u.wait(1300); const other = await same('.xp-t'); await page.locator('.xp header .ib').click();
+      const opens = await u.until((S, id) => S.project.value && S.project.value.id !== id && S.project.value.audio.length === 1, p.id).then(() => true, () => false);
+      check(stays && other && opens && says === 'What you shared opens when you save this or close it', `${os}: what is shared meanwhile leaves the word that the film could not be made until its page is closed`, JSON.stringify({ stays, other, opens, says }));
     }
-    all.push(...u.errors.filter((e) => !/404/.test(e)));
+    all.push(...u.errors.filter((e) => !/404|Out of memory/.test(e)));
   }
   return { errors: all, name: 'given', ctx: u.ctx };
 };

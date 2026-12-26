@@ -28,6 +28,8 @@ export const exporting = signal(false);
 export const leaveExport = signal<(() => void) | null>(null);
 /** Whether it has a film that is not ready yet, or that nobody has yet. */
 export const unsaved = signal<(() => boolean) | null>(null);
+/** Whether it says that a film could not be made. Nobody hears of that anywhere else, so it stays until somebody closes it. */
+export const failed = signal<(() => boolean) | null>(null);
 type Kind = 'video' | 'gif' | 'audio' | 'photo' | 'text';
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(b > 2e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 const memo = (k: string, v?: string) => { try { if (v) localStorage.setItem('kathrika.x.' + k, v); return localStorage.getItem('kathrika.x.' + k); } catch { return null; } };
@@ -106,7 +108,7 @@ const KINDS: [Kind, IconName, 'as_video' | 'as_gif' | 'as_audio' | 'as_photo' | 
 export function ExportScreen() {
   const was = useRef(cutShort.peek()).current; // the app was closed over this one
   const p = project.value!, still = !!p.photo, full = still ? wholeSide(p) : 0, side = useSignal(Math.min(full, +(memo('side') ?? 9999))), png = useSignal(memo('png') === '1'), kind = useSignal<Kind>(still ? 'photo' : 'video'), short = useSignal(was?.short ?? +(memo('short') ?? 1080)), fps = useSignal(was?.fps ?? +(memo('fps') ?? 30)), q = useSignal((memo('q') as 'normal' | 'own') ?? 'normal'); const way = useSignal<{ mp4: boolean; hevc: boolean; at30: boolean } | null>(null), most = useMemo(() => detail(p, true), [p]), mbps = useSignal(+(memo('mbps') ?? 12)), hevc = useSignal<boolean | null>(null), front = useSignal(memo('cov') !== '0');
-  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), going = useRef<Promise<unknown> | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now()), passed = useRef(false), began = useRef(0);
+  const run = useSignal<{ done: number; left?: number; cut?: boolean } | null>(null), res = useSignal<Result | null>(null), bad = useSignal<{ short: number; fps: number; why: string; closed?: boolean } | null>(was && { ...was, why: `${filmName(was.short, was.fps)} · ${Math.round(was.done * 100)}%`, closed: true }), took = useSignal(0), url = useSignal(''), saved = useSignal(''), moving = useSignal<{ to: 'save' | 'share'; done?: number } | null>(null), going = useRef<Promise<unknown> | null>(null), stop = useRef<AbortController | null>(null), here = useRef(true), leaving = useRef(false), at = useRef(now()), passed = useRef(false), fell = useRef(false), began = useRef(0);
   useEffect(() => { cutShort.value = null; void canHevc(p).then((ok) => { if (ok) hevc.value = memo('hevc') === '1'; }); return () => { stop.current?.abort(); here.current = false; dropAd(); }; }, []);
   useEffect(() => {
     if (!res.value) return;
@@ -141,7 +143,7 @@ export function ExportScreen() {
   const go = async (other?: { short: number; fps: number }) => {
     if (other) { short.value = other.short; fps.value = other.fps; }
     memo('short', String(short.value)); if (still) { memo('side', side.value >= full ? '9999' : String(side.value)); memo('png', png.value ? '1' : '0'); } memo('fps', String(fps.value)); memo('q', q.value); memo('mbps', String(mbps.value)); memo('cov', front.value ? '1' : '0'); if (hevc.value !== null) memo('hevc', hevc.value ? '1' : '0');
-    bad.value = null; saved.value = ''; passed.current = false; began.current = performance.now(); run.value = { done: 0 };
+    bad.value = null; fell.current = false; saved.value = ''; passed.current = false; began.current = performance.now(); run.value = { done: 0 };
     stop.current = new AbortController();
     thePlayer()?.pause();
     const film = k === 'video', from = performance.now(), aways = timesAway(), behind = k === 'photo' || k === 'text' ? null : goOnBehind(t(film ? 'exporting' : 'exporting_file'), p.name || t('untitled'));
@@ -175,7 +177,7 @@ export function ExportScreen() {
     } catch (e) {
       const at = `${((performance.now() - from) / 1000).toFixed(1)} s, ${Math.round((run.peek()?.done ?? 0) * 100)} %`;
       if (e instanceof Cancelled) end = `stopped by hand after ${at}`;
-      else { console.error(e); bad.value = { short: short.value, fps: fps.value, why: (e as Error).message || 'error' }; if (e instanceof NoRoom) hush(); end = `failed after ${at}: ${bad.value.why}`; }
+      else { console.error(e); fell.current = true; bad.value = { short: short.value, fps: fps.value, why: (e as Error).message || 'error' }; if (e instanceof NoRoom) hush(); end = `failed after ${at}: ${bad.value.why}`; }
     }
     sleep(); making();
     if (k !== 'photo' && k !== 'text') keepNote('film', `${film ? `${short.peek()}p ${fps.peek()}` : k}, ${Math.round(duration(p))} s long, ${end}${timesAway() > aways ? ', partly behind another app' : ''}`);
@@ -218,7 +220,7 @@ export function ExportScreen() {
     }
     exporting.value = false; thePlayer()?.redraw();
   };
-  useLayoutEffect(() => { leaveExport.value = () => void close(); unsaved.value = loses; });
+  useLayoutEffect(() => { leaveExport.value = () => void close(); unsaved.value = loses; failed.value = () => fell.current || !!bad.peek(); }); // something else may have been chosen under the message since
   const r = res.value, ratio = p.w / p.h, names = k === 'video' || k === 'audio';
   // after a failure: once more, or in one tap the next easier size, unless another one was chosen meanwhile
   const b = bad.value, noRoom = b?.why === new NoRoom().message, again = b && (k !== 'video' || (b.short === short.value && b.fps === fps.value)), less = again && k === 'video' ? easier(b.short, b.fps) : null;

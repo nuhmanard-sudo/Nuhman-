@@ -49,6 +49,7 @@ export async function openSaved() { const [f] = await chooseFiles(ZIP, false); i
 /** `sent`: it comes from another app, so nobody has said yet that projects should come back. Gives back what is wrong with the file, when that has been said. */
 export async function openFile(f: Blob, sent = false): Promise<Str | undefined> {
   const no = (why: Str) => { busy.value = null; say(why, undefined, 5000); return why; };
+  if (!f.size) return no('open_failed'); // it could not be read where it lies
   busy.value = { text: t('unpacking') };
   try {
     const o = await openParcel(f);
