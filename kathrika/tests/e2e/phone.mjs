@@ -1812,6 +1812,17 @@ FLOWS.carry = async () => {
   b = await box('.it.k-text', 1); await carry([b.x + 40, b.cy], 24); await u.S((S) => S.edit((p) => ({ ...p, layers: p.layers.slice(0, 1) }))); await u.wait(100); await touch('touchMove', [[b.x + 68, b.cy]]); await u.wait(60); const left = (await u.project()).layers.length; await lift();
   check(left === 1 && (await u.project()).layers.length === 1, 'a title that is taken away while a finger holds it does not come back'); await u.press('Undo');
 
+  // what comes into the film by itself, such as a voice that was still on its way, waits until the finger has let go, whose next step would throw it out again
+  const stays = [];
+  for (const how of ['carried', 'made shorter']) {
+    await u.none(); await u.seek(3); l = await title(); await u.S((S) => { window.before = S.project.value; });
+    if (how === 'carried') { b = await box('.it.k-text', 1); b.cx = b.x + 40; await carry([b.cx, b.cy], 24); } else { await u.S((S) => { S.sel.value = S.project.value.layers[1].id; }); await u.wait(200); b = await box('.it.k-text.on .h.r'); await touch('touchStart', [[b.cx, b.cy]]); await touch('touchMove', [[b.cx - 12, b.cy]]); }
+    await page.evaluate(async () => { const S = await import('/src/ui/state.ts'), M = await import('/src/engine/model.ts'), O = await import('/src/engine/ops.ts'); void S.calm().then(() => S.edit((p) => O.addAudio(p, { ...M.newAudio('sfx:pop', 'n', 1, 1), id: 'late' }))); });
+    const came = async () => (await u.project()).audio.some((a) => a.id === 'late'); await u.wait(200); const early = await came(); await touch('touchMove', [[b.cx - 40, b.cy]]); await u.wait(60); await lift(); const now = await title(); stays.push(!early && await came() && (now.start !== l.start || now.dur !== l.dur));
+    await u.none(); await u.S((S) => S.edit(window.before)); await u.wait(200);
+  }
+  check(stays.every(Boolean), 'a sound that comes by itself while a finger carries a title, or makes it shorter, is in the film after that', stays.join());
+
   // two fingers that rest before they spread zoom, and carry nothing
   await u.none(); await u.S((S) => { S.pps.value = 80; }); await u.seek(4); b = await box('.tl-m'); let was = await main();
   await touch('touchStart', [[150, b.cy], [262, b.cy]]); await u.wait(400); const opened = await page.locator('.lift').count(); for (let k = 1; k <= 8; k++) { await touch('touchMove', [[150 - k * 10, b.cy], [262 + k * 10, b.cy]]); await u.wait(20); } await lift();

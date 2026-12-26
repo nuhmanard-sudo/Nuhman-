@@ -9,7 +9,7 @@ import { filterById, fxById, sceneById, stickerById } from '@/data';
 import { haptic } from '@/platform';
 import { Icon } from './icons';
 import { nameOf, t } from './i18n';
-import { adding, chooseMany, chooseNone, edit, follow, multi, now, openText, panel, pps, prefs, project, revert, say, seal, sel, thePlayer } from './state';
+import { adding, chooseMany, chooseNone, dragging, edit, follow, multi, now, openText, panel, pps, prefs, project, revert, say, seal, sel, thePlayer } from './state';
 import { drawThumb, repaint, StickerThumb } from './thumbs';
 import { addMediaFlow, addText, muteMain } from './actions';
 import { toggleChosen } from './arrange';
@@ -173,7 +173,7 @@ function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => 
   let x = x0, y = y0, raf = 0, own = 0, off = false; // `own`: what was scrolled here, and by nobody else
   // What is taken near an edge goes nowhere by itself: the finger has to go on towards that edge, or away from it and back
   let [l, r] = sides().map((d) => Math.min(EDGE, d - 4));
-  least.value = sc.scrollWidth;
+  least.value = sc.scrollWidth; dragging.value = true;
   const run = () => {
     if (gone()) return up();
     const [dl, dr] = sides();
@@ -190,7 +190,7 @@ function track(e: PointerEvent, sc: HTMLElement, f: (dx: number, dy: number) => 
     if (m && m.pointerId !== id) return;
     // the phone took the finger for a gesture of its own, such as the one from the edge of the screen that goes back: what it did here until then was not meant
     if (m?.type === 'pointercancel' && m.timeStamp - e.timeStamp < 300) back();
-    callOff = null; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up);
+    callOff = null; dragging.value = false; cancelAnimationFrame(raf); window.removeEventListener('pointermove', mv); for (const n of ENDS) window.removeEventListener(n, up);
     dragged = performance.now(); done(off); least.value = 0;
   };
   window.addEventListener('pointermove', mv); for (const n of ENDS) window.addEventListener(n, up);

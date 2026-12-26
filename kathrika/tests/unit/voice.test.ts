@@ -124,6 +124,10 @@ it('a film of words alone that stands at its end does not begin to play under a 
   const e = await open(8, true); e.pl.seek(8); await e.speak(1000); expect(e.pl.playing.peek()).toBe(false);
   e.tap('Play'); await adv(500); expect(e.on()).toBe(false); expect(e.audio().map((a) => [a.start, Math.round(a.dur)])).toEqual([[8, 1]]); expect(phone.mics).toBe(0);
 });
+it('one that comes while a finger drags something in the timeline waits until that has let go, whose next step would throw it out again', async () => {
+  const e = await open(20); phone.late = 300; await e.speak(3000); e.S.dragging.value = true; e.tap('Done'); await adv(3000); expect(e.audio()).toEqual([]);
+  e.S.dragging.value = false; await adv(100); expect(e.audio().map((a) => [a.start, Math.round(a.dur)])).toEqual([[0, 3]]); expect(e.S.sel.peek()).toBe(e.audio()[0].id);
+});
 it('one that comes into the film late leaves the next one alone, which somebody speaks by then', async () => {
   const e = await open(20); phone.late = 1500; await e.speak(3000); e.tap('Done'); await adv(200); e.pl.seek(5); await e.speak(4000); expect(e.on()).toBe(true); expect(e.audio().length).toBe(1);
   e.red()!.tap(); await adv(2500); expect(e.audio().map((a) => [a.start, Math.round(a.dur)])).toEqual([[0, 3], [5, 4]]);

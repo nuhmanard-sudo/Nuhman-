@@ -12,7 +12,7 @@ import { aimAt, aimed, asked, askCut, cutting, dropSpots, editCuts, give, goOn, 
 import { fileWay, sourceSize } from '../geometry';
 import { Icon, type IconName } from '../icons';
 import { t, type Str } from '../i18n';
-import { edit, panel, project, say, selected, thePlayer } from '../state';
+import { calm, edit, panel, project, say, selected, thePlayer } from '../state';
 import { repaint } from '../thumbs';
 import { Cell, ColorRow, NoneCell, Seg, Sheet, Slider, Strip, Toggle } from '../widgets';
 
@@ -132,6 +132,7 @@ export function tapOn(id: Id, u: number, v: number, s: number, x: number, y: num
       if (signal.aborted) return;
       if (!i) return !aimed(spot).length && waits(spot);
       const share = await cutHere({ ...i, cut: taken(i) }, when(i), i, signal);
+      await calm();
       if (signal.aborted) return;
       if (seen()?.asset !== i.asset) continue;
       if (share < 8e-4) return say('cut_none_tap', undefined, 3500);
@@ -150,6 +151,7 @@ export function untap(id: Id, q: Point) {
     if (!i || !at || at.length === i.cut!.at!.length) return;
     // what else was tapped on in this picture is looked for again
     if (at.some((x) => x[2] === then(i))) await cutHere({ ...i, cut: { ...i.cut!, at } }, then(i), null, new AbortController().signal);
+    await calm();
     give(aim, (m) => (m.cut?.at ? { ...m.cut, at: without(m) } : m.cut));
   });
 }

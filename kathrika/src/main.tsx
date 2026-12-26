@@ -22,7 +22,7 @@ import { receive } from './ui/receive';
 import { reporting } from './ui/report';
 import { hearing } from './ui/speech';
 import { sharing } from './ui/share';
-import { ask, busy, catchUp, chooseNone, closePanel, closeProject, full, hush, leave, levels, multi, panel, prefs, project, saveNow, screen, sel, thePlayer } from './ui/state';
+import { ask, busy, catchUp, chooseNone, closePanel, closeProject, dragging, full, hush, leave, levels, multi, panel, prefs, project, saveNow, screen, sel, thePlayer } from './ui/state';
 import { chosen } from './ui/templates';
 import { drawThumb } from './ui/thumbs';
 import { setTileMaker } from './ui/timeline';
@@ -116,7 +116,7 @@ const light = computed(() => prefs.value.light), sharp = computed(() => prefs.va
 // a speech model takes most of the memory a page may have: nothing else is begun beside it
 dutyIs(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() ? 'stop' : cutting.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
 needsScreen(isIOS);
-cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() || document.hidden ? 'stop' : wanted.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
+cutRules(() => (exporting.peek() || filming.peek() || busy.peek() || hearing.peek() || document.hidden ? 'stop' : wanted.peek() || dragging.peek() || thePlayer()?.playing.peek() ? 'wait' : ''));
 effect(() => { void screen.value; void exporting.value; void filming.value; void reporting.value; hush(); });
 effect(() => { void useLight(light.value); });
 effect(() => useFiles(sharp.value));

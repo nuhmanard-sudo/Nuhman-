@@ -127,6 +127,10 @@ export function edit(f: Project | ((p: Project) => Project), as = '') {
   flags();
 }
 export const seal = () => { tag = ''; };
+/** On while a finger drags something in the timeline. */
+export const dragging = signal(false);
+/** What comes into the film by itself, such as a voice or a cut-out, waits for this: a finger that drags goes by the film as it was when it came down, and its next step would throw that out again. */
+export const calm = async () => { while (dragging.peek()) await new Promise((ok) => { setTimeout(ok, 50); }); };
 /** Goes back to the state before the running gesture, as if it had never begun. With `p` to that before the last step, as long as nothing was done after it. */
 export function revert(p?: Project | null): boolean {
   if (!past.length || (p ? p !== project.peek() : !tag)) return false;

@@ -15,7 +15,7 @@ import { heard, hearFrom, hearing, hearLen, hearWait, hush, listen, soundError }
 import { have, loadSongs, songs, stuck, take } from '../online';
 import { inUse } from '../projects';
 import { Long, star, starred, used, useShelf } from '../shelf';
-import { confirmBox, now, panel, project, say, thePlayer } from '../state';
+import { calm, confirmBox, now, panel, project, say, thePlayer } from '../state';
 import { clock } from '../timeline';
 import { Chips, chooseFiles, Sheet, Strip } from '../widgets';
 
@@ -199,6 +199,7 @@ async function keepVoice(b: Blob, x: Voice) {
   const { r, film, from, moves } = x;
   try {
     const n = [...assets.peek().values()].filter((a) => /^(Voice|ശബ്ദം) \d+$/.test(a.name)).length + 1, a = await importFile(b, `${lang.peek() === 'ml' ? 'ശബ്ദം' : 'Voice'} ${n}`);
+    await calm();
     if (project.peek()?.id !== film) return; // it lies with the person's own sounds
     // so many seconds were recorded before the film began to play, or after it where that is less than nothing
     const ahead = moves ? (moves - r.first(a.dur)) / 1000 : 0, skip = ahead > 0 && a.dur - ahead > 0.3 ? ahead : 0;

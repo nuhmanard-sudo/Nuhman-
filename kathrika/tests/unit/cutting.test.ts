@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shot, Wish } from '@/engine/cut/find';
 import type { Cut, MediaItem, Project } from '@/engine/model';
 
-const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), /** Pictures in which something was looked for. */ asked: 0, /** What it was in each of them. */ kinds: [] as string[], /** Something is being looked at, and there is no answer yet. */ wait: null as Promise<void> | null, /** In these files nothing stands out. */ dull: '', said: [] as string[], /** Seconds in which there is nothing at all. */ empty: [0, 0], /** Films that are others turned round. */ turned: {} as Record<string, { of: string; from: number; to: number }> }));
+const play = vi.hoisted(() => ({ kept: new Map<string, unknown>(), /** Pictures in which something was looked for. */ asked: 0, /** What it was in each of them. */ kinds: [] as string[], /** Something is being looked at, and there is no answer yet. */ wait: null as Promise<void> | null, /** A finger drags something in the timeline. */ finger: null as null | Promise<void>, /** In these files nothing stands out. */ dull: '', said: [] as string[], /** Seconds in which there is nothing at all. */ empty: [0, 0], /** Films that are others turned round. */ turned: {} as Record<string, { of: string; from: number; to: number }> }));
 const paper = (width = 0, height = 0) => ({ width, height, getContext: () => ({ drawImage() {}, fillRect() {}, clearRect() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }) }) });
 vi.stubGlobal('document', { baseURI: 'http://x/', addEventListener() {}, createElement: () => paper() }); vi.stubGlobal('addEventListener', () => {}); vi.stubGlobal('OffscreenCanvas', paper);
 vi.mock('@/lib/db', async (real) => ({ ...(await real<object>()), db: { get: async (_: string, k: string) => play.kept.get(k), keys: async () => [...play.kept.keys()], del: async (_: string, k: string) => void play.kept.delete(k), spare: async (_: string, k: string, v: unknown) => void play.kept.set(k, v) } }));
@@ -29,7 +29,7 @@ vi.mock('@/engine/cut/find', () => ({
 }));
 vi.mock('@/ui/state', async () => {
   const { signal, computed } = await import('@preact/signals'), project = signal<Project | null>(null), sel = signal<string | null>(null), levels = signal<{ host: Project }[]>([]);
-  return { project, sel, selected: computed(() => project.value?.main.find((i) => i.id === sel.value) ?? null), levels, whole: () => levels.peek()[0]?.host ?? project.peek(), panel: signal(null), now: () => 0, keepSoon() {}, lit() {}, setCoverMaker() {}, say: (s: string) => void play.said.push(s), edit: (f: (p: Project) => Project) => { project.value = f(project.peek()!); }, thePlayer: () => null };
+  return { project, sel, selected: computed(() => project.value?.main.find((i) => i.id === sel.value) ?? null), levels, whole: () => levels.peek()[0]?.host ?? project.peek(), panel: signal(null), now: () => 0, keepSoon() {}, lit() {}, setCoverMaker() {}, say: (s: string) => void play.said.push(s), calm: async () => { await play.finger; }, edit: (f: (p: Project) => Project) => { project.value = f(project.peek()!); }, thePlayer: () => null };
 });
 
 let S: typeof import('@/ui/state'), W: typeof import('@/ui/cutting'), P: typeof import('@/ui/panels/cutout'), C: typeof import('@/engine/cut/cut'), O: typeof import('@/engine/ops'), M: typeof import('@/engine/model');
@@ -78,6 +78,14 @@ describe('what somebody does while something is looked for', () => {
     expect(W.spots.value).toEqual([]);
     go(); await soon(() => expect(W.asked.value).toBe(null)); await still();
     expect(clip().cut).toEqual(is); expect(play.said).toEqual([]);
+  });
+  it('is not thrown out again: what was found waits until a finger that drags something in the timeline has let go', async () => {
+    const drag = () => { let off!: () => void; play.finger = new Promise((r) => { off = () => { play.finger = null; r(); }; }); return off; }, first = [[0.2, 0.5, 0.4]];
+    open({}, {}, { cut: { what: 'tap', at: [[0.2, 0.5, 0.4], [0.6, 0.5, 1.2]] } }); let off = drag();
+    W.askCut(clip(), 'thing'); await looking(0); await still(); expect(clip().cut).toBe(undefined);
+    off(); await soon(() => expect(clip().cut).toEqual({ what: 'thing' })); await soon(() => expect(W.asked.value).toBe(null));
+    off = drag(); P.tapOn('c1', 0.5, 0.5, 1, 0, 0); P.untap('c2', [0.6, 0.5, 1.2]); await still(); expect([clip(1).cut, clip(2).cut!.at!.length]).toEqual([undefined, 2]);
+    off(); await soon(() => expect([clip(1).cut?.at, clip(2).cut?.at]).toEqual([[[0.5, 0.5, 1]], first])); await soon(() => expect(W.spots.value).toEqual([]));
   });
   it('does not lose a tap when the panel is closed or another clip is chosen', async () => {
     open({}, {});

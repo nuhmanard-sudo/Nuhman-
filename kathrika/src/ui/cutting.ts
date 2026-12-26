@@ -8,7 +8,7 @@ import { covers, every, seenAt, srcTime, type Cut, type Id, type MediaItem, type
 import { madeOf, madeSoFar, mapItems } from '@/engine/ops';
 import { Cancelled } from '@/engine/stop';
 import { t } from './i18n';
-import { edit, keepSoon, levels, lit, now, panel, project, say, sel, whole } from './state';
+import { calm, edit, keepSoon, levels, lit, now, panel, project, say, sel, whole } from './state';
 
 /** The clip whose turn it is, how much of it is done, and the seconds it will still take. */
 export const cutting = signal<{ id: Id; share: number; left?: number } | null>(null);
@@ -114,7 +114,7 @@ async function one({ m, wish }: { m: MediaItem; wish?: Wish }) {
   const from = performance.now(), at = seenAt(project.peek()!, now());
   let idle = 0;
   const on = (share: number) => { const s = (performance.now() - from - idle) / 1000; cutting.value = { id: m.id, share, left: s > 3 && share > 0.04 ? (s / share) * (1 - share) : undefined }; };
-  const found = () => { if (wished(wish) && !give(wish, (i) => cutAs(i, wish.what))) end(wish); };
+  const found = async () => { await calm(); if (wished(wish) && !give(wish, (i) => cutAs(i, wish.what))) end(wish); };
   const rest = async () => {
     const t0 = performance.now();
     for (let d = duty(); d || performance.now() - touched < 250; d = duty()) { if (d === 'stop' || !wanted()) return stop.abort(); await sleep(100); }
@@ -122,9 +122,9 @@ async function one({ m, wish }: { m: MediaItem; wish?: Wish }) {
   };
   on(0);
   try {
-    const r = await cutClip(m, { on, stop: stop.signal, rest, first: covers(m, at) ? srcTime(m, at - m.start) : undefined, seen: (s) => { if (s > 0.004) found(); } });
+    const r = await cutClip(m, { on, stop: stop.signal, rest, first: covers(m, at) ? srcTime(m, at - m.start) : undefined, seen: (s) => { if (s > 0.004) void found(); } });
     if (wished(wish)) {
-      if (r.share > NOTHING_THERE) found();
+      if (r.share > NOTHING_THERE) await found();
       else if (wish.none.add(m.id), !turn(wish) && !later(wish)) { end(wish); say(wish.what === 'people' ? 'cut_none_p' : 'cut_none', panel.peek()?.id === 'cutout' && wish.none.has(sel.peek()!) ? { label: t('cut_tap_go'), run: () => { tapping.value = true; } } : undefined, 6000); }
     }
     keepSoon(); // its picture on the home screen has the background still
