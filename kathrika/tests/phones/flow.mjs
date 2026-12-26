@@ -78,10 +78,12 @@ const PICTURES = async (times) => {
     const v = document.createElement('video'), l = []; v.muted = v.playsInline = true; v.preload = 'auto'; v.src = src; v.load(); // unless it is told to, an iPhone reads no further than how long a video is
     await Promise.race([new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error(`the player says: ${v.error?.code} ${v.error?.message}`)); }), wait(20000).then(() => { throw new Error('the video does not open'); })]);
     await Promise.race([v.play().then(() => v.pause(), () => {}), wait(4000)]); // an iPhone draws nothing of a video that has never played
-    for (const t of times) {
-      await Promise.race([new Promise((ok) => { v.onseeked = ok; v.currentTime = t; }), wait(8000)]); await wait(250);
-      x.drawImage(v, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data;
-      l.push(Object.assign(Array.from({ length: W * H }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11), { rgb: [0, 1, 2].map((c) => { let s = 0; for (let i = c; i < d.length; i += 4) s += d[i]; return Math.round(s / W / H); }) }));
+    for (const t of times) for (let k = 0, d; ; k++) {
+      await Promise.race([new Promise((ok) => { v.onseeked = ok; v.currentTime = t + k / 1000; }), wait(8000)]); await wait(250 + k * 1500);
+      x.drawImage(v, 0, 0, W, H); d = x.getImageData(0, 0, W, H).data;
+      // on a phone with too much to do the player may still show the moment before: it is asked twice more. A film that really stands still looks the same after that too
+      if (k < 2 && l.length && d.every((n, i) => n === l.at(-1).d[i])) continue;
+      l.push(Object.assign(Array.from({ length: W * H }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11), { d, rgb: [0, 1, 2].map((c) => { let s = 0; for (let i = c; i < d.length; i += 4) s += d[i]; return Math.round(s / W / H); }) })); break;
     }
     v.removeAttribute('src'); v.load();
     return l;
