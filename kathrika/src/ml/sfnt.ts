@@ -303,6 +303,7 @@ export function importFontFile(bytes: Uint8Array, name: string): FontFileResult 
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const files = unzipSync(bytes, { filter: (f) => /\.(ttf|otf|ttc|woff)$/i.test(f.name) && !f.name.startsWith('__MACOSX') && f.originalSize < 20e6 });
     for (const [n, b] of Object.entries(files)) one(b, n);
+    if (!Object.keys(files).length) res.failed.push(name); // no font in it, as in a Word document, which is a zip file too
   } else one(bytes, name);
   return res;
 }

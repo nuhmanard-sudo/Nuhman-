@@ -33,6 +33,11 @@ describe('font files that people add', () => {
     const away = Object.assign(file('away.ttf'), { arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }), r = await add(away, file('fmlkar.ttf'));
     expect([r.failed, r.added.map((f) => f.name)]).toEqual([['away.ttf'], ['fmlkar']]);
   });
+  it('are named when there is none in a zip, and a film chosen by mistake is not read as a whole', async () => {
+    const zip = (o: Record<string, Uint8Array>) => zipSync(o) as Uint8Array<ArrayBuffer>, read = vi.fn(async () => new ArrayBuffer(0));
+    const r = await add(file('letter.docx', zip({ 'word/document.xml': new Uint8Array(50) })), file('pack.zip', zip({ 'fmlkar.ttf': ttf })), Object.defineProperties(file('film.mp4'), { size: { value: 3e9 }, arrayBuffer: { value: read } }));
+    expect([r.failed, r.added.map((f) => f.name)]).toEqual([['letter.docx', 'film.mp4'], ['fmlkar']]); expect(read).not.toHaveBeenCalled();
+  });
   it('are not kept when they are damaged, and the good file can come after them', async () => {
     good = false;
     const r = await add(file('fmlkar.ttf'));

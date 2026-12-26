@@ -7,6 +7,7 @@ import { importFont, importFontFile, type ImportedFont } from '@/ml/sfnt';
 
 export interface MyFont { id: string; name: string; file: string; enc: ImportedFont['enc']; unsure: boolean; codes: number[]; weight: number; can: ImportedFont['can']; data: ArrayBuffer; raw: ArrayBuffer }
 export const myFonts = signal<MyFont[]>([]);
+const MOST = 300e6;
 
 export async function loadMyFonts() {
   const list = await db.most<MyFont>('fonts').then((r) => r.list, () => null);
@@ -29,8 +30,8 @@ export async function addFontFiles(files: File[], step: (done: number) => void):
   for (const [n, file] of files.entries()) {
     step(n / files.length);
     let r: ReturnType<typeof importFontFile>;
-    // one that lies in a cloud and not on the phone cannot always be read
-    try { r = importFontFile(new Uint8Array(await file.arrayBuffer()), file.name); } catch { failed.push(file.name); continue; }
+    // one that lies in a cloud and not on the phone cannot always be read, and a film or a backup chosen by mistake may be larger than the phone's memory: no pack of fonts is that large
+    try { if (file.size > MOST) throw new RangeError('fonts'); r = importFontFile(new Uint8Array(await file.arrayBuffer()), file.name); } catch { failed.push(file.name); continue; }
     failed.push(...r.failed);
     for (const { name, font, raw } of r.fonts) {
       const old = [...myFonts.peek(), ...added].find((f) => f.name === font.family && f.weight === font.weight);
