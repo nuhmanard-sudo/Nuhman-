@@ -4,7 +4,7 @@ import {
   type AnyItem, type AudioItem, type BeatPlan, type Cut, type Id, type LayerItem, type MediaItem, type Project, type TextItem,
 } from '@/engine/model';
 import {
-  addAudio, addLayer, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, filmOnly, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, patchAll, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
+  addAudio, addLayer, all, compIdOf, cutToBeats, detachAudio, duplicate, duplicateAll, filmOnly, find, freeze, insertIndex, insertMain, isMain, patch, placeTitle, remove, reorder, patchAll, replaceAsset, restack, split, splitAll, toMain, toOverlay, toggleKey, type KeySet,
 } from '@/engine/ops';
 import { BEAT_MUSIC, beatRamp, makeBeat, type Source } from '@/engine/beat';
 import { collageOf, layoutsFor, MAX_CELLS, STILL, tidy } from '@/engine/collage';
@@ -292,7 +292,12 @@ const target = (): AnyItem | null => { const p = project.peek(); return p ? find
 
 export function splitHere() {
   const p = project.peek(), many = chosenIds();
-  if (p && many.length > 1) { const q = splitAll(p, now(), new Set(many)); if (q === p) return say('split_edge'); haptic(14); return edit(q); }
+  if (p && many.length > 1) {
+    const t = now(), q = splitAll(p, t, new Set(many));
+    if (q === p) return say('split_edge');
+    haptic(14); edit(q);
+    return chooseMany(all(q).filter((l) => !find(p, l.id) || (many.includes(l.id) && t - l.start < MIN_DUR)).map((l) => l.id)); // what lies behind the cut, as with a single one
+  }
   const i = target();
   if (!p || !i) return say('nothing_here');
   if (i.lock) return say('is_locked');

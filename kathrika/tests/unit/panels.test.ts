@@ -13,7 +13,7 @@ import { Opacity, PlacePanel, turnTo } from '@/ui/panels/clip';
 import { add, redrawn } from '@/ui/panels/draw';
 import { shapeFor, wordsFor } from '@/ui/panels/mask';
 import { asTemplate, templateOf } from '@/ui/projects';
-import { chooseMany, chooseNone, edit, project, sel, undo } from '@/ui/state';
+import { chooseMany, chooseNone, chosenIds, edit, project, sel, undo } from '@/ui/state';
 import { fillTemplate } from '@/ui/templates';
 
 /** Where the line stands: there is no player here. `ruler` measures words, where a test needs their size. */
@@ -275,6 +275,14 @@ describe('something new', () => {
     }
     // where the film goes on behind its pictures anyway, it has its own length
     const long = addLayer(film({ dur: 6 }), { ...newText('a', 5, 9), id: 't' }); put(long, 5, () => addTitle('low-handle')); next(TITLES.find((d) => d.id === 'big-two')!); expect(lies()[1] - lies()[0]).toBeGreaterThan(2);
+  });
+  it('several that are cut at once: what lies behind the cut is chosen from then on, as with a single one, and also what began just before it', () => {
+    put(film(), 1, () => addTitle('big-versus')); const l = project.peek()!.layers, g = l[0].group!; chooseMany(members(project.peek()!, [l[0].id])); line.t = 2.2; splitHere();
+    const p = project.peek()!, right = p.layers.filter((i) => i.start > 2.1); expect(new Set(chosenIds())).toEqual(new Set(right.map((i) => i.id))); expect(right.some((i) => i.group === g)).toBe(false); deleteSel(); expect(project.peek()!.layers.every((i) => i.start + i.dur < 2.2 + 1e-6)).toBe(true);
+    // too short a moment to be a piece of its own: it goes with the second half, and does not stay with the first
+    let q = addLayer(addLayer(film(), { ...newText('a', 1, 4), id: 'a' }), { ...newText('b', 2.15, 3), id: 'b' }); q = setGroup(q, ['a', 'b'], true); project.value = q; chooseMany(['a', 'b']); line.t = 2.2; splitHere();
+    const [a, b, half] = [get(project.peek()!, 'a'), get(project.peek()!, 'b'), project.peek()!.layers.find((i) => i.id !== 'a' && i.id !== 'b')!]; expect([a.dur, b.start, b.dur, half.start].map((x) => +x.toFixed(3))).toEqual([1.2, 2.15, 3, 2.2]);
+    expect([a.group === b.group, b.group === half.group]).toEqual([false, true]); expect(new Set(chosenIds())).toEqual(new Set(['b', half.id])); chooseNone();
   });
   it('a title in place of another one leaves what was grouped with that', () => {
     const photo = newMedia('tall', 3, { id: 'over', start: 1 }), words = { ...newText('mine', 1, 3), id: 'mine' };

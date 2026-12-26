@@ -272,7 +272,7 @@ export function splitMany(p: Project, id: Id, times: number[]): { p: Project; id
 
 /** Cuts everything under the line. What belongs together is two groups from then on, one before the cut and one after it, so that half of a title can be moved, changed or deleted by itself. */
 export function splitAll(p: Project, t: number, only?: ReadonlySet<Id>): Project {
-  const right = new Set(all(p).filter((i) => i.start > t - EPS).map((i) => i.id)), after = new Map<Id, Id>();
+  const right = new Set(all(p).filter((i) => t - i.start < MIN_DUR).map((i) => i.id)), after = new Map<Id, Id>(); // also what has begun only just before the cut, too short a moment to be a piece of its own
   let q = p;
   for (const i of all(p)) if (covers(i, t) && !i.lock && (!only || only.has(i.id))) {
     const s = split(q, i.id, t);
