@@ -15,12 +15,12 @@ vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
 
 class Card {
   static nodes: { on: boolean }[] = []; static all: Card[] = []; static late = 0.02;
-  /** Where the clock of this one stands still, although it says that it runs. `stand`: that of every new one does. */
-  still?: number; static stand = false;
+  /** Where the clock of this one stands still, although it says that it runs. `stand`: that of every new one does. `wakes`: so many seconds pass before it begins, as with earphones that sleep. */
+  still?: number; static stand = false; static wakes = 0;
   state = 'suspended'; outputLatency = Card.late; destination = {}; private from = 0;
   constructor() { Card.all.push(this); if (Card.stand) this.still = 0; }
-  get currentTime() { return this.still ?? (this.state === 'running' ? performance.now() / 1000 - this.from : 0); }
-  resume() { return new Promise<void>((r) => setTimeout(() => { if (this.state !== 'running') { this.from = performance.now() / 1000; this.state = 'running'; } r(); }, slow.card * 1000)); }
+  get currentTime() { return this.still ?? (this.state === 'running' ? Math.max(0, performance.now() / 1000 - this.from) : 0); }
+  resume() { return new Promise<void>((r) => setTimeout(() => { if (this.state !== 'running') { this.from = performance.now() / 1000 + Card.wakes; this.state = 'running'; } r(); }, slow.card * 1000)); }
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
   createMediaStreamDestination() { return { stream: { getAudioTracks: () => [{}] } }; }
   createBuffer() { return { copyToChannel() {} }; }
@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 16));
   vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
   vi.stubGlobal('AudioContext', Card);
-  Card.nodes = []; Card.all = []; Card.stand = false; Card.late = 0.02; slow.clip = {}; slow.card = 0;
+  Card.nodes = []; Card.all = []; Card.stand = false; Card.wakes = 0; Card.late = 0.02; slow.clip = {}; slow.card = 0;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -123,6 +123,17 @@ test('a sound of the library is heard again with the second tap when the sound c
   Card.all[0].still = Card.all[0].currentTime;
   expect([await tap(), await tap(), await tap(), Card.all.length]).toEqual([false, true, true, 2]);
   pl.dispose();
+});
+
+test('quick taps on sounds, or on "play", do not cost earphones that are waking up their sound card', async () => {
+  const { pl } = await open(), l = new Float32Array(48000); Card.wakes = 1.2;
+  for (let i = 0; i < 4; i++) { const q = pl.audition(l, l); await pass(400); await q; }
+  expect([Card.all.length, Card.all[0].currentTime > 0.3]).toEqual([1, true]);
+  pl.dispose();
+  Card.all = []; const { pl: b } = await open();
+  for (let i = 0; i < 4; i++) { void b.play(0); await pass(200); b.pause(); await pass(200); }
+  expect(Card.all.length).toBe(1);
+  b.dispose();
 });
 
 test('while the phone rings the line waits with the sound, and both go on together with the same sound card', async () => {

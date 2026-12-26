@@ -164,7 +164,7 @@ export class Player {
   }
 
   private wake() {
-    this.stuck(performance.now(), 300); // here somebody has just tapped, and another one may start
+    this.stuck(performance.now(), 1000); // here somebody has just tapped, and another one may start. Earphones that wake up let the clock wait too: they get their time, or quick taps would cost them their sound card
     if (!this.ctx) {
       try {
         const nav = navigator as Navigator & { audioSession?: { type: string } };
