@@ -53,6 +53,15 @@ const fresh = async () => {
 const started = (page) => page.getByText('New project').first().waitFor({ timeout: 15000 }).then(() => page.evaluate(() => window.mark), () => 'did not start');
 /** Forgets the browser's own cache, so that only the worker can answer. */
 const forget = async (page) => { const c = await context.newCDPSession(page); await c.send('Network.clearBrowserCache'); await c.detach(); };
+/** Waits until the browser has seen that no window with the old version is open any more, and has let the new one take over. A busy computer needs a moment for it. */
+const takenOver = async (page) => {
+  const c = await context.newCDPSession(page), all = new Map();
+  c.on('ServiceWorker.workerVersionUpdated', ({ versions }) => versions.forEach((v) => all.set(v.versionId, v.status)));
+  await c.send('ServiceWorker.enable');
+  for (let i = 0; i < 200 && (!all.size || [...all.values()].includes('installed')); i++) await page.waitForTimeout(100);
+  await c.detach();
+  return [...all.values()].join(', ');
+};
 const kept = (page) => page.evaluate(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (n) => [n, (await (await caches.open(n)).keys()).map((r) => r.url.slice(document.baseURI.length).replace(/\?.*/, ''))])))); // without the mark of what is in a file
 const list = (all, kind) => Object.entries(all).filter(([n]) => n.startsWith(`kathrika-${kind}`));
 
@@ -112,15 +121,17 @@ check((await started(page)) === 'two', 'the new version shows at once, although 
 const past = await had([SOUND, `${SOUND}?`, `${SOUND}?1`]), was = `200 ${statSync(at(`one/${SOUND}`)).size}`, now = `200 ${statSync(at(`two/${SOUND}`)).size}`;
 check(past.map((x) => x.slice(x.indexOf(' ') + 1)).join() === [was, was, now].join(), 'and can ask past the worker of the old one for sounds that have changed', past.join(', '));
 const asked = host.asked.length;
-await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); for (let i = 0; !r.waiting && i < 100; i++) await new Promise((ok) => setTimeout(ok, 100)); });
+const next = await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); for (let i = 0; !r.waiting && i < 600; i++) await new Promise((ok) => setTimeout(ok, 100)); return r.waiting?.state ?? `none, ${r.installing?.state}`; });
+check(next === 'installed', 'the new version gets ready beside it', next);
 await stop();
 await forget(page);
 await page.reload();
 check((await started(page)) === 'one' && `${await had(more)}` === `${sizes('one', more)}`, 'without a network, an open window keeps the version it has in full');
 await page.close();
 page = await fresh();
+const over = await takenOver(page);
 await page.goto(url);
-check((await started(page)) === 'two', 'the next start without a network has the new version');
+check((await started(page)) === 'two', 'the next start without a network has the new version', over);
 const after = await kept(page), gone = scripts.filter((f) => !readdirSync(at('two/assets')).includes(f.slice(7)));
 check(list(after, 'build').length === 1 && gone.length > 0 && gone.every((f) => !list(after, 'build')[0][1].includes(f)), 'the files of the old version are gone', gone.join(' '));
 const lost = list(store, 'files')[0][1].filter((f) => !list(after, 'files')[0][1].includes(f)), again = host.asked.slice(asked).filter((f) => /^(fonts|sounds)\//.test(f) || f === LICENCES), same = more.slice(1);
