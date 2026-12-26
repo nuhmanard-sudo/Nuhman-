@@ -246,7 +246,8 @@ export class Player {
   private now(): number {
     const wall = this.t0 + (performance.now() - this.w0) / 1000;
     if (!this.audioClock || !this.ctx) return Math.max(this.t0, wall);
-    const lag = this.ctx.outputLatency || this.ctx.baseLatency || 0;
+    // the line waits for a sound that comes late out of the speaker, as with wireless earphones. Nobody waits for one that is silent, because somebody speaks to the film, or goes into a recorder
+    const lag = this.hush || this.taped ? 0 : this.ctx.outputLatency || this.ctx.baseLatency || 0;
     const heard = this.t0 + (this.ctx.currentTime - this.c0) - lag;
     // the audio clock moves in steps; glide on the wall clock and lean towards it
     const err = heard - wall;

@@ -14,14 +14,15 @@ vi.mock('../../src/engine/media/live', () => ({ LiveFrames: class {
 } }));
 
 class Card {
-  static nodes: { on: boolean }[] = []; static all: Card[] = [];
+  static nodes: { on: boolean }[] = []; static all: Card[] = []; static late = 0.02;
   /** Where the clock of this one stands still, although it says that it runs. `stand`: that of every new one does. */
   still?: number; static stand = false;
-  state = 'suspended'; outputLatency = 0.02; destination = {}; private from = 0;
+  state = 'suspended'; outputLatency = Card.late; destination = {}; private from = 0;
   constructor() { Card.all.push(this); if (Card.stand) this.still = 0; }
   get currentTime() { return this.still ?? (this.state === 'running' ? performance.now() / 1000 - this.from : 0); }
   resume() { return new Promise<void>((r) => setTimeout(() => { if (this.state !== 'running') { this.from = performance.now() / 1000; this.state = 'running'; } r(); }, slow.card * 1000)); }
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+  createMediaStreamDestination() { return { stream: { getAudioTracks: () => [{}] } }; }
   createBuffer() { return { copyToChannel() {} }; }
   createBufferSource() { const n = { on: false, connect() {}, disconnect() {}, start() { n.on = true; }, stop() { n.on = false; } }; Card.nodes.push(n); return n; }
   close() { this.state = 'closed'; return Promise.resolve(); }
@@ -34,7 +35,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 16));
   vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
   vi.stubGlobal('AudioContext', Card);
-  Card.nodes = []; Card.all = []; Card.stand = false; slow.clip = {}; slow.card = 0;
+  Card.nodes = []; Card.all = []; Card.stand = false; Card.late = 0.02; slow.clip = {}; slow.card = 0;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -145,6 +146,13 @@ test('a sound card is heard also when the iPhone is set to silent, but one that 
   session.type = 'play-and-record'; b.pl.silent = true; void b.pl.play(0); await pass(100);
   expect([session.type, b.pl.time.peek() > 0]).toEqual(['play-and-record', true]);
   a.pl.dispose(); b.pl.dispose();
+});
+
+test('the picture waits for a sound that comes late out of the earphones, but not when nobody hears it: while somebody speaks to the film, and while it is recorded', async () => {
+  Card.late = 0.25;
+  const after = async (how: (pl: Awaited<ReturnType<typeof open>>['pl']) => void) => { const { pl } = await open(); how(pl); void pl.play(0); await pass(2000); const t = pl.time.peek(); pl.dispose(); return 2 - t; };
+  const [heard, spoken, recorded] = [await after(() => {}), await after((pl) => { pl.silent = true; }), await after((pl) => { pl.tap(); })];
+  expect(heard).toBeCloseTo(0.3, 1); expect(spoken).toBeLessThan(0.1); expect(recorded).toBeLessThan(0.1);
 });
 
 test('when no sound card runs, the picture plays without sound, and the next tap on "play" asks for another one', async () => {
