@@ -83,7 +83,7 @@ async function tryKinds(c: Camera) {
       try { r.start(400); } catch { end(false); }
     });
     if (wrote) prove(c.stream, type);
-    else if (!c.filming && c.stream.active) c.kinds = c.kinds.slice(1);
+    else if (!c.filming && c.stream.active && !document.hidden) c.kinds = c.kinds.slice(1); // behind another app nothing is written, and that says nothing about the kind
     else return;
   }
 }
