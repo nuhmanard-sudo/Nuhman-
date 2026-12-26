@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { ensurePcm, SR, type Pcm } from '@/engine/audio/pcm';
 import { urlOf } from '@/engine/media/assets';
 import { hosted } from '@/platform';
-import { say, thePlayer } from './state';
+import { lit, say, thePlayer } from './state';
 
 /** What plays: an id from the list, or ''. */
 export const hearing = signal('');
@@ -88,5 +88,6 @@ export function hearFrom(at: number) {
   heard.value = t;
   if (tape) tape.currentTime = t; else if (pcm) void from(t);
 }
+lit(() => !!hearing.value);
 // a phone lets the sound of an app go on behind the next one
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });

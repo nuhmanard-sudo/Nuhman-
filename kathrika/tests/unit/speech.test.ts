@@ -126,7 +126,7 @@ describe('captions from speech', () => {
   it('fetch no model for a film in which nothing can be heard that may be speech', async () => {
     const fetched = vi.fn(async () => { throw new Error('no internet in here'); }), say = vi.fn(), project = signal<Project | null>(null);
     vi.doMock('@/platform', async (real) => ({ ...(await real<object>()), fetchFile: fetched, stayAwake: () => () => {} }));
-    vi.doMock('@/ui/state', () => ({ project, say, thePlayer: () => null }));
+    vi.doMock('@/ui/state', () => ({ project, say, thePlayer: () => null, lit() {} }));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { captionsFromSpeech } = await import('@/ui/speech'), { assets } = await import('@/engine/media/assets');
     const file = (id: string, kind: 'image' | 'video') => [id, { id, kind, name: id, mime: '', size: 0, w: 1920, h: 1080, dur: 6, audio: kind === 'video', created: 0 }] as const;

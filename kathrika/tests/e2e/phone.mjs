@@ -569,8 +569,9 @@ FLOWS.sound = async () => {
   await u.S((S) => S.edit((x) => ({ ...x, audio: x.audio.slice(0, 1) })));
   await u.none(); await u.tool('Sound'); await u.tab('Music'); await page.locator('.snds .snd .snd-p').first().click();
   const hears = () => page.evaluate(async () => { const l = await import('/src/ui/listen.ts'); return [l.hearing.value, l.heard.value > 0.2]; }); let song; for (let i = 0; i < 80 && !song?.[1]; i++) { await u.wait(250); song = await hears(); }
-  await page.evaluate(() => window.leave(true)); const left = await hears(); await page.evaluate(() => window.leave(false));
+  const lamp = [await lamps()]; await page.evaluate(() => window.leave(true)); const left = await hears(); await page.evaluate(() => window.leave(false)); await u.wait(200); lamp.push(await lamps());
   check(/^music:/.test(song[0]) && song[1] && left.join() === ',false', 'a song that somebody listens to is not heard any more when they leave the app', `${song} | ${left}`);
+  check(lamp.join() === '1,0', 'and as long as it is heard the screen stays on: a phone that goes dark would end it', lamp.join());
   await u.none(); await u.seek(0); await u.tool('Captions');
   await page.locator('.sheet textarea').fill('ഒന്നാം വരി\nരണ്ടാം വരി\nമൂന്നാം വരി');
   // no captions yet, and the panel is closed: with the tick, with the back button, with the whole app
