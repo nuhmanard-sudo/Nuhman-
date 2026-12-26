@@ -262,6 +262,14 @@ describe('something new', () => {
     // stickers put in one after the other do not lie on top of each other
     put(film(), 10, () => { addSticker('heart'); addSticker('heart'); }); const [a, b] = project.peek()!.layers as StickerItem[]; expect([a.tf.x, a.tf.y]).not.toEqual([b.tf.x, b.tf.y]);
   });
+  it('does so in a split screen, too, which has nothing on its main track', () => {
+    const split = (): Project => tidy({ ...newProject({ w: 1080, h: 1920 }), ...collageOf([newMedia('tall', 7, { id: 'a' }), newMedia('tall', 7, { id: 'b' })]) }), ends = () => project.peek()!.layers.filter((l) => l.id !== 'a' && l.id !== 'b').map((l) => l.start + l.dur);
+    for (const at of [6.8, 7]) for (const [what, f] of Object.entries(layers)) { expect(duration(put(split(), at, f)), what).toBe(7); expect([made().start, made().dur], what).toEqual([4, 3]); }
+    expect(duration(put(split(), 7, () => addTitle(TITLES[0].id)))).toBe(7); expect(Math.max(...ends())).toBeCloseTo(7);
+    expect(duration(put(split(), 7, () => addOver([{ ...assets.value.get('tall')!, kind: 'image', dur: 0 }])))).toBe(7); expect(ends()[0]).toBeCloseTo(7);
+    const words = addLayer(split(), { ...newText('a', 4, 3), id: 't' }), copy = duplicate(words, 't')!; expect([get(copy.p, copy.id).start, duration(copy.p)]).toEqual([4, 7]);
+    project.value = words; chooseMany(['t']); copyItems(); chooseNone(); put(split(), 7, pasteItems); expect([...ends(), duration(project.peek()!)]).toEqual([7, 7]);
+  });
   it('does so when it is pasted, too', () => {
     const copied = (...ids: string[]) => { let p = addLayer(film(), { ...newText('a', 1, 3), id: 't' }); p = addAudio(addLayer(p, { ...newSticker('heart', 2, 4), id: 's' }), { ...newAudio('sfx:pop', 'n', 2, 1), id: 'a' }); project.value = p; chooseMany(ids); copyItems(); chooseNone(); };
     const pasted = (at: number, p = film()) => { put(p, at, pasteItems); const q = project.peek()!; return [...q.layers, ...q.audio].map((i) => [i.start, i.start + i.dur]); };

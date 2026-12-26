@@ -428,8 +428,8 @@ export function pasteIn(p: Project, c: Copied, t: number, index = insertIndex(p,
   for (const a of c.audio) { const n = re(a); q = addAudio(q, { ...n, start: Math.max(0, at + n.start) }); }
   return { p: q, ids };
 }
-/** Whether the film ends with its pictures. */
-export const filmOnly = (p: Project) => p.main.length > 0 && duration(p) < mainEnd(p) + 0.01;
+/** Whether the film ends with its pictures. In a split screen they lie beside each other, and none is on the main track. */
+export const filmOnly = (p: Project) => { const end = p.main.length ? mainEnd(p) : Math.max(0, ...p.layers.map((l) => (l.kind === 'media' ? l.start + l.dur : 0))); return end > 0 && duration(p) < end + 0.01; };
 /** Where a copy of `dur` seconds begins that comes behind something ending at `end`: on the last pictures of the film, rather than on black after them. `sound`: it is only to be heard, so it has to lie in the film. */
 const behind = (p: Project, end: number, dur: number, sound: boolean) => (filmOnly(p) || (sound && !soundsLast(p)) ? Math.max(0, Math.min(end, duration(p) - dur)) : end);
 /** Copies of several items, placed right behind them. */
