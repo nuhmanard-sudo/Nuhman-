@@ -9,9 +9,9 @@ import {
 } from '../../src/engine/model';
 import * as O from '../../src/engine/ops';
 
-const DUR: Record<string, number> = { v1: 10, v2: 6, v60: 60, v1h: 3600, img: 0, snd: 30, sn2: 3 };
+const DUR: Record<string, number> = { v1: 10, v2: 6, v60: 60, v1h: 3600, img: 0, snd: 30, sn2: 3, song: 45, 'Voice 1': 9 };
 const file = (id: string, kind: 'video' | 'image' | 'audio') => [id, { id, kind, name: id, mime: '', size: 0, w: 1920, h: 1080, dur: DUR[id], audio: kind === 'video', created: 0 }] as const;
-assets.value = new Map([file('v1', 'video'), file('v2', 'video'), file('v60', 'video'), file('v1h', 'video'), file('img', 'image'), file('snd', 'audio'), file('sn2', 'audio')]);
+assets.value = new Map([file('v1', 'video'), file('v2', 'video'), file('v60', 'video'), file('v1h', 'video'), file('img', 'image'), file('snd', 'audio'), file('sn2', 'audio'), file('song', 'audio'), file('Voice 1', 'audio')]);
 const base = (): Project => O.insertMain(newProject(), [newMedia('v1', 10, { id: 'a' }), newMedia('v2', 6, { id: 'b' }), newMedia('img', 3, { id: 'c' })], 0);
 const get = <T = MediaItem>(p: Project, id: string) => O.find(p, id)!.item as T;
 const has = (p: Project, id: string) => !!O.find(p, id);
@@ -86,6 +86,36 @@ describe('captions go with the words', () => {
   });
 });
 
+describe('lines of a voice or a song over pictures that have nothing to say', () => {
+  const photos = (n: number, dur: number) => O.insertMain(newProject(), Array.from({ length: n }, (_, k) => newMedia('img', dur, { id: `p${k}` })), 0), more = newMedia('img', 3, { id: 'new' });
+  const starts = (p: Project) => p.layers.filter((l) => l.kind === 'text' && l.cap).map((l) => +l.start.toFixed(3)), lines = (...l: number[]) => l.map((t, n) => cap(`l${n}`, t, 1));
+  test('stay with the song, whatever becomes of the pictures', () => {
+    const at = [2, 8, 14, 20, 26, 32, 38], p = put(photos(5, 9), newAudio('song', 'song', 0, 45, { id: 's' }), ...lines(...at), newText('title', 10, 2, { id: 't' }));
+    for (const q of [O.trim(p, 'p1', 'r', 12), O.trim(p, 'p1', 'l', 12), O.remove(p, ['p1']), O.reorder(p, 'p3', 0), O.insertMain(p, [more], 1), O.setTransAll(p, { id: 'dissolve', dur: 0.5 }), O.toOverlay(p, 'p0'), O.cutToBeats(p, Array.from({ length: 40 }, (_, k) => k * 0.5), 4)]) expect(starts(q)).toEqual(at);
+    expect(get(O.trim(p, 'p0', 'r', 12), 't').start).toBe(13); // a title belongs to what is seen
+  });
+  test('go along when the voice goes along', () => {
+    const at = [0, 1.5, 3.1, 4.8, 6.2, 7.7], p = put(photos(3, 3), newAudio('Voice 1', 'Voice 1', 0, 9, { id: 'v' }), ...lines(...at));
+    expect(starts(O.remove(p, ['p1']))).toEqual(at); expect(starts(O.trim(p, 'p0', 'r', 1))).toEqual(at);
+    const q = O.insertMain(p, [more], 0); expect(get(q, 'v').start).toBe(3); expect(starts(q)).toEqual(at.map((t) => +(t + 3).toFixed(3)));
+    // the voice over a song, and not the song, tells where they are
+    const both = O.insertMain(put(p, newAudio('song', 'song', 0, 9, { id: 's' })), [more], 0); expect(starts(both)).toEqual(starts(q));
+    // without the voice they are about the pictures
+    expect(starts(O.remove(p, ['v', 'p0']))).toEqual([0.1, 1.8, 3.2, 4.7]);
+  });
+  test('but go with the pictures where nothing is said or sung, where they are tied to one, and where somebody talks in the film', () => {
+    const p = photos(4, 5), at = [0.5, 6, 11, 15.5], on = [0.5, 9, 14, 18.5], longer = (q: Project) => starts(O.trim(q, 'p0', 'r', 8));
+    expect(longer(put(p, ...lines(...at)))).toEqual(on); expect(longer(put(p, newAudio('music:x', 'music', 0, 20), ...lines(...at)))).toEqual(on); expect(longer(put(p, newAudio('song', 'song', 0, 20, { muted: true }), ...lines(...at)))).toEqual(on);
+    expect(longer(O.setGroup(put(p, newAudio('song', 'song', 0, 20), ...lines(...at)), ['p1', 'l1'], true))).toEqual([0.5, 9, 11, 15.5]);
+    const talk = O.insertMain(p, [newMedia('v1', 10, { id: 'talk' })], 4); expect(longer(put(talk, newAudio('song', 'song', 0, 30), ...lines(...at, 22)))).toEqual([...on, 25]);
+  });
+  test('and with the sound that was taken off a clip, also under what comes after that', () => {
+    const d = O.detachAudio(put(O.insertMain(newProject(), [newMedia('v1', 10, { id: 'a' })], 0), ...lines(1, 6, 8)), 'a')!.p, s = O.split(d, 'a', 5)!, q = O.remove(s.p, ['a']);
+    expect(q.audio.map((a) => [a.start, a.in, a.dur])).toEqual([[0, 0, 10]]); expect(starts(q)).toEqual([1, 6, 8]);
+    expect(starts(O.insertMain(s.p, [more], 1))).toEqual([1, 6, 8]);
+  });
+});
+
 describe('without its pauses', () => {
   const keep: [number, number][] = [[1, 3], [5, 7], [8, 9.5]];
   test('a clip keeps its captions on their words', () => {
@@ -101,6 +131,13 @@ describe('without its pauses', () => {
   test('its sound, once taken off it, loses the same pauses', () => {
     const d = O.detachAudio(base(), 'a')!, q = O.keepOnly(d.p, 'a', keep);
     expect(q.audio.map((x) => [+x.start.toFixed(3), x.in, +x.dur.toFixed(3)])).toEqual([[0, 1, 2], [2, 5, 2], [4, 8, 1.5]]);
+    // and the captions are where they are without that
+    const words = [cap('c1', 0.8, 1.7), cap('c2', 3.5, 1), cap('c3', 5.2, 1.4), cap('c4', 8, 1.9), cap('c5', 11, 1)], shown = (r: Project) => r.layers.map((l) => [l.id, ...at(r, l.id)]);
+    expect(shown(O.keepOnly(put(d.p, ...words), 'a', keep))).toEqual(shown(O.keepOnly(put(base(), ...words), 'a', keep)));
+  });
+  test('a voice that began in a pause takes its captions along', () => {
+    const p = put(base(), newAudio('Voice 1', 'Voice 1', 3.5, 9, { id: 'v' }), cap('c1', 10.6, 1), cap('c2', 11.5, 1)), q = O.keepOnly(O.patch<MediaItem>(p, 'b', (i) => ({ ...i, muted: true })), 'a', keep);
+    expect(get(q, 'v').start).toBe(2); expect(at(q, 'c1')).toEqual([9.1, 1]); expect(at(q, 'c2')).toEqual([10, 1]);
   });
   test('a voice-over keeps its captions as well, unless they belong to a clip that speaks', () => {
     const quiet = O.insertMain(newProject(), [newMedia('img', 5, { id: 'p1' }), newMedia('v1', 10, { id: 'p2', muted: true })], 0), voice = newAudio('snd', 'voice', 1, 10, { id: 'v', in: 3 });

@@ -50,7 +50,7 @@ describe('what another app hands over', () => {
     const job = receive(async () => { read++; return [song()]; }); await wait(700);
     expect([read, said]).toEqual([0, ['What you shared opens when you save this or close it']]); expect(exporting.value).toBe(true);
     made = true; await job; // it is made and kept, and only its page is still open
-    expect([read, exporting.value, project.value!.audio.length, project.value!.name === 'mine']).toEqual([1, false, 1, false]); expect(await kept()).toContain('pmine');
+    expect([read, exporting.value, project.value!.audio.length, project.value!.link, project.value!.name === 'mine']).toEqual([1, false, 1, false, false]); expect(await kept()).toContain('pmine'); // in a lyric video everything goes by the song
   });
   it('waits until somebody has read that the film could not be made', async () => {
     let runs = true; exporting.value = true; unsaved.value = () => runs; failed.value = () => !runs; project.value = film('mine');

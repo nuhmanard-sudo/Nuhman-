@@ -1,8 +1,8 @@
 /** From the speech in a project to the lines of its captions. */
 import { loudest } from '../audio/match';
 import { ensurePcm } from '../audio/pcm';
-import { assetOf } from '../media/assets';
-import { kfValue, QUIET, srcTime, type AudioItem, type Id, type MediaItem, type Project } from '../model';
+import { kfValue, srcTime, type AudioItem, type Id, type MediaItem, type Project } from '../model';
+import { laid, talks } from '../ops';
 import { captionsOf, filmEnd, toTheEnd } from '../captions';
 import { Cancelled } from '../stop';
 import type { Cue } from '@/lib/cues';
@@ -14,14 +14,8 @@ type Speaker = MediaItem | AudioItem;
 type Sound = Awaited<ReturnType<typeof ensurePcm>>;
 /** One to listen to. `twins` play the same recording, `found` is where something is to be heard in it, `ps` what of that is listened to for this one, and `words` what is written down of it. */
 interface Job { i: Speaker; pcm: Sound; twins: Job[]; found: [number, number][]; ps: [number, number][]; words: Word[] }
-/**
- * What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the
- * internet. Nor what the film has no words of: a clip that is too fast to have sound in it, and one that was turned round, which says them backwards.
- */
-export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filter((l): l is MediaItem => l.kind === 'media'), ...p.audio]
-  .filter((i) => !i.off && !i.muted && !(i.speed > QUIET) && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit && !assetOf(i.asset)?.rev);
-/** A sound from the phone that was laid under the film and may be a song. Not one that the app's own recorder has made, which goes by such a name, nor one that was taken out of a clip that is still in the film. */
-const laid = (i: Speaker, p: Project) => i.kind === 'audio' && !i.sub && !/^(Voice|ശബ്ദം) \d+$/.test(assetOf(i.asset)?.name ?? '') && ![...p.main, ...p.layers].some((m) => m.kind === 'media' && m.asset === i.asset);
+/** Everything in the film that may hold speech. */
+export const speakers = (p: Project): Speaker[] => [...p.main, ...p.layers.filter((l): l is MediaItem => l.kind === 'media'), ...p.audio].filter(talks);
 
 /** One that goes down by itself while somebody talks: a song. */
 const ducks = (i: Speaker) => i.kind === 'audio' && !!i.duck;

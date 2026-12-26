@@ -185,7 +185,7 @@ export async function newLyrics() {
 }
 export function lyricsFor(a: Asset) {
   const s = SCENES.filter((x) => x.stock)[1] ?? SCENES[0];
-  start([newMedia('scene:' + s.id, Math.max(2, a.dur))], { name: a.name }, newAudio(a.id, a.name, 0, a.dur));
+  start([newMedia('scene:' + s.id, Math.max(2, a.dur))], { name: a.name, link: false }, newAudio(a.id, a.name, 0, a.dur)); // everything in it goes by the song, also over clips with a sound of their own
   void ensurePcm(a.id).catch(() => {});
   panel.value = { id: 'captions' };
 }

@@ -49,11 +49,35 @@ const ofClip = (i: AnyItem, c: MediaItem): boolean => (i.kind === 'text' ? !!i.c
 /** Music beds and other long sounds stay where they are; everything else can travel with the clip it sits on. */
 const rides = (i: AnyItem, c: MediaItem): boolean => i.kind !== 'audio' || (!i.asset.startsWith('music:') && i.dur <= 20) || ofClip(i, c) || (!!i.group && i.group === c.group);
 
+/**
+ * What may hold speech: the sound of clips and of recordings that can be heard. Not the music and the sound effects of the library, nor music from the
+ * internet. Nor what the film has no words of: a clip that is too fast to have sound in it, and one that was turned round, which says them backwards.
+ */
+export const talks = (i: MediaItem | AudioItem): boolean => !i.off && !i.muted && !(i.speed > QUIET) && (i.vol > 0 || !!i.kf?.vol?.length) && !/^(music|sfx|scene|color|snap|live):/.test(i.asset) && (i.kind === 'audio' || !!assetOf(i.asset)?.audio) && !assetOf(i.asset)?.credit && !assetOf(i.asset)?.rev;
+/** A sound from the phone that was laid under the film and may be a song. Not one that the app's own recorder has made, which goes by such a name, nor one that was taken out of a clip that is still in the film. */
+export const laid = (i: MediaItem | AudioItem, p: Project): boolean => i.kind === 'audio' && !i.sub && !/^(Voice|ശബ്ദം) \d+$/.test(assetOf(i.asset)?.name ?? '') && ![...p.main, ...p.layers].some((m) => m.kind === 'media' && m.asset === i.asset);
+
 /** The first clip of the main track that is seen at `t`. They lie end to end, so it is found by halving: a long talk has hundreds of clips and captions, and every cut asks for each of them. */
 function clipAt(main: MediaItem[], t: number): MediaItem | undefined {
   let a = 0, b = main.length;
   while (a < b) { const m = (a + b) >> 1; if (main[m].start + main[m].dur - 1e-6 > t) b = m; else a = m + 1; }
   return main[a] && covers(main[a], t) ? main[a] : undefined;
+}
+
+/**
+ * The sound of its own in which a caption is said or sung, where the picture under it has nothing to say: a voice over photos, a song with its words. Such a line goes with that sound, whatever
+ * becomes of the pictures. A song that lies under clips in which somebody talks is only the music to them. `now` is the film after an edit, in which the sound has to be as well; `not` leaves some out.
+ */
+function sungIn(p: Project, now: Project, not: readonly Id[] = []): (i: AnyItem) => AudioItem | undefined {
+  const there = new Set(now.audio.map((a) => a.id)), own = p.audio.filter((a) => there.has(a.id) && !not.includes(a.id) && talks(a) && !(laid(a, p) && p.main.some((c) => c.start < a.start + a.dur - EPS && a.start < c.start + c.dur - EPS && talks(c))));
+  const over = own.length ? p.layers.filter((l): l is MediaItem => l.kind === 'media' && talks(l)) : [];
+  return (i) => {
+    const t = i.start + 1e-4, c = own.length && isCap(i) ? clipAt(p.main, t) : undefined;
+    if (!c || talks(c) || (i.group && i.group === c.group) || over.some((l) => covers(l, t))) return undefined;
+    const l = own.filter((a) => covers(a, t));
+    // the clip's own sound that begins with it goes wherever the clip goes. Of several the shortest: a voice over a song
+    return l.some((a) => ofClip(a, c) && clipAt(p.main, a.start + 1e-4) === c) ? undefined : l.sort((a, b) => a.dur - b.dur)[0];
+  };
 }
 
 /**
@@ -84,7 +108,8 @@ export function settle(prev: Project, next: Project, how?: { id: Id; at(t: numbe
       const start = to.start + Math.max(0, a);
       return Math.abs(start - i.start) < 1e-6 && Math.abs(dur - i.dur) < 1e-6 ? [i] : [{ ...(lost ? offFront(i, lost) : i), start, dur: Math.abs(dur - i.dur) < 1e-6 ? i.dur : dur }];
     };
-    const L = layers.flatMap(ride), A = audio.flatMap(ride);
+    const A = audio.flatMap(ride), by = new Map(A.map((a) => [a.id, a.start - (old.get(a.id)?.start ?? a.start)])), sung = sungIn(prev, next);
+    const L = layers.flatMap((i) => { const a = old.get(i.id)?.start === i.start ? sung(i) : undefined, d = a && (by.get(a.id) ?? 0); return d === undefined ? ride(i) : [Math.abs(d) < 1e-6 ? i : { ...i, start: i.start + d }]; });
     if (L.length !== layers.length || L.some((x, i) => x !== layers[i])) layers = L;
     if (A.length !== audio.length || A.some((x, i) => x !== audio[i])) audio = A;
   }
@@ -259,8 +284,8 @@ export function splitAll(p: Project, t: number, only?: ReadonlySet<Id>): Project
   return after.size ? { ...q, main: f(q.main), layers: f(q.layers), audio: f(q.audio) } : q;
 }
 
-/** Keeps only these stretches of an item (seconds from its start) and closes the gaps between them. */
-export function keepOnly(p: Project, id: Id, keep: [number, number][]): Project {
+/** Keeps only these stretches of an item (seconds from its start) and closes the gaps between them. `alone`: the captions have gone to their new places already. */
+export function keepOnly(p: Project, id: Id, keep: [number, number][], alone = false): Project {
   const f = find(p, id);
   if (!f || !keep.length) return p;
   const { start, dur } = f.item, { p: q, ids } = splitMany(p, id, keep.flat().filter((x) => x > MIN_DUR && x < dur - MIN_DUR).map((x) => start + x));
@@ -272,14 +297,14 @@ export function keepOnly(p: Project, id: Id, keep: [number, number][]): Project 
     let r = remove(q, [...gone]), t = start;
     for (const x of stay) { r = move(r, x.id, t); t += x.dur; }
     // the captions of a voice of its own go with it, unless a clip under them is speaking as well
-    const row = p.link && became(parts, stay.map((x) => find(r, x.id)!.item));
+    const row = p.link && !alone && became(parts, stay.map((x) => find(r, x.id)!.item));
     return row ? settle(r, { ...r, layers: follow(p, r.layers, row, (c) => !parts.some((x) => covers(x, c.start + 1e-4)) || p.main.some((m) => covers(m, c.start + 1e-4) && !m.muted && m.vol > 0 && !!assetOf(m.asset)?.audio)) }) : r;
   }
   const clip = f.item as MediaItem, last = stay[stay.length - 1].id;
-  let r = closeUp(q, settle(q, { ...q, main: q.main.filter((x) => !gone.has(x.id)).map((x) => (x.id === last && clip.trans && !x.trans ? { ...x, trans: clip.trans } : x)) }), true);
   // its sound, taken off it and still in step with it, loses the same stretches
-  if (p.link) for (const a of p.audio) if (ofClip(a, clip) && Math.abs(a.start - clip.start) < 0.05 && Math.abs(a.in - clip.in) < 0.05 && a.speed === clip.speed && JSON.stringify(a.curve) === JSON.stringify(clip.curve)) r = keepOnly(r, a.id, keep);
-  return r;
+  const own = p.link ? p.audio.filter((a) => ofClip(a, clip) && Math.abs(a.start - clip.start) < 0.05 && Math.abs(a.in - clip.in) < 0.05 && a.speed === clip.speed && JSON.stringify(a.curve) === JSON.stringify(clip.curve)).map((a) => a.id) : [];
+  const r = closeUp(q, settle(q, { ...q, main: q.main.filter((x) => !gone.has(x.id)).map((x) => (x.id === last && clip.trans && !x.trans ? { ...x, trans: clip.trans } : x)) }), own);
+  return own.reduce((r, a) => keepOnly(r, a, keep, true), r);
 }
 
 interface Became { /** Where a moment lies now. One that is gone: where what follows it begins. */ at(t: number): number; /** The first moment from here on that is still there. */ next(t: number): number }
@@ -312,16 +337,18 @@ const follow = (p: Project, layers: LayerItem[], row: Became, stays: (c: TextIte
   return from > z || dur < MIN_DUR ? [] : [{ ...(from > i.start ? offFront(i, from - i.start) : i), lane: x.lane, start, dur }];
 });
 /**
- * `r` is `p` without some of its main clips, or with some that end earlier. Captions go with them, unless the clip's sound was taken off it and is still there.
- * `pauses`: what went were pauses in one clip. Then the sound loses them as well, and whatever else began in one of them begins with what follows it.
+ * `r` is `p` without some of its main clips, or with some that end earlier. Captions go with them, unless the clip's sound was taken off it and is still there, or they are said in another one.
+ * `pauses`: what went were pauses in one clip. Then these sounds, which were taken off it, lose them as well, and whatever else began in one of them begins with what follows it.
  */
-function closeUp(p: Project, r: Project, pauses = false): Project {
+function closeUp(p: Project, r: Project, pauses?: readonly Id[]): Project {
   const row = p.link && became(p.main, r.main);
   if (!row) return r;
-  const under = (i: AnyItem) => p.main.find((c) => covers(c, i.start + 1e-4)), was = new Map<Id, AnyItem>([...p.layers, ...p.audio].map((x) => [x.id, x]));
+  const under = (i: AnyItem) => clipAt(p.main, i.start + 1e-4), sung = sungIn(p, r, pauses), was = new Map<Id, AnyItem>([...p.layers, ...p.audio].map((x) => [x.id, x]));
   const later = <T extends AnyItem>(x: T): T => { const i = was.get(x.id), c = i && !isCap(i) && under(i); return c && pauses && !isMain(r, c.id) && rides(i, c) ? { ...x, start: row.at(i.start) } : x; };
-  const layers = follow(p, r.layers, row, (i) => { const c = under(i); return !c || (!pauses && p.audio.some((a) => ofClip(a, c) && covers(a, i.start + 1e-4))); });
-  return settle(r, { ...r, layers: layers.map(later), audio: r.audio.map(later) });
+  const layers = follow(p, r.layers, row, (i) => { const c = under(i); return !c || !!sung(i) || (!pauses && p.audio.some((a) => ofClip(a, c) && covers(a, i.start + 1e-4))); });
+  // a voice that began in a pause has moved with what follows it, and its lines with it
+  const audio = r.audio.map(later), by = new Map(audio.map((a, k) => [a.id, a.start - r.audio[k].start])), withIt = (x: LayerItem): LayerItem => { const d = by.get(sung(was.get(x.id) ?? x)?.id ?? ''); return d ? { ...x, start: x.start + d } : later(x); };
+  return settle(r, { ...r, layers: layers.map(withIt), audio });
 }
 
 /** Earliest and latest place an edge can go. */
