@@ -542,9 +542,11 @@ export async function use(u) {
     } else await u.tap('.sheet header .ok');
   });
 
-  /** Plays what is open until the clock has moved and a video in it as well, and stops it again. */
+  /** Back to the beginning of the film. */
+  const begin = async () => { await u.run(() => { document.querySelector('.tl-s').scrollLeft = 0; }); await sleep(900); };
+  /** Plays what is open from its beginning until the clock has moved and a video in it as well, and stops it again. On a slow phone that may be shortly before its end. */
   const plays = async (what, shot) => {
-    await u.run(TIMEKEEPER); await u.tap('.tp .play');
+    await begin(); await u.run(TIMEKEEPER); await u.tap('.tp .play');
     const fine = (p) => p.from !== p.to && (p.taken ?? 9) > 2;
     // the clock shows whole seconds, and on a slow machine the film may have begun only just now
     let play; for (let i = 0; i < 8 && !(i && fine(play)); i++) {
@@ -566,7 +568,7 @@ export async function use(u) {
     // a slow phone may take longer from the flick to the tap than the timeline glides, or be at the end of the film by then
     let r; for (let i = 0; i < 4 && !(r?.glided && (r.played > 700 || r.left > 100)); i++) {
       if (r) console.log(`     ${r.glided ? 'the film was nearly over' : 'the timeline stood already'} when "play" was tapped:`, r.says);
-      await u.run(() => { document.querySelector('.tl-s').scrollLeft = 0; }); await sleep(900);
+      await begin();
       const [x, y] = await u.spot('.tl-s'), to = await u.spot('.tp .play');
       await u.run(GLIDE); await u.flick([x * 1.6, y], [x * 1.25, y], to); await sleep(3500); r = await u.run(GLIDE);
       if (await u.run(there, '.tp .play[aria-label="Pause"]')) await u.tap('.tp .play');
