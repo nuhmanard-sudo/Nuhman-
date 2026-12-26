@@ -1,11 +1,14 @@
-/** Speaking over the film: the real screen for it in the real editor, with the real player and recorder. Played are the page, the graphics chip, the sound card, the microphone, and the library a voice goes into. */
+/**
+ * Speaking over the film: the real screen for it in the real editor, with the real player and recorder. Played are the page, the graphics chip, the sound card, the microphone, and the library a
+ * voice goes into. And listening to a song before it is taken, with a played element for it.
+ */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Project } from '@/engine/model';
 import { chip } from './chip';
 import { maker, type El } from './page';
 
 /** `wake`: ms until the phone gives its microphone, `late`: until a voice is in the library, `clip`: until the video under the line can be shown. */
-const phone = vi.hoisted(() => ({ wake: 200, late: 60, clip: 0, begun: 0, ended: 0, mics: 0 }));
+const phone = vi.hoisted(() => ({ wake: 200, late: 60, clip: 0, begun: 0, ended: 0, mics: 0, lamps: 0 }));
 vi.mock('@/engine/media/live', () => ({ LiveFrames: class {
   size = [760, 1350]; later = () => null; asked = 0;
   provider = (m: { asset: string }) => ({ key: m.asset, w: 1920, h: 1080, src: { id: m.asset }, ver: 1, still: true });
@@ -44,16 +47,21 @@ class Tape {
   start(ms: number) { this.state = 'recording'; phone.begun = performance.now(); this.every = window.setInterval(() => this.give(), ms); setTimeout(() => this.onstart?.(), 60); }
   stop() { this.state = 'inactive'; phone.ended = performance.now(); clearInterval(this.every); setTimeout(() => { this.give(); this.onstop?.(); }, 60); }
 }
+class Song {
+  static now: Song; onplaying?: () => void; onpause?: () => void; onended?: () => void; paused = true; constructor() { Song.now = this; }
+  async play() { this.paused = false; await Promise.resolve(); this.onplaying?.(); }
+  pause() { if (!this.paused) setTimeout(() => this.onpause?.(), 0); this.paused = true; } removeAttribute() {} load() {}
+}
 const adv = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 beforeEach(() => {
-  Object.assign(phone, { wake: 200, late: 60, clip: 0, mics: 0 }); vi.resetModules();
+  Object.assign(phone, { wake: 200, late: 60, clip: 0, mics: 0, lamps: 0 }); vi.resetModules();
   vi.useFakeTimers({ now: 1000, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
   vi.stubGlobal('window', globalThis); vi.stubGlobal('addEventListener', () => {}); vi.stubGlobal('removeEventListener', () => {}); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
   vi.stubGlobal('document', { ...maker, createElement: (n: string) => (n === 'canvas' ? chip().canvas : maker.createElement(n)), baseURI: 'http://x/', body: maker.createElement('body'), fonts: { add() {}, load: async () => [] }, hidden: false, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 16)); vi.stubGlobal('cancelAnimationFrame', (n: number) => clearTimeout(n));
-  vi.stubGlobal('AudioContext', Card); vi.stubGlobal('MediaRecorder', Tape); vi.stubGlobal('FontFace', class { load() { return new Promise(() => {}); } });
-  vi.stubGlobal('navigator', { userAgent: '', vendor: 'Google Inc.', onLine: true, vibrate() {}, mediaDevices: { getUserMedia: async () => {
+  vi.stubGlobal('AudioContext', Card); vi.stubGlobal('MediaRecorder', Tape); vi.stubGlobal('Audio', Song); vi.stubGlobal('FontFace', class { load() { return new Promise(() => {}); } });
+  vi.stubGlobal('navigator', { userAgent: '', vendor: 'Google Inc.', onLine: true, vibrate() {}, wakeLock: { request: async () => { phone.lamps++; return { release: async () => { phone.lamps--; } }; } }, mediaDevices: { getUserMedia: async () => {
     await new Promise((r) => { setTimeout(r, phone.wake); }); phone.mics++;
     let on = true; return { getTracks: () => [{ kind: 'audio', stop() { if (on) phone.mics--; on = false; } }] };
   } } });
@@ -106,4 +114,15 @@ it('behind the end of the film a sentence may be finished, but the voice ends wh
 it('a film that is over goes back to its beginning at the tap, and is made ready while the phone wakes its microphone', async () => {
   const e = await open(10); e.pl.seek(10); phone.wake = 1000; phone.clip = 600; e.S.panel.value = { id: 'sound', tab: 'rec' }; await adv(100);
   e.red()!.tap(); await adv(100); expect(e.pl.time.peek()).toBe(0);
+});
+it('a song that the phone stops by itself, as when the earphones are pulled out, is over for the app too: the screen may go dark, and one tap plays it again', async () => {
+  await open(10); const { hearing, listen } = await import('@/ui/listen'); expect(phone.lamps).toBe(0);
+  for (const how of ['pause', 'end']) {
+    void listen('song', 'https://x/song'); await adv(500); expect([hearing.peek(), phone.lamps]).toEqual(['song', 1]);
+    if (how === 'pause') Song.now.pause(); else { Song.now.onpause?.(); Song.now.onended?.(); }
+    await adv(100); expect([hearing.peek(), phone.lamps]).toEqual(['', 0]);
+  }
+  // another one right after it, and the second tap
+  void listen('song', 'https://x/song'); await adv(100); void listen('other', 'https://x/other'); await adv(100); expect([hearing.peek(), phone.lamps]).toEqual(['other', 1]);
+  void listen('other', 'https://x/other'); await adv(100); expect([hearing.peek(), phone.lamps]).toEqual(['', 0]);
 });

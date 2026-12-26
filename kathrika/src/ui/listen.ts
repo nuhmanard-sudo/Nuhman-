@@ -77,7 +77,7 @@ function play(url: string, mine: number, own?: string) {
   a.onwaiting = () => { if (mine === turn) hearWait.value = true; };
   a.ondurationchange = () => { if (mine === turn && Number.isFinite(a.duration)) hearLen.value = a.duration; };
   a.ontimeupdate = () => { if (mine === turn) heard.value = a.currentTime; };
-  a.onended = () => { if (mine === turn) hush(); };
+  a.onended = a.onpause = () => { if (mine === turn) hush(); }; // over, or the phone has stopped it, as when the earphones are pulled out
   a.src = url;
   // a phone that did not let it start says so here; a second tap then plays it
   a.play().catch((e: Error) => { if (mine === turn && e.name === 'NotAllowedError') hush(); });
