@@ -208,7 +208,7 @@ const u = {
     // a slow phone takes its time to open the picker; until then the app itself is in front, as it is again after a clip was chosen
     for (let k = 0; k < 2 && front().includes(APP + '/'); k++) { await u.tap(sel); for (const t0 = Date.now(); Date.now() - t0 < 25000 && front().includes(APP + '/');) await sleep(700); }
     await sleep(1800);
-    let chosen = false, before = '';
+    let chosen = false, before = '', empty = 0;
     for (let i = 0; i < 20 && !front().includes(APP + '/'); i++) {
       if (asks()) await patience();
       const l = screen(), wide = Math.max(1, ...l.map((n) => n.w)), all = l.map((n) => n.says).filter(Boolean).join(' | ');
@@ -218,7 +218,9 @@ const u = {
       const taps = (n) => n.clickable === 'true' || l.some((o) => o.clickable === 'true' && o.w < wide * 0.7 && Math.abs(o.x - n.x) < o.w / 2 && Math.abs(o.y - n.y) < o.h / 2);
       const yes = l.find((n) => /^(add|done|open|select|allow|ok|got it|continue)\b/i.test(n.says) && n.enabled !== 'false' && taps(n));
       const clip = l.find((n) => /\b(video|photo|media item)\b/i.test(n['content-desc'] ?? '') || n.says.includes(name)) ?? l.find((n) => n.clickable === 'true' && Math.abs(n.w - n.h) < 12 && n.w > wide / 5 && n.w < wide / 2);
-      const ahead = first && !chosen && l.find((n) => first.test(n.says) && taps(n)), go = ahead || (clip && !chosen ? clip : yes);
+      const ahead = first && !chosen && l.find((n) => first.test(n.says) && taps(n));
+      // on a slow phone "Done" is there before the pictures are. Tapped by then, it ends the choice with nothing new in it
+      const early = !ahead && !clip && !chosen && yes && /^(add|done|open|select)\b/i.test(yes.says) && empty++ < 6, go = ahead || (clip && !chosen ? clip : early ? null : yes);
       if (go) { if (go === clip) chosen = true; console.log('     taps', JSON.stringify([go.says, go.x, go.y, go.w, go.h])); touch(go.x, go.y); }
       await sleep(1800);
       if (go === clip && chosen) await u.shot('picked');
